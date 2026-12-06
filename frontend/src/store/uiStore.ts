@@ -305,8 +305,8 @@ export interface UIStoreState {
    *  with `channels` channels only. */
   irPreviewPanel: { x: number; y: number; width?: number; height?: number; channels?: number } | null;
   setIrPreviewPanel: (layout: { x: number; y: number; width?: number; height?: number; channels?: number } | null) => void;
-  irPreviewMode: 'impulse' | 'frequency';
-  setIrPreviewMode: (mode: 'impulse' | 'frequency') => void;
+  irPreviewMode: 'impulse' | 'decay' | 'frequency';
+  setIrPreviewMode: (mode: 'impulse' | 'decay' | 'frequency') => void;
   /** IR previews show the metrics table expanded into its per-band rows. */
   irPreviewBandsExpanded: boolean;
   setIrPreviewBandsExpanded: (expanded: boolean) => void;

@@ -1,12 +1,14 @@
 'use client';
 
-/** Impulse-response preview content and the pinned, draggable, resizable panel with IR and frequency-response modes. */
+/** Impulse-response preview content and the pinned, draggable, resizable panel with impulse-response, energy-decay and frequency-response modes. */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
+import { ResponsePlot, type ResponsePlotSeries } from '@/components/acoustics/ResponsePlot';
 import { AudioWaveformDisplay, getDefaultWaveformHeight } from '@/components/audio/AudioWaveformDisplay';
 import { FrequencyResponseDisplay } from '@/components/audio/FrequencyResponseDisplay';
+import { getChannelNames } from '@/lib/audio/utils/waveform-utils';
 import { clampToViewport, clampToViewportHeight, clampToViewportWidth } from '@/utils/scale';
 import { AUDIO_VISUALIZATION, IR_PREVIEW_PANEL } from '@/utils/constants';
 import { AcousticMetricsTable } from '@/components/layout/sidebar/acoustics/AcousticMetricsTable';
@@ -14,7 +16,7 @@ import type { BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticParameters } from '@/utils/acousticMetrics';
 import { useUIStore } from '@/store';
 
-type IRPreviewMode = 'impulse' | 'frequency';
+type IRPreviewMode = 'impulse' | 'decay' | 'frequency';
 
 export interface IRPreviewLayout {
   x: number;
@@ -35,6 +37,7 @@ function defaultPanelHeight(channels: number, withMetrics: boolean, bandsShown: 
 
 const MODES: Array<{ id: IRPreviewMode; label: string; title: string }> = [
   { id: 'impulse', label: 'IR', title: 'Impulse response' },
+  { id: 'decay', label: 'Decay', title: 'Energy decay (Schroeder integral)' },
   { id: 'frequency', label: 'FR', title: 'Frequency response' },
 ];
 
@@ -62,7 +65,21 @@ export interface IRPreviewContentProps {
 }
 
 /**
- * Header (name, IR/FR toggle, download, optional close) + graph shared by the
+ * The responses the decay plot draws for an IR: both channels of a stereo IR (L, R), else its first
+ * channel (mono, or W for ambisonics). The decay is normalised, so the gain preview does not apply.
+ */
+function decaySeries(audioBuffer: AudioBuffer): ResponsePlotSeries[] {
+  const count = audioBuffer.numberOfChannels;
+  const names = getChannelNames(count);
+  return (count === 2 ? [0, 1] : [0]).map((channel) => ({
+    name: count === 1 ? '' : count === 2 ? names[channel] : `${names[channel]} channel`,
+    samples: audioBuffer.getChannelData(channel),
+    sampleRate: audioBuffer.sampleRate,
+  }));
+}
+
+/**
+ * Header (name, IR/Decay/FR toggle, download, optional close) + graph shared by the
  * hover preview and the pinned panel.
  */
 export function IRPreviewContent({
@@ -84,6 +101,7 @@ export function IRPreviewContent({
   const iconBtn = 'shrink-0 flex items-center justify-center rounded p-1 transition-colors hover:bg-secondary-light';
   const draggable = dragHandlers !== undefined;
   const bandsExpanded = useUIStore((s) => s.irPreviewBandsExpanded);
+  const series = useMemo(() => decaySeries(audioBuffer), [audioBuffer]);
 
   return (
     <div
@@ -171,6 +189,14 @@ export function IRPreviewContent({
             fullScale={fullScale}
             fill={fill}
           />
+        ) : mode === 'decay' ? (
+          <div className={fill ? 'h-full px-2' : 'px-2'}>
+            <ResponsePlot
+              series={series}
+              fill={fill}
+              height={getDefaultWaveformHeight(audioBuffer.numberOfChannels)}
+            />
+          </div>
         ) : (
           <FrequencyResponseDisplay audioBuffer={audioBuffer} amplitudeScale={amplitudeScale} fill={fill} />
         )}

@@ -10,6 +10,8 @@
  * mean, so a band-mean single number is judged from its averaged bands instead (`metricWarning`). The table is transparent, so it takes the background of
  * what it sits on: the blue card or the IR preview (`tone`).
  *
+ * Expanded, a bar chart of one parameter per band (BandChart) sits above the band rows; the rows keep the exact values.
+ *
  * Usage: `<AcousticMetricsTable params={withBandHeadline(params, bands)} bands={bands} tone="surface" />`
  */
 
@@ -17,6 +19,7 @@
 
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { BandChart } from '@/components/acoustics/BandChart';
 import { formatBandFrequency, metricWarning, type BandMetricKey, type BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
 
@@ -33,6 +36,9 @@ export interface AcousticMetricMeta {
 }
 
 const ISO_MEAN = 'mean of 500 Hz and 1 kHz';
+
+/** Why a band's T30 is faded in the chart and starred in the rows. */
+const SHORT_DECAY_WARNING = 'The decay is too short or too bent in this band for a reliable T30';
 
 const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
 
@@ -97,6 +103,7 @@ export function AcousticMetricsTable({
   showPairCount = false,
 }: AcousticMetricsTableProps) {
   const [localExpanded, setLocalExpanded] = useState(false);
+  const [chartParameter, setChartParameter] = useState<BandMetricKey>('T30');
   const { muted, text, border } = TONES[tone];
 
   const hasBandValue = (band: BandMetricKey) => !!bands && bands.values[band].some((v) => v !== null);
@@ -110,6 +117,10 @@ export function AcousticMetricsTable({
     setLocalExpanded(!expanded);
     onExpandedChange?.(!expanded);
   };
+
+  const chartParameters = ACOUSTIC_METRICS.filter((m) => hasBandValue(m.band))
+    .map((m) => ({ key: m.band, label: m.label, unit: m.unit, digits: m.digits, title: m.title }));
+  const chartKey = chartParameters.some((p) => p.key === chartParameter) ? chartParameter : chartParameters[0]?.key;
 
   const cell = 'border px-1 text-center';
   const rowLabel = `${cell} text-[9px] font-normal whitespace-nowrap`;
@@ -138,6 +149,18 @@ export function AcousticMetricsTable({
           </button>
         )}
       </div>
+      {bandRows && chartKey && (
+        <BandChart
+          parameter={chartKey}
+          onParameterChange={setChartParameter}
+          parameters={chartParameters}
+          bands={bandRows.frequencies}
+          series={[{ name: 'Result', values: bandRows.values[chartKey] }]}
+          weakBands={chartKey === 'T30' ? bandRows.unreliableT30 : undefined}
+          weakNote={SHORT_DECAY_WARNING}
+          tone={tone}
+        />
+      )}
       <table className="w-full border-collapse table-fixed tabular-nums">
         {expanded && (
           <colgroup>
@@ -205,7 +228,7 @@ export function AcousticMetricsTable({
                     key={col.key}
                     className={`${cell} py-0.5 text-[10px]`}
                     style={{ borderColor: border, color: doubtful ? muted : text }}
-                    title={doubtful ? 'The decay is too short or too bent in this band for a reliable T30' : undefined}
+                    title={doubtful ? SHORT_DECAY_WARNING : undefined}
                   >
                     {value == null ? '–' : `${value.toFixed(col.digits)}${doubtful ? '*' : ''}`}
                   </td>

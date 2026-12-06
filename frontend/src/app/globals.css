@@ -103,6 +103,11 @@
   --data-div-zero: #f7f7f7;
   --data-div-pos: #b2182b;
 
+  /* Chart series (BandChart, ResponsePlot): 1 = the simulation in focus, 2 = the reference.
+   * Light series-2 is a deeper teal so bars and lines reach 3:1 on the card surface. */
+  --series-1: var(--color-primary);
+  --series-2: #2b8a7f;
+
   /* Three.js receiver (listener) cube color — the accent yellow */
   --color-receiver: var(--color-accent);
 
@@ -254,6 +259,7 @@
     --color-border: rgba(255, 255, 255, 0.07);
     --color-border-strong: rgba(255, 255, 255, 0.15);
     --color-text-3: #85888f;
+    --series-2: var(--color-material-start);
     --color-blue-text: var(--color-accent);
     --color-blue-tint: rgba(78, 107, 255, 0.13);
     --color-toggle-label: #dbdbdb;
@@ -283,6 +289,7 @@ html[data-theme="dark"] {
   --color-border: rgba(255, 255, 255, 0.07);
   --color-border-strong: rgba(255, 255, 255, 0.15);
   --color-text-3: #85888f;
+  --series-2: var(--color-material-start);
   --color-blue-text: var(--color-accent);
   --color-blue-tint: rgba(78, 107, 255, 0.13);
   --color-toggle-label: #dbdbdb;
@@ -3847,6 +3854,63 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   background: var(--color-primary);
   color: var(--color-on-blue);
 }
+
+/* Result charts (components/acoustics/BandChart.tsx, ResponsePlot.tsx): hand-built SVG, no motion.
+   The plot ground is whatever the chart sits on; `data-tone="blue"` swaps to the on-blue set for a
+   chart inside a blue card, where series 1 is white (the primary blue would vanish) and series 2 the teal. */
+.chart-box { display: flex; flex-direction: column; min-width: 0; color: var(--color-secondary-hover); }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.chart-readout {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-readout--wrap { flex-wrap: wrap; gap: 0 8px; overflow: visible; white-space: normal; }
+.chart-readout b { font-weight: 600; color: var(--foreground); }
+.chart-legend { display: flex; flex-shrink: 0; gap: 8px; font-size: 9px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.chart-swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); }
+.chart-swatch--1 { background: var(--series-1); }
+.chart-swatch--2 { background: var(--series-2); }
+.chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }
+.chart-svg:focus-visible { outline: 1px solid var(--color-border-strong); outline-offset: 2px; }
+.chart-grid { stroke: var(--color-border); stroke-width: 1; }
+.chart-axis { stroke: var(--color-border-strong); stroke-width: 1; }
+.chart-tick { fill: var(--color-secondary-hover); font-family: var(--font-mono); font-size: 9px; font-variant-numeric: tabular-nums; }
+.chart-tick--active { fill: var(--foreground); font-weight: 600; }
+.chart-bar--1 { fill: var(--series-1); }
+.chart-bar--2 { fill: var(--series-2); }
+.chart-bar--dim { opacity: 0.35; }
+.chart-bar--weak { opacity: 0.45; }
+.chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line--thin { stroke-width: 1; }
+.chart-line--thick { stroke-width: 2; }
+.chart-line--1 { stroke: var(--series-1); }
+.chart-line--2 { stroke: var(--series-2); }
+.chart-cross { stroke: var(--foreground); stroke-width: 1; opacity: 0.5; }
+.chart-hit { fill: transparent; cursor: default; }
+.chart-hit:focus { outline: none; }
+.chart-hit:focus-visible { fill: var(--color-border); stroke: var(--color-border-strong); }
+.chart-box[data-tone="blue"] { color: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-readout b,
+.chart-box[data-tone="blue"] .chart-tick--active { color: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-grid,
+.chart-box[data-tone="blue"] .chart-axis { stroke: var(--color-on-blue-faint); }
+.chart-box[data-tone="blue"] .chart-tick { fill: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-swatch--1,
+.chart-box[data-tone="blue"] .chart-bar--1 { background: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-swatch--2,
+.chart-box[data-tone="blue"] .chart-bar--2 { background: var(--color-material-start); fill: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-line--1 { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-line--2 { stroke: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-cross { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-svg:focus-visible,
+.chart-box[data-tone="blue"] .chart-hit:focus-visible { outline-color: var(--color-on-blue-faint); stroke: var(--color-on-blue-faint); fill: var(--color-on-blue-faint); }
 
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on

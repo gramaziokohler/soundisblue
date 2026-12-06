@@ -1811,6 +1811,33 @@ export const AUDIO_VISUALIZATION = {
   },
 } as const;
 
+/** Result charts (BandChart, ResponsePlot): hand-built SVG; sizes in CSS px. */
+export const CHART = {
+  /** Room around the data layer for tick labels and the unit caption */
+  PAD: { LEFT: 34, RIGHT: 6, TOP: 12, BOTTOM: 18 },
+  /** Most ticks an axis shows (the nice-tick search never exceeds it) */
+  MAX_TICKS: 5,
+  /** Height of the readout row above a plot */
+  READOUT_HEIGHT: 16,
+  /** Height of the BandChart plot */
+  BAND_PLOT_HEIGHT: 120,
+  /** Default height of the ResponsePlot plot when its parent does not fill it */
+  RESPONSE_PLOT_HEIGHT: 110,
+  /** Bars stay at least this wide so the series colour reads (design system, series-1 on dark) */
+  MIN_BAR_WIDTH: 8,
+  MAX_BAR_WIDTH: 22,
+  /** Gap between the bars of one band group */
+  BAR_GAP: 1,
+  /** Share of a band's cell the bar group may fill */
+  GROUP_FILL: 0.8,
+  /** Floor of the energy decay curve (dB re the start of the response) */
+  DECAY_FLOOR_DB: -80,
+  /** The decay axis spans at least this far (dB), and further when the data reaches lower */
+  DECAY_AXIS_DB: -60,
+  /** Keyboard crosshair step: a Shift step moves this many columns */
+  CROSSHAIR_FAST_STEP: 10,
+} as const;
+
 /** Pinned (click-to-open) impulse-response preview panel */
 export const IR_PREVIEW_PANEL = {
   /** Estimated height used to place and clamp the panel before it is measured */
@@ -1818,8 +1845,8 @@ export const IR_PREVIEW_PANEL = {
   HEADER_HEIGHT: 40,
   /** Metrics table under the graph, collapsed (title + header row + single numbers) */
   METRICS_HEIGHT: 80,
-  /** Height the metrics table gains when expanded into its 7 octave-band rows */
-  METRICS_BANDS_HEIGHT: 140,
+  /** Height the metrics table gains when expanded: its 7 octave-band rows (140) and the band chart above them (176) */
+  METRICS_BANDS_HEIGHT: 316,
   MIN_WIDTH: 240,
   MIN_HEIGHT: 150,
   /** Gap kept to the sidebar when the panel first opens */

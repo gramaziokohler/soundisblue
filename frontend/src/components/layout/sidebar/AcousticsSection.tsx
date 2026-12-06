@@ -662,6 +662,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     });
   }, [buildVoxelPreviewArgs, simulationMeshSettings]);
 
+  /** Hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
+  const ensureHybridVoxelPreview = useCallback((config: SimulationConfig) => {
+    if (config.type !== 'hybrid' || !pffdtdStatus.available) return;
+    const voxel = buildVoxelPreviewArgs(config);
+    const preview = usePffdtdVisualsStore.getState().voxelPreviews[config.id];
+    const current = preview && (preview.status === 'running'
+      || (preview.status === 'done' && voxel.ok && preview.signature === voxel.signature));
+    if (!current) runVoxelPreviewForCard(config, true);
+  }, [buildVoxelPreviewArgs, runVoxelPreviewForCard, pffdtdStatus.available]);
+
   /** Preflight job arguments (incl. the staleness signature) of a card. */
   const buildPreflightArgs = useCallback(
     (config: SimulationConfig): { ok: true; args: RunPreflightArgs } | { ok: false; error: string } => {
@@ -714,8 +724,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     store.setPreviewConfig(config.id);
     void store.runPreflight(prepared.args);
     // The hybrid's wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
-    if (config.type === 'hybrid' && pffdtdStatus.available) runVoxelPreviewForCard(config, true);
-  }, [buildPreflightArgs, runVoxelPreviewForCard, pffdtdStatus.available]);
+    ensureHybridVoxelPreview(config);
+  }, [buildPreflightArgs, ensureHybridVoxelPreview]);
 
   /**
    * Hybrid card, "Check geometry": opens the Check step and runs the geometry check unless
@@ -732,15 +742,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     if (current) {
       useSimulationPreflightStore.getState().setPreviewConfig(config.id);
       // the geometry check is current: (re-)run the wave grid's voxel preview only if it is not
-      if (config.type === 'hybrid' && pffdtdStatus.available) {
-        const voxel = buildVoxelPreviewArgs(config);
-        const preview = usePffdtdVisualsStore.getState().voxelPreviews[config.id];
-        const voxelCurrent = preview && (preview.status === 'running'
-          || (preview.status === 'done' && voxel.ok && preview.signature === voxel.signature));
-        if (!voxelCurrent) runVoxelPreviewForCard(config, true);
-      }
+      ensureHybridVoxelPreview(config);
     } else runPreflightForCard(config);
-  }, [buildPreflightArgs, runPreflightForCard, setHybridStep, buildVoxelPreviewArgs, runVoxelPreviewForCard, pffdtdStatus.available]);
+  }, [buildPreflightArgs, runPreflightForCard, setHybridStep, ensureHybridVoxelPreview]);
 
 
   /**

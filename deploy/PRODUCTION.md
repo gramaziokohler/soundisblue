@@ -97,6 +97,12 @@ overwriting them). If a build fails, the old files are put back. A failure is re
   were pulled and built but never served). Fix the install, then run `soundisblue deps`. That does
   not restart anything by itself: run `soundisblue restart <svc>` from an Administrator PowerShell
   for the API, the frontend and the workers, or wait for the next commit on `master`.
+- **`soundisblue restart <svc>` does nothing from an agent session or a normal shell:** the command
+  needs Administrator rights and relaunches itself elevated, which opens a Windows elevation (UAC)
+  prompt on the desktop of the logged-in user. An agent cannot answer that prompt, and when it is
+  cancelled or times out nothing restarts: every service keeps running its old process, with no
+  error in the logs (seen 6 December 2026). Run the restart from an Administrator PowerShell, or ask
+  the user to. `soundisblue deps` and `soundisblue status` need no elevation.
 - **`ModuleNotFoundError` after a deploy:** the deps step didn't run or failed. Check
   `supervisor.log` for `Installing Python deps` / `pip install FAILED`, then `pip-install.log`. Fix
   it, then run `soundisblue deps` followed by `soundisblue restart api`.

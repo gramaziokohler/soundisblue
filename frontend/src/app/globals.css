@@ -76,7 +76,7 @@
   /* The blue frosted by alpha only, over a backdrop blur — the hue never shifts. */
   --blue-glass-strong: #002affd9;
   --blue-glass: var(--color-reduced-surface);
-  --blue-glass-soft: var(--color-blue-tint); /* keep: rollout step 2 (selection that is not a result) */
+  --blue-glass-soft: var(--color-blue-tint); /* selection that is not a result (explorer rows) */
 
   /* Acoustic material gradient */
   --color-material-start: #67bfb4;
@@ -3174,6 +3174,8 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .material-list-chip {
   flex: none;
   max-width: 8rem;
+  /* Never squeezed by the rows in the height-capped picker (an overflow box may shrink to its scrollbar). */
+  flex: none;
   height: var(--chip-height);
   padding: 0 8px;
   overflow: hidden;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMenuPlacement } from '@/utils/menuPlacement';
+import { computeMenuPlacement, computeSideMenuPlacement } from '@/utils/menuPlacement';
 
 const GAP = 4;
 const MARGIN = 8;
@@ -62,5 +62,30 @@ describe('computeMenuPlacement', () => {
     const p = place(0, 10, 300, 10);
     expect(p.maxHeight).toBe(0);
     expect(p.top).toBe(MARGIN);
+  });
+});
+
+describe('computeSideMenuPlacement', () => {
+  const side = (anchorLeft: number, anchorRight: number, viewportWidth = 1600, triggerBottom = 700, menuHeight = 435) =>
+    computeSideMenuPlacement({
+      anchorLeft, anchorRight, triggerBottom, menuWidth: 340, menuHeight, maxHeight: 435,
+      viewportWidth, viewportHeight: VIEWPORT, gap: GAP, margin: MARGIN,
+    });
+
+  it('opens on the right of a panel in the left half of the screen', () => {
+    expect(side(200, 660)).toMatchObject({ side: 'right', left: 660 + GAP });
+  });
+
+  it('opens on the left of a panel in the right half of the screen', () => {
+    expect(side(1000, 1460)).toMatchObject({ side: 'left', left: 1000 - GAP - 340 });
+  });
+
+  it('lines its bottom up with the trigger and stays inside the viewport', () => {
+    expect(side(200, 660)?.top).toBe(700 - 435);
+    expect(side(200, 660, 1600, 200)?.top).toBe(MARGIN);
+  });
+
+  it('returns null when neither side is wide enough', () => {
+    expect(side(100, 700, 800)).toBeNull();
   });
 });

@@ -232,7 +232,7 @@ export const MATERIAL_SELECT = {
   MENU_WIDTH_PX: 340,
   /** Tallest the opened picker grows: the rows area takes what is left of it after the search, category
    * chips, detail and footer (about 224 px), and scrolls. A viewport shorter than this caps it further. */
-  MENU_MAX_HEIGHT_PX: 580,
+  MENU_MAX_HEIGHT_PX: 435,
   /** Trigger placeholder and clear-row label when no material is assigned. */
   PLACEHOLDER_LABEL: 'Select...',
   /** Clear-row label when the target surfaces already carry a material. */
@@ -581,7 +581,7 @@ export const UI_RIGHT_SIDEBAR = {
   WIDTH: 260,                // Default width in pixels
   HEADER_HEIGHT: 48,         // Header height in pixels
   PADDING: UI_SPACING.MD,    // Internal padding
-  TREE_ITEM_HEIGHT: 40,      // Height of each tree item in pixels
+  TREE_ITEM_HEIGHT: 24,      // Height of each tree item in pixels (one line: the control height)
   TREE_WINDOW_OVERSCAN: 8,   // Rows rendered above/below the visible tree viewport
   TREE_WINDOW_INITIAL_ROWS: 30, // Rows rendered before the tree viewport is measured
   TREE_MAX_HEIGHT: 700,      // Maximum height of scrolling tree view

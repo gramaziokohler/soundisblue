@@ -115,8 +115,10 @@ export function getExplorerNodeId(node: any): string | undefined {
  * already covered by a node id (otherwise the bare hash would be reintroduced
  * next to its unique `#N` sibling).
  */
-function collectGeometryFromNode(node: any): { ids: string[]; faceCounts: Map<string, number> } {
+function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[]; faceCounts: Map<string, number> } {
   const ids = new Set<string>();
+  // Ids that stand for one object: every geometry id except a host's display meshes.
+  const unitIds = new Set<string>();
   const faceCounts = new Map<string, number>();
   const seenNodes = new WeakSet<object>();
   const seenRaw = new WeakSet<object>();
@@ -129,7 +131,7 @@ function collectGeometryFromNode(node: any): { ids: string[]; faceCounts: Map<st
   };
 
   // Pass 1 — walk the viewer tree; key node-backed geometry by unique node id.
-  const walkNode = (n: any) => {
+  const walkNode = (n: any, hostDisplayIds?: Set<string>) => {
     if (!n || typeof n !== 'object' || seenNodes.has(n)) return;
     seenNodes.add(n);
     const raw = n.model?.raw || n.raw;
@@ -137,11 +139,16 @@ function collectGeometryFromNode(node: any): { ids: string[]; faceCounts: Map<st
       const viewId: string | undefined = n.id || n.model?.id;
       if (viewId && raw.id && rawHasGeometry(raw)) {
         addGeometry(viewId, raw);
+        // A display mesh of the parent host is an alias of that host, not an object of its own.
+        if (!hostDisplayIds?.has(raw.id)) unitIds.add(viewId);
         seenRaw.add(raw); // display meshes are walked as child nodes
       }
     }
     const children = n.model?.children || n.children;
-    if (Array.isArray(children)) children.forEach(walkNode);
+    if (Array.isArray(children)) {
+      const displayIds = displayValueIds(raw);
+      children.forEach((child) => walkNode(child, displayIds));
+    }
   };
   walkNode(root);
 
@@ -155,7 +162,10 @@ function collectGeometryFromNode(node: any): { ids: string[]; faceCounts: Map<st
     if (!raw || typeof raw !== 'object' || seenRaw.has(raw)) return;
     seenRaw.add(raw);
     if (raw.id && rawHasGeometry(raw)) {
-      if (!coveredBase.has(raw.id)) addGeometry(raw.id, raw);
+      if (!coveredBase.has(raw.id)) {
+        addGeometry(raw.id, raw);
+        unitIds.add(raw.id);
+      }
       return; // assignable unit — don't descend into its display meshes
     }
     for (const key of Object.keys(raw)) {
@@ -171,7 +181,17 @@ function collectGeometryFromNode(node: any): { ids: string[]; faceCounts: Map<st
   const rootRaw = root?.model?.raw || root?.raw;
   if (rootRaw && !seenRaw.has(rootRaw)) collectRaw(rootRaw);
 
-  return { ids: Array.from(ids), faceCounts };
+  return { ids: Array.from(ids), unitIds: Array.from(unitIds), faceCounts };
+}
+
+/**
+ * The geometry ids under a node that each stand for ONE object: every id of
+ * `getGeometryLeafIdsFromNode` except the display meshes of a host (a Brep and
+ * its display mesh are two geometry ids but one object). This is the unit the
+ * Object Explorer counts ("N objects").
+ */
+export function getGeometryUnitIdsFromNode(node: any): string[] {
+  return collectGeometryFromNode(node).unitIds;
 }
 
 /**

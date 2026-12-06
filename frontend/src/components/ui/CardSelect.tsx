@@ -16,7 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CARD_SELECT_INLINE_MAX_OPTIONS } from "@/utils/constants";
-import { computeMenuPlacement } from "@/utils/menuPlacement";
+import { computeMenuPlacement, computeSideMenuPlacement } from "@/utils/menuPlacement";
 import { TextSelect } from "@/components/ui/TextSelect";
 import { HoverTip } from "@/components/ui/HoverTip";
 
@@ -61,6 +61,12 @@ export interface CardSelectProps {
    * window size and its own content height, and is a flex column: the content decides which part shrinks.
    */
   menuContentWidth?: number;
+  /**
+   * For a `menuContent` popover: the element to open beside (e.g. the floating panel the trigger is in),
+   * on its right or left, whichever has room, so the popover does not cover that element. When neither
+   * side is wide enough the popover opens above or below the trigger as usual.
+   */
+  menuBeside?: () => HTMLElement | null;
   onOpenChange?: (open: boolean) => void;
   onOptionMouseEnter?: (option: CardSelectOption, e: React.MouseEvent<HTMLDivElement>) => void;
   onOptionMouseLeave?: () => void;
@@ -122,6 +128,7 @@ export function CardSelect({
   menuFooter,
   menuContent,
   menuContentWidth,
+  menuBeside,
   onOpenChange,
   onOptionMouseEnter,
   onOptionMouseLeave,
@@ -165,6 +172,32 @@ export function CardSelect({
     const rect = trigger.getBoundingClientRect();
     const vh = window.innerHeight;
     const vw = window.innerWidth;
+    const besideRect = menuBeside?.()?.getBoundingClientRect();
+    if (besideRect) {
+      const sideWidth = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+      const beside = computeSideMenuPlacement({
+        anchorLeft: besideRect.left,
+        anchorRight: besideRect.right,
+        triggerBottom: rect.bottom,
+        menuWidth: sideWidth,
+        menuHeight: menu.getBoundingClientRect().height,
+        maxHeight: menuMaxHeight,
+        viewportWidth: vw,
+        viewportHeight: vh,
+        gap: MENU_GAP,
+        margin: MENU_VIEWPORT_MARGIN,
+      });
+      if (beside) {
+        setOpenUpward(false);
+        setMenuHeight(beside.maxHeight);
+        setMenuPos((prev) =>
+          prev && prev.top === beside.top && prev.left === beside.left && prev.triggerWidth === sideWidth
+            ? prev
+            : { left: beside.left, top: beside.top, triggerWidth: sideWidth },
+        );
+        return;
+      }
+    }
     const placement = computeMenuPlacement({
       triggerTop: rect.top,
       triggerBottom: rect.bottom,
@@ -184,7 +217,7 @@ export function CardSelect({
         ? prev
         : { left, top: placement.top, triggerWidth: width },
     );
-  }, [panelWidth, menuMaxHeight, alignMenu]);
+  }, [panelWidth, menuMaxHeight, alignMenu, menuBeside]);
 
   // Place before the first paint, then follow the window and the menu's own height (search filtering, a detail opening).
   useLayoutEffect(() => {

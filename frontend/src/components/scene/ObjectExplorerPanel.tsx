@@ -7,16 +7,12 @@ import { createPortal } from 'react-dom';
 import { ObjectExplorer } from '@/components/layout/ObjectExplorer';
 import { useUIStore } from '@/store/uiStore';
 import { useAcousticMaterialStore, useAcousticLayerStore, useSpeckleStore, useAcousticsSimulationStore, captureAcousticSelectionSnapshot } from '@/store';
-import { RefreshIcon } from '@/components/ui/Icon';
-import { CardButton, CloseIcon } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { HoverTip } from '@/components/ui/HoverTip';
+import { IconButton } from '@/components/ui/IconButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Info, TriangleAlert } from 'lucide-react';
-import {
-  OBJECT_EXPLORER_ROW_PADDING_PX,
-  objectExplorerAcousticGridStyle,
-} from '@/components/scene/objectExplorerAcousticLayout';
+import { Info, RotateCcw, TriangleAlert, X } from 'lucide-react';
+import { OBJECT_EXPLORER_ROW_PADDING_PX } from '@/components/scene/objectExplorerAcousticLayout';
+import { OBJECT_EXPLORER_PANEL_ID } from '@/components/layout/sidebar/acoustics/openMaterialsExplorer';
 import { useViewportScale } from '@/hooks/useViewportScale';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { clampToViewport, clampToViewportWidth, clampToViewportHeight, getScale } from '@/utils/scale';
@@ -26,7 +22,7 @@ const MIN_WIDTH = 380;
 const MIN_HEIGHT = 200;
 const DEFAULT_WIDTH = 460;
 const DEFAULT_HEIGHT = 1000;
-const HEADER_HEIGHT = 40;
+const HEADER_HEIGHT = 32;
 const CONTENT_PADDING = 8;
 
 const PANEL_MARGIN = 24;
@@ -44,8 +40,6 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
   const scale = useViewportScale();
 
   const resetAllRef = useRef<(() => void) | null>(null);
-  const isAcousticMaterialActive = useAcousticMaterialStore((s) => s.isActive);
-  const acousticCardType = useAcousticMaterialStore((s) => s.cardType);
   const selectedAcousticLayerIds = useAcousticLayerStore((s) => s.selectedAcousticLayerIds);
   const autoDetected = useAcousticLayerStore((s) => s.autoDetected);
   const viewMode = useSpeckleStore((s) => s.viewMode);
@@ -55,15 +49,13 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
   const minHeightRef = useRef(minHeight);
   useEffect(() => { minHeightRef.current = minHeight; }, [minHeight]);
   const hasAcousticRegion = selectedAcousticLayerIds.length > 0;
-  const showAcousticColumns = isAcousticMaterialActive && hasAcousticRegion;
-  const showScatteringColumn = showAcousticColumns && acousticCardType === 'pyroomacoustics';
   const canEdit = useCanEdit();
-  /** Re-assign is an Acoustics-viewmode action only (an edit: never in the share view). */
+  /** Editing the region is an Acoustics-viewmode action only (an edit: never in the share view). */
   const showReassign = canEdit && viewMode === 'acoustic' && hasAcousticRegion;
 
   // ── Generated card vs live region mismatch ────────────────────────────────
   // The active card snapshots the acoustic region it was generated with. If the
-  // user re-assigns a different region afterwards, warn on the Re-assign button
+  // user picks a different region afterwards, warn on the explorer's "Edit region"
   // and offer to restore the region the card actually used.
   const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
   const activeSimulationIndex = useAcousticsSimulationStore((s) => s.activeSimulationIndex);
@@ -124,35 +116,6 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
     handleReassignAcoustic();
   }, [handleReassignAcoustic]);
 
-  /** "Re-assign acoustic layer" text button, danger-colored, placed right of the title. */
-  const reassignButton = showReassign ? (
-    <HoverTip
-      label={acousticRegionMismatch
-        ? 'This simulation was generated with different acoustic layers — click to restore them'
-        : 'Re-assign acoustic layer'}
-    >
-      <button
-        data-no-drag
-        onClick={handleReassignClick}
-        className="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap transition-colors"
-        style={{
-          color: 'var(--color-error)',
-          borderColor: 'var(--color-error)',
-          backgroundColor: 'transparent',
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-error-light)')}
-        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-      >
-        <span className="flex items-center gap-1">
-          {acousticRegionMismatch && (
-            <TriangleAlert size={11} strokeWidth={2.5} className="shrink-0" aria-hidden />
-          )}
-          Re-assign
-        </span>
-      </button>
-    </HoverTip>
-  ) : null;
-
   /** Portal popup: restore the region the active card was generated with. */
   const restoreDialog = showRestoreDialog && typeof document !== 'undefined'
     ? createPortal(
@@ -193,7 +156,7 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
             </p>
             <ConfirmDialog
               confirmLabel="Restore layers"
-              cancelLabel="Re-assign new"
+              cancelLabel="Pick a new region"
               onConfirm={handleRestoreCardRegion}
               onCancel={handleReassignDifferent}
               solidBackground
@@ -361,8 +324,8 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
   return (
     <div
       ref={panelRef}
-      id="object-explorer-panel"
-      className="fixed flex flex-col shadow-2xl"
+      id={OBJECT_EXPLORER_PANEL_ID}
+      className="fixed flex flex-col shadow-2xl backdrop-blur-lg backdrop-saturate-150"
       style={{
         left: position.x,
         top: position.y,
@@ -371,144 +334,49 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
         maxHeight: size.height,
         zIndex: 9999,
         display: (isVisible && positionReady) ? 'flex' : 'none',
-        backgroundColor: 'var(--background)',
-        border: '1.5px solid var(--color-primary)',
-        borderRadius: '8px',
+        // The sidebars' frosted glass: the panel and the tree in it share this one surface.
+        backgroundColor: 'var(--sidebar-bg)',
+        border: '1px solid var(--color-border)',
+        borderRadius: 'var(--radius-xl)',
         overflow: 'hidden',
       }}
     >
-      {/* Blur backdrop layer rendered as a pseudo-backdrop via box-shadow on a sibling */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          borderRadius: '8px',
-          backdropFilter: 'blur(4px)',
-          WebkitBackdropFilter: 'blur(4px)',
-          pointerEvents: 'none',
-          zIndex: -1,
-        }}
-      />
-
       {/* Header — drag handle */}
-      {showAcousticColumns ? (
-        <div
-          className="flex-shrink-0 min-w-0"
-          style={{
-            height: `${HEADER_HEIGHT}px`,
-            paddingLeft: `${OBJECT_EXPLORER_ROW_PADDING_PX}px`,
-            paddingRight: `${OBJECT_EXPLORER_ROW_PADDING_PX}px`,
-            borderBottom: '1px solid var(--color-secondary-light)',
-            cursor: 'grab',
-            userSelect: 'none',
-            backgroundColor: 'var(--background)',
-            ...objectExplorerAcousticGridStyle(showScatteringColumn),
-          }}
-          onMouseDown={handleDragStart}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-sm font-semibold text-foreground truncate min-w-0">Object Explorer</span>
-            {autoDetected && canEdit && (
-              <Badge variant="primary" title="Auto-selected from a layer named 'Acoustics'">
-                <Info size={10} strokeWidth={3} />
-              </Badge>
-            )}
-            {reassignButton}
-          </div>
-          <span className="pr-6 text-[10px] text-primary whitespace-nowrap text-right justify-self-end">
-            Acoustic material
-          </span>
-          {showScatteringColumn && (
-            <span className="pr-22 text-[10px] text-primary whitespace-nowrap text-center justify-self-center w-full">
-              Scattering
-            </span>
-          )}
-          <div className="flex items-center justify-end gap-2 justify-self-end">
-            <HoverTip label="Reset hidden / isolated items">
-              <button
-                data-no-drag
-                onClick={() => resetAllRef.current?.()}
-                className="flex items-center justify-center rounded transition-colors"
-                style={{
-                  width: '18px',
-                  height: '18px',
-                  color: 'var(--color-secondary-hover)',
-                  backgroundColor: 'transparent',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-                aria-label="Reset hidden / isolated items"
-              >
-                <RefreshIcon size="0.8rem" />
-              </button>
-            </HoverTip>
-            <div data-no-drag>
-              <CardButton
-                icon={<CloseIcon />}
-                title="Close"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose();
-                }}
-                variant="close"
-              />
-            </div>
-          </div>
-        </div>
-      ) : (
       <div
-        className="flex items-center justify-between px-3 flex-shrink-0 min-w-0"
+        className="flex items-center justify-between gap-1 flex-shrink-0 min-w-0"
         style={{
           height: `${HEADER_HEIGHT}px`,
-          borderBottom: '1px solid var(--color-secondary-light)',
+          paddingLeft: `${OBJECT_EXPLORER_ROW_PADDING_PX}px`,
+          paddingRight: `${OBJECT_EXPLORER_ROW_PADDING_PX}px`,
           cursor: 'grab',
           userSelect: 'none',
-          backgroundColor: 'var(--background)',
         }}
         onMouseDown={handleDragStart}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-sm font-semibold text-foreground shrink-0">Object Explorer</span>
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="text-[13px] font-semibold text-foreground truncate min-w-0">Object explorer</span>
           {autoDetected && canEdit && (
             <Badge variant="primary" title="Auto-selected from a layer named 'Acoustics'">
               <Info size={10} strokeWidth={3} />
             </Badge>
           )}
-          {reassignButton}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <HoverTip label="Reset hidden / isolated items">
-            <button
-              data-no-drag
-              onClick={() => resetAllRef.current?.()}
-              className="flex items-center justify-center rounded transition-colors"
-              style={{
-                width: '18px',
-                height: '18px',
-                color: 'var(--color-secondary-hover)',
-                backgroundColor: 'transparent',
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-              aria-label="Reset hidden / isolated items"
-            >
-              <RefreshIcon size="0.8rem" />
-            </button>
-          </HoverTip>
-          <div data-no-drag>
-            <CardButton
-              icon={<CloseIcon />}
-              title="Close"
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose();
-              }}
-              variant="close"
-            />
-          </div>
+        <div className="flex items-center shrink-0" data-no-drag>
+          <IconButton
+            icon={<RotateCcw />}
+            label="Reset hidden / isolated items"
+            onClick={() => resetAllRef.current?.()}
+          />
+          <IconButton
+            icon={<X />}
+            label="Close"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+          />
         </div>
       </div>
-      )}
 
       {/* Share view: how to locate an object from the 3D view */}
       {!canEdit && (
@@ -523,14 +391,17 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
         </p>
       )}
 
-      {/* Content */}
+      {/* Content: a shrinking flex column, so the tree scrolls and the bar under it stays in view */}
       <div
+        className="flex flex-col min-h-0"
         style={{
           padding: `0 ${OBJECT_EXPLORER_ROW_PADDING_PX}px ${CONTENT_PADDING}px`,
         }}
       >
         <ObjectExplorer
           resetAllRef={resetAllRef}
+          onEditRegion={showReassign ? handleReassignClick : undefined}
+          editRegionWarning={acousticRegionMismatch}
           maxTreeHeight={Math.max(minHeight - HEADER_HEIGHT - CONTENT_PADDING * 2, size.height - HEADER_HEIGHT - CONTENT_PADDING * 2)}
         />
       </div>

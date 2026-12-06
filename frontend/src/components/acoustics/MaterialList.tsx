@@ -55,7 +55,8 @@ export interface MaterialListProps {
 
 const CLEAR_ID = '';
 
-function AbsorptionCurve({ coeffs, color }: { coeffs: number[]; color: string }) {
+/** Small absorption-per-band curve of a material, in the material's absorption colour. */
+export function AbsorptionCurve({ coeffs, color }: { coeffs: number[]; color: string }) {
   const { SPARK_W: w, SPARK_H: h, SPARK_PAD: pad, SPARK_STROKE: stroke } = MATERIAL_LIST;
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" className="block">

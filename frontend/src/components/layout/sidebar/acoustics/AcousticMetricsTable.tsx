@@ -6,7 +6,8 @@
  * row per octave band (125 Hz - 8 kHz) under it, column by column.
  *
  * A doubtful value is marked with `*` (single number: estimate / unreliable decay; band: T30 decay
- * too short); a missing value shows "–". The table is transparent, so it takes the background of
+ * too short); a missing value shows "–". The backend's reliability flags describe the 500 Hz / 1 kHz
+ * mean, so a band-mean single number is judged from its averaged bands instead (`metricWarning`). The table is transparent, so it takes the background of
  * what it sits on: the blue card or the IR preview (`tone`).
  *
  * Usage: `<AcousticMetricsTable params={withBandHeadline(params, bands)} bands={bands} tone="surface" />`
@@ -16,7 +17,7 @@
 
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { formatBandFrequency, type BandMetricKey, type BandMetrics } from '@/lib/acoustics/band-metrics';
+import { formatBandFrequency, metricWarning, type BandMetricKey, type BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
 
 export interface AcousticMetricMeta {
@@ -60,20 +61,6 @@ export function acousticMetricMeta(key: string | null | undefined): AcousticMetr
 /** A single number in its unit (D50 is stored 0-1 and shown in %). */
 function formatAcousticMetric(meta: AcousticMetricMeta, value: number): string {
   return `${(meta.key === 'd50' ? value * 100 : value).toFixed(meta.digits)}${meta.unit}`;
-}
-
-function metricWarning(params: AcousticParameters, key: AcousticParameterKey): string | undefined {
-  const warnings: string[] = [];
-  if (key === 't30' && params.t30 !== null && params.t30IsEstimate) {
-    warnings.push('T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail');
-  }
-  if (key === 't30' && params.t30 !== null && params.t30Reliable === false) {
-    warnings.push('T30 is unreliable: the decay is too short or bent at 500 Hz – 1 kHz');
-  }
-  if (key === 'edt' && params.edt !== null && params.edtReliable === false) {
-    warnings.push('EDT is unreliable: the decay is too short at 500 Hz – 1 kHz');
-  }
-  return warnings.length > 0 ? warnings.join(' · ') : undefined;
 }
 
 type AcousticMetricsTableTone = 'blue' | 'surface';
@@ -191,7 +178,7 @@ export function AcousticMetricsTable({
             )}
             {columns.map((col) => {
               const value = params?.[col.key];
-              const warning = params ? metricWarning(params, col.key) : undefined;
+              const warning = params ? metricWarning(params, col.key, bands) : undefined;
               return (
                 <td
                   key={col.key}

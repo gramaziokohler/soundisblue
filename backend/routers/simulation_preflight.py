@@ -24,7 +24,6 @@ from config.constants import ACOUSTICS_ENGINE_DEFAULT
 from config.constants import CA_DIFFRACTION_DEFAULT
 from config.constants import (
     JOB_TYPE_PYROOMACOUSTICS,
-    PFFDTD_DEFAULT_DURATION,
     PFFDTD_DEFAULT_FMAX,
     PFFDTD_DEFAULT_PPW,
     PFFDTD_PRECISION_DEFAULT,
@@ -70,7 +69,7 @@ async def preflight_speckle(
     mesh_settings: Optional[str] = Form(None),
     fmax: float = Form(PFFDTD_DEFAULT_FMAX),          # PFFDTD only
     ppw: float = Form(PFFDTD_DEFAULT_PPW),            # PFFDTD only
-    duration: float = Form(PFFDTD_DEFAULT_DURATION),  # PFFDTD only
+    duration: Optional[float] = Form(None),           # PFFDTD only; unset: from the room's decay, as the run
     precision: str = Form(PFFDTD_PRECISION_DEFAULT),  # PFFDTD only: GPU memory per node
     simulation_mode: str = Form("mono"),              # PFFDTD only: run count of directional sources
     free_mode: str = Form("off"),                     # PFFDTD only

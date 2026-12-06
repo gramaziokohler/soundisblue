@@ -52,6 +52,20 @@ def _diffraction_edges(mesh, preflight_id: str) -> Optional[list]:
         return None
 
 
+def pffdtd_context_settings(pffdtd_settings: Optional[dict], mesh) -> dict:
+    """The ``pffdtd_*`` fields of the PreflightContext. A card without a set IR length ("Length from the
+    room's decay": duration None) is checked with the length its run will resolve (pffdtd_job.run_duration)."""
+    if not pffdtd_settings:
+        return {}
+    settings = dict(pffdtd_settings)
+    if settings.get("duration") is None:
+        import services.pffdtd_job as pffdtd_job
+        from config.constants import PFFDTD_DEFAULT_FMAX
+
+        settings["duration"] = pffdtd_job.run_duration(None, mesh, float(settings.get("fmax", PFFDTD_DEFAULT_FMAX)))
+    return {f"pffdtd_{k}": float(v) for k, v in settings.items()}
+
+
 def run_simulation_preflight(
     preflight_id: str,
     progress_file: str,
@@ -107,7 +121,7 @@ def run_simulation_preflight(
             geometric_engine=geometric_engine,
             simulation_mode=simulation_mode,
             diffraction=diffraction,
-            **{f"pffdtd_{k}": float(v) for k, v in (pffdtd_settings or {}).items()},
+            **pffdtd_context_settings(pffdtd_settings, mesh),
         )
         analysis = SimulationPreflightService.analyze(mesh, ctx)
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averageBandMetrics, withBandHeadline } from './band-metrics';
+import { averageBandMetrics, metricWarning, withBandHeadline } from './band-metrics';
 
 const FREQS = [125, 250, 500, 1000, 2000, 4000, 8000];
 const none = [null, null, null, null, null, null, null];
@@ -45,5 +45,46 @@ describe('withBandHeadline on a full-band response', () => {
     expect(out?.t30).toBe(1.5);
     expect(out?.edt).toBe(0.7);                  // 500 Hz missing on a full-band response: kept as measured
     expect(out?.headlineBands).toBeUndefined();
+  });
+});
+
+describe('metricWarning', () => {
+  const unreliableLow = averageBandMetrics([{
+    frequency_bands: FREQS,
+    T30: [1.2, 1.0, null, null, null, null, null],
+    EDT: [1.0, 0.8, null, null, null, null, null],
+    reliability: { freqs: FREQS, T30_reliable: [false, true, true, true, true, true, true] },
+  }]);
+  const bandMean = withBandHeadline(
+    { t30: null, edt: null, c50: null, c80: null, d50: null, sti: null, t30Reliable: false, edtReliable: false },
+    unreliableLow,
+  )!;
+  const fullBand = { t30: 1.5, edt: 1.4, c50: 1, c80: 2, d50: 0.5, sti: 0.6, t30Reliable: false, edtReliable: false };
+
+  it('keeps the 500 Hz - 1 kHz warnings on a full-band single number', () => {
+    expect(metricWarning(fullBand, 't30', unreliableLow)).toBe('T30 is unreliable: the decay is too short or bent at 500 Hz – 1 kHz');
+    expect(metricWarning(fullBand, 'edt')).toBe('EDT is unreliable: the decay is too short at 500 Hz – 1 kHz');
+  });
+
+  it('drops the 500 Hz - 1 kHz warnings on a band mean', () => {
+    expect(bandMean.headlineBands?.t30).toEqual([125, 250]);
+    expect(metricWarning(bandMean, 'edt', unreliableLow)).toBeUndefined();
+    expect(metricWarning({ ...bandMean, t30Reliable: false }, 't30', null)).toBeUndefined();
+  });
+
+  it('judges a band-mean T30 from the averaged bands', () => {
+    expect(metricWarning(bandMean, 't30', unreliableLow)).toBe('T30 is unreliable: the decay is too short in a calculated band');
+    const reliable = averageBandMetrics([{
+      frequency_bands: FREQS,
+      T30: [1.2, 1.0, null, null, null, null, null],
+      reliability: { freqs: FREQS, T30_reliable: [true, true, true, true, true, false, true] },
+    }]);
+    expect(metricWarning(bandMean, 't30', reliable)).toBeUndefined();   // the unreliable band is outside [125, 250]
+  });
+
+  it('keeps the ISM estimate warning on a band mean', () => {
+    expect(metricWarning({ ...bandMean, t30IsEstimate: true }, 't30', null)).toBe(
+      'T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail',
+    );
   });
 });

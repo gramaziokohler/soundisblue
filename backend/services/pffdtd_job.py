@@ -286,10 +286,11 @@ def resolve_domain_bounds(bmin, bmax, seeds: list, domain_bounds: Optional[tuple
     return dmin, dmax
 
 
-def run_duration(duration: Optional[float], mesh) -> float:
+def run_duration(duration: Optional[float], mesh, fmax: float) -> float:
     """The IR length of a run: the card's, or (None: "Length from the room's decay") as long as the hybrid's
-    wave part would run, from the Eyring T60 of the prepared mesh (services/hybrid_job.wave_duration)."""
-    from services.hybrid_job import predicted_rt60, wave_duration
+    wave part would run alone: from the longest Eyring T60 of the prepared mesh over the octave bands up to
+    ``fmax`` (services/hybrid_job.longest_rt60 / wave_duration). The geometry check uses it too."""
+    from services.hybrid_job import longest_rt60, wave_duration
 
     if duration is not None:
         return wave_duration(duration, None)
@@ -298,7 +299,7 @@ def run_duration(duration: Optional[float], mesh) -> float:
         from services.compas_acoustics_engine import room_geometry
         from services.pyroomacoustics_room_builder import room_offset
 
-        rt60 = predicted_rt60(room_geometry(mesh, room_offset(mesh)))
+        rt60 = longest_rt60(room_geometry(mesh, room_offset(mesh)), fmax)
     except Exception as exc:  # noqa: BLE001 - without an estimate the run takes the hybrid's fallback length
         print(f"[pffdtd_job] no T60 estimate for the IR length: {exc}")
     return wave_duration(None, rt60)
@@ -333,7 +334,7 @@ def _run_from_geometry(
     free = free or FreeOptions()
     _write_progress(progress_file, PROGRESS_GEOMETRY_END, "Preparing simulation mesh...")
     mesh, seed_meta = prepare_pffdtd_mesh(geometry, pairs_data, mesh_settings)
-    duration = run_duration(duration, mesh)
+    duration = run_duration(duration, mesh, fmax)
 
     bmin, bmax = bounding_box(mesh)
     domain = resolve_domain_bounds(bmin, bmax, [s["position"] for s in seed_meta], domain_bounds)

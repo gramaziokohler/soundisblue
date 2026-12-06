@@ -13,7 +13,9 @@
  * exclusive (the preflight preview hides the Speckle model): showing voxels
  * clears `simulationPreflightStore.previewConfigId`; the scene hook clears the
  * voxel overlay when a preflight preview opens. A finished voxel preview is
- * flagged `autoShow` once; the card's panel consumes the flag and shows it.
+ * flagged `autoShow` once, but only when a voxel panel for that card is mounted at that moment
+ * (`registerVoxelPanel`); the panel consumes the flag and shows it. A preview that finishes while
+ * the card is collapsed or on another step is not shown later, when the panel is next opened.
  */
 
 import { create } from 'zustand';
@@ -45,7 +47,7 @@ export interface PffdtdVoxelPreviewEntry {
   signature: string | null;
   payload: PffdtdVoxelPreviewPayload | null;
   points: PffdtdVoxelPoints | null;
-  /** A just-finished preview not shown yet: the card's panel shows it once (consumeAutoShow). */
+  /** A preview that finished while the card's panel was mounted, not shown yet: the panel shows it once (consumeAutoShow). */
   autoShow: boolean;
 }
 
@@ -105,6 +107,8 @@ interface RunVoxelPreviewArgs {
 
 export interface PffdtdVisualsStoreState {
   voxelPreviews: Record<string, PffdtdVoxelPreviewEntry>;
+  /** Voxel preview panels mounted per card config id (a count: a card can briefly have two). */
+  mountedVoxelPanels: Record<string, number>;
   overlay: PffdtdOverlay | null;
   playing: boolean;
   frame: number;
@@ -118,6 +122,8 @@ export interface PffdtdVisualsStoreState {
 
   runVoxelPreview: (args: RunVoxelPreviewArgs) => Promise<void>;
   cancelVoxelPreview: (configId: string) => void;
+  /** Note that a card's voxel panel is mounted; returns the function that undoes it (call on unmount). */
+  registerVoxelPanel: (configId: string) => () => void;
   /** Whether a card's finished preview is still to be shown once; clears the flag. */
   consumeAutoShow: (configId: string) => boolean;
   setOverlay: (overlay: PffdtdOverlay | null) => void;
@@ -235,6 +241,7 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
 
       return {
         voxelPreviews: {},
+        mountedVoxelPanels: {},
         overlay: null,
         playing: false,
         frame: 0,
@@ -270,7 +277,8 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
                   const points = payload.n_points > 0
                     ? await apiService.getPffdtdVoxelPoints(payload.preview_id, payload.n_points)
                     : null;
-                  finish({ status: 'done', progress: 100, statusText: 'Done', signature, payload, points, autoShow: true }, 'pffdtd/previewDone');
+                  const panelMounted = (get().mountedVoxelPanels[configId] ?? 0) > 0;
+                  finish({ status: 'done', progress: 100, statusText: 'Done', signature, payload, points, autoShow: panelMounted }, 'pffdtd/previewDone');
                 } catch (err) {
                   finish({
                     status: 'error',
@@ -295,6 +303,17 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
           const jobId = get().voxelPreviews[configId]?.jobId;
           if (jobId) apiService.cancelPffdtdVoxelPreview(jobId).catch(console.warn);
           patchPreview(configId, { status: 'idle', statusText: 'Cancelled' }, 'pffdtd/previewCancel');
+        },
+
+        registerVoxelPanel: (configId) => {
+          const bump = (delta: number, action: string) =>
+            set(
+              (s) => ({ mountedVoxelPanels: { ...s.mountedVoxelPanels, [configId]: Math.max(0, (s.mountedVoxelPanels[configId] ?? 0) + delta) } }),
+              false,
+              action,
+            );
+          bump(1, 'pffdtd/voxelPanelMount');
+          return () => bump(-1, 'pffdtd/voxelPanelUnmount');
         },
 
         consumeAutoShow: (configId) => {

@@ -167,7 +167,9 @@ One job on the PFFDTD queue (`JOB_TYPE_PFFDTD`, payload `variant: "hybrid"`,
    `measured_rt60`, else the Eyring estimate of the acoustic layer box + assigned materials,
    `useHybridRoomEstimate`); without one, the Eyring prediction of the prepared mesh (`plan_room`).
    Or a manual frequency. The wave solver runs to `HYBRID_WAVE_FMAX_MARGIN` (1.5) × the crossover
-   (headroom; no user cap), for `HYBRID_WAVE_DURATION_T60_FACTOR` × that T60 unless set. Limits
+   (headroom; no user cap), for `HYBRID_WAVE_DURATION_T60_FACTOR` × the room's longest Eyring band T60
+   unless set (`decay_rt60`: every band, or the bands up to the crossover when the wave part runs
+   alone; the planning T60 above without a prediction). Limits
    40–2000 Hz, fallback 200 Hz when the room is unknown.
 2. **Both parts at once:** the wave part (`pffdtd_job._run_from_geometry` to that fmax, GPU) runs on
    a daemon thread while the geometric part (compas_acoustics, CPU processes, mono or FOA; no HOA)

@@ -1,7 +1,8 @@
 /**
- * fetch() that retries network-level failures (a rejected fetch), never HTTP error responses or aborts.
+ * fetch() that retries network-level failures (a rejected fetch), never HTTP error responses or aborts,
+ * and the message shown when an IR download still fails.
  */
-import { IR_FETCH_RETRY } from '@/utils/constants';
+import { IR_FETCH_RETRY, IR_LOAD_ERROR } from '@/utils/constants';
 
 interface FetchRetryOptions {
   init?: RequestInit;
@@ -41,4 +42,13 @@ export async function fetchRetryingNetworkErrors(
       await sleep(baseDelayMs * 2 ** attempt);
     }
   }
+}
+
+/**
+ * User-facing reason an IR download failed, for an error thrown by fetch() itself: it rejects with a
+ * TypeError only when no response arrived (blocked by an extension, refused, reset). Anything else
+ * gets the generic message.
+ */
+export function irLoadErrorMessage(error: unknown): string {
+  return error instanceof TypeError ? IR_LOAD_ERROR.NO_RESPONSE : IR_LOAD_ERROR.FAILED;
 }

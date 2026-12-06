@@ -28,7 +28,7 @@ import { trackVariants } from '@/lib/audio/utils/variant-sound-id';
 import { clipVariation, formatClipVariation, isVariedCategory } from '@/lib/audio/utils/clip-variation';
 import { recurrenceGaps, recurrenceIntervalSeed, withRecurrenceGaps } from '@/lib/audio/utils/recurrence-interval';
 import { useMuteSolo } from '@/hooks/useMuteSolo';
-import { useAudioControlsStore } from '@/store/audioControlsStore';
+import { readClipVariantIndex, useAudioControlsStore } from '@/store/audioControlsStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { useSpeckleStore } from '@/store/speckleStore';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
@@ -637,8 +637,12 @@ export function DAWDock({
     const sources = [...selection.selectedClipKeys]
       .map((key) => registryRef.current.get(key))
       .filter((d): d is ClipDescriptor => !!d)
-      .map((d) => ({ d, trimCopy: readClipTrimCopy(d.soundId, d.iterationIndex) }));
-    sources.forEach(({ d, trimCopy }) => {
+      .map((d) => ({
+        d,
+        trimCopy: readClipTrimCopy(d.soundId, d.iterationIndex),
+        variant: readClipVariantIndex(d.soundId, d.iterationIndex),
+      }));
+    sources.forEach(({ d, trimCopy, variant }) => {
       ensureTrackMaterialized(soundsRef, d.soundId);
       const store = useAudioControlsStore.getState();
       const current = store.soundTimestamps[d.soundId] ?? [];
@@ -649,26 +653,26 @@ export function DAWDock({
       }
       const newTs = [...current];
       newTs.splice(insertAt, 0, newStartSec);
-      store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopy, d.iterationIndex);
+      store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopy, variant);
       store.handleTimestampsChange(d.soundId, newTs);
     });
   }, [selection]);
 
-  const clipboardRef = useRef<Array<{ soundId: string; iterationIndex: number; offsetMs: number; durationMs: number; trimCopy?: ClipTrimCopy }>>([]);
+  const clipboardRef = useRef<Array<{ soundId: string; variant: number; offsetMs: number; durationMs: number; trimCopy?: ClipTrimCopy }>>([]);
   const handleCopySelected = useCallback(() => {
     const descriptors = [...selection.selectedClipKeys].map((k) => registryRef.current.get(k)).filter((d): d is ClipDescriptor => !!d);
     if (descriptors.length === 0) return;
     const minStart = Math.min(...descriptors.map((d) => d.startMs));
     clipboardRef.current = descriptors.map((d) => ({
       soundId: d.soundId,
-      iterationIndex: d.iterationIndex,
+      variant: readClipVariantIndex(d.soundId, d.iterationIndex),
       offsetMs: d.startMs - minStart,
       durationMs: d.durationMs,
       trimCopy: readClipTrimCopy(d.soundId, d.iterationIndex),
     }));
   }, [selection]);
   const handlePasteAtPlayhead = useCallback(() => {
-    clipboardRef.current.forEach(({ soundId, iterationIndex, offsetMs, trimCopy }) => {
+    clipboardRef.current.forEach(({ soundId, variant, offsetMs, trimCopy }) => {
       ensureTrackMaterialized(soundsRef, soundId);
       const store = useAudioControlsStore.getState();
       const current = store.soundTimestamps[soundId] ?? [];
@@ -680,7 +684,7 @@ export function DAWDock({
       }
       const newTs = [...current];
       newTs.splice(insertAt, 0, newStartSec);
-      store.remapIterationLinksForInsert(soundId, insertAt, trimCopy, iterationIndex);
+      store.remapIterationLinksForInsert(soundId, insertAt, trimCopy, variant);
       store.handleTimestampsChange(soundId, newTs);
     });
   }, []);

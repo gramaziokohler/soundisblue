@@ -8,6 +8,7 @@ vi.mock('@speckle/viewer', () => ({
   Viewer: class {},
 }));
 import { useAudioControlsStore, useSoundscapeStore } from '@/store';
+import { readClipVariantIndex } from '@/store/audioControlsStore';
 import type { SoundGenerationConfig } from '@/types';
 
 // One orchestrated speech card ("Clara") with three lines placed at 0 / 5 / 10 s.
@@ -49,5 +50,19 @@ describe('DAW clip edits on an orchestrated track', () => {
     useAudioControlsStore.getState().remapIterationLinksForInsert('s1', 1, { trim: { start: 0, end: 1 }, variantIndex: 2 });
     expect(plan().trigger.expression).toEqual(['0', '', 'after(clara#1)', 'after(clara#3)']);
     expect(plan().variants).toEqual([1, 3, 2, 3]);
+  });
+
+  it('a duplicate without a trim takes the source variant read before the insert', () => {
+    const variant = readClipVariantIndex('s1', 2); // plan variant 3 → index 2
+    useAudioControlsStore.getState().remapIterationLinksForInsert('s1', 0, undefined, variant);
+    expect(plan().variants).toEqual([3, 1, 2, 3]);
+  });
+
+  it('a background card plan is never edited (the bake pins backgrounds)', () => {
+    const bg = [{ ...configs[0], category: 'background sound' }] as SoundGenerationConfig[];
+    useSoundscapeStore.setState({ soundConfigs: bg });
+    useAudioControlsStore.setState({ _soundConfigs: bg });
+    useAudioControlsStore.getState().handleRemoveTimestamp('s1', 0);
+    expect(plan().trigger.expression).toHaveLength(3);
   });
 });

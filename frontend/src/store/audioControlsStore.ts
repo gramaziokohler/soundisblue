@@ -116,15 +116,37 @@ export interface ClipTrimCopy {
   variantIndex?: number;
 }
 
-/** Index of the orchestrated card whose primary timeline sound is `soundId`, else null. */
+/** True for background cards: the bake pins them and never reads their plan. */
+function isBackgroundConfig(config: SoundGenerationConfig): boolean {
+  const normCat = (config.category ?? '').toLowerCase().replace(/[\s_-]+/g, '_');
+  return normCat === 'background' || normCat === 'background_sound';
+}
+
+/**
+ * Index of the orchestrated, non-background card whose primary timeline sound
+ * is `soundId`, else null — the cards whose plan has one slot per DAW clip.
+ */
 function orchestratedConfigIndex(
   state: Pick<AudioControlsStoreState, '_soundConfigs' | '_generatedSounds'>,
   soundId: string,
 ): number | null {
   const idx = state._soundConfigs.findIndex(
-    (c, i) => !!c.orchestrateMeta && trackVariants(i, state._generatedSounds)[0]?.id === soundId,
+    (c, i) => !!c.orchestrateMeta && !isBackgroundConfig(c)
+      && trackVariants(i, state._generatedSounds)[0]?.id === soundId,
   );
   return idx >= 0 ? idx : null;
+}
+
+/**
+ * 0-based variant a clip plays: its DAW link, else its orchestrated plan's
+ * variant, else the first. Read it BEFORE an insert re-keys the track.
+ */
+export function readClipVariantIndex(soundId: string, iterationIndex: number): number {
+  const state = useAudioControlsStore.getState();
+  const linked = state.iterationLinks[iterationKey(soundId, iterationIndex)]?.variantIndex;
+  if (linked !== undefined) return linked;
+  const meta = state._soundConfigs[orchestratedConfigIndex(state, soundId) ?? -1]?.orchestrateMeta;
+  return (meta?.variants[iterationIndex] ?? 1) - 1;
 }
 
 export interface AudioControlsStoreState {
@@ -238,10 +260,10 @@ export interface AudioControlsStoreState {
    * `insertAt` doesn't silently reassign existing overrides. `copy` (read from the
    * source clip, see `readClipTrimCopy`) gives the new clip the same trim — and the
    * variant that trim is relative to — so duplicate / paste keep the trim.
-   * `sourceIndex` (the copied clip's index before the insert) lets an
-   * orchestrated plan give the new slot the source clip's variant.
+   * `sourceVariant` (0-based, from `readClipVariantIndex` before any insert)
+   * gives the new slot of an orchestrated plan the source clip's variant.
    */
-  remapIterationLinksForInsert: (soundId: string, insertAt: number, copy?: ClipTrimCopy, sourceIndex?: number) => void;
+  remapIterationLinksForInsert: (soundId: string, insertAt: number, copy?: ClipTrimCopy, sourceVariant?: number) => void;
   /**
    * Set (or clear with `null`) one clip's trim override. When `newStartSec` is
    * given, that iteration's timestamp is written in the SAME commit (left-edge
@@ -685,15 +707,7 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           }
         },
 
-        remapIterationLinksForInsert: (soundId, insertAt, copy, sourceIndex) => {
-          // Source clip's 0-based variant, read before the re-key below.
-          const before = get();
-          const sourceMeta = before._soundConfigs[orchestratedConfigIndex(before, soundId) ?? -1]?.orchestrateMeta;
-          const sourceVariant = copy?.variantIndex
-            ?? (sourceIndex !== undefined
-              ? before.iterationLinks[iterationKey(soundId, sourceIndex)]?.variantIndex
-                ?? (sourceMeta?.variants[sourceIndex] ?? 1) - 1
-              : 0);
+        remapIterationLinksForInsert: (soundId, insertAt, copy, sourceVariant) => {
           set(
             (state) => {
               // Shift every override at/after `insertAt` up by one index — used
@@ -723,7 +737,7 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           const configIndex = orchestratedConfigIndex(get(), soundId);
           if (configIndex !== null) {
             useSoundscapeStore.getState().insertOrchestratePlanIteration(
-              configIndex, insertAt, sourceVariant + 1,
+              configIndex, insertAt, (copy?.variantIndex ?? sourceVariant ?? 0) + 1,
             );
           }
         },

@@ -33,7 +33,9 @@ machine; it answers to the session that asked. (user's rule, 2026-12-03)
 
 On the production host, never tell the user to run `uvicorn`/workers or `pip install -r` by hand.
 Use `soundisblue restart <svc>` and `soundisblue deps` instead, because `soundisblue deps` honours
-`PipExcludePackages`. Local editable builds such as pyroomacoustics must not be overwritten.
+`PipExcludePackages`. `soundisblue restart` needs Administrator rights: from an agent session it only
+opens an elevation prompt on the user's screen, so ask the user to run it from an Administrator PowerShell
+and check `soundisblue status` afterwards (`deploy/PRODUCTION.md` § Troubleshooting). Local editable builds such as pyroomacoustics must not be overwritten.
 
 **Installing a package into a production env** (`soundisblue`, `soundisblue-sa3`, `soundisblue-pffdtd`,
 `soundisblue-cuda` on the production host): ask the user first, naming the package and the env. Once they

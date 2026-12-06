@@ -45,9 +45,15 @@ Nothing is deployed by hand. Every `DeployPollSeconds`, the supervisor:
    restarted anyway, so check `frontend-build.log` after a deploy that changed the frontend.
 3. **Checks Python deps by content.** It filters `requirements.txt` by dropping the
    the requirements file, hashes the result, and compares it with
-   `logs\requirements.sha256`. If they differ, it runs `pip install -r` on the filtered file and
-   writes the stamp only on success. The check runs every cycle, so a manual `git pull` or a missed
-   cycle is caught too. If the install fails, **services are not restarted**.
+   `logs\requirements.sha256`. If they differ, it runs
+   `uv pip install --index-strategy unsafe-best-match -r` on the filtered file (`Install-SibPythonDeps`
+   in `C:\soundisblue\soundisblue-lib.ps1`, not in git) and writes the stamp only on success. The
+   strategy flag is required: without it uv only reads the first index that lists a package, and the
+   PyTorch index in `requirements.txt` lists setuptools and requests, though not at the pinned
+   versions, so every resolve fails. The check runs every cycle, so a manual `git pull` or a missed
+   cycle is caught too. If the install fails, **services are not restarted**, and
+   `logs\requirements.failed.sha256` stops further attempts until `requirements.txt` changes or
+   `soundisblue deps` runs.
 4. **Keeps PFFDTD in sync.** It updates the `soundisblue-pffdtd` env when `environment.yml` changed, and
    rebuilds the CUDA engine when the `c_cuda/` sources, the arch or the CUDA version changed. Both
    checks compare content hashes in `logs\pffdtd-*.stamp`.
@@ -86,6 +92,17 @@ overwriting them). If a build fails, the old files are put back. A failure is re
 
 ## Troubleshooting
 
+- **A merge is on `master` but not live:** look for `NOT restarting services` in `supervisor.log`.
+  A failed deps install blocks every restart, for all later merges too (4-6 December 2026: five PRs
+  were pulled and built but never served). Fix the install, then run `soundisblue deps`. That does
+  not restart anything by itself: run `soundisblue restart <svc>` from an Administrator PowerShell
+  for the API, the frontend and the workers, or wait for the next commit on `master`.
+- **`soundisblue restart <svc>` does nothing from an agent session or a normal shell:** the command
+  needs Administrator rights and relaunches itself elevated, which opens a Windows elevation (UAC)
+  prompt on the desktop of the logged-in user. An agent cannot answer that prompt, and when it is
+  cancelled or times out nothing restarts: every service keeps running its old process, with no
+  error in the logs (seen 6 December 2026). Run the restart from an Administrator PowerShell, or ask
+  the user to. `soundisblue deps` and `soundisblue status` need no elevation.
 - **`ModuleNotFoundError` after a deploy:** the deps step didn't run or failed. Check
   `supervisor.log` for `Installing Python deps` / `pip install FAILED`, then `pip-install.log`. Fix
   it, then run `soundisblue deps` followed by `soundisblue restart api`.

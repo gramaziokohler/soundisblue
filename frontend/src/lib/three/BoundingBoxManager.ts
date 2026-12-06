@@ -260,7 +260,7 @@ export class BoundingBoxManager {
     const boxGeometry = new THREE.BoxGeometry(width, height, depth);
     const edgesGeometry = new THREE.EdgesGeometry(boxGeometry);
     const wireframeMaterial = new THREE.LineBasicMaterial({ 
-      color: getCssColorHex('--color-info'),
+      color: getCssColorHex('--color-primary'),
       linewidth: RESONANCE_AUDIO.BOUNDING_BOX.WIREFRAME_WIDTH,
       depthTest: false,
       depthWrite: false

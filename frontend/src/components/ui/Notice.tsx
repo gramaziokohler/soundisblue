@@ -23,14 +23,14 @@ interface NoticeProps {
 const BAR_COLORS: Record<NoticeType, string> = {
   error: "var(--color-error)",
   warning: "var(--color-warning)",
-  info: "var(--color-info)",
+  info: "var(--color-primary)",
   success: "var(--color-success)",
 };
 
 const TAG_STYLES: Record<NoticeType, string> = {
   error: "bg-error-light border-error text-error",
   warning: "bg-warning-light border-warning text-warning",
-  info: "bg-info-light border-info text-info",
+  info: "bg-blue-tint border-primary text-blue-text",
   success: "bg-success-light border-success text-success",
 };
 

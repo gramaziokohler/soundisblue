@@ -220,7 +220,7 @@ function getSoundColor(metadata: SoundMetadata): string {
 
   // Imported sounds (uploaded)
   if (soundEvent.isUploaded) {
-    return 'var(--color-info)';
+    return 'var(--color-material-start)';
   }
 
   // Library sounds (from BBC or Freesound)

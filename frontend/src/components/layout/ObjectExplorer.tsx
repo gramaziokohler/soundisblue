@@ -1012,8 +1012,8 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
                 <div
                   className="px-2 py-1 rounded"
                   style={{
-                    backgroundColor: 'var(--color-info-light)',
-                    color: 'var(--color-info)'
+                    backgroundColor: 'var(--color-blue-tint)',
+                    color: 'var(--color-blue-text)'
                   }}
                 >
                   {isolatedObjects.size} isolated

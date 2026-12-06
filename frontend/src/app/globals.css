@@ -63,21 +63,30 @@
   --color-error-hover: #dc2626;
   --color-error-light: #fee2e2;
   
-  --color-warning: #f5b30b;
+  /* The one yellow, complementary to the blue: the pointer that says "look here"
+   * (highlight rings, the listener, modified marks, suggested slider values).
+   * A fill or a mark with --color-on-accent on top; never text on a light surface. */
+  --color-accent: #f5b30b;
+  --color-on-accent: #1c1d21; /* keep: rollout step 3 (slider suggestion dot) */
+  --color-accent-tint: rgba(245, 179, 11, 0.18); /* keep: rollout step 4 (highlighted row, callout) */
+
+  /* Warning is the accent yellow (one yellow, by design: docs/plans/2026-12-06-design-system-rollout.md) */
+  --color-warning: var(--color-accent);
   --color-warning-hover: #d97706;
   --color-warning-light: #fef3c7;
-  
-  --color-info: #3B82F6;
-  --color-info-hover: #2563eb;
-  --color-info-light: #dbeafe;
+
+  /* The blue frosted by alpha only, over a backdrop blur — the hue never shifts. */
+  --blue-glass-strong: #002affd9; /* keep: rollout step 2 (generated card) */
+  --blue-glass: var(--color-reduced-surface); /* keep: rollout step 2 (collapsed / hovered card) */
+  --blue-glass-soft: var(--color-blue-tint); /* keep: rollout step 2 (selection that is not a result) */
 
   /* Acoustic material gradient */
   --color-material-start: #67bfb4;
   --color-material-mid: #ffbf6d;
   --color-material-end: #eb5c52;
 
-  /* Three.js receiver cube color */
-  --color-receiver: #f0a938;
+  /* Three.js receiver (listener) cube color — the accent yellow */
+  --color-receiver: var(--color-accent);
 
   /* Mixed material indicator */
   --color-mixed: #787878;
@@ -114,6 +123,19 @@
    * does not grow or shrink the panels. JS reads these via readCssPx(). */
   /* Full-width scene bottom bar (SCENE_BOTTOM_BAR.HEIGHT in constants.ts) */
   --scene-bottom-bar-height: 40px;
+
+  /* One height per kind of control */
+  --control-height: 24px; /* keep: rollout step 3 (select, number field, option toggle) */
+  --action-height: 28px; /* keep: rollout step 3 (the one action button of a card) */
+  --chip-height: 20px; /* keep: rollout step 3 (chips, badges, tags, icon buttons) */
+
+  /* Radius scale. xs–xl equal Tailwind's rounded-xs … rounded-xl at a 16px root. */
+  --radius-xs: 2px; /* keep: rollout step 3 (meter bars, scrollbar thumb, stop square) */
+  --radius-sm: 4px; /* keep: rollout step 3 (checkbox, key cap) */
+  --radius-md: 6px; /* keep: rollout step 3 (buttons, fields, selects, tags) */
+  --radius-lg: 8px; /* keep: rollout step 4 (notices, tooltips) */
+  --radius-xl: 12px; /* keep: rollout step 2 (cards, settings insets, floating panels) */
+  --radius-full: 999px; /* keep: rollout step 3 (chips, badges, toggle, slider track) */
 
   --sidebar-min-width: 180px;
   --sidebar-default-width: 280px;
@@ -184,9 +206,9 @@
   --color-warning: var(--color-warning);
   --color-warning-hover: var(--color-warning-hover);
   --color-warning-light: var(--color-warning-light);
-  --color-info: var(--color-info);
-  --color-info-hover: var(--color-info-hover);
-  --color-info-light: var(--color-info-light);
+  --color-accent: var(--color-accent);
+  --color-on-accent: var(--color-on-accent);
+  --color-accent-tint: var(--color-accent-tint);
   --color-material-start: var(--color-material-start);
   --color-material-mid: var(--color-material-mid);
   --color-material-end: var(--color-material-end);
@@ -208,15 +230,15 @@
     --color-secondary-hover: #94979f;
     --color-secondary-light: #17181b;
     --color-secondary-lighter: #0f1012;
-    --color-surface: #0a0a0a;
+    --color-surface: #16171a;
     --color-surface-2: #1c1e22;
     --color-reduced-surface: #002aff75;
     --color-reduced-border: rgba(4, 4, 5, 0.22);
     --color-field-hover: #131418;
     --color-border: rgba(255, 255, 255, 0.07);
     --color-border-strong: rgba(255, 255, 255, 0.15);
-    --color-text-3: #56585f;
-    --color-blue-text: #8fa1ff;
+    --color-text-3: #85888f;
+    --color-blue-text: var(--color-accent);
     --color-blue-tint: rgba(78, 107, 255, 0.13);
     --color-toggle-label: #dbdbdb;
     --color-overlay-bg: rgba(0, 0, 0, 0.8);
@@ -238,15 +260,15 @@ html[data-theme="dark"] {
   --color-secondary-hover: #94979f;
   --color-secondary-light: #17181b;
   --color-secondary-lighter: #0f1012;
-  --color-surface: #0a0a0a;
+  --color-surface: #16171a;
   --color-surface-2: #1c1e22;
   --color-reduced-surface: #002aff75;
   --color-reduced-border: rgba(4, 4, 5, 0.22);
   --color-field-hover: #131418;
   --color-border: rgba(255, 255, 255, 0.07);
   --color-border-strong: rgba(255, 255, 255, 0.15);
-  --color-text-3: #56585f;
-  --color-blue-text: #8fa1ff;
+  --color-text-3: #85888f;
+  --color-blue-text: var(--color-accent);
   --color-blue-tint: rgba(78, 107, 255, 0.13);
   --color-toggle-label: #dbdbdb;
   --color-overlay-bg: rgba(0, 0, 0, 0.8);
@@ -2708,7 +2730,7 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .card-shell { padding: var(--card-inset); }
 
 /* Vertical stacks — gap driven by tokens. */
-.card-stack        { display: flex; flex-direction: column; gap: var(--card-gap-control); } /* 12px component blocks */
+.card-stack        { display: flex; flex-direction: column; gap: var(--card-gap-control); } /* 4px  component blocks */
 .card-stack--md    { display: flex; flex-direction: column; gap: var(--card-space-md); }    /* 8px  mid groupings     */
 .card-stack--tight { display: flex; flex-direction: column; gap: var(--card-gap-row); }     /* 4px  list rows         */
 
@@ -3055,7 +3077,7 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 
 .gen-status .stop:hover {
   transform: scale(1.3); /* Makes it 30% larger */
-  background: var(--color-info); /* Replace with your desired color */
+  background: var(--color-blue-text);
 }
 
 .progress-track { height: 3px; background: var(--color-border-strong); border-radius: 2px; overflow: hidden; }
@@ -3072,7 +3094,7 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 }
 .gen-status .lanes-chevron { flex-shrink: 0; margin-top: 2px; transition: transform 0.15s; }
 .gen-status .gen-status-toggle.open .lanes-chevron { transform: rotate(180deg); }
-.gen-status .gen-status-toggle:hover .lanes-chevron { color: var(--color-info); }
+.gen-status .gen-status-toggle:hover .lanes-chevron { color: var(--color-blue-text); }
 
 /* One row per parallel part of a run (ProgressLanes), under the progress bar */
 .progress-lanes {

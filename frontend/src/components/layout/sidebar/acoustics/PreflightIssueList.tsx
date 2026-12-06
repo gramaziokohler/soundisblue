@@ -18,7 +18,7 @@ const SEVERITY_ORDER: Record<PreflightSeverity, number> = { error: 0, warning: 1
 const SEVERITY_DOT: Record<PreflightSeverity, string> = {
   error: 'bg-error',
   warning: 'bg-warning',
-  info: 'bg-info',
+  info: 'bg-primary',
 };
 
 interface PreflightIssueListProps {

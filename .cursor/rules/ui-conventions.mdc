@@ -32,17 +32,19 @@ This is **independent** of Speckle viewmode (`viewMode: 'dark'` = Sounds lightin
 | `--color-secondary-hover` | `#5c5f66` | `#94979f` | Muted text |
 | `--color-secondary-light` | `#d4d3c9` | `#17181b` | Borders, hover fills |
 | `--color-secondary-lighter` | `#e4e3d9` | `#0f1012` | Inputs, recessed surfaces |
-| `--color-surface` | `#f6f5ee` | `#0a0a0a` | Cards |
+| `--color-surface` | `#f6f5ee` | `#16171a` | Cards |
 | `--color-surface-2` | `#fafaf6` | `#1c1e22` | Menus, elevated |
 | `--color-border` | `rgba(0,0,0,0.08)` | `rgba(255,255,255,0.07)` | Hairline |
 | `--color-border-strong` | `rgba(0,0,0,0.16)` | `rgba(255,255,255,0.15)` | Strong hairline |
-| `--color-blue-text` | `#002aff` | `#8fa1ff` | Blue label on a surface |
+| `--color-blue-text` | `#002aff` | `--color-accent` | Emphasis text on a surface (links, active labels, information). Blue in light, the yellow in dark: there is one blue and it is a fill only in dark |
+| `--color-accent` | `#f5b30b` | same | The one yellow, the pointer: highlights, the listener, modified marks, suggested values. A fill or mark, never text on light |
+| `--color-on-accent` | `#1c1d21` | same | Text/icons on an accent fill |
 | `--color-success` | `#10B981` | same | |
 | `--color-error` | `#EF4444` | same | |
-| `--color-warning` | `#F59E0B` | same | |
-| `--color-info` | `#3B82F6` | same | |
+| `--color-warning` | `--color-accent` | same | Warning marks and fills; warning copy uses `--color-warning-text` |
 | `--color-material-start/mid/end` | `#67bfb4` / `#ffbf6d` / `#eb5c52` | same | Acoustic absorption gradient |
-| `--color-receiver` | `#f0a938` | same | Three.js receiver cube |
+| `--color-receiver` | `--color-accent` | same | Three.js receiver cube |
+| `--blue-glass-strong` / `--blue-glass` / `--blue-glass-soft` | primary at 85 % / reduced surface / blue tint | same | The blue frosted by alpha only, over a backdrop blur |
 | `--color-overlay-bg` | `rgba(237,236,227,0.92)` | `rgba(0,0,0,0.8)` | Glass panels on 3D canvas |
 | `--color-overlay-border` | `rgba(0,0,0,0.12)` | `rgba(255,255,255,0.2)` | |
 | `--sidebar-bg` | `rgba(237,236,227,0.72)` | `rgba(68,68,68,0.45)` | Frosted sidebar |
@@ -86,9 +88,13 @@ const hex = getMaterialColorByAbsorption(0.4)   // → '#hex' between start, mid
 
 ### Rules
 
-1. No alias CSS vars — never `--foo: var(--bar)`.
-2. No color constants in `constants.ts` — never `const MY_COLOR = 'var(--color-primary)'`.
-3. New colors: reuse the closest existing token. Only add to `globals.css` if truly unique.
+1. No alias CSS vars — never `--foo: var(--bar)`. The only colour aliases are the ones of the design system:
+   `--color-warning`, `--color-receiver` and dark `--color-blue-text` point at `--color-accent`; `--blue-glass`
+   and `--blue-glass-soft` name existing blues.
+2. There is no info colour (`--color-info` is retired). Information text is `--color-blue-text` on
+   `--color-blue-tint`; an info fill, dot or 3D mark is `--color-primary`.
+3. No color constants in `constants.ts` — never `const MY_COLOR = 'var(--color-primary)'`.
+4. New colors: reuse the closest existing token. Only add to `globals.css` if truly unique.
 
 ### Allowed Color-Adjacent Fields in constants.ts
 
@@ -110,22 +116,29 @@ utilities (`space-y-*`, `gap-*`, `mb-*`, `mt-*`, `px-*`) to card content.
 | Token | Value | Used for |
 | ----- | ----- | -------- |
 | `--card-space-xxs` | 2px | title captions / collapsed info |
-| `--card-space-xs` | 4px | tight rows in a list / group |
-| `--card-space-sm` | 6px | label → its control |
-| `--card-space-md` | 8px | collapsible body, header↔body, inset |
-| `--card-space-lg` | 12px | between sibling control components |
-| `--card-space-xl` | 16px | wide separations |
+| `--card-space-xs` | 4px | the rhythm: rows, label → control, between blocks |
+| `--card-space-sm` | 6px | button icon gap, tag row gap |
+| `--card-space-md` | 8px | card inset; the largest step inside a card |
+
+The rhythm is 4 px: blocks in a card sit 4 px apart, captions 2 px, and nothing inside a card is spaced
+wider than 8 px. There is no 12 px or 16 px step.
+
+Heights, one per kind: `--control-height` 24px (select, number field, option toggle), `--action-height`
+28px (the card's one action button), `--chip-height` 20px (chips, badges, tags, icon buttons). Radii:
+`--radius-md` 6px controls, `--radius-xl` 12px cards and floating panels, `--radius-full` chips, badges and
+tracks, `--radius-sm` 4px checkboxes and key caps, `--radius-lg` 8px notices and tooltips, `--radius-xs` 2px
+meter bars.
 
 ### Semantic roles (edit these to re-space the whole system)
 
 | Role | = | Meaning |
 | ---- | -- | ------- |
 | `--card-inset` | `md` | uniform card inner padding (`.card-shell`) |
-| `--card-gap-header` | `md` | header row → body / footer |
-| `--card-gap-label` | `sm` | label → control |
-| `--card-gap-control` | `lg` | between components/blocks |
+| `--card-gap-header` | `xs` | header row → body / footer |
+| `--card-gap-label` | `xs` | label → control |
+| `--card-gap-control` | `xs` | between components/blocks |
 | `--card-gap-row` | `xs` | rows within a group/list |
-| `--card-gap-collapse` | `md` | collapsible trigger → body |
+| `--card-gap-collapse` | `xs` | collapsible trigger → body |
 | `--card-gap-info` | `xxs` | info line under a title |
 
 ### Rhythm classes and when to use them
@@ -133,7 +146,7 @@ utilities (`space-y-*`, `gap-*`, `mb-*`, `mt-*`, `px-*`) to card content.
 | Class | Gap | Use for |
 | ----- | --- | ------- |
 | `.card-shell` | inset | Uniform card padding. **Card owns the inset — content components must be edge-to-edge** (no own `px-*`/`mx-*`/`pb-*` on roots). |
-| `.card-stack` | `control` (12px) | Top-level stacks of sibling control components in a card body. |
+| `.card-stack` | `control` (4px) | Top-level stacks of sibling control components in a card body. |
 | `.card-stack--md` | 8px | Mid groupings (section header → its list, tight control panels). |
 | `.card-stack--tight` | `row` (4px) | Same-kind list rows (`max-h-[min(...)] overflow-y-auto` scroll lists). |
 | `.card-label` | mb `label` | A label directly above a control; no `mb-1/mb-2` on the label. |

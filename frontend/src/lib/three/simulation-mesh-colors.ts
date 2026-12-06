@@ -39,7 +39,7 @@ const SKIPPED: PreviewCategory = {
   key: 'skipped', colorVar: '--color-secondary-hover', label: 'Skipped surface (never reached by sound)',
 };
 const DOUBLE_SIDED: PreviewCategory = {
-  key: 'doubleSided', colorVar: '--color-info', label: 'Double-sided surface',
+  key: 'doubleSided', colorVar: '--color-material-start', label: 'Double-sided surface',
 };
 
 /** Legend + filter categories of each view mode, in display order. */
@@ -96,7 +96,7 @@ export function resolvePreviewPalette(): PreviewPalette {
     diffractionEdges: overlay('diffractionEdges'),
     error: getCssColorHex('--color-error'),
     warning: getCssColorHex('--color-warning'),
-    info: getCssColorHex('--color-info'),
+    info: getCssColorHex('--color-primary'),
     category,
   };
 }

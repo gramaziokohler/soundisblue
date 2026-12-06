@@ -101,6 +101,7 @@ import {
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { cardIndexOfPrompt } from '@/lib/audio/utils/mute-solo';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
+import { insertOrchestrateIteration, removeOrchestrateIteration } from '@/lib/audio/orchestrate-iteration-edit';
 import { cleanStyle } from '@/utils/ttsStyle';
 
 // ─── Module-level concurrency state ──────────────────────────────────────────
@@ -1110,6 +1111,10 @@ export interface SoundscapeStoreState {
   handleCatalogSoundSelect: (index: number, sound: CatalogSoundSelection) => void;
   handleResetToDefaults: () => void;
   clearOrchestrateTrigger: (configIndex: number, iterationIndex: number) => void;
+  /** Drop one iteration from an orchestrated card's plan (a DAW clip was deleted). */
+  removeOrchestratePlanIteration: (configIndex: number, iterationIndex: number) => void;
+  /** Add a hand-placed iteration (1-based `variant`) to an orchestrated card's plan (a DAW clip was inserted). */
+  insertOrchestratePlanIteration: (configIndex: number, insertAt: number, variant: number) => void;
   /** Reload the deterministic bundled sample into any sample-audio config that
    *  lost its (blob) clip — used after a soundscape restore / page refresh. */
   rehydrateSampleAudioConfigs: () => Promise<void>;
@@ -3852,6 +3857,20 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             'soundscape/clearOrchestrateTrigger',
           );
         },
+
+        removeOrchestratePlanIteration: (configIndex, iterationIndex) =>
+          set(
+            (s) => ({ soundConfigs: removeOrchestrateIteration(s.soundConfigs, configIndex, iterationIndex) }),
+            false,
+            'soundscape/removeOrchestratePlanIteration',
+          ),
+
+        insertOrchestratePlanIteration: (configIndex, insertAt, variant) =>
+          set(
+            (s) => ({ soundConfigs: insertOrchestrateIteration(s.soundConfigs, configIndex, insertAt, variant) }),
+            false,
+            'soundscape/insertOrchestratePlanIteration',
+          ),
 
         handleResetToDefaults: () =>
           set(

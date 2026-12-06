@@ -116,6 +116,39 @@ export interface ClipTrimCopy {
   variantIndex?: number;
 }
 
+/** True for background cards: the bake pins them and never reads their plan. */
+function isBackgroundConfig(config: SoundGenerationConfig): boolean {
+  const normCat = (config.category ?? '').toLowerCase().replace(/[\s_-]+/g, '_');
+  return normCat === 'background' || normCat === 'background_sound';
+}
+
+/**
+ * Index of the orchestrated, non-background card whose primary timeline sound
+ * is `soundId`, else null — the cards whose plan has one slot per DAW clip.
+ */
+function orchestratedConfigIndex(
+  state: Pick<AudioControlsStoreState, '_soundConfigs' | '_generatedSounds'>,
+  soundId: string,
+): number | null {
+  const idx = state._soundConfigs.findIndex(
+    (c, i) => !!c.orchestrateMeta && !isBackgroundConfig(c)
+      && trackVariants(i, state._generatedSounds)[0]?.id === soundId,
+  );
+  return idx >= 0 ? idx : null;
+}
+
+/**
+ * 0-based variant a clip plays: its DAW link, else its orchestrated plan's
+ * variant, else the first. Read it BEFORE an insert re-keys the track.
+ */
+export function readClipVariantIndex(soundId: string, iterationIndex: number): number {
+  const state = useAudioControlsStore.getState();
+  const linked = state.iterationLinks[iterationKey(soundId, iterationIndex)]?.variantIndex;
+  if (linked !== undefined) return linked;
+  const meta = state._soundConfigs[orchestratedConfigIndex(state, soundId) ?? -1]?.orchestrateMeta;
+  return (meta?.variants[iterationIndex] ?? 1) - 1;
+}
+
 export interface AudioControlsStoreState {
   // ── State ──
   individualSoundStates: Record<string, SoundState>;
@@ -227,8 +260,10 @@ export interface AudioControlsStoreState {
    * `insertAt` doesn't silently reassign existing overrides. `copy` (read from the
    * source clip, see `readClipTrimCopy`) gives the new clip the same trim — and the
    * variant that trim is relative to — so duplicate / paste keep the trim.
+   * `sourceVariant` (0-based, from `readClipVariantIndex` before any insert)
+   * gives the new slot of an orchestrated plan the source clip's variant.
    */
-  remapIterationLinksForInsert: (soundId: string, insertAt: number, copy?: ClipTrimCopy) => void;
+  remapIterationLinksForInsert: (soundId: string, insertAt: number, copy?: ClipTrimCopy, sourceVariant?: number) => void;
   /**
    * Set (or clear with `null`) one clip's trim override. When `newStartSec` is
    * given, that iteration's timestamp is written in the SAME commit (left-edge
@@ -640,7 +675,7 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           );
         },
 
-        handleRemoveTimestamp: (soundId, iterationIndex) =>
+        handleRemoveTimestamp: (soundId, iterationIndex) => {
           set(
             (state) => {
               const timestamps = state.soundTimestamps[soundId] ?? [];
@@ -663,9 +698,16 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
             },
             false,
             'audio/handleRemoveTimestamp',
-          ),
+          );
+          // An orchestrated track's plan has one slot per clip: drop it there too,
+          // or the next bake (a drag, a reload) brings the deleted clip back.
+          const configIndex = orchestratedConfigIndex(get(), soundId);
+          if (configIndex !== null) {
+            useSoundscapeStore.getState().removeOrchestratePlanIteration(configIndex, iterationIndex);
+          }
+        },
 
-        remapIterationLinksForInsert: (soundId, insertAt, copy) =>
+        remapIterationLinksForInsert: (soundId, insertAt, copy, sourceVariant) => {
           set(
             (state) => {
               // Shift every override at/after `insertAt` up by one index — used
@@ -689,7 +731,16 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
             },
             false,
             'audio/remapIterationLinksForInsert',
-          ),
+          );
+          // Give the new clip its own (hand-placed) slot in an orchestrated plan,
+          // or the next bake drops it and shifts the clips after it.
+          const configIndex = orchestratedConfigIndex(get(), soundId);
+          if (configIndex !== null) {
+            useSoundscapeStore.getState().insertOrchestratePlanIteration(
+              configIndex, insertAt, (copy?.variantIndex ?? sourceVariant ?? 0) + 1,
+            );
+          }
+        },
 
         setIterationTrim: (soundId, iterationIndex, trim, newStartSec) => {
           set(

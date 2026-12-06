@@ -3,7 +3,7 @@
 /** Hook handling pointer drag, snap and group move or duplicate of DAW clips. */
 
 import { useCallback, useRef, useState } from 'react';
-import { useAudioControlsStore, type ClipTrimCopy } from '@/store/audioControlsStore';
+import { readClipVariantIndex, useAudioControlsStore, type ClipTrimCopy } from '@/store/audioControlsStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import type { TimelineSound } from '@/types/audio';
 import { resolveSnap, type SnapMode } from './daw-snap';
@@ -189,6 +189,7 @@ export function useClipGesture({
         if (gesture.duplicate) {
           // Snapshot before inserting — each insert shifts later indices on the track.
           const trimCopies = gesture.dragged.map((d) => readClipTrimCopy(d.soundId, d.iterationIndex));
+          const variants = gesture.dragged.map((d) => readClipVariantIndex(d.soundId, d.iterationIndex));
           gesture.dragged.forEach((d, di) => {
             ensureTrackMaterialized(soundsRef, d.soundId);
             const current = useAudioControlsStore.getState().soundTimestamps[d.soundId] ?? [];
@@ -199,7 +200,7 @@ export function useClipGesture({
             }
             const newTs = [...current];
             newTs.splice(insertAt, 0, newStartSec);
-            store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopies[di]);
+            store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopies[di], variants[di]);
             store.handleTimestampsChange(d.soundId, newTs);
           });
           return;

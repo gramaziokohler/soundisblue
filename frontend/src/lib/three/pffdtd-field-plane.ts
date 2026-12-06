@@ -5,16 +5,17 @@
  * horizontal / vertical (YZ, XZ) slice of the strength-G volume, nudged along
  * its normal by the gradient-map offset. A `PlaneGeometry` with a
  * `MeshBasicMaterial` whose RGBA8 `DataTexture` holds one texel per cell of
- * the `PffdtdTexelGrid` (nu × nv). The SPL map uses the sequential colormap,
- * animation frames the diverging LUT; wall cells are dark, outside cells
+ * the `PffdtdTexelGrid` (nu × nv). The SPL map uses the user's heatmap colour
+ * scale, animation frames the diverging scale (signed pressure); wall cells are dark, outside cells
  * transparent. Playback and slice moves along the same grid only rewrite the
  * texture data.
  */
 
 import * as THREE from 'three';
-import { PFFDTD_VISUALS } from '@/utils/constants';
+import { PFFDTD_VISUALS, PRESSURE_COLOR_SCALE } from '@/utils/constants';
 import { getCssColorHex } from '@/utils/utils';
-import { buildDivergingLut, valueToRGB } from './colormaps';
+import { buildScaleLut, scaleStops } from './colormaps';
+import type { ColorScaleId } from '@/types/colorScale';
 import { PFFDTD_MASK, type PffdtdTexelGrid } from '@/types/pffdtd';
 
 // Speckle renders custom objects only on ObjectLayers.OVERLAY (4).
@@ -28,15 +29,24 @@ export class PffdtdFieldPlane {
   private data: Uint8Array | null = null;
   /** Texel grid the current mesh was built for (serialised). */
   private gridKey: string | null = null;
-  private readonly lut = buildDivergingLut(PFFDTD_VISUALS.LUT_SIZE);
+  /** The pressure scale's LUT, built on the first animation frame (tokens need the browser). */
+  private pressureLut: Uint8Array | null = null;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
   }
 
-  /** Strength-G SPL texels (dB, NaN outside) coloured over [range.min, range.max]. */
-  showSpl(grid: PffdtdTexelGrid, spl: Float32Array, range: { min: number; max: number }, mask: Uint8Array | null): void {
+  /** Strength-G SPL texels (dB, NaN outside) coloured over [range.min, range.max] on `scale`. */
+  showSpl(
+    grid: PffdtdTexelGrid,
+    spl: Float32Array,
+    range: { min: number; max: number },
+    mask: Uint8Array | null,
+    scale: ColorScaleId,
+  ): void {
     const data = this.ensure(grid);
+    const lut = buildScaleLut(scaleStops(scale), PFFDTD_VISUALS.LUT_SIZE);
+    const last = PFFDTD_VISUALS.LUT_SIZE - 1;
     const span = range.max - range.min || 1;
     const wall = this.wallRGB();
     for (let i = 0; i < grid.nu * grid.nv; i++) {
@@ -45,8 +55,8 @@ export class PffdtdFieldPlane {
       const o = i * 4;
       if (m === PFFDTD_MASK.WALL) { this.write(data, o, wall[0], wall[1], wall[2], 255); continue; }
       if (m === PFFDTD_MASK.OUTSIDE || !Number.isFinite(v)) { this.write(data, o, 0, 0, 0, 0); continue; }
-      const [r, g, b] = valueToRGB((v - range.min) / span);
-      this.write(data, o, r * 255, g * 255, b * 255, 255);
+      const k = Math.round(Math.max(0, Math.min(1, (v - range.min) / span)) * last) * 3;
+      this.write(data, o, lut[k], lut[k + 1], lut[k + 2], 255);
     }
     this.commit();
   }
@@ -55,6 +65,7 @@ export class PffdtdFieldPlane {
   showFrame(grid: PffdtdTexelGrid, frame: Int8Array, mask: Uint8Array | null): void {
     const data = this.ensure(grid);
     const wall = this.wallRGB();
+    const lut = (this.pressureLut ??= buildScaleLut(scaleStops(PRESSURE_COLOR_SCALE), PFFDTD_VISUALS.LUT_SIZE));
     const last = PFFDTD_VISUALS.LUT_SIZE - 1;
     for (let i = 0; i < grid.nu * grid.nv; i++) {
       const m = mask?.[i] ?? PFFDTD_MASK.AIR;
@@ -62,7 +73,7 @@ export class PffdtdFieldPlane {
       if (m === PFFDTD_MASK.WALL) { this.write(data, o, wall[0], wall[1], wall[2], 255); continue; }
       if (m === PFFDTD_MASK.OUTSIDE) { this.write(data, o, 0, 0, 0, 0); continue; }
       const k = Math.round(((frame[i] + INT8_MAX) / (2 * INT8_MAX)) * last) * 3;
-      this.write(data, o, this.lut[k], this.lut[k + 1], this.lut[k + 2], 255);
+      this.write(data, o, lut[k], lut[k + 1], lut[k + 2], 255);
     }
     this.commit();
   }

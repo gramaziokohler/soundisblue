@@ -1,6 +1,7 @@
 /** Single source of truth for frontend constants: API base URL, UI tokens, and settings for audio, scene and simulation. */
 
 import type { RenderStyle } from '@/types/speckle-scene';
+import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
 
@@ -2165,6 +2166,31 @@ export const GRID_LISTENER_CONFIG = {
 } as const;
 
 /**
+ * Colour scales of the heatmaps and field maps (design-system data colours): each scale's stops are CSS token
+ * names in globals.css, low to high (read at render time, colormaps.ts). Blue field is the default heatmap scale;
+ * the user picks another in the display settings; signed pressure always uses `PRESSURE_COLOR_SCALE`.
+ */
+export const COLOR_SCALES: Record<ColorScaleId, { label: string; stops: readonly string[] }> = {
+  blueField: {
+    label: 'Blue field',
+    stops: ['--data-seq-0', '--data-seq-1', '--data-seq-2', '--data-seq-3', '--data-seq-4', '--data-seq-5', '--data-seq-6'],
+  },
+  rainbow: {
+    label: 'Rainbow',
+    stops: ['--data-rainbow-0', '--data-rainbow-1', '--data-rainbow-2', '--data-rainbow-3', '--data-rainbow-4'],
+  },
+  diverging: {
+    label: 'Diverging',
+    stops: ['--data-div-neg', '--data-div-zero', '--data-div-pos'],
+  },
+};
+/** Scales in the order the display setting lists them. */
+export const COLOR_SCALE_IDS: readonly ColorScaleId[] = ['blueField', 'rainbow', 'diverging'];
+export const DEFAULT_HEATMAP_COLOR_SCALE: ColorScaleId = 'blueField';
+/** Signed pressure (the PFFDTD wave animation) is always drawn on the diverging scale, whatever the setting. */
+export const PRESSURE_COLOR_SCALE: ColorScaleId = 'diverging';
+
+/**
  * Grid listeners in a compas_acoustics ray-tracing run: the points are mapped (one EnergyMap, the
  * card's heatmap) and each point's IRs render on demand when it is selected or activated
  * (backend services/grid_heatmap_service.py, POST /api/pyroomacoustics/grid-point-ir).
@@ -2679,7 +2705,7 @@ export const PFFDTD_VISUALS = {
   /** Padding (m) around problem markers when the camera frames them. */
   FOCUS_PADDING_M: 1.0,
   FOCUS_FIT: 1.2,
-  /** Diverging colormap LUT size. */
+  /** Colour LUT size (the SPL map and the wave animation). */
   LUT_SIZE: 256,
   /** CSS tokens resolved at render time. */
   COLOR_VARS: {

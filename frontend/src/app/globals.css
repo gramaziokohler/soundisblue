@@ -83,6 +83,26 @@
   --color-material-mid: #ffbf6d;
   --color-material-end: #eb5c52;
 
+  /* Data colour of heatmaps and field maps (same in both themes; read by name from utils/constants.ts COLOR_SCALES).
+   * Blue field is the default: lightness rises monotonically, the brand blue is stop 2. */
+  --data-seq-0: #04061f;
+  --data-seq-1: #001a9e;
+  --data-seq-2: #002aff;
+  --data-seq-3: #2f7bff;
+  --data-seq-4: #58c4f0;
+  --data-seq-5: #b5ecd9;
+  --data-seq-6: #fff7c2;
+  /* Rainbow: blue, cyan, green, yellow, red (a choice in the display settings) */
+  --data-rainbow-0: #0000ff;
+  --data-rainbow-1: #00ffff;
+  --data-rainbow-2: #00ff00;
+  --data-rainbow-3: #ffff00;
+  --data-rainbow-4: #ff0000;
+  /* Diverging (ColorBrewer RdBu): signed pressure always, and a choice in the display settings */
+  --data-div-neg: #2166ac;
+  --data-div-zero: #f7f7f7;
+  --data-div-pos: #b2182b;
+
   /* Three.js receiver (listener) cube color — the accent yellow */
   --color-receiver: var(--color-accent);
 
@@ -129,7 +149,7 @@
 
   /* Radius scale. xs–xl equal Tailwind's rounded-xs … rounded-xl at a 16px root. */
   --radius-xs: 2px; /* keep: rollout step 3 (meter bars, scrollbar thumb, stop square) */
-  --radius-sm: 4px; /* keep: rollout step 3 (checkbox, key cap) */
+  --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;

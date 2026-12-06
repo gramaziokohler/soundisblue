@@ -62,7 +62,10 @@ import {
   SANDBOX_MODEL_ID,
   WORKSPACE_MESSAGES,
   SHARE_SETTINGS,
+  COLOR_SCALES,
+  COLOR_SCALE_IDS,
 } from "@/utils/constants";
+import type { ColorScaleId } from "@/types/colorScale";
 
 function isProviderInstalled(modelKey: string, llmProviders: LLMProviders | null): boolean {
   if (!llmProviders) return true;
@@ -135,7 +138,7 @@ const LLM_MODEL_OPTIONS = [LLM_MODEL_GEMINI_FLASH, LLM_MODEL_GEMINI_PRO];
 
 type SettingKey =
   | 'label-sprites' | 'hovering-highlight' | 'sound-spheres' | 'playing-highlight' | 'listeners' | 'ground-grid'
-  | 'appearance' | 'interface-detail'
+  | 'appearance' | 'interface-detail' | 'heatmap-colors'
   | 'grid-spacing' | 'grid-color' | 'grid-labels'
   | 'sound-speed' | 'simulation-geometry'
   | 'tokens'
@@ -156,6 +159,7 @@ interface SettingEntry {
 const SETTINGS: SettingEntry[] = [
   { section: 'display', key: 'appearance', terms: ['appearance', 'theme', 'light', 'dark', 'color scheme', 'mode'] },
   { section: 'display', key: 'interface-detail', terms: ['interface', 'level of detail', 'detail', 'detailed', 'simple', 'expert', 'ui mode'] },
+  { section: 'display', key: 'heatmap-colors', terms: ['heatmap colors', 'heatmap colours', 'color scale', 'colour scale', 'colormap', 'blue field', 'rainbow', 'diverging', 'heatmap', 'legend'] },
   { section: 'display', key: 'label-sprites', terms: ['label sprites', 'label', 'sprite'] },
   { section: 'display', key: 'hovering-highlight', terms: ['hovering highlight', 'hover', 'highlight'] },
   { section: 'display', key: 'sound-spheres', terms: ['sound spheres', 'sphere'] },
@@ -648,6 +652,8 @@ export function AdvancedSettingsSection({
   const irCacheBudgetMB = useUIStore((s) => s.irCacheBudgetMB);
   const setIRCacheBudgetMB = useUIStore((s) => s.setIRCacheBudgetMB);
   const setColorTheme = useUIStore((s) => s.setColorTheme);
+  const heatmapColorScale = useUIStore((s) => s.heatmapColorScale);
+  const setHeatmapColorScale = useUIStore((s) => s.setHeatmapColorScale);
   const uiMode = useUIStore((s) => s.uiMode);
   const switchUIMode = useSceneWorkflowStore((s) => s.switchUIMode);
   const showGroundGridLabels = useUIStore((s) => s.showGroundGridLabels);
@@ -743,6 +749,17 @@ export function AdvancedSettingsSection({
                       { value: 'simple', label: 'Simple' },
                       { value: 'expert', label: 'Detailed' },
                     ]}
+                  />
+                </div>
+              )}
+              {isVisible('heatmap-colors') && (
+                <div className="flex flex-col gap-2 py-0.5">
+                  <span className="text-[10px] whitespace-nowrap tracking-wider text-secondary-hover">Heatmap colour scale</span>
+                  <CardSelect
+                    compact
+                    value={heatmapColorScale}
+                    onChange={(v) => setHeatmapColorScale(v as ColorScaleId)}
+                    options={COLOR_SCALE_IDS.map((id) => ({ value: id, label: COLOR_SCALES[id].label }))}
                   />
                 </div>
               )}

@@ -11,8 +11,11 @@
 
 import * as THREE from 'three';
 import type { GradientMapState } from '@/store/uiStore';
-import { SEQUENTIAL_CSS_GRADIENT, valueToRGB } from './colormaps';
+import type { ColorScaleId } from '@/types/colorScale';
+import { interpolateStops, scaleStops } from './colormaps';
 import { GRID_POINT_DISPLAY } from '@/utils/constants';
+
+const MAX_CHANNEL = 255;
 
 const GRADIENT_SEGMENTS = 80; // vertices per side — good balance of smoothness vs. cost
 const Z_OFFSET = 0.03;        // push plane slightly above surface to avoid z-fighting
@@ -27,7 +30,8 @@ export class GradientMapManager {
     this.scene = scene;
   }
 
-  update(state: GradientMapState): void {
+  /** Draws the map in `scale`'s colours (the user's heatmap colour scale, tokens resolved now). */
+  update(state: GradientMapState, scale: ColorScaleId): void {
     this.clear();
 
     const { pointValues, boundingBox } = state;
@@ -64,6 +68,7 @@ export class GradientMapManager {
     const colors: number[] = [];
     const indices: number[] = [];
 
+    const stops = scaleStops(scale);
     const cols = segs + 1;
     for (let j = 0; j <= segs; j++) {
       for (let i = 0; i <= segs; i++) {
@@ -91,8 +96,8 @@ export class GradientMapManager {
         }
 
         const t = (vSum / wSum - minVal) / (maxVal - minVal);
-        const [r, g, b] = valueToRGB(t);
-        colors.push(r, g, b);
+        const [r, g, b] = interpolateStops(stops, t);
+        colors.push(r / MAX_CHANNEL, g / MAX_CHANNEL, b / MAX_CHANNEL);
       }
     }
 
@@ -146,7 +151,4 @@ export class GradientMapManager {
   dispose(): void {
     this.clear();
   }
-
-  /** Returns the gradient color CSS string matching valueToRGB */
-  static readonly CSS_GRADIENT = SEQUENTIAL_CSS_GRADIENT;
 }

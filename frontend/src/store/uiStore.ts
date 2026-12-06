@@ -25,8 +25,10 @@ import {
   DEFAULT_LISTENER_ORIENTATION,
 } from '@/utils/constants';
 import { applyColorTheme, type ColorThemePreference } from '@/utils/color-theme';
+import type { ColorScaleId } from '@/types/colorScale';
 import {
   DEFAULT_ACCENT_COLOR_HEX,
+  DEFAULT_HEATMAP_COLOR_SCALE,
   LEGACY_GROUND_GRID_COLOR_HEX,
   SIMPLE_MODE,
   SIMULATION_MESH_SETTINGS_DEFAULTS,
@@ -291,6 +293,10 @@ export interface UIStoreState {
   // ── UI color theme (independent of Speckle Sounds/Default/Acoustics viewmode)
   colorTheme: ColorThemePreference;
   setColorTheme: (theme: ColorThemePreference) => void;
+
+  // ── Heatmap colour scale (survives refresh): the grid heatmap and the PFFDTD SPL / level maps
+  heatmapColorScale: ColorScaleId;
+  setHeatmapColorScale: (scale: ColorScaleId) => void;
 
   // ── Floating panel positions & sizes (survive refresh) ──────────────────────
   objectExplorerPanel: { x: number; y: number; width: number; height: number } | null;
@@ -647,6 +653,10 @@ export const useUIStore = create<UIStoreState>()(
         applyColorTheme(theme);
         set({ colorTheme: theme }, false, 'ui/setColorTheme');
       },
+
+      // ── Heatmap colour scale ───────────────────────────────────────────────
+      heatmapColorScale: DEFAULT_HEATMAP_COLOR_SCALE,
+      setHeatmapColorScale: (scale) => set({ heatmapColorScale: scale }, false, 'ui/setHeatmapColorScale'),
 
       // ── Floating panel positions & sizes ───────────────────────────────────
       objectExplorerPanel: null,

@@ -138,16 +138,16 @@ export function HybridRerunPrompt({ onCheckFirst, onRunNow }: HybridRerunPromptP
     );
   }
   return (
-    <div className="card-settings-inset card-field">
+    <div className="card-field">
       <span className="text-xs leading-4">Re-run with the changed settings? The current results will be replaced.</span>
       <div className="flex flex-wrap gap-1">
-        <button type="button" onClick={() => { setConfirming(false); onRunNow(); }} className={`${button} border-primary bg-primary text-white`}>
+        <button type="button" onClick={() => { setConfirming(false); onRunNow(); }} className={`${button} border-transparent`} style={{ backgroundColor: 'var(--color-on-blue)', color: 'var(--color-primary)' }}>
           Run now
         </button>
-        <button type="button" onClick={() => { setConfirming(false); onCheckFirst(); }} className={`${button} border-primary text-primary`}>
+        <button type="button" onClick={() => { setConfirming(false); onCheckFirst(); }} className={button} style={{ borderColor: 'var(--color-on-blue)', color: 'var(--color-on-blue)' }}>
           Check geometry first
         </button>
-        <button type="button" onClick={() => setConfirming(false)} className={`${button} border-transparent text-secondary-hover`}>
+        <button type="button" onClick={() => setConfirming(false)} className={`${button} border-transparent`} style={{ color: 'var(--color-on-blue-muted)' }}>
           Cancel
         </button>
       </div>

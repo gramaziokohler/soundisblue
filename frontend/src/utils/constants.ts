@@ -378,6 +378,9 @@ export const CARD_REVEAL = {
   IGNORE_ATTR: 'data-no-reveal',
 } as const;
 
+/** The card header's close button asks once ("Remove?") and drops the question after this long. */
+export const CARD_REMOVE_CONFIRM_MS = 2500;
+
 export const POPUP_MENU = {
   VIEWPORT_MARGIN: 8,         // px — minimum distance from viewport edges after clamping
   MIN_WIDTH: 150,             // px — card right-click menu min width

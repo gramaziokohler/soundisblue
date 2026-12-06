@@ -202,8 +202,8 @@ Components should render differently based on whether a sound has been generated
 | After generation | Sound ID in `generatedSounds` | WaveSurfer waveform player + re-generate option |
 
 Generated `Card`s have **no header Reset button**. Their collapsible "Change … settings" section
-(`SettingsSummary`) shows the pending-state editors via `settingsContent`, in a bordered box styled
-like a pending card. Editing one adds **Regenerate** at the bottom of that box (scrolled into view;
+(`SettingsSummary`) shows the pending-state editors via `settingsContent`, directly on the blue in
+recessed fields (no box: card, then control). Editing one adds **Regenerate** under the editors (scrolled into view;
 clicking it folds the section), a warning-coloured reload icon right of the title that reverts
 (`settingsDirty` / `onRevertSettings` / `onRegenerate`), and a warning-coloured "*" on the edited
 labels — new editors should pass `modified={useIsFieldModified()(key)}` to `RangeSlider` /

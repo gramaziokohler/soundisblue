@@ -3,7 +3,8 @@
 /** Inline error, warning, info or success message, as a full-width bar or a compact tag. */
 
 import type { CSSProperties, ReactNode } from "react";
-import { CardButton, CloseIcon } from "./Card";
+import { X } from "lucide-react";
+import { IconButton } from "./IconButton";
 
 type NoticeType = "error" | "warning" | "info" | "success";
 
@@ -65,14 +66,14 @@ export function Notice({ type, message, onDismiss, variant = "bar" }: NoticeProp
     >
       <span className="notice-bar__message">{message}</span>
       {onDismiss && (
-        <CardButton
-          icon={<CloseIcon />}
-          title="Dismiss message"
+        <IconButton
+          icon={<X />}
+          label="Dismiss message"
           onClick={(e) => {
             e.stopPropagation();
             onDismiss();
           }}
-          variant="close"
+          danger
         />
       )}
     </div>

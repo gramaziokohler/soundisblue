@@ -27,7 +27,7 @@ import { formatGridSpacing } from '@/lib/acoustics/pffdtd-grid';
  * A collapsible settings section rendered on generated cards (via Card). It
  * shows either:
  * - `children` — the card's editable settings UI (same editors as the pending
- *   state) inside a bordered "card inside a card" styled like a pending card,
+ *   state) directly on the card (no box of their own: card, then control),
  *   with an optional `footer` (Revert / Regenerate). Labels of fields listed in
  *   `modifiedFields` show a "*" (see ModifiedMark). Kept mounted while
  *   collapsed so editors with live side effects (e.g. material assignment)
@@ -87,7 +87,7 @@ interface SettingsSummaryProps {
   rows: SettingsRow[];
   /** Editable settings UI — replaces the read-only rows when provided. */
   children?: ReactNode;
-  /** Actions pinned at the bottom of the editable settings box (e.g. Regenerate). */
+  /** Actions pinned at the bottom of the editable settings (e.g. Regenerate). */
   footer?: ReactNode;
   /** Field keys edited since generation — their labels get a "*". */
   modifiedFields?: ReadonlySet<string>;
@@ -170,7 +170,7 @@ export function SettingsSummary({
       </div>
       {hasEditor && (
         <div
-          className="card-collapse-body card-settings-inset card-stack"
+          className="card-collapse-body card-stack"
           style={!isExpanded ? { display: 'none' } : undefined}
         >
           <ModifiedFieldsProvider fields={modifiedFields}>

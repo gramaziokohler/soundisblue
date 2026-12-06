@@ -50,6 +50,15 @@ This is **independent** of Speckle viewmode (`viewMode: 'dark'` = Sounds lightin
 | `--sidebar-bg` | `rgba(237,236,227,0.72)` | `rgba(68,68,68,0.45)` | Frosted sidebar |
 | `--shadow-md/lg` | CSS box-shadow strings | same | |
 
+**What it should look like** is decided in the design system "Sound is blue"
+(<https://claude.ai/artifact/SsqP6rWAq2PpFcry8aEucf>: README, Decisions, component guidelines): read it before
+any visual work. This file covers how to build that look in this codebase; `globals.css` holds the values.
+
+Card surfaces: a generated card is `--blue-glass-strong`, a reduced one `--blue-glass`; the blur comes from the
+Tailwind `backdrop-blur-lg` utility on the card (Tailwind 4 strips `backdrop-filter` from custom CSS). Small
+card actions (reduce, close, stop, notice dismiss) use `components/ui/IconButton.tsx`. Severity never draws a
+bar on an edge: a `--color-error` border and a tinted notice.
+
 ### How to Use Colors by Context
 
 **Tailwind (React components):**

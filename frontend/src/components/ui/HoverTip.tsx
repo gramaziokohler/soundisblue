@@ -144,6 +144,8 @@ export function HoverTip({ label, shortcut, note, help, onlyWhenTruncated = fals
   };
   const onPointerLeave = (e: PointerEvent) => {
     if (!isMouse(e)) return;
+    // A nested tip that unmounted while hovered never released this one: leaving the trigger does.
+    suppressedRef.current = false;
     if (label) parentTip?.release();
     if (help && open) hideSoon();
     else hide();

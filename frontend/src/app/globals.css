@@ -3174,6 +3174,8 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .material-list-search input::placeholder { color: var(--color-secondary-hover); }
 .material-list-chips {
   display: flex;
+  /* Never squeezed by the rows in the height-capped picker (an overflow box may shrink to its scrollbar). */
+  flex: none;
   gap: var(--card-space-xs);
   overflow-x: auto;
   padding-bottom: var(--card-space-xxs);
@@ -3182,8 +3184,6 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .material-list-chip {
   flex: none;
   max-width: 8rem;
-  /* Never squeezed by the rows in the height-capped picker (an overflow box may shrink to its scrollbar). */
-  flex: none;
   height: var(--chip-height);
   padding: 0 8px;
   overflow: hidden;

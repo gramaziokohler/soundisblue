@@ -187,7 +187,7 @@ def run_pffdtd_simulation(
     simulation_mode: str,
     fmax: float,
     ppw: float,
-    duration: float,
+    duration: Optional[float],  # None: from the room's decay (run_duration)
     air_absorption: bool,
     simulation_name: str,
     rir_output_dir: str,
@@ -286,6 +286,24 @@ def resolve_domain_bounds(bmin, bmax, seeds: list, domain_bounds: Optional[tuple
     return dmin, dmax
 
 
+def run_duration(duration: Optional[float], mesh) -> float:
+    """The IR length of a run: the card's, or (None: "Length from the room's decay") as long as the hybrid's
+    wave part would run, from the Eyring T60 of the prepared mesh (services/hybrid_job.wave_duration)."""
+    from services.hybrid_job import predicted_rt60, wave_duration
+
+    if duration is not None:
+        return wave_duration(duration, None)
+    rt60 = None
+    try:
+        from services.compas_acoustics_engine import room_geometry
+        from services.pyroomacoustics_room_builder import room_offset
+
+        rt60 = predicted_rt60(room_geometry(mesh, room_offset(mesh)))
+    except Exception as exc:  # noqa: BLE001 - without an estimate the run takes the hybrid's fallback length
+        print(f"[pffdtd_job] no T60 estimate for the IR length: {exc}")
+    return wave_duration(None, rt60)
+
+
 def run_pipeline_job(job: dict, work_dir: Path, progress_file: str) -> None:
     """Runs the soundisblue-pffdtd pipeline while holding the GPU claim (services/gpu_arbiter.py): a resident
     Stable Audio 3 worker moves to system RAM first. ``job["gpu_bytes"]`` sizes the claim; jobs without
@@ -315,6 +333,7 @@ def _run_from_geometry(
     free = free or FreeOptions()
     _write_progress(progress_file, PROGRESS_GEOMETRY_END, "Preparing simulation mesh...")
     mesh, seed_meta = prepare_pffdtd_mesh(geometry, pairs_data, mesh_settings)
+    duration = run_duration(duration, mesh)
 
     bmin, bmax = bounding_box(mesh)
     domain = resolve_domain_bounds(bmin, bmax, [s["position"] for s in seed_meta], domain_bounds)
@@ -569,7 +588,7 @@ def run_pffdtd_simulation_from_geometry(
     simulation_mode: str,
     fmax: float,
     ppw: float,
-    duration: float,
+    duration: Optional[float],
     air_absorption: bool,
     simulation_name: str,
     rir_output_dir: str,

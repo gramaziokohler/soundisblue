@@ -24,7 +24,6 @@ vi.mock('@/store', async () => {
   };
 });
 vi.mock('@/store/uiStore', () => ({ useUIStore: (selector: (s: { globalSoundSpeed: number }) => unknown) => selector({ globalSoundSpeed: 343 }) }));
-vi.mock('./AcousticMaterialsSummary', () => ({ AcousticMaterialsSummary: () => null }));
 import { GeometricEngineSettings } from './GeometricEngineSettings';
 import type { EngineCapabilities } from '@/lib/acoustics/geometric-engine';
 

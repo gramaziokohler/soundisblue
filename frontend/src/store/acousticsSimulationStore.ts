@@ -271,7 +271,8 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
                   simulation_mode: PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE,
                   fmax: PFFDTD.DEFAULT_FMAX,
                   ppw: PFFDTD.DEFAULT_PPW,
-                  duration: PFFDTD.DEFAULT_DURATION,
+                  // the IR length follows the room's decay until the user sets one (as the hybrid card)
+                  duration: null,
                   air_absorption: PFFDTD.DEFAULT_AIR_ABSORPTION,
                   precision: PFFDTD.DEFAULT_PRECISION,
                   free_mode: PFFDTD.DEFAULT_FREE_MODE,

@@ -35,7 +35,6 @@ from config.constants import (
     PFFDTD_ANIMATION_MS_MIN,
     PFFDTD_DEFAULT_AIR_ABSORPTION,
     PFFDTD_DEFAULT_ANIMATION_MS,
-    PFFDTD_DEFAULT_DURATION,
     PFFDTD_DEFAULT_FMAX,
     PFFDTD_DEFAULT_PPW,
     PFFDTD_PRECISION_DEFAULT,
@@ -204,7 +203,7 @@ async def run_simulation_speckle(
     simulation_mode: str = Form(PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE),
     fmax: float = Form(PFFDTD_DEFAULT_FMAX),
     ppw: float = Form(PFFDTD_DEFAULT_PPW),
-    duration: float = Form(PFFDTD_DEFAULT_DURATION),
+    duration: Optional[float] = Form(None),          # default: from the room's decay (pffdtd_job.run_duration)
     air_absorption: bool = Form(PFFDTD_DEFAULT_AIR_ABSORPTION),
     source_receiver_pairs: str = Form(...),
     mesh_settings: Optional[str] = Form(None),
@@ -222,7 +221,8 @@ async def run_simulation_speckle(
     _check_range("ppw", ppw, PFFDTD_PPW_MIN, PFFDTD_PPW_MAX)
     if precision not in PFFDTD_PRECISIONS:
         raise HTTPException(status_code=400, detail=f"precision must be one of {PFFDTD_PRECISIONS}")
-    _check_range("duration", duration, PFFDTD_DURATION_MIN, PFFDTD_DURATION_MAX)
+    if duration is not None:
+        _check_range("duration", duration, PFFDTD_DURATION_MIN, PFFDTD_DURATION_MAX)
     if free_mode not in PFFDTD_FREE_MODES:
         raise HTTPException(status_code=400, detail=f"Invalid free_mode: {free_mode}")
     _check_range("free_grid_spacing", free_grid_spacing, PFFDTD_FREE_GRID_SPACING_MIN, PFFDTD_FREE_GRID_SPACING_MAX)

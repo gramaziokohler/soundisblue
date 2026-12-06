@@ -37,32 +37,17 @@ export function pffdtdRecommendedPpw(fmax: number, precision: PffdtdPrecision): 
   return Math.min(PFFDTD.RECOMMENDED_PPW, Math.max(PFFDTD.RECOMMENDED_PPW_MIN, Math.floor(singleLimit * 10) / 10));
 }
 
-/** Worst-direction sound-speed error (%) of the grid at fmax for this many points per wavelength. */
-export function pffdtdDispersionErrorPercent(ppw: number): number {
-  return (100 * PFFDTD.DISPERSION_ERROR_COEFF) / (ppw * ppw);
-}
-
-/** Minimum source / listener distance to a surface for this grid (metres). */
-export function pffdtdSeedClearance(fmax: number, ppw: number): number {
-  return PFFDTD.SEED_CLEARANCE_CELLS * pffdtdGridSpacing(fmax, ppw);
-}
-
 /**
- * Grid size, GPU memory and solve time of one run over a box (the acoustic region), as the backend
- * plans it (plan_grid): ceil(extent / h) + halo cells per axis. `duration` null = unknown (no runtime).
+ * Grid size and GPU memory of one run over a box (the acoustic region), as the backend plans it
+ * (plan_grid): ceil(extent / h) + halo cells per axis.
  */
 export function pffdtdGridEstimate(
   extents: [number, number, number],
   h: number,
   precision: PffdtdPrecision,
-  duration: number | null,
-): { nodes: number; bytes: number; runtimeS: number | null } {
+): { nodes: number; bytes: number } {
   const nodes = extents.reduce((n, l) => n * (Math.ceil(Math.max(l, 0) / h) + PFFDTD.GRID_PADDING_CELLS), 1);
-  const ts = (h * PFFDTD.COURANT_CART) / PFFDTD.SPEED_OF_SOUND;
-  const runtimeS = duration === null
-    ? null
-    : PFFDTD.RUN_OVERHEAD_S + (nodes * Math.ceil(duration / ts)) / PFFDTD.NODE_UPDATES_PER_S[precision];
-  return { nodes, bytes: nodes * PFFDTD.BYTES_PER_NODE[precision], runtimeS };
+  return { nodes, bytes: nodes * PFFDTD.BYTES_PER_NODE[precision] };
 }
 
 /** Bisection steps of pffdtdMaxGridProduct: the product is found to 2^-40 of its search range. */
@@ -82,7 +67,7 @@ export function pffdtdMaxGridProduct(
   availableBytes: number,
 ): number {
   const fits = (product: number) =>
-    pffdtdGridEstimate(extents, PFFDTD.SPEED_OF_SOUND / product, precision, null).bytes <= availableBytes;
+    pffdtdGridEstimate(extents, PFFDTD.SPEED_OF_SOUND / product, precision).bytes <= availableBytes;
   let hi = PFFDTD.FMAX_MAX * PFFDTD.PPW_MAX;
   if (fits(hi)) return Infinity;
   let lo = 0;
@@ -95,39 +80,45 @@ export function pffdtdMaxGridProduct(
 }
 
 /**
- * A "GPU max" tick for a slider at `value`, or none when the limit is beyond the slider's range
- * (everything fits) or the limit is unknown. A limit below the range is drawn at the range's start:
- * no setting fits, and the grid estimate says so.
+ * The part of a slider whose grid does not fit the GPU: a "GPU max" tick at `limit` and the range
+ * past it, shaded. `side` says where the grid grows: 'above' for the max frequency and the points
+ * per wavelength (a higher value is a finer grid), 'below' for the grid spacing (a smaller value is
+ * a finer grid). Nothing when the limit is unknown or the whole range fits; a limit outside the
+ * range on the side that does not fit shades the whole slider (no setting fits).
  */
-export function gpuMaxMarker(
-  value: number | null,
+export function gpuLimitZone(
+  limit: number | null,
   min: number,
   max: number,
-): Array<{ value: number; label: string; tone: 'error' }> {
-  if (value === null || !Number.isFinite(value) || value >= max) return [];
-  return [{ value: Math.max(value, min), label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }];
+  side: 'above' | 'below',
+): { markers: Array<{ value: number; label: string; tone: 'error' }>; shadedRange?: { from: number; to: number } } {
+  if (limit === null || Number.isNaN(limit)) return { markers: [] };
+  if (side === 'above') {
+    if (limit >= max) return { markers: [] };
+    const at = Math.max(limit, min);
+    return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }], shadedRange: { from: at, to: max } };
+  }
+  if (limit <= min) return { markers: [] };
+  const at = Math.min(limit, max);
+  return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }], shadedRange: { from: min, to: at } };
 }
 
 const gbText = (bytes: number) => `${(bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1)} GB`;
 
 /**
- * Whether a wave grid of spacing `h` over the acoustic region's box fits the GPU memory a wave
- * solve can use now, and the warning shown when it does not (null when it fits or is unknown).
+ * The error shown when a wave grid of spacing `h` over the acoustic region's box does not fit the
+ * GPU memory a wave solve can use now; null when it fits or either is unknown.
  */
-export function waveGridFit(
+export function waveGpuWarning(
   extents: [number, number, number] | null,
   h: number | null,
   precision: PffdtdPrecision,
-  duration: number | null,
   availableBytes: number | null,
-): { grid: { nodes: number; bytes: number; runtimeS: number | null } | null; tooLarge: boolean; warning: string | null } {
-  if (!extents || h === null) return { grid: null, tooLarge: false, warning: null };
-  const grid = pffdtdGridEstimate(extents, h, precision, duration);
-  const tooLarge = availableBytes !== null && grid.bytes > availableBytes;
-  const warning = tooLarge && availableBytes !== null
-    ? `The grid needs ${gbText(grid.bytes)} of GPU memory, ${gbText(availableBytes)} available`
-      + (precision === 'double' ? ': switch to single precision, or lower' : ': lower')
-      + ' the max frequency or use a coarser grid spacing.'
-    : null;
-  return { grid, tooLarge, warning };
+): string | null {
+  if (!extents || h === null || availableBytes === null) return null;
+  const { bytes } = pffdtdGridEstimate(extents, h, precision);
+  if (bytes <= availableBytes) return null;
+  return `The grid needs ${gbText(bytes)} of GPU memory, ${gbText(availableBytes)} available`
+    + (precision === 'double' ? ': switch to single precision, or lower' : ': lower')
+    + ' the max frequency or use a coarser grid spacing.';
 }

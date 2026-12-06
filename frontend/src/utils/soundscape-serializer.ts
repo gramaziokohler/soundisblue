@@ -61,7 +61,8 @@ function serializePffdtdSettings(s: PffdtdSettings): SoundscapeSimulationSetting
     air_absorption: s.air_absorption,
     fmax: s.fmax,
     ppw: s.ppw,
-    duration: s.duration,
+    // null (from the room's decay) is left out, as on the hybrid card
+    ...(s.duration === null ? {} : { duration: s.duration }),
     precision: s.precision,
     free_mode: s.free_mode,
     free_grid_spacing: s.free_grid_spacing,
@@ -81,7 +82,10 @@ function restorePffdtdSettings(s: SoundscapeSimulationSettings | undefined): Pff
     air_absorption: s?.air_absorption ?? PFFDTD.DEFAULT_AIR_ABSORPTION,
     fmax: s?.fmax ?? PFFDTD.DEFAULT_FMAX,
     ppw: s?.ppw ?? PFFDTD.DEFAULT_PPW,
-    duration: s?.duration ?? PFFDTD.DEFAULT_DURATION,
+    // a number = the length the user set (every save before the toggle); absent = from the room's decay
+    duration: typeof s?.duration === 'number'
+      ? Math.min(Math.max(s.duration, PFFDTD.DURATION_MIN), PFFDTD.DURATION_MAX)
+      : null,
     // saves from before the setting ran in double
     precision: s?.precision === 'single' ? 'single' : s ? 'double' : PFFDTD.DEFAULT_PRECISION,
     free_mode: isPffdtdFreeMode(s?.free_mode) ? s.free_mode : PFFDTD.DEFAULT_FREE_MODE,

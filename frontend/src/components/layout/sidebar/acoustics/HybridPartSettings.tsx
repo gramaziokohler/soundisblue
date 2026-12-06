@@ -21,7 +21,7 @@ import {
 } from '@/utils/constants';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
-import { gpuMaxMarker } from '@/lib/acoustics/pffdtd-grid';
+import { gpuLimitZone } from '@/lib/acoustics/pffdtd-grid';
 import { GeometricEngineSettings } from './GeometricEngineSettings';
 import { PffdtdPrecisionToggle } from './PffdtdPrecisionToggle';
 import { PffdtdGridSpacingSlider } from './PffdtdGridSpacingSlider';
@@ -55,8 +55,9 @@ export function WavePartSettings({
   settings: s, set, isModified, disabled, joined, waveSpacing, ppwMax, gpuTitle, usedPpw = null, usedPrecision = null, usedTitle,
 }: WavePartSettingsProps) {
   const autoDuration = s.duration === null;
+  const ppwGpu = gpuLimitZone(ppwMax, PFFDTD.PPW_MIN, PFFDTD.PPW_MAX, 'above');
   const ppwMarkers = [
-    ...gpuMaxMarker(ppwMax, PFFDTD.PPW_MIN, PFFDTD.PPW_MAX),
+    ...ppwGpu.markers,
     ...(usedPpw !== null
       ? [{ value: Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX), label: `used ${Math.round(usedPpw)}`, tone: 'warning' as const }]
       : []),
@@ -91,6 +92,7 @@ export function WavePartSettings({
           disabled={disabled}
           defaultValue={HYBRID.DEFAULT_PPW}
           markers={ppwMarkers}
+          shadedRange={ppwGpu.shadedRange}
           sliderTitle={sliderTitle}
         />
       )}
@@ -117,12 +119,10 @@ export function WavePartSettings({
       )}
       <PffdtdPrecisionToggle
         precision={s.precision}
-        gridSpacing={waveSpacing}
         onChange={(v) => set('precision', v)}
         disabled={disabled}
         modified={isModified('precision')}
-        asSelect
-        accentColor={WAVE_COLOR}
+        color={WAVE_COLOR}
       />
       {usedPrecision !== null && (
         <span className="text-xxs leading-4" style={{ color: 'var(--color-warning)' }} title={usedTitle}>

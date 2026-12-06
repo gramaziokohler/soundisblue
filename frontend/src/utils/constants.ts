@@ -2569,32 +2569,20 @@ export const PFFDTD = {
    */
   RECOMMENDED_PPW: 12,
   RECOMMENDED_PPW_MIN: 10,
-  /**
-   * Worst-direction sound-speed (dispersion) error of the solver's 7-point Cartesian scheme at its
-   * Courant limit, at fmax: DISPERSION_ERROR_COEFF / PPW² (1 % at 10.5, 0.14 % at 28).
-   */
-  DISPERSION_ERROR_COEFF: 1.1,
   /** Grid spacing slider step (mm). */
   SPACING_STEP_MM: 0.1,
-  /** Solver precision (mirrors PFFDTD_PRECISION_DEFAULT): single = half the GPU memory, ~1.5x faster. */
-  DEFAULT_PRECISION: 'single' as const,
+  /** Solver precision of a new card (mirrors PFFDTD_PRECISION_DEFAULT); single = half the GPU memory, ~1.5x faster. */
+  DEFAULT_PRECISION: 'double' as const,
   /**
    * Single precision matches double at any reverberation time down to this grid spacing (m);
    * finer grids drift in the low bands (mirrors PFFDTD_SINGLE_MIN_SPACING_M; benchmark
    * backend/tests/benchmarks/precision_rt).
    */
   SINGLE_MIN_SPACING_M: 0.02,
-  /** Grid estimate (mirrors backend utils/pffdtd_grid.py): halo cells per axis, Courant number. */
+  /** Grid estimate (mirrors backend utils/pffdtd_grid.py): halo cells per axis. */
   GRID_PADDING_CELLS: 8,
-  COURANT_CART: 0.999 / Math.sqrt(3),
   /** GPU bytes per grid point: two pressure fields (float32 / float64). */
   BYTES_PER_NODE: { single: 8, double: 16 } as const,
-  /**
-   * Runtime estimate per run: overhead + points × steps / rate (mirrors PFFDTD_NODE_UPDATES_PER_S*,
-   * PFFDTD_RUN_OVERHEAD_S; RTX 2080 Ti, measured 2026-11-22).
-   */
-  NODE_UPDATES_PER_S: { single: 1.7e10, double: 9e9 } as const,
-  RUN_OVERHEAD_S: 30,
   /** Refresh of the available GPU memory while a wave card is open. */
   GPU_MEMORY_POLL_MS: 15000,
   /** Label of the slider tick past which the grid no longer fits the available GPU memory. */
@@ -2615,8 +2603,6 @@ export const PFFDTD = {
   ANIM_FRAMES: 120,
   /** PFFDTD c(20 °C). */
   SPEED_OF_SOUND: 343.2,
-  /** Sources and listeners need this many cells of clearance from a surface. */
-  SEED_CLEARANCE_CELLS: 3,
   STATUS_POLL_INTERVAL_MS: 1500,
   PREVIEW_POLL_INTERVAL_MS: 800,
   /** Material index of rigid (unassigned) boundary nodes in the preview points file. */
@@ -3270,13 +3256,7 @@ export const NESTED_MENU = {
   Z_INDEX: 10000,
 } as const;
 
-// Acoustic materials summary row (components/layout/sidebar/acoustics/AcousticMaterialsSummary.tsx)
-export const ACOUSTIC_MATERIALS_SUMMARY = {
-  NAME_SEPARATOR: ', ',
-  TOOLTIP_SEPARATOR: '\n',
-} as const;
-
-/** Material chips of the hybrid card (AcousticMaterialChips): chips shown before "+N". */
+/** Material chips of the simulation cards (AcousticMaterialChips): chips shown before "+N". */
 export const ACOUSTIC_MATERIAL_CHIPS = {
   MAX_VISIBLE: 4,
   /** Chip fill: the material's absorption colour mixed at this % over the card. */

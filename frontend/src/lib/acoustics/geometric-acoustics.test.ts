@@ -195,7 +195,7 @@ describe('hybrid crossover', () => {
     expect(fields.engine).toBeUndefined();       // always compas_acoustics
     expect(fields.ambisonic_order).toBeUndefined();
     expect(fields.sound_speed).toBe('343');
-    expect(fields.precision).toBe('single');     // new cards: single precision
+    expect(fields.precision).toBe('double');     // new cards: double precision
     const manual = hybridFormFields({ ...defaultHybridSettings(), crossover_mode: 'manual', crossover_hz: 150, duration: 0.8 }, 343);
     expect(manual.crossover_hz).toBe('150');
     expect(manual.duration).toBe('0.8');

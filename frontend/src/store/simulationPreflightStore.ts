@@ -64,7 +64,7 @@ export interface RunPreflightArgs {
   geometricEngine?: string;
   diffraction?: string;
   /** PFFDTD: the card's grid and solver (GPU memory and runtime checks). */
-  pffdtd?: { fmax: number; ppw: number; duration: number; precision: PffdtdPrecision };
+  pffdtd?: { fmax: number; ppw: number; duration: number | null; precision: PffdtdPrecision };
 }
 
 export interface SimulationPreflightStoreState {

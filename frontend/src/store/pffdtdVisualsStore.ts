@@ -12,7 +12,8 @@
  * The voxel overlay and the geometry-preflight preview are mutually
  * exclusive (the preflight preview hides the Speckle model): showing voxels
  * clears `simulationPreflightStore.previewConfigId`; the scene hook clears the
- * voxel overlay when a preflight preview opens.
+ * voxel overlay when a preflight preview opens. A finished voxel preview is
+ * flagged `autoShow` once; the card's panel consumes the flag and shows it.
  */
 
 import { create } from 'zustand';
@@ -44,6 +45,8 @@ export interface PffdtdVoxelPreviewEntry {
   signature: string | null;
   payload: PffdtdVoxelPreviewPayload | null;
   points: PffdtdVoxelPoints | null;
+  /** A just-finished preview not shown yet: the card's panel shows it once (consumeAutoShow). */
+  autoShow: boolean;
 }
 
 interface PffdtdOverlay {
@@ -115,6 +118,8 @@ export interface PffdtdVisualsStoreState {
 
   runVoxelPreview: (args: RunVoxelPreviewArgs) => Promise<void>;
   cancelVoxelPreview: (configId: string) => void;
+  /** Whether a card's finished preview is still to be shown once; clears the flag. */
+  consumeAutoShow: (configId: string) => boolean;
   setOverlay: (overlay: PffdtdOverlay | null) => void;
   /** Show a card's field overlay (or none) and remember the choice for that card. */
   selectFieldView: (configId: string, simulationId: string, view: PffdtdFieldView | null) => void;
@@ -143,6 +148,7 @@ const EMPTY_PREVIEW: PffdtdVoxelPreviewEntry = {
   signature: null,
   payload: null,
   points: null,
+  autoShow: false,
 };
 
 const EMPTY_FIELD: PffdtdFieldCacheEntry = {
@@ -264,7 +270,7 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
                   const points = payload.n_points > 0
                     ? await apiService.getPffdtdVoxelPoints(payload.preview_id, payload.n_points)
                     : null;
-                  finish({ status: 'done', progress: 100, statusText: 'Done', signature, payload, points }, 'pffdtd/previewDone');
+                  finish({ status: 'done', progress: 100, statusText: 'Done', signature, payload, points, autoShow: true }, 'pffdtd/previewDone');
                 } catch (err) {
                   finish({
                     status: 'error',
@@ -289,6 +295,12 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
           const jobId = get().voxelPreviews[configId]?.jobId;
           if (jobId) apiService.cancelPffdtdVoxelPreview(jobId).catch(console.warn);
           patchPreview(configId, { status: 'idle', statusText: 'Cancelled' }, 'pffdtd/previewCancel');
+        },
+
+        consumeAutoShow: (configId) => {
+          if (!get().voxelPreviews[configId]?.autoShow) return false;
+          patchPreview(configId, { autoShow: false }, 'pffdtd/previewAutoShown');
+          return true;
         },
 
         setOverlay: (overlay) => {

@@ -1,22 +1,24 @@
 /**
- * PffdtdVoxelPreviewPanel — the voxel grid a wave-based card will simulate.
+ * PffdtdVoxelPreviewPanel — the voxel grid a wave solve will simulate (wave-based card, hybrid card's
+ * Check step for its wave part).
  *
- * Runs a voxelisation-only job (no solve) for the card's geometry and grid
- * settings, then shows the grid size, the boundary nodes per material, and
- * grid problems (seeds too close to a surface, unreachable listeners, leaks,
- * materials lost to thin geometry). The boundary nodes can be drawn in 3D
- * over the model; clicking a located problem frames the camera on it.
- * The result turns "outdated" as soon as the request signature changes.
+ * Runs a voxelisation-only job (no solve) for the card's geometry and grid settings. While it runs
+ * the button is greyed out (Cancel sits by the progress bar); once it is done the button shows / hides
+ * the boundary nodes in 3D, and a finished preview shows itself once (not when the same card's mesh
+ * preview is on: the two 3D previews exclude each other). When the inputs change the result is
+ * "outdated" and the button re-runs it. The results (grid size, boundary nodes per material, grid
+ * problems such as seeds too close to a surface, unreachable listeners, leaks, materials lost to thin
+ * geometry) sit in a collapsible section; clicking a located problem frames the camera on it.
  */
 
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useAcousticMaterialStore, usePffdtdVisualsStore } from '@/store';
+import { useAcousticMaterialStore, usePffdtdVisualsStore, useSimulationPreflightStore } from '@/store';
 import { Badge } from '@/components/ui/Badge';
+import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { ToggleField } from '@/components/ui/ToggleField';
 import { PFFDTD_VISUALS } from '@/utils/constants';
 import { pffdtdMaterialColor, resolvePffdtdMaterial } from '@/lib/acoustics/pffdtd-materials';
 import type { PffdtdProblemSeverity, PffdtdVoxelPreviewPayload } from '@/types/pffdtd';
@@ -40,6 +42,11 @@ export const SEVERITY_DOT: Record<PffdtdProblemSeverity, string> = {
   warning: 'bg-warning',
   info: 'bg-info',
 };
+
+const BUTTON = 'cursor-pointer rounded border border-primary px-2 text-xxs font-semibold leading-4 transition-colors '
+  + 'disabled:cursor-not-allowed disabled:opacity-50';
+const BUTTON_OFF = `${BUTTON} bg-transparent text-primary hover:bg-primary hover:text-white`;
+const BUTTON_ON = `${BUTTON} bg-primary text-white hover:opacity-80`;
 
 function gridLine(grid: PffdtdVoxelPreviewPayload['grid']): string {
   const [nx, ny, nz] = grid.shape;
@@ -66,8 +73,22 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
   const payload = entry?.status === 'done' ? entry.payload : null;
   const isStale = !!payload && !!currentSignature && entry?.signature !== currentSignature;
   const isShown = overlay?.configId === configId && overlay.kind === 'voxels';
+  const showVoxels = (on: boolean) => setOverlay(on ? { configId, kind: 'voxels', simulationId: null, sourceId: null } : null);
 
-  // Hide this card's voxel overlay when the card unmounts (collapsed / removed).
+  // A finished preview shows its voxels once (the flag is consumed, so a re-render or a reopened card
+  // does not force them back on), unless this card's mesh preview is on: the user chose that view.
+  const autoShow = entry?.status === 'done' && entry.autoShow;
+  useEffect(() => {
+    if (!autoShow) return;
+    const visuals = usePffdtdVisualsStore.getState();
+    if (!visuals.consumeAutoShow(configId)) return;
+    if (useSimulationPreflightStore.getState().previewConfigId === configId) return;
+    if (visuals.voxelPreviews[configId]?.payload) {
+      visuals.setOverlay({ configId, kind: 'voxels', simulationId: null, sourceId: null });
+    }
+  }, [autoShow, configId]);
+
+  // Hide this card's voxel overlay when the panel unmounts (collapsed / removed / another step).
   useEffect(() => () => {
     const s = usePffdtdVisualsStore.getState();
     if (s.overlay?.configId === configId && s.overlay.kind === 'voxels') s.setOverlay(null);
@@ -87,6 +108,26 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
     ? getComputedStyle(document.documentElement).getPropertyValue(PFFDTD_VISUALS.COLOR_VARS.RIGID).trim()
     : undefined;
 
+  // The button: greyed out while voxelising; a show / hide toggle on a current result; else (re-)runs.
+  const button = isRunning ? (
+    <button type="button" disabled className={BUTTON_OFF}>Voxelising...</button>
+  ) : payload && !isStale ? (
+    <button
+      type="button"
+      aria-pressed={isShown}
+      disabled={!entry?.points}
+      onClick={() => showVoxels(!isShown)}
+      className={isShown ? BUTTON_ON : BUTTON_OFF}
+      title={isShown ? 'Hide the voxel points in 3D' : 'Show the voxel points in 3D'}
+    >
+      {isShown ? 'Hide voxels' : 'Show voxels'}
+    </button>
+  ) : (
+    <button type="button" disabled={disabled} onClick={onRun} className={BUTTON_OFF}>
+      {payload ? 'Re-preview' : 'Preview voxels'}
+    </button>
+  );
+
   return (
     <div className="card-stack--md">
       <div className="flex items-center gap-1.5">
@@ -100,33 +141,38 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
           </>
         )}
         <span className="flex-1" />
-        <button
-          type="button"
-          disabled={disabled && !isRunning}
-          onClick={() => (isRunning ? cancelVoxelPreview(configId) : onRun())}
-          className="cursor-pointer rounded border border-primary bg-transparent px-2 text-xxs font-semibold leading-4 text-primary transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isRunning ? 'Cancel' : payload ? 'Re-preview' : 'Preview voxels'}
-        </button>
+        {/* an outdated result shown in 3D can still be hidden before re-running */}
+        {isStale && isShown && (
+          <button type="button" onClick={() => showVoxels(false)} className={BUTTON_ON}>Hide voxels</button>
+        )}
+        {button}
       </div>
 
       {isRunning && (
         <div className="card-field">
-          <ProgressBar value={(entry?.progress ?? 0) / 100} label="Voxel preview" />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <ProgressBar value={(entry?.progress ?? 0) / 100} label="Voxel preview" />
+            </div>
+            <button
+              type="button"
+              onClick={() => cancelVoxelPreview(configId)}
+              className="shrink-0 cursor-pointer text-xxs text-secondary-hover underline-offset-2 hover:underline"
+            >
+              Cancel
+            </button>
+          </div>
           <span className="text-xxs text-secondary-hover">{entry?.statusText}</span>
         </div>
       )}
       {entry?.status === 'error' && entry.error && <Notice type="error" message={entry.error} />}
 
       {payload && (
-        <>
+        <CollapsibleGroup
+          label={`Voxel grid details${problems.length ? ` (${problems.length} problem${problems.length === 1 ? '' : 's'})` : ''}`}
+          variant="section"
+        >
           <span className="text-xxs text-secondary-hover">{gridLine(payload.grid)}</span>
-          <ToggleField
-            checked={isShown}
-            disabled={!entry?.points}
-            onChange={(on) => setOverlay(on ? { configId, kind: 'voxels', simulationId: null, sourceId: null } : null)}
-            label="Show voxel grid in 3D"
-          />
 
           {/* Material legend: boundary nodes per material (same colours as the 3D points) */}
           <ul className="card-stack--tight">
@@ -168,7 +214,7 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
                       className={`flex w-full cursor-pointer items-start gap-1.5 rounded px-1 text-left text-xs leading-4 transition-colors hover:bg-secondary-light ${isFocused ? 'bg-secondary-light' : ''}`}
                       onClick={() => {
                         // Located problems also switch the voxel overlay on (the camera frames them).
-                        if (located && !isShown) setOverlay({ configId, kind: 'voxels', simulationId: null, sourceId: null });
+                        if (located && !isShown) showVoxels(true);
                         focusProblem(isFocused ? null : problem.id);
                       }}
                       title={located ? 'Show in 3D' : undefined}
@@ -191,7 +237,7 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
           >
             {showInfo ? 'Hide details' : 'Show details'}
           </button>
-        </>
+        </CollapsibleGroup>
       )}
     </div>
   );

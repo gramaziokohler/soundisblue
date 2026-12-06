@@ -403,7 +403,7 @@ export const CARD_INFO_POPOVER = {
   PANEL_WIDTH: 260,      // px — fixed panel width; text wraps inside it
   GAP: 6,                // px — gap between the "i" trigger and the panel
   VIEWPORT_MARGIN: 8,    // px — minimum distance from viewport edges after clamping
-  TRIGGER_SIZE: "22px",  // circular trigger diameter
+  TRIGGER_SIZE: "var(--chip-height)",  // trigger width and height (an icon button)
   ICON_SIZE: "11px",     // info glyph size inside the trigger
   Z_INDEX: 9999,         // matches the card context menu — both are body-portaled popups
 } as const;

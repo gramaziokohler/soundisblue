@@ -69,13 +69,13 @@ export function PffdtdGridSpacingSlider({
   const gpuLimitMm = gpuMaxPpw === null ? null
     : gpuMaxPpw > 0 ? ceilMm(pffdtdGridSpacing(fmax, gpuMaxPpw)) : Infinity;
   const gpu = gpuLimitZone(gpuLimitMm, minMm, maxMm, 'below');
-  const markers: Array<{ value: number; label: string; tone: 'primary' | 'warning' | 'error' }> = [
-    { value: recommendedMm, label: 'recommended', tone: 'primary' },
+  const markers: Array<{ value: number; label: string }> = [
+    { value: recommendedMm, label: 'recommended' },
     ...gpu.markers,
   ];
   if (usedPpw !== null) {
     const used = Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX);
-    markers.push({ value: spacingMm(used), label: `used ${spacingMm(used).toFixed(0)}`, tone: 'warning' });
+    markers.push({ value: spacingMm(used), label: `used ${spacingMm(used).toFixed(0)}` });
   }
 
   return (

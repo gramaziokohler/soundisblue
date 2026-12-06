@@ -59,7 +59,7 @@ export function WavePartSettings({
   const ppwMarkers = [
     ...ppwGpu.markers,
     ...(usedPpw !== null
-      ? [{ value: Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX), label: `used ${Math.round(usedPpw)}`, tone: 'warning' as const }]
+      ? [{ value: Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX), label: `used ${Math.round(usedPpw)}` }]
       : []),
   ];
   // The wave band's top frequency (known once the crossover is): the grid is then set as a spacing.

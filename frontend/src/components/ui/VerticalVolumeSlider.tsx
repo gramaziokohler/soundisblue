@@ -160,7 +160,7 @@ export function VerticalVolumeSlider({
           onCommit={handleFieldCommit}
           onBlueBackground={onBlueBackground}
           containerStyle={{ width: `${fieldWidthCh}ch` }}
-          className="!text-xs !py-0.5 !px-0.5"
+          className="!text-xs !px-0.5"
         />
         {unit && (
           <span

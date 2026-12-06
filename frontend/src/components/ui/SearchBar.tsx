@@ -89,7 +89,7 @@ export function SearchBar({
         onChange={handleChange}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="w-full pl-7 pr-8 py-1.5 text-xs rounded-lg bg-secondary-lighter text-foreground
+        className="w-full min-h-[var(--control-height)] pl-7 pr-8 py-[3px] text-xs rounded-md bg-secondary-lighter text-foreground
           border border-secondary-light
           focus:border-primary focus:ring-1 focus:ring-primary outline-none
           placeholder:text-secondary-hover"

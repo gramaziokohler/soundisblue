@@ -59,7 +59,7 @@ export function PyroomAcousticsSimulationSettings({
   // lib/acoustics/ray-count-estimate.ts). Shown as a "rec" tick + the slider's tooltip.
   const rayEstimate = estimateRayCount(modelBounds);
   const rayMarkers = rayEstimate
-    ? [{ value: rayEstimate.recommended, label: 'rec', tone: 'primary' as const }]
+    ? [{ value: rayEstimate.recommended, label: 'rec' }]
     : undefined;
   const rayTooltip = rayEstimate
     ? `Recommended ≈ ${rayEstimate.recommended.toLocaleString()} (${Math.round(rayEstimate.volume).toLocaleString()} m³ ${isAcousticLayer ? 'acoustic layer' : 'model'} bbox)`

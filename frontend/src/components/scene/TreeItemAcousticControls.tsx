@@ -131,7 +131,7 @@ export function TreeItemAcousticControls({
             title="Scattering coefficient (0–1)"
             disabled={!canEdit}
             containerStyle={{ width: `${OBJECT_EXPLORER_SCATTERING_FIELD_CH}ch` }}
-            className="!text-xs !py-0.5 !text-primary placeholder:text-primary"
+            className="!text-xs !text-primary placeholder:text-primary"
             onCommit={(v) => {
               if (v === null) {
                 assignScatteringToObjects(targetIds, PYROOMACOUSTICS_DEFAULT_SCATTERING);

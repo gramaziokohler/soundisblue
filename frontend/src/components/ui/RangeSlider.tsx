@@ -38,10 +38,10 @@ interface RangeSliderProps {
   /** Default value to reset to on double-click. If omitted, double-click reset is disabled. */
   defaultValue?: number;
   /**
-   * Threshold markers drawn as ticks on the track with a small label beneath.
+   * Suggested or limit values drawn as a yellow half-disc behind the track, with a small label at its top right.
    * Used to flag the exact points where a value would clip / mute (e.g. IR gain).
    */
-  markers?: Array<{ value: number; label: string; tone?: 'primary' | 'warning' | 'error' }>;
+  markers?: Array<{ value: number; label: string }>;
   /**
    * A part of the track shaded in the error tone, in slider values (e.g. the settings whose grid
    * does not fit the GPU). The ends of the range reach the track's ends.
@@ -167,7 +167,7 @@ export function RangeSlider({
         disabled={disabled}
         onBlueBackground={onBlueBackground}
         containerStyle={{ width: `${fieldWidthCh}ch` }}
-        className="!text-xs !py-0.5"
+        className="!text-xs"
       />
       {unit && (
         <span
@@ -184,13 +184,6 @@ export function RangeSlider({
   const displayMin = minLabel ?? min.toString();
   const displayMax = maxLabel ?? max.toString();
 
-  const markerToneColor = (tone?: 'primary' | 'warning' | 'error'): string => {
-    if (tone === 'warning') return 'var(--color-warning)';
-    if (tone === 'error') return 'var(--color-error)';
-    if (tone === 'primary') return color ?? (onBlueBackground ? 'var(--color-on-blue)' : 'var(--section-accent, var(--color-primary))');
-    return onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)';
-  };
-
   const markerPercent = (v: number): number => {
     if (max <= min) return 0;
     const clamped = Math.min(max, Math.max(min, v));
@@ -201,8 +194,6 @@ export function RangeSlider({
   // so markers are mapped onto that inset span to line up with the thumb at the same value.
   const markerLeft = (v: number): string =>
     `calc(var(--slider-thumb-size) / 2 + (100% - var(--slider-thumb-size)) * ${markerPercent(v) / 100})`;
-
-  const hasMarkers = !!(markers && markers.length > 0);
 
   // A shaded range starts / ends at the track's own ends when it reaches the slider's min / max.
   const shadeEdge = (v: number): string => (v <= min ? '0px' : v >= max ? '100%' : markerLeft(v));
@@ -233,9 +224,9 @@ export function RangeSlider({
         <div className="flex items-center gap-1 flex-1">
           <div
             className="flex-1"
-            style={{ minWidth: `${MIN_SLIDER_WIDTH_PX}px`, paddingBottom: hasMarkers ? 12 : 0 }}
+            style={{ minWidth: `${MIN_SLIDER_WIDTH_PX}px` }}
           >
-            <div className="relative">
+            <div className="relative isolate">
               <input
                 type="range"
                 min={min}
@@ -263,27 +254,11 @@ export function RangeSlider({
                 />
               )}
               {markers?.map((m, i) => (
-                <span
-                  key={`marker-tick-${i}`}
-                  aria-hidden
-                  className="absolute top-0 bottom-0 pointer-events-none"
-                  style={{ left: markerLeft(m.value), width: 1, backgroundColor: markerToneColor(m.tone) }}
-                />
+                <span key={`marker-${i}`} aria-hidden className="c-slider-marker" style={{ left: markerLeft(m.value) }}>
+                  <span className="c-slider-marker__label">{m.label}</span>
+                </span>
               ))}
             </div>
-            {hasMarkers && (
-              <div className="relative h-0">
-                {markers!.map((m, i) => (
-                  <span
-                    key={`marker-label-${i}`}
-                    className="absolute -translate-x-1/2 whitespace-nowrap text-[9px] leading-none"
-                    style={{ left: markerLeft(m.value), top: 2, color: markerToneColor(m.tone) }}
-                  >
-                    {m.label}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
           {valueField}          
         </div>
@@ -348,7 +323,7 @@ function EditableMaxLabel({ label, max, precision, onCommit, onBlueBackground }:
       autoFocus
       onBlueBackground={onBlueBackground}
       containerStyle={{ width: `${estimateFieldWidthCh(0, max * 10, precision)}ch` }}
-      className="!text-xs !py-0"
+      className="!text-xs"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           cancelledRef.current = true;

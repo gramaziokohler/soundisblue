@@ -50,7 +50,7 @@ function BoundField({ value, decimals, widthCh, onChange }: {
       precision={decimals}
       onBlueBackground
       containerStyle={{ width: `${widthCh}ch`, fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}
-      className="!text-xs !py-0.5"
+      className="!text-xs"
       onChange={onChange}
     />
   );

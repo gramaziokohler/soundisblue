@@ -28,7 +28,7 @@ const TYPE_GLYPH: Record<ErrorNotification["type"], string> = {
 const TYPE_COLOR: Record<ErrorNotification["type"], string> = {
   error: "var(--color-error)",
   warning: "var(--color-warning)",
-  info: "var(--color-info)",
+  info: "var(--color-blue-text)",
 };
 
 /**

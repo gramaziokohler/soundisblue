@@ -23,7 +23,7 @@ export function ErrorToast() {
           ? 'bg-error-light border-error text-error'
           : error.type === 'warning'
             ? 'bg-warning-light border-warning text-warning'
-            : 'bg-info-light border-info text-info';
+            : 'bg-blue-tint border-primary text-blue-text';
 
         return (
           <div

@@ -1567,7 +1567,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         }}
         className={`p-1.5 rounded-full transition-colors flex items-center justify-center ${
           isAudioActive
-            ? 'bg-info text-white'
+            ? 'bg-primary text-white'
             : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100'
         }`}
         title={isAudioActive ? "Disable Auralization" : "Enable Auralization"}

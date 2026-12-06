@@ -41,7 +41,7 @@ export const SEVERITY_ORDER: Record<PffdtdProblemSeverity, number> = { error: 0,
 export const SEVERITY_DOT: Record<PffdtdProblemSeverity, string> = {
   error: 'bg-error',
   warning: 'bg-warning',
-  info: 'bg-info',
+  info: 'bg-primary',
 };
 
 const BUTTON = 'cursor-pointer rounded border border-primary px-2 text-xxs font-semibold leading-4 transition-colors '

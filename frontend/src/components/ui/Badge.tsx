@@ -40,7 +40,7 @@ export interface BadgeProps {
 }
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-  info: "border-info/40 text-info",
+  info: "border-primary/40 text-blue-text",
   success: "border-success/40 text-success",
   warning: "border-warning/40 text-warning",
   error: "border-error/40 text-error",

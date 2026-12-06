@@ -2500,7 +2500,7 @@ export const ACOUSTIC_PATHS = {
   COLOR_VARS: {
     DIRECT: '--color-foreground',
     /** Reflection order 1..n cycles through these. */
-    ORDERS: ['--color-primary', '--color-material-start', '--color-material-mid', '--color-material-end', '--color-info', '--color-success'],
+    ORDERS: ['--color-primary', '--color-material-start', '--color-material-mid', '--color-material-end', '--color-success'],
     DIFFRACTED: '--color-warning',
   },
 } as const;
@@ -2655,7 +2655,7 @@ export const PFFDTD_VISUALS = {
     WALL: '--color-foreground',
     ERROR: '--color-error',
     WARNING: '--color-warning',
-    INFO: '--color-info',
+    INFO: '--color-primary',
     FREE_GRID: '--color-primary',
   },
   /** Free-positioning candidate grid points (size in m, world units). */
@@ -2691,7 +2691,7 @@ export const AREA_DRAWING = {
 /** Canonical sound-category labels, Badge variants, matching colours (DAW track dots) and hover text. */
 export const SOUND_CATEGORIES = {
   background: {
-    label: 'Background', variant: 'info', color: 'var(--color-info)',
+    label: 'Background', variant: 'info', color: 'var(--color-primary)',
     description: 'Continuous ambience that plays for the whole scene',
   },
   sound_event: {

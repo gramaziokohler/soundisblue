@@ -25,6 +25,9 @@ interface TransportTimeState {
   /** Sounds loading after a scene switch (the timeline waits for them); null when idle. */
   sceneLoadProgress: { loaded: number; total: number } | null;
   setSceneLoadProgress: (progress: { loaded: number; total: number } | null) => void;
+  /** A soundscape export (timeline mix to file) is rendering. */
+  isExporting: boolean;
+  setExporting: (exporting: boolean) => void;
 }
 
 export const useTransportTimeStore = create<TransportTimeState>((set, get) => ({
@@ -35,6 +38,10 @@ export const useTransportTimeStore = create<TransportTimeState>((set, get) => ({
   isApplyingIRs: false,
   irSwapProgress: null,
   sceneLoadProgress: null,
+  isExporting: false,
+  setExporting: (exporting) => {
+    if (get().isExporting !== exporting) set({ isExporting: exporting });
+  },
   setSceneLoadProgress: (progress) => {
     const prev = get().sceneLoadProgress;
     if (prev?.loaded !== progress?.loaded || prev?.total !== progress?.total) set({ sceneLoadProgress: progress });

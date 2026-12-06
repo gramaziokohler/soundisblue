@@ -3077,6 +3077,9 @@ export const SCENE_BOTTOM_BAR = {
   APPLYING_IRS_TITLE: "Loading the simulation's impulse responses into the convolvers",
   LOADING_SOUNDS_LABEL: 'Loading sounds…',
   LOADING_SOUNDS_TITLE: 'The new scene plays as its sounds arrive; the rest join as they finish loading',
+  EXPORTING_LABEL: 'Exporting…',
+  EXPORTING_TITLE: 'Rendering the soundscape to an audio file',
+  PLAY_ORCHESTRATING_TITLE: 'Play is available once the orchestrator has finished arranging this scene',
 } as const;
 
 /** Top-centre `Sounds | Default | Acoustics` radiogroup — anchor of the share-view tutorial's view-mode tip. */

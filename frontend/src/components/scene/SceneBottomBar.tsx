@@ -65,6 +65,8 @@ export interface SceneBottomBarProps {
   isPlaying: boolean;
   durationMs: number;
   showTimeline: boolean;
+  /** The orchestrator is still arranging the powered scene: play is disabled (pause stays available). */
+  isPlayBlocked?: boolean;
   onPlay: () => void;
   onPause: () => void;
   onStop: () => void;
@@ -119,7 +121,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
   const {
     isViewerReady, isSandbox, isFirstPersonMode,
     enableAutoSave, isSavingSoundscape, onSaveSoundscape, onLoadLatestSoundscape, isLoadingLatestSoundscape = false,
-    hasTimeline, isPlaying, durationMs, showTimeline,
+    hasTimeline, isPlaying, durationMs, showTimeline, isPlayBlocked = false,
     onPlay, onPause, onStop, onToggleTimeline,
     audioOrchestrator, onResetZoom, onRefreshScene, showUpdateBadge, isPreparingUpdate = false,
     showObjectExplorer, onToggleExplorer, showLoadModelPanel, onToggleLoadModel, onUploadNewVersion, onSendScenes,
@@ -145,6 +147,8 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
   const isApplyingIRs = useTransportTimeStore((s) => s.isApplyingIRs);
   const irSwapProgress = useTransportTimeStore((s) => s.irSwapProgress);
   const sceneLoadProgress = useTransportTimeStore((s) => s.sceneLoadProgress);
+  const isExporting = useTransportTimeStore((s) => s.isExporting);
+  const playDisabled = isPlayBlocked && !isPlaying;
   // Share view: "Tour" shows / hides the coach-mark tour (resuming at its step);
   // active (blue) while the tour is on screen.
   const tutorialActive = useShareViewStore((s) => s.tutorialActive);
@@ -266,11 +270,16 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                 onOpenTimeline={onToggleTimeline}
               />
             )}
-            <HoverTip shortcut="PLAY_PAUSE" label={isPlaying ? 'Pause' : 'Play the scene'}>
+            <HoverTip
+              shortcut={playDisabled ? undefined : 'PLAY_PAUSE'}
+              label={playDisabled ? SCENE_BOTTOM_BAR.PLAY_ORCHESTRATING_TITLE : isPlaying ? 'Pause' : 'Play the scene'}
+            >
               <button
                 id={SCENE_BOTTOM_BAR.PLAY_BUTTON_ID}
                 type="button"
                 className="bar-play"
+                // aria-disabled (not disabled) so the hover tip still explains why; onPlay ignores the click.
+                aria-disabled={playDisabled}
                 onClick={() => {
                   // The scene transport is the timeline: Space follows it from now on.
                   setPreferredPlaybackTarget('timeline');
@@ -317,7 +326,18 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                 "Loading sounds" while a scene switch loads its new sounds (the timeline waits);
                 otherwise "Applying acoustics" while a simulation / listener switch prepares its
                 IRs (the previous ones keep playing), only when that takes > IR_SWAP.SPINNER_DELAY_MS. */}
-            {(sceneLoadProgress || isApplyingIRs) && (() => {
+            {isExporting ? (
+              <HoverTip label={SCENE_BOTTOM_BAR.EXPORTING_TITLE}>
+                <span
+                  className="bar-busy"
+                  role="status"
+                  style={{ position: 'absolute', left: '100%', top: 0, bottom: 0, paddingLeft: SCENE_BOTTOM_BAR.GROUP_GAP }}
+                >
+                  <Spinner size={12} />
+                  {SCENE_BOTTOM_BAR.EXPORTING_LABEL}
+                </span>
+              </HoverTip>
+            ) : (sceneLoadProgress || isApplyingIRs) && (() => {
               const progress = sceneLoadProgress ?? irSwapProgress;
               return (
                 <HoverTip label={sceneLoadProgress ? SCENE_BOTTOM_BAR.LOADING_SOUNDS_TITLE : SCENE_BOTTOM_BAR.APPLYING_IRS_TITLE}>

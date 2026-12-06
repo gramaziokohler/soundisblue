@@ -1683,6 +1683,14 @@ canvas {
 .bar-play:hover {
   background: var(--color-primary-hover);
 }
+/* Orchestrator still arranging the powered scene (SceneBottomBar). */
+.bar-play[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.bar-play[aria-disabled='true']:hover {
+  background: var(--color-primary);
+}
 /* Bare Home page with edits but no saved project yet (SceneBottomBar) */
 .bar-unsaved {
   font-size: 10px;

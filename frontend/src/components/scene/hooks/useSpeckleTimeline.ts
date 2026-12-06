@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useAcousticsSimulationStore, useAudioControlsStore, useSoundscapeStore, useUIStore } from '@/store';
+import { useAcousticsSimulationStore, useAudioControlsStore, useSoundscapeStore, useTransportTimeStore, useUIStore } from '@/store';
 import {
   extractTimelineSoundsFromData,
 } from '@/lib/audio/utils/timeline-utils';
@@ -273,6 +273,8 @@ export function useSpeckleTimeline({
       return;
     }
 
+    const { setExporting } = useTransportTimeStore.getState();
+    setExporting(true);
     try {
       const exportState = audioOrchestrator.getExportState();
 
@@ -328,6 +330,8 @@ export function useSpeckleTimeline({
     } catch (err) {
       console.error('[useSpeckleTimeline] ❌ Export failed:', err);
       throw err;
+    } finally {
+      setExporting(false);
     }
   }, [
     audioOrchestrator,

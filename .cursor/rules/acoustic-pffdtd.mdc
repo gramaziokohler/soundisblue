@@ -28,27 +28,33 @@ Rules:
   `python/` (modules `common`, `fdtd`, `voxelizer`, `materials`) on `sys.path`. soundisblue only
   launches `pipeline.py` with `PFFDTD_PYTHON`; the subprocess env must have the env's `Library/bin`
   on PATH (numpy/BLAS and hdf5 DLLs), see `_pipeline_env()`.
-- **Cartesian grid + double precision only.** The FCC grid is first-order at any wall (it always
+- **Cartesian grid only; double precision is the default.** The FCC grid is first-order at any wall (it always
   staircases) and single precision fails the long rigid-room test (A3). Benchmark
   (`tests/benchmarks/precision_rt/`, 2026-11-22): single's error depends on the grid spacing, not the
   RT; at h >= 20 mm (fmax x PPW <= ~17,000) it matches double in level/T30/EDT/C80/early waveform at any
   RT incl. a rigid room (A3 fails on late-tail phase drift, energy-neutral), below 20 mm it does not.
   Single also needs an extra 20 Hz high-pass (sub-10 Hz drift of the differentiated source).
-- **Precision per run:** the wave-based and hybrid cards send `precision` (default single,
-  `PffdtdPrecisionToggle` warns below 20 mm); `_run_from_geometry(precision=...)` sizes the grid
+- **Precision per run:** the wave-based and hybrid cards send `precision` (default double,
+  `PFFDTD_PRECISION_DEFAULT`; `PffdtdPrecisionToggle` is one toggle on both cards, "Single precision" off /
+  "Double precision" on, its hover text gives the memory and accuracy trade); `_run_from_geometry(precision=...)` sizes the grid
   (8 / 16 B per node), sets `extra_highpass_hz` for single, and records it in the results entries
   (animations reuse it). Saves without the field restore as double (what they ran with).
 - **GPU budget is live:** `gpu_arbiter.wave_gpu_budget()` = (free + Stable Audio 3's movable bytes
   + a running solve's claim - 0.4 GB) x 0.9, static `PFFDTD_GPU_MEMORY_GB` without nvidia-smi.
   `plan_grid(gpu_budget_bytes=...)` in the job, the geometry check and the voxel preview;
-  `GET /api/pffdtd/gpu-memory` feeds `PffdtdGridEstimate` on the cards. Runtime estimate:
+  `GET /api/pffdtd/gpu-memory` feeds `usePffdtdGpuLimit` and the cards' red GPU notice
+  (`waveGpuWarning` in `pffdtd-grid.ts`, shared by `hybridWaveGpuWarning`); the cards show no grid
+  or runtime estimate line. Runtime estimate (backend, geometry check):
   `PFFDTD_RUN_OVERHEAD_S` + nodes x steps / `PFFDTD_NODE_UPDATES_PER_S[_SINGLE]` (RTX 2080 Ti fit).
 - **GPU max ticks on the sliders:** memory depends on fmax x PPW only (h = c / (fmax x PPW)), so
   `usePffdtdGpuLimit(precision)` bisects the largest product that fits the live budget over the
   acoustic region's box (`pffdtdMaxGridProduct`, same node count as `pffdtdGridEstimate`; the BRAS
   `_plan_domain` cube-root PPW reduction solves the same fit by steps). Wave card: fmax tick = K / PPW,
   grid-spacing tick at PPW = K / fmax. Hybrid: the crossover band's GPU max
-  (`bandGpuMaxHz`, see Parts below). Single precision lifts K by 2^(1/3).
+  (`bandGpuMaxHz`, see Parts below). Single precision lifts K by 2^(1/3). The part of a slider that
+  does not fit is shaded red (`gpuLimitZone` → `RangeSlider` `shadedRange`): above the tick on max
+  frequency, below it on grid spacing (finer = more memory); the spacing tick is rounded up to the
+  slider step. The crossover band is not shaded.
   Estimates: the backend may raise the hybrid PPW for seed clearance. **Wave fit (hybrid):** when
   the card's wave grid does not fit the GPU free now, or a seed near a surface forces a finer grid,
   the job does not fail: `utils/hybrid_wave_fit.fit_wave` (same `plan_grid` + clearance rule as the
@@ -62,13 +68,15 @@ Rules:
   (`usePffdtdGpuMemory`) serves every caller.
 - **The cards show grid spacing (mm), the setting stored is still `ppw`.** `PffdtdGridSpacingSlider`
   converts with `pffdtdPpwForSpacing`, so a new fmax keeps the accuracy and moves the spacing; API and
-  saved scenes are unchanged. Its line gives the points per wavelength and the sound-speed error at
-  fmax (`pffdtdDispersionErrorPercent`, about 1.1 / PPW²: 1 % at 10.5). Recommended and default: 12
+  saved scenes are unchanged. Recommended and default: 12
   (`pffdtdRecommendedPpw`, `PFFDTD_DEFAULT_PPW`), lowered to >= 10 in single precision to keep
   h >= 20 mm. Measured 2026-12-05 on model `d6aae1de14` at fmax 1 kHz against PPW 20: T30 within
   0.05 s, band levels within 0.15 dB, 191 s instead of 702 s GPU. The hybrid card falls back to a
-  points-per-wavelength slider until its wave fmax is known. The wave card's IR duration slider marks
-  the room's Eyring decay (`useHybridRoomEstimate`) and warns when the duration is shorter.
+  points-per-wavelength slider until its wave fmax is known.
+- **IR length:** `duration: null` on either card is "Length from the room's decay" (the default for
+  new cards; the API omits the field). `pffdtd_job.run_duration` then uses the hybrid's rule on the
+  prepared mesh (`hybrid_job.wave_duration(None, predicted_rt60(...))`: 1.2 x Eyring T60, 0.3-5 s).
+  A saved number is kept and shows the "IR length" slider.
 - Wave-based cards' geometry check runs with engine `pffdtd` (grid, memory, runtime, clearance)
   and the card's fmax / ppw / duration / precision.
 - **Grid alignment:** cell faces start at the bbox minimum (CartGrid 3.5-cell offset); `plan_grid`
@@ -117,8 +125,10 @@ Rules:
     the row shows a "≤ fmax" badge.
   - The IR library always saves 32-bit float (`impulse_response_service`): 16-bit PCM floors a
     wave IR's tail at about −73 dB re its peak and breaks T30.
-  - Headline metrics average the 500 Hz and 1 kHz bands; a band is dropped when f·√2 > fmax, so a
-    low-fmax run has per-band values only (`calculateAverage` skips missing values, never counts 0).
+  - Headline metrics average the 500 Hz and 1 kHz bands; a band is dropped when f·√2 > fmax (a
+    1 kHz run has no 1 kHz band). A band-limited result then shows the mean of its calculated bands
+    (`withBandHeadline`, range in `AcousticParameters.headlineBands`, named in the table's hover text);
+    `calculateAverage` skips missing values, never counts 0.
 - **FOA:** 6 pressure probes at ±1 cell around each receiver; X/Y/Z = c·∫∂p/∂axis dt → ACN W,Y,Z,X,
   SN3D (`encoding_method: "pressure_gradient"`). Sources/receivers need
   `PFFDTD_SEED_CLEARANCE_CELLS` (3) cells of clearance from any surface (`pffdtd_seed_clearance` error).
@@ -183,6 +193,13 @@ Rules:
   `SOUNDISBLUE_STAGE voxelised`. `pffdtd_job._run_pipeline` keeps the stages in the progress file's
   `partial`, and `_subprocess_common` publishes it as the job's `partial`. The card polls it
   into `runVoxelised` and unlocks "Preview voxels" (a CPU job, alongside the GPU solve).
+- **Voxel preview UI** (`PffdtdVoxelPreviewPanel`, same on both cards): greyed "Voxelising..." while
+  the job runs, then a "Show voxels / Hide voxels" toggle ("Re-preview" when the settings changed);
+  results in a collapsible section. A finished preview shows itself once (`pffdtdVisualsStore`
+  `autoShow` / `consumeAutoShow`), except while the card's mesh preview is on. The hybrid Check step
+  ends with this panel for its wave grid (`hybridVoxelGrid`); `AcousticsSection` starts the preview
+  together with the geometry check: both are `queue:cpu-light` jobs, so they run in parallel when
+  two slots are free.
 - **Voxelisation cache** (`sim_prepare._voxelise` / `_apply_cut_cells`, `PFFDTD_VOXEL_CACHE_DIR`,
   `SimSpec.vox_cache_dir`): the preview, the runs and the free-positioning runs all go through
   it, so a preview followed by a run (or a run followed by a preview) voxelises once. Two kinds

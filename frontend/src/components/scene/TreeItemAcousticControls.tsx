@@ -110,7 +110,6 @@ export function TreeItemAcousticControls({
             ? MATERIAL_SELECT.UNASSIGN_LABEL
             : MATERIAL_SELECT.PLACEHOLDER_LABEL}
           isMixed={isMixed}
-          showSearch
           allowCustom={canEdit}
           disabled={!canEdit}
           variant="explorer"

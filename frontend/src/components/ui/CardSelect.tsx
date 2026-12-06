@@ -47,6 +47,14 @@ export interface CardSelectProps {
   menuHeader?: ReactNode;
   /** Sticky row below the options (e.g. "New …" actions); receives a callback that closes the menu. */
   menuFooter?: (close: () => void) => ReactNode;
+  /**
+   * Replaces the option list, header and footer with custom content in the same portaled popover
+   * (e.g. the material picker). Receives a callback that closes the menu; the options still resolve
+   * the trigger's label. Needs `menuContentWidth`.
+   */
+  menuContent?: (close: () => void) => ReactNode;
+  /** Width in px of the popover when `menuContent` is set (own width, not the trigger's); clamped to the viewport. */
+  menuContentWidth?: number;
   onOpenChange?: (open: boolean) => void;
   onOptionMouseEnter?: (option: CardSelectOption, e: React.MouseEvent<HTMLDivElement>) => void;
   onOptionMouseLeave?: () => void;
@@ -68,6 +76,8 @@ export interface CardSelectProps {
 const MENU_MAX_HEIGHT = 240;
 const MENU_GAP = 4;
 const MIN_USABLE_MENU_HEIGHT = 120;
+/** Space kept between a custom-content popover and the viewport edge. */
+const MENU_VIEWPORT_MARGIN = 8;
 
 function SelectLabel({
   label,
@@ -104,6 +114,8 @@ export function CardSelect({
   alignMenu = "left",
   menuHeader,
   menuFooter,
+  menuContent,
+  menuContentWidth,
   onOpenChange,
   onOptionMouseEnter,
   onOptionMouseLeave,
@@ -121,6 +133,8 @@ export function CardSelect({
     top: number;
     transform?: string;
     triggerWidth?: number;
+    /** Distance from the viewport bottom: an upward custom-content popover hugs its trigger whatever its height. */
+    bottom?: number;
   } | null>(null);
   const [menuHeight, setMenuHeight] = useState(menuMaxHeight);
 
@@ -184,7 +198,16 @@ export function CardSelect({
       setOpenUpward(wantsUpward);
       setMenuHeight(height);
 
-      if (alignMenu === "right") {
+      if (menuContent && menuContentWidth !== undefined) {
+        const width = Math.min(menuContentWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+        const wantedLeft = alignMenu === "right" ? rect.right - width : rect.left;
+        setMenuPos({
+          left: Math.max(MENU_VIEWPORT_MARGIN, Math.min(wantedLeft, vw - width - MENU_VIEWPORT_MARGIN)),
+          top,
+          triggerWidth: width,
+          ...(wantsUpward ? { bottom: vh - rect.top + MENU_GAP } : {}),
+        });
+      } else if (alignMenu === "right") {
         setMenuPos({
           left: rect.right,
           top,
@@ -241,10 +264,10 @@ export function CardSelect({
   const menuStyle: CSSProperties = {
     position: "fixed",
     left: menuPos?.left,
-    top: menuPos?.top,
+    ...(menuPos?.bottom !== undefined ? { bottom: menuPos.bottom } : { top: menuPos?.top }),
     transform: menuPos?.transform,
-    width: resolvedMenuWidth === "content" ? "max-content" : menuPos?.triggerWidth,
-    minWidth: resolvedMenuWidth === "content" ? menuPos?.triggerWidth : undefined,
+    width: menuContent || resolvedMenuWidth !== "content" ? menuPos?.triggerWidth : "max-content",
+    minWidth: !menuContent && resolvedMenuWidth === "content" ? menuPos?.triggerWidth : undefined,
     maxWidth: menuMaxWidth,
     maxHeight: `${menuHeight}px`,
     overflowY: "auto",
@@ -288,15 +311,16 @@ export function CardSelect({
           <div
             ref={menuRef}
             role="listbox"
-            className={`select-menu open ${openUpward ? "upward" : ""} ${compact ? "compact" : ""}`}
+            className={`select-menu open ${openUpward ? "upward" : ""} ${compact ? "compact" : ""} ${menuContent ? "select-menu--panel" : ""}`}
             style={menuStyle}
           >
-            {menuHeader && (
+            {menuContent?.(() => setOpen(false))}
+            {!menuContent && menuHeader && (
               <div className="p-1 border-b border-secondary-light mb-0.5" onClick={(e) => e.stopPropagation()}>
                 {menuHeader}
               </div>
             )}
-            {options.map((opt) => {
+            {!menuContent && options.map((opt) => {
               const active = opt.value === value;
               const hasBadge = !!opt.badgeColor;
               return (
@@ -325,7 +349,7 @@ export function CardSelect({
                 </div>
               );
             })}
-            {menuFooter && (
+            {!menuContent && menuFooter && (
               <div
                 className="sticky -bottom-1 -mx-1 -mb-1 mt-0.5 px-1 pb-1 pt-0.5 border-t border-secondary-light"
                 style={{ background: "var(--color-surface-2)" }}

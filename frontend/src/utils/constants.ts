@@ -226,9 +226,11 @@ export const CARD_SELECT_INLINE_MAX_OPTIONS = 3;
 /** Material dropdown max widths — trigger crops text; menu fits longest option up to max. */
 export const MATERIAL_SELECT = {
   OBJECT_EXPLORER_TRIGGER_MAX_PX: 180,
-  OBJECT_EXPLORER_MENU_MAX_PX: 220,
   RESONANCE_TRIGGER_MAX_PX: 128,
-  RESONANCE_MENU_MAX_PX: 220,
+  /** Width of the opened picker (MaterialList), whatever the trigger's width. */
+  MENU_WIDTH_PX: 260,
+  /** Tallest the opened picker grows before it shrinks to the room on screen. */
+  MENU_MAX_HEIGHT_PX: 400,
   /** Trigger placeholder and clear-row label when no material is assigned. */
   PLACEHOLDER_LABEL: 'Select...',
   /** Clear-row label when the target surfaces already carry a material. */
@@ -236,6 +238,36 @@ export const MATERIAL_SELECT = {
   /** Option-label suffixes for user-defined materials. */
   CUSTOM_TAG: 'mine',
   SHARED_TAG: 'shared',
+} as const;
+
+/** Material picker (components/acoustics/MaterialList.tsx). */
+export const MATERIAL_LIST = {
+  SEARCH_PLACEHOLDER: 'Search materials',
+  ALL_LABEL: 'All',
+  EMPTY_MESSAGE: 'No material matches. Clear the search or pick All.',
+  /** Scroll height of the rows (px); the list shrinks when there are fewer. */
+  LIST_MAX_HEIGHT_PX: 176,
+  /** Absorption curve in a row (px) and its inner margin. */
+  SPARK_W: 40,
+  SPARK_H: 18,
+  SPARK_PAD: 2,
+  SPARK_STROKE: 1.5,
+} as const;
+
+/** Absorption band editor (components/acoustics/BandEditor.tsx); the plot is drawn in these units. */
+export const BAND_EDITOR = {
+  VIEW_W: 420,
+  VIEW_H: 120,
+  /** Plot margins: room for the y labels on the left and the last point on the right. */
+  PAD_LEFT: 26,
+  PAD_RIGHT: 22,
+  PAD_TOP: 8,
+  PAD_BOTTOM: 18,
+  POINT_R: 5,
+  /** Gridlines and y labels at these values. */
+  GRID_VALUES: [0, 0.5, 1],
+  /** Width of the number field under each point (px). */
+  FIELD_W: 40,
 } as const;
 
 /**
@@ -251,9 +283,6 @@ export const CUSTOM_MATERIAL = {
   DEFAULT_COEFF: 0.3,
   NAME_MAX_LEN: 60,
   DESCRIPTION_MAX_LEN: 240,
-  /** Histogram preview size in the editor dialog (px). */
-  PREVIEW_W: 260,
-  PREVIEW_H: 140,
   NEW_LABEL: '+ New material…',
   MANAGE_LABEL: 'My materials',
   EDITOR_WIDTH: '30rem',

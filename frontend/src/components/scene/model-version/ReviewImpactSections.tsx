@@ -122,7 +122,6 @@ function MaterialControl({
           materials={materials.options}
           materialColors={materials.colors}
           placeholder={placeholder}
-          showSearch
           allowCustom
           variant="explorer"
           alignRight

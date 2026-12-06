@@ -13,11 +13,11 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
-import type { AcousticMaterial } from '@/types/materials';
+import type { AcousticMaterial, MaterialApiItem } from '@/types/materials';
 
 interface UseAcousticsMaterialsProps {
   /** Function that fetches materials from API */
-  fetchMaterials: () => Promise<any[]>;
+  fetchMaterials: () => Promise<MaterialApiItem[]>;
   /** Prefix to add to material IDs (e.g., 'pyroom') */
   idPrefix: string;
   /** Default absorption value if not provided by API */
@@ -30,7 +30,7 @@ export interface UseAcousticsMaterialsReturn {
   /** Mapped materials in AcousticMaterial format */
   materials: AcousticMaterial[];
   /** Raw materials from API */
-  rawMaterials: any[];
+  rawMaterials: MaterialApiItem[];
   /** Loading state */
   isLoading: boolean;
   /** Error state */
@@ -48,7 +48,7 @@ export function useAcousticsMaterials({
   defaultAbsorption = 0.5,
   enabled = true
 }: UseAcousticsMaterialsProps): UseAcousticsMaterialsReturn {
-  const [rawMaterials, setRawMaterials] = useState<any[]>([]);
+  const [rawMaterials, setRawMaterials] = useState<MaterialApiItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -85,7 +85,7 @@ export function useAcousticsMaterials({
       id: `${idPrefix}_${mat.id}`,
       name: mat.name,
       absorption: mat.absorption ?? defaultAbsorption,
-      category: mat.category as any || 'Wall',
+      ...(mat.category ? { category: mat.category } : {}),
       description: mat.description,
       coeffs: mat.coeffs,
       center_freqs: mat.center_freqs,

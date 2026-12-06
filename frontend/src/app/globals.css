@@ -2948,6 +2948,179 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .select-opt:hover { background: var(--color-secondary-lighter); color: var(--foreground); }
 .select-opt.active { color: var(--color-blue-text); background: var(--color-blue-tint); }
 
+/* Material picker (components/acoustics/MaterialList.tsx) in the CardSelect popover (menuContent) */
+.select-menu--panel {
+  padding: var(--card-space-md);
+  border-radius: var(--radius-lg);
+}
+.material-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap-control);
+  font-size: 11px;
+  color: var(--foreground);
+}
+.material-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: var(--color-secondary-lighter);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-secondary-hover);
+}
+.material-list-search:focus-within { border-color: var(--color-primary); }
+.material-list-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  color: var(--foreground);
+}
+.material-list-search input::placeholder { color: var(--color-secondary-hover); }
+.material-list-chips {
+  display: flex;
+  gap: var(--card-space-xs);
+  overflow-x: auto;
+  padding-bottom: var(--card-space-xxs);
+  scrollbar-width: thin;
+}
+.material-list-chip {
+  flex: none;
+  max-width: 8rem;
+  height: var(--chip-height);
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.material-list-chip:hover { color: var(--foreground); border-color: var(--color-border-strong); }
+.material-list-chip[aria-checked='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xxs);
+  overflow-y: auto;
+}
+.material-list-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--card-space-md);
+  padding: 3px 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.material-list-row--clear {
+  display: block;
+  font-weight: 600;
+}
+.material-list-row[data-active='true'] { background: var(--color-secondary-lighter); }
+.material-list-row[aria-selected='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.material-list-mark {
+  margin-left: 6px;
+  font-size: 9px;
+  color: var(--color-secondary-hover);
+}
+.material-list-mean {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-hover);
+}
+.material-list-row[aria-selected='true'] .material-list-mean { color: inherit; }
+.material-list-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xs);
+  padding-top: var(--card-space-md);
+  border-top: 1px solid var(--color-border);
+}
+.material-list-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--card-space-md);
+  font-size: 10px;
+}
+.material-list-bands { display: grid; }
+.material-list-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--card-space-xs);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.material-list-band span { font-size: 9px; color: var(--color-secondary-hover); }
+.material-list-band b { font-size: 10px; font-weight: 400; }
+.material-list-footer {
+  padding-top: var(--card-space-xs);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Absorption band editor (components/acoustics/BandEditor.tsx) */
+.band-editor { position: relative; width: 100%; }
+.band-editor-plot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  touch-action: none;
+}
+.band-editor-grid { stroke: var(--color-border); stroke-width: 1; }
+.band-editor-axis {
+  fill: var(--color-secondary-hover);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.band-editor-line {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+.band-editor-point {
+  stroke: var(--color-surface);
+  stroke-width: 2;
+  cursor: ns-resize;
+  outline: none;
+}
+.band-editor-point:focus-visible { stroke: var(--color-primary); }
+.band-editor-point[data-disabled] { cursor: default; opacity: 0.5; }
+.band-editor-fields {
+  position: relative;
+  height: var(--control-height);
+  margin-top: var(--card-space-xs);
+}
+
 /* Inline text select — used by CardSelect when there are few options */
 .text-select {
   display: flex;

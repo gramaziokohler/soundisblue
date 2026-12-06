@@ -15,8 +15,11 @@ export interface AcousticMaterial {
   name: string;
   /** Absorption coefficient (0-1, higher = more absorption) */
   absorption: number;
-  /** Material category (Wall, Floor, Ceiling, Soft, Custom = user-defined) */
-  category: 'Wall' | 'Floor' | 'Ceiling' | 'Soft' | 'Custom';
+  /**
+   * Category the backend files the material under (the pyroomacoustics database's own names, e.g.
+   * "Floor coverings", "Glazing", "Reference"); `Custom` = user-defined. Absent when the API sent none.
+   */
+  category?: string;
   /** Optional description */
   description?: string;
   /** Per-frequency absorption coefficients (0-1), indexed by center_freqs */
@@ -27,6 +30,17 @@ export interface AcousticMaterial {
   isCustom?: boolean;
   /** Custom material known only from a shared soundscape snapshot — not in my library */
   isShared?: boolean;
+}
+
+/** One item of GET /api/pyroomacoustics/materials, before `useAcousticsMaterials` maps it to an AcousticMaterial. */
+export interface MaterialApiItem {
+  id: string;
+  name: string;
+  description?: string;
+  category?: string;
+  absorption: number;
+  coeffs?: number[];
+  center_freqs?: number[];
 }
 
 /** Per-band absorption of a custom material, as sent inline with a simulation request. */

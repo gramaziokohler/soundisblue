@@ -26,6 +26,7 @@ import { useSpeckleViewerInit } from '@/components/scene/hooks/useSpeckleViewerI
 import { useSpeckleFPS } from '@/components/scene/hooks/useSpeckleFPS';
 import { useEmergencyGuard } from '@/hooks/useEmergencyGuard';
 import { useSceneReloadPause } from '@/hooks/useSceneReloadPause';
+import { useIsActiveSceneOrchestrating } from '@/hooks/useIsActiveSceneOrchestrating';
 import { useWebGLContextRecovery } from '@/hooks/useWebGLContextRecovery';
 import { ViewerRecoveryPanel } from '@/components/scene/ViewerRecoveryPanel';
 import { useFaceFocusedSound } from '@/components/scene/hooks/useFaceFocusedSound';
@@ -1041,13 +1042,16 @@ export function SpeckleScene({
   // ============================================================================
   // Playback Control Handlers (controlling both audio and timeline)
   // ============================================================================
+  const isActiveSceneOrchestrating = useIsActiveSceneOrchestrating();
   const handlePlayAll = useCallback(() => {
+    // The orchestrator is still placing this scene's sounds: play waits (button and Space).
+    if (isActiveSceneOrchestrating) return;
     // Transport.play() resumes from wherever it was paused/stopped automatically —
     // no separate "resume" branch or seek-to-restore-audio dance needed; that was
     // only required by the old setTimeout-chain scheduler.
     playTimeline();
     storePlayAll();
-  }, [playTimeline, storePlayAll]);
+  }, [isActiveSceneOrchestrating, playTimeline, storePlayAll]);
 
   const handlePauseAll = useCallback(() => {
     pauseTimeline();
@@ -1267,6 +1271,7 @@ export function SpeckleScene({
         isPlaying={playbackState.isPlaying}
         durationMs={playbackState.duration}
         showTimeline={showTimeline}
+        isPlayBlocked={isActiveSceneOrchestrating}
         onPlay={handlePlayAll}
         onPause={handlePauseAll}
         onStop={handleStopAll}

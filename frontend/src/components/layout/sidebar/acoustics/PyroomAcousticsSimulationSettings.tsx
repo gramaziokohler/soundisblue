@@ -25,6 +25,7 @@ import {
   GRID_HEATMAP,
 } from '@/utils/constants';
 import { useGridRunActive } from '@/hooks/useGridRunActive';
+import { useDocHelp } from '@/hooks/useDocHelp';
 import { useAcousticPathsStore } from '@/store';
 import { outputChoice, settingsForOutputChoice, usesCompasAcoustics } from '@/lib/acoustics/geometric-engine';
 import { GeometricEngineSettings } from './GeometricEngineSettings';
@@ -36,10 +37,13 @@ import type { PyroomAcousticsSimulationConfig } from '@/types/acoustics';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HelpText } from '@/components/ui/HelpText';
 import { AcousticMaterialChips } from './AcousticMaterialChips';
 import { ModifiedMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 
 const RAYS_STEP = 1000;
+/** Doc entry of the card's controls (content/docs/ray-tracing.ts). */
+const DOC_ID = 'simulation.ray-tracing';
 
 interface PyroomAcousticsSimulationSettingsProps {
   config: PyroomAcousticsSimulationConfig;
@@ -54,6 +58,8 @@ export function PyroomAcousticsSimulationSettings({
   const { bounds: modelBounds, isAcousticLayer } = useAcousticRegionBounds();
   // a ray-traced run with grid listeners maps them: MONO / FOA only (GRID_HEATMAP)
   const gridRun = useGridRunActive(config.settings.ray_tracing);
+  const docHelp = useDocHelp();
+  const help = (key: string) => docHelp(`${DOC_ID}.${key}`);
 
   // Recommended ray count (Vorländer receiver-sphere criterion — theory and sources in
   // lib/acoustics/ray-count-estimate.ts). Shown as a "rec" tick + the slider's tooltip.
@@ -110,7 +116,7 @@ export function PyroomAcousticsSimulationSettings({
       {/* Simulation Mode Dropdown (SOA / TOA = "hoa" at order 2 / 3) */}
       <div>
         <label className="text-xxs card-label text-secondary-hover">
-          Simulation Mode{(isSettingModified('simulation_mode') || isSettingModified('ambisonic_order')) && <ModifiedMark />}
+          <HelpText help={help('simulation_mode')}>Simulation Mode</HelpText>{(isSettingModified('simulation_mode') || isSettingModified('ambisonic_order')) && <ModifiedMark />}
         </label>
 
         <CardSelect
@@ -146,6 +152,7 @@ export function PyroomAcousticsSimulationSettings({
       {/* Image Source Order Slider */}
       <RangeSlider
         label="Image-Source order"
+        help={help('max_order')}
         modified={isSettingModified('max_order')}
         value={config.settings.max_order}
         min={PYROOMACOUSTICS_MAX_ORDER_MIN}
@@ -162,6 +169,7 @@ export function PyroomAcousticsSimulationSettings({
           checked={config.settings.air_absorption}
           onChange={(checked) => handleSettingChange('air_absorption', checked)}
           label="Air absorption"
+          help={help('air_absorption')}
           modified={isSettingModified('air_absorption')}
           disabled={config.isRunning}
         />
@@ -169,12 +177,14 @@ export function PyroomAcousticsSimulationSettings({
           checked={config.settings.ray_tracing}
           onChange={(checked) => handleSettingChange('ray_tracing', checked)}
           label="Ray tracing (hybrid)"
+          help={help('ray_tracing')}
           modified={isSettingModified('ray_tracing')}
           disabled={config.isRunning}
         />
         {config.settings.ray_tracing && (
           <RangeSlider
             label="Rays"
+            help={help('n_rays')}
             modified={isSettingModified('n_rays')}
             value={config.settings.n_rays}
             min={PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN}
@@ -193,6 +203,7 @@ export function PyroomAcousticsSimulationSettings({
           checked={config.settings.parallel ?? PYROOMACOUSTICS_DEFAULT_PARALLEL}
           onChange={(checked) => handleSettingChange('parallel', checked)}
           label="Parallel processing"
+          help={help('parallel')}
           modified={isSettingModified('parallel')}
           disabled={config.isRunning}
         />

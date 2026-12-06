@@ -21,6 +21,7 @@ import {
 } from '@/utils/constants';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
+import { useDocHelp } from '@/hooks/useDocHelp';
 import { gpuLimitZone } from '@/lib/acoustics/pffdtd-grid';
 import { GeometricEngineSettings } from './GeometricEngineSettings';
 import { PffdtdPrecisionToggle } from './PffdtdPrecisionToggle';
@@ -35,6 +36,11 @@ interface PartSettingsProps {
   isModified: (field: keyof HybridSettings) => boolean;
   disabled: boolean;
 }
+
+/** Doc entries of the part controls (content/docs): the ray part shares the ray-tracing card's, the wave part the wave card's. */
+const RAYS_DOC_ID = 'simulation.ray-tracing';
+const WAVE_DOC_ID = 'simulation.wave';
+const HYBRID_DOC_ID = 'simulation.hybrid';
 
 /** The wave part's colour (its toggles are tinted with it, CrossoverBand's wave colour). */
 const WAVE_COLOR = 'var(--color-material-start)';
@@ -55,6 +61,7 @@ export function WavePartSettings({
   settings: s, set, isModified, disabled, joined, waveSpacing, ppwMax, gpuTitle, usedPpw = null, usedPrecision = null, usedTitle,
 }: WavePartSettingsProps) {
   const autoDuration = s.duration === null;
+  const docHelp = useDocHelp();
   const ppwGpu = gpuLimitZone(ppwMax, PFFDTD.PPW_MIN, PFFDTD.PPW_MAX, 'above');
   const ppwMarkers = [
     ...ppwGpu.markers,
@@ -100,6 +107,7 @@ export function WavePartSettings({
         checked={autoDuration}
         onChange={(on) => set('duration', on ? null : PFFDTD.DEFAULT_DURATION)}
         label="Length from the room's decay"
+        help={docHelp(`${WAVE_DOC_ID}.duration`)}
         modified={isModified('duration')}
         disabled={disabled}
         color={WAVE_COLOR}
@@ -134,6 +142,7 @@ export function WavePartSettings({
           checked={s.level_match}
           onChange={(v) => set('level_match', v)}
           label="Match levels at the crossover"
+          help={docHelp(`${HYBRID_DOC_ID}.level_match`)}
           modified={isModified('level_match')}
           disabled={disabled}
           color={WAVE_COLOR}
@@ -144,11 +153,14 @@ export function WavePartSettings({
 }
 
 export function RaysPartSettings({ settings: s, set, isModified, disabled }: PartSettingsProps) {
+  const docHelp = useDocHelp();
+  const help = (key: string) => docHelp(`${RAYS_DOC_ID}.${key}`);
   return (
     <div className="card-stack--md">
       {s.ray_tracing && (
         <RangeSlider
           label="Rays"
+          help={help('n_rays')}
           modified={isModified('n_rays')}
           value={s.n_rays}
           min={PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN}
@@ -162,6 +174,7 @@ export function RaysPartSettings({ settings: s, set, isModified, disabled }: Par
       )}
       <RangeSlider
         label="Image-Source order"
+        help={help('max_order')}
         modified={isModified('max_order')}
         value={s.max_order}
         min={PYROOMACOUSTICS_MAX_ORDER_MIN}
@@ -175,6 +188,7 @@ export function RaysPartSettings({ settings: s, set, isModified, disabled }: Par
         checked={s.air_absorption}
         onChange={(v) => set('air_absorption', v)}
         label="Air absorption"
+        help={help('air_absorption')}
         modified={isModified('air_absorption')}
         disabled={disabled}
       />
@@ -198,6 +212,7 @@ export function RaysPartSettings({ settings: s, set, isModified, disabled }: Par
             checked={s.parallel}
             onChange={(v) => set('parallel', v)}
             label="Parallel processing"
+            help={help('parallel')}
             modified={isModified('parallel')}
             disabled={disabled}
           />

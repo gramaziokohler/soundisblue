@@ -21,6 +21,9 @@ vi.mock('@/store', async () => {
   return {
     useAcousticPathsStore: Object.assign(hook, { getState: real.getState, setState: real.setState }),
     useAcousticMaterialStore: <T,>(selector: (s: typeof materials) => T): T => selector(materials),
+    // The help cards of the controls ask whether this is the share view (it is not)
+    useShareViewStore: <T,>(selector: (s: { isShareView: boolean }) => T): T => selector({ isShareView: false }),
+    selectIsShareView: (s: { isShareView: boolean }) => s.isShareView,
   };
 });
 vi.mock('@/store/uiStore', () => ({ useUIStore: (selector: (s: { globalSoundSpeed: number }) => unknown) => selector({ globalSoundSpeed: 343 }) }));
@@ -53,6 +56,12 @@ describe('engine settings', () => {
     const foa = engine({ simulation_mode: 'foa', tail: 'eyring' });
     expect(foa).toContain('Reverb tail');
     expect(foa).toContain('Diffuse-field decay');
+  });
+
+  it('marks the labels that have a help card with the doc entry', () => {
+    const markup = engine({ simulation_mode: 'foa' });
+    expect(markup).toContain('<span class="help-label">Edge diffraction</span>');
+    expect(markup).toContain('<span class="help-label">Reverb tail</span>');
   });
 
   it('says what the run will change', () => {

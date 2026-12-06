@@ -1,8 +1,9 @@
 'use client';
 
-/** Compact canvas thumbnail of an impulse response for sidebar IR rows, with loading, low-energy and pinned states. */
+/** Compact canvas thumbnail of an impulse response for sidebar IR rows, with loading, failed, low-energy and pinned states. */
 
 import { useEffect, useRef } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { extractWaveformData } from '@/lib/audio/utils/waveform-utils';
 import { useResolvedColorTheme } from '@/hooks/useResolvedColorTheme';
 import { Spinner } from '@/components/ui/Spinner';
@@ -27,6 +28,8 @@ interface MiniIRWaveformProps {
   onClick?: (e: React.MouseEvent<HTMLElement>) => void;
   /** True when this thumbnail's IR is the one shown in the pinned panel. */
   pinned?: boolean;
+  /** Why the IR failed to load: shows a warning icon with this text as tooltip (a click retries). */
+  error?: string;
 }
 
 const WIDTH = 56;
@@ -51,12 +54,13 @@ export function MiniIRWaveform({
   amplitudeScale,
   onClick,
   pinned = false,
+  error,
 }: MiniIRWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const colorTheme = useResolvedColorTheme();
   const height = thumbnailHeight(audioBuffer?.numberOfChannels);
 
-  const borderStyle = lowEnergy
+  const borderStyle = lowEnergy || error
     ? { borderColor: 'var(--color-warning)' }
     : onBlueBackground
       ? { borderColor: 'var(--color-on-blue)' }
@@ -126,10 +130,33 @@ export function MiniIRWaveform({
   const clickClass = onClick ? ' cursor-pointer' : '';
   const pinnedRingColor = onBlueBackground ? 'var(--color-on-blue)' : 'var(--color-primary)';
   const clickProps = onClick
-    ? { onClick, title: 'Click to pin a draggable preview' }
+    ? { onClick, title: error ?? 'Click to pin a draggable preview' }
     : {};
 
   if (!audioBuffer) {
+    if (error && !loading) {
+      return (
+        <div
+          className={`shrink-0 rounded border bg-transparent${clickClass} ${className}`}
+          {...clickProps}
+          title={error}
+          role="img"
+          aria-label={error}
+          style={{
+            width: WIDTH,
+            height: MONO_HEIGHT,
+            ...borderStyle,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--color-warning)',
+          }}
+        >
+          <AlertTriangle size={12} />
+        </div>
+      );
+    }
+
     return (
       <div
         className={`shrink-0 rounded border bg-transparent${borderClass}${clickClass} ${className}`}

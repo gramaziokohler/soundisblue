@@ -6,9 +6,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { clampToViewport, flipAboveIfOverflow, getViewport } from "@/utils/scale";
 import { NESTED_MENU } from "@/utils/constants";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 export type NestedMenuItem =
-  /** `title` (submenu / radio) is shown as the row's native hover text. */
+  /** `title` (submenu / radio) is shown as the row's hover tip. */
   | { kind: "submenu"; key: string; label: string; hint?: string; title?: string; items: NestedMenuItem[] }
   | { kind: "radio"; key: string; label: string; title?: string; checked: boolean; onSelect: () => void }
   | { kind: "toggle"; key: string; label: string; checked: boolean; onChange: (checked: boolean) => void }
@@ -134,9 +135,11 @@ function TextRow({
         }}
       />
       {canCommit && (
-        <button type="button" className="nested-menu__ok" onClick={commit} title="Apply (Enter)">
-          OK
-        </button>
+        <OptionalHoverTip label="Apply (Enter)">
+          <button type="button" className="nested-menu__ok" onClick={commit} aria-label="Apply (Enter)">
+            OK
+          </button>
+        </OptionalHoverTip>
       )}
     </div>
   );
@@ -199,21 +202,21 @@ function MenuPanel({ x, y, items, onClose, flipLeftX, flipBottomY }: PanelProps)
           if (item.kind === "submenu") {
             const isOpen = openSub?.key === item.key;
             return (
-              <button
-                key={item.key}
-                type="button"
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={isOpen}
-                title={item.title}
-                className={`nested-menu__row ${isOpen ? "nested-menu__row--open" : ""}`}
-                onMouseEnter={(e) => openSubmenu(item.key, e.currentTarget)}
-                onClick={(e) => openSubmenu(item.key, e.currentTarget)}
-              >
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.hint && <span className="nested-menu__hint">{item.hint}</span>}
-                <Chevron />
-              </button>
+              <OptionalHoverTip key={item.key} label={item.title}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  className={`nested-menu__row ${isOpen ? "nested-menu__row--open" : ""}`}
+                  onMouseEnter={(e) => openSubmenu(item.key, e.currentTarget)}
+                  onClick={(e) => openSubmenu(item.key, e.currentTarget)}
+                >
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {item.hint && <span className="nested-menu__hint">{item.hint}</span>}
+                  <Chevron />
+                </button>
+              </OptionalHoverTip>
             );
           }
 
@@ -221,14 +224,14 @@ function MenuPanel({ x, y, items, onClose, flipLeftX, flipBottomY }: PanelProps)
 
           if (item.kind === "label") {
             return (
-              <div
-                key={item.key}
-                title={item.title ?? item.label}
-                className={`nested-menu__label ${item.mono ? "nested-menu__label--mono" : ""}`}
-                onMouseEnter={closeSub}
-              >
-                {item.label}
-              </div>
+              <OptionalHoverTip key={item.key} label={item.title ?? item.label} onlyWhenTruncated={!item.title}>
+                <div
+                  className={`nested-menu__label ${item.mono ? "nested-menu__label--mono" : ""}`}
+                  onMouseEnter={closeSub}
+                >
+                  {item.label}
+                </div>
+              </OptionalHoverTip>
             );
           }
 
@@ -242,19 +245,19 @@ function MenuPanel({ x, y, items, onClose, flipLeftX, flipBottomY }: PanelProps)
 
           if (item.kind === "radio") {
             return (
-              <button
-                key={item.key}
-                type="button"
-                role="menuitemradio"
-                aria-checked={item.checked}
-                title={item.title}
-                className="nested-menu__row"
-                onMouseEnter={closeSub}
-                onClick={() => { item.onSelect(); onClose(); }}
-              >
-                <Check visible={item.checked} />
-                <span className="flex-1 truncate">{item.label}</span>
-              </button>
+              <OptionalHoverTip key={item.key} label={item.title}>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={item.checked}
+                  className="nested-menu__row"
+                  onMouseEnter={closeSub}
+                  onClick={() => { item.onSelect(); onClose(); }}
+                >
+                  <Check visible={item.checked} />
+                  <span className="flex-1 truncate">{item.label}</span>
+                </button>
+              </OptionalHoverTip>
             );
           }
 
@@ -308,19 +311,19 @@ function MenuPanel({ x, y, items, onClose, flipLeftX, flipBottomY }: PanelProps)
           }
 
           return (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              title={item.title}
-              disabled={item.disabled}
-              className={`nested-menu__row ${item.danger ? "nested-menu__row--danger" : ""}`}
-              onMouseEnter={closeSub}
-              onClick={() => { item.onSelect(); if (!item.keepOpen) onClose(); }}
-            >
-              <span className="flex-1 truncate">{item.label}</span>
-              {item.hint && <span className="nested-menu__hint">{item.hint}</span>}
-            </button>
+            <OptionalHoverTip key={item.key} label={item.title}>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={item.disabled}
+                className={`nested-menu__row ${item.danger ? "nested-menu__row--danger" : ""}`}
+                onMouseEnter={closeSub}
+                onClick={() => { item.onSelect(); if (!item.keepOpen) onClose(); }}
+              >
+                <span className="flex-1 truncate">{item.label}</span>
+                {item.hint && <span className="nested-menu__hint">{item.hint}</span>}
+              </button>
+            </OptionalHoverTip>
           );
         })}
       </div>

@@ -2,11 +2,13 @@
 
 /** Horizontal row of plain-text options where the selected one gets a primary border, used for short option lists. */
 
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
+
 interface TextSelectOption {
   value: string;
   label: string;
   disabled?: boolean;
-  /** Native tooltip shown on hover. */
+  /** Hover tip shown on the option. */
   title?: string;
 }
 
@@ -60,22 +62,22 @@ export function TextSelect({
         const active = opt.value === value;
         const isDisabled = disabled || !!opt.disabled;
         return (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={isDisabled}
-            onClick={() => {
-              if (isDisabled) return;
-              onChange(opt.value);
-            }}
-            className={`text-select-opt ${active ? "active" : ""}`}
-            style={active && accentColor ? { color: accentColor, borderColor: accentColor } : undefined}
-            title={opt.title}
-          >
-            {opt.label}
-          </button>
+          <OptionalHoverTip key={opt.value} label={opt.title}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={isDisabled}
+              onClick={() => {
+                if (isDisabled) return;
+                onChange(opt.value);
+              }}
+              className={`text-select-opt ${active ? "active" : ""}`}
+              style={active && accentColor ? { color: accentColor, borderColor: accentColor } : undefined}
+            >
+              {opt.label}
+            </button>
+          </OptionalHoverTip>
         );
       })}
     </div>

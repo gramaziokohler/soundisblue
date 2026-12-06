@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Notice } from '@/components/ui/Notice';
 import { Badge } from '@/components/ui/Badge';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { HomeProjectCard } from '@/components/scene/HomeProjectCard';
 import { ExternalLinkIcon, ModelCardMenu, ModelCardMenuItem, ModelCardMenuTrigger } from '@/components/scene/ModelCardMenu';
 import {
@@ -127,13 +128,14 @@ function ModelCard({
 
           <div className="flex items-center gap-2 mt-1">
             {sourceApp && (
-              <span
-                className="text-xs px-1 rounded"
-                title={sourceApp}
-                style={{ backgroundColor: 'var(--color-secondary-lighter)', color: 'var(--color-secondary-hover)' }}
-              >
-                {sourceApp.slice(0, 3)}
-              </span>
+              <HoverTip label={sourceApp}>
+                <span
+                  className="text-xs px-1 rounded"
+                  style={{ backgroundColor: 'var(--color-secondary-lighter)', color: 'var(--color-secondary-hover)' }}
+                >
+                  {sourceApp.slice(0, 3)}
+                </span>
+              </HoverTip>
             )}
             {model.last_saved_at ? (
               <>

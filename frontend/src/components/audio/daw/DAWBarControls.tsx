@@ -6,6 +6,7 @@ import { useCanEdit } from '@/hooks/useCanEdit';
 import { useState, useCallback, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { BarButton } from '@/components/ui/BarButton';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon } from '@/components/ui/Icon';
 import { DAW, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import type { SnapMode } from './daw-snap';
@@ -108,7 +109,9 @@ export function DAWBarControls({
         title="Zoom out (horizontal)"
         icon={<Icon><line x1="5" y1="12" x2="19" y2="12" /></Icon>}
       />
-      <span className="bar-time" title="Horizontal zoom">{zoomPercent}%</span>
+      <HoverTip label="Horizontal zoom">
+        <span className="bar-time">{zoomPercent}%</span>
+      </HoverTip>
       <BarButton
         onClick={() => onZoomChange((p) => p * DAW.WHEEL_ZOOM_IN)}
         title="Zoom in (horizontal)"
@@ -144,17 +147,17 @@ export function DAWBarControls({
           {EXPORT_FORMATS.map(({ fmt, label, desc, minOrder, divided }) => {
             const disabled = minOrder > maxOrder;
             return (
-              <button
-                key={fmt}
-                type="button"
-                role="menuitem"
-                disabled={disabled}
-                onClick={() => handleDownload(fmt)}
-                title={desc}
-                className={`block w-full text-left px-3 py-1.5 text-[11px] whitespace-nowrap enabled:hover:bg-[var(--color-border)] disabled:cursor-not-allowed disabled:text-[var(--color-text-3)]${divided ? ' border-t border-[var(--color-border)] mt-1' : ''}`}
-              >
-                {label}
-              </button>
+              <HoverTip key={fmt} label={label} note={desc}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={disabled}
+                  onClick={() => handleDownload(fmt)}
+                  className={`block w-full text-left px-3 py-1.5 text-[11px] whitespace-nowrap enabled:hover:bg-[var(--color-border)] disabled:cursor-not-allowed disabled:text-[var(--color-text-3)]${divided ? ' border-t border-[var(--color-border)] mt-1' : ''}`}
+                >
+                  {label}
+                </button>
+              </HoverTip>
             );
           })}
         </div>,

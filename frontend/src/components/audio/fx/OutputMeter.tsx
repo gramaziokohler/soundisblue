@@ -3,6 +3,7 @@
 /** Two vertical stereo bars showing the post-FX output level in dBFS with the clipped part in red. */
 
 import { useEffect, useRef, useState } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { SOUND_FX } from '@/utils/constants';
 
 interface OutputMeterProps {
@@ -65,10 +66,12 @@ export function OutputMeter({ height, getLevels }: OutputMeterProps) {
   }, [getLevels]);
 
   return (
-    <div className="flex gap-1" style={{ height, width: 16 }} title="Output level (dBFS)">
-      <MeterBar height={height} level={levels.left} />
-      <MeterBar height={height} level={levels.right} />
-    </div>
+    <HoverTip label="Output level (dBFS)">
+      <div className="flex gap-1" style={{ height, width: 16 }}>
+        <MeterBar height={height} level={levels.left} />
+        <MeterBar height={height} level={levels.right} />
+      </div>
+    </HoverTip>
   );
 }
 

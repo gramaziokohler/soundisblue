@@ -104,20 +104,19 @@ function MarkerLine({ position, color, label, title, labelAt, onClick }: {
     <div
       className="pointer-events-auto absolute inset-y-0 z-10"
       style={{ left: pct(position), width: 0, borderLeft: `1.5px dashed ${color}` }}
-      title={title}
     >
-      <button
-        type="button"
-        disabled={!onClick}
-        onClick={onClick}
-        onPointerDown={(e) => e.stopPropagation()}
-        className={`absolute ${labelAt === 'top' ? 'top-0.5' : 'bottom-0.5'} left-0.5 whitespace-nowrap rounded px-0.5 text-xxs leading-3 transition-opacity enabled:cursor-pointer enabled:hover:underline`}
-        style={{ color, backgroundColor: 'var(--color-surface)' }}
-        title={onClick ? `${title ? `${title}
-` : ''}Click to move the crossover here` : title}
-      >
-        {label}
-      </button>
+      <HoverTip label={title ?? label} note={onClick ? 'Click to move the crossover here' : undefined}>
+        <button
+          type="button"
+          disabled={!onClick}
+          onClick={onClick}
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`absolute ${labelAt === 'top' ? 'top-0.5' : 'bottom-0.5'} left-0.5 whitespace-nowrap rounded px-0.5 text-xxs leading-3 transition-opacity enabled:cursor-pointer enabled:hover:underline`}
+          style={{ color, backgroundColor: 'var(--color-surface)' }}
+        >
+          {label}
+        </button>
+      </HoverTip>
     </div>
   );
 }
@@ -234,22 +233,23 @@ export function CrossoverBand({
     const color = part === 'wave' ? WAVE_COLOR : RAYS_COLOR;
     const isSelected = selected === part && on;
     return (
-      <button
-        type="button"
-        className="absolute inset-y-0 cursor-pointer overflow-hidden transition-colors disabled:cursor-default"
-        style={{
-          left: pct(left),
-          width: pct(right - left),
-          backgroundColor: isSelected ? tint(color, 16) : 'transparent',
-          boxShadow: isSelected ? `inset 0 -2px 0 ${color}` : undefined,
-        }}
-        onClick={() => onSelect(part)}
-        disabled={!on}
-        title={part === 'wave' ? 'Wave-based part: show its settings' : 'Ray-tracing part: show its settings'}
-        aria-pressed={isSelected}
-      >
-        <PartCurves part={part} />
-      </button>
+      <HoverTip label={part === 'wave' ? 'Wave-based part: show its settings' : 'Ray-tracing part: show its settings'}>
+        <button
+          type="button"
+          className="absolute inset-y-0 cursor-pointer overflow-hidden transition-colors disabled:cursor-default"
+          style={{
+            left: pct(left),
+            width: pct(right - left),
+            backgroundColor: isSelected ? tint(color, 16) : 'transparent',
+            boxShadow: isSelected ? `inset 0 -2px 0 ${color}` : undefined,
+          }}
+          onClick={() => onSelect(part)}
+          disabled={!on}
+          aria-pressed={isSelected}
+        >
+          <PartCurves part={part} />
+        </button>
+      </HoverTip>
     );
   };
 
@@ -303,13 +303,14 @@ export function CrossoverBand({
             {waveOn && partBox('wave', 0, split)}
             {raysOn && partBox('rays', split, 1)}
             {!raysOn && (
-              <div
-                className="absolute inset-y-0 flex items-center justify-center text-xxs text-secondary-hover"
-                style={{ left: pct(split), right: 0, background: HATCH('var(--color-secondary-hover)') }}
-                title="Above the wave band nothing is simulated: switch the rays on to cover it"
-              >
-                Not simulated
-              </div>
+              <HoverTip label="Above the wave band nothing is simulated: switch the rays on to cover it">
+                <div
+                  className="absolute inset-y-0 flex items-center justify-center text-xxs text-secondary-hover"
+                  style={{ left: pct(split), right: 0, background: HATCH('var(--color-secondary-hover)') }}
+                >
+                  Not simulated
+                </div>
+              </HoverTip>
             )}
             {gpuPosition !== null && gpuPosition < bandPosition(HYBRID.CROSSOVER_HZ_MAX) && (
               <div
@@ -345,25 +346,27 @@ export function CrossoverBand({
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
             >
-              <NumberField
-                value={Math.round(crossoverHz)}
-                precision={0}
-                autoFocus
-                onCommit={commitTyped}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    typingCancelled.current = true;
-                    setTyping(false);
-                  }
-                }}
-                containerStyle={{ width: '7ch' }}
-                className="!text-xs !py-0"
-                aria-label={raysOn ? 'Crossover frequency (Hz)' : 'Wave band top frequency (Hz)'}
-                title={`${HYBRID.CROSSOVER_HZ_MIN}–${HYBRID.CROSSOVER_HZ_MAX} Hz. Enter to set, Escape to cancel.`}
-              />
+              <HoverTip label={`${HYBRID.CROSSOVER_HZ_MIN}–${HYBRID.CROSSOVER_HZ_MAX} Hz. Enter to set, Escape to cancel.`}>
+                <div>
+                  <NumberField
+                    value={Math.round(crossoverHz)}
+                    precision={0}
+                    autoFocus
+                    onCommit={commitTyped}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        typingCancelled.current = true;
+                        setTyping(false);
+                      }
+                    }}
+                    aria-label={raysOn ? 'Crossover frequency (Hz)' : 'Wave band top frequency (Hz)'}
+                  />
+                </div>
+              </HoverTip>
             </div>
           )}
           {hasHandle && (
+            <HoverTip label={`${raysOn ? 'Crossover' : 'Wave band top'}: ${formatHz(crossoverHz)}. Drag, double-click to type a value, or use the arrow keys (Home: recommended).`}>
             <div
               role="slider"
               tabIndex={disabled ? -1 : 0}
@@ -377,7 +380,6 @@ export function CrossoverBand({
               onKeyDown={onHandleKey}
               className="absolute inset-y-0 z-20 flex -translate-x-1/2 touch-none items-center justify-center outline-none focus-visible:ring-2"
               style={{ left: pct(split), width: 16, cursor: disabled ? 'default' : 'ew-resize' }}
-              title={`${raysOn ? 'Crossover' : 'Wave band top'}: ${formatHz(crossoverHz)}. Drag, double-click to type a value, or use the arrow keys (Home: recommended).`}
             >
               <div className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2" style={{ backgroundColor: overGpu ? 'var(--color-error)' : 'var(--foreground)' }} />
               <div
@@ -391,6 +393,7 @@ export function CrossoverBand({
                 <ChevronsLeftRight size={11} />
               </div>
             </div>
+            </HoverTip>
           )}
         </div>
 

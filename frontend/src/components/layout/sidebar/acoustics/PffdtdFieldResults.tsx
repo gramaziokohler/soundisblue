@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { usePffdtdVisualsStore, useUIStore } from '@/store';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { Notice } from '@/components/ui/Notice';
 import { ColorScale } from '@/components/ui/ColorScale';
@@ -260,14 +261,15 @@ export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames,
                 : `Plane z = ${block.z.toFixed(2)} m`}
             {loading ? ' · loading…' : ''}
             {barKind === 'spl' && legendEdited && (
-              <button
-                type="button"
-                onClick={() => setFieldLegend(configId, null)}
-                className="ml-1 cursor-pointer underline"
-                title="Back to the map's own min / max"
-              >
-                reset bounds
-              </button>
+              <HoverTip label="Back to the map's own min / max">
+                <button
+                  type="button"
+                  onClick={() => setFieldLegend(configId, null)}
+                  className="ml-1 cursor-pointer underline"
+                >
+                  reset bounds
+                </button>
+              </HoverTip>
             )}
           </span>
         </div>
@@ -276,16 +278,17 @@ export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames,
       {anim && (
         <div className="card-stack--tight">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPlaying(!playing)}
-              className="flex h-6 w-6 flex-none cursor-pointer items-center justify-center rounded-full border transition-colors"
-              style={{ borderColor: 'currentColor', ...mutedStyle }}
-              title={playing ? 'Pause' : 'Play'}
-              aria-label={playing ? 'Pause animation' : 'Play animation'}
-            >
-              {playing ? <Pause size={11} /> : <Play size={11} />}
-            </button>
+            <HoverTip label={playing ? 'Pause' : 'Play'}>
+              <button
+                type="button"
+                onClick={() => setPlaying(!playing)}
+                className="flex h-6 w-6 flex-none cursor-pointer items-center justify-center rounded-full border transition-colors"
+                style={{ borderColor: 'currentColor', ...mutedStyle }}
+                aria-label={playing ? 'Pause animation' : 'Play animation'}
+              >
+                {playing ? <Pause size={11} /> : <Play size={11} />}
+              </button>
+            </HoverTip>
             <span className="flex-1 text-[10px] tabular-nums" style={mutedStyle}>
               t = {(anim.times_ms[frameIndex] ?? 0).toFixed(1)} ms
             </span>

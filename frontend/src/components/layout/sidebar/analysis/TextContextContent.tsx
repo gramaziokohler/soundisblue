@@ -7,6 +7,7 @@ import type { TextAnalysisConfig, AnalyzeModelConfig } from '@/types/analysis';
 import { NUM_SOUNDS_MAX, NUM_SOUNDS_MIN, DEFAULT_NUM_SOUNDS } from '@/utils/constants';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { Notice } from '@/components/ui/Notice';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { OptionToggle } from '@/components/ui/OptionToggle';
 import { AreaDrawingBanner } from '@/components/ui/AreaDrawingBanner';
 import { useAreaDrawing } from '@/hooks/useAreaDrawing';
@@ -214,13 +215,14 @@ export function TextContextContent({
           >
             Area defined
           </span>
-          <button
-            onClick={clearArea}
-            className="text-secondary-hover hover:text-foreground cursor-pointer text-xs"
-            title="Clear drawn area"
-          >
-            Clear
-          </button>
+          <HoverTip label="Clear drawn area">
+            <button
+              onClick={clearArea}
+              className="text-secondary-hover hover:text-foreground cursor-pointer text-xs"
+            >
+              Clear
+            </button>
+          </HoverTip>
         </div>
       )}
 

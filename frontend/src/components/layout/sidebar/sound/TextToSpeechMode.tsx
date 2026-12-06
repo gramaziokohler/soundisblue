@@ -7,6 +7,7 @@ import { pauseStore, commitStore, globalUndo, globalRedo, useAudioControlsStore,
 import { TTS_VOICES, TTS_DEFAULT_VOICE } from '@/utils/constants';
 import { useTtsSpeechLines } from '@/hooks/useTtsSpeechLines';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedMark, ModifiedCornerMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 import { Settings2 } from 'lucide-react';
 import { TtsStyleField } from './TtsStyleField';
@@ -76,14 +77,16 @@ export function TextToSpeechMode({ config, index, onUpdateConfig }: TextToSpeech
       <div className="flex items-center gap-2">
         <label className="text-xs text-foreground/70 whitespace-nowrap">Language:</label>
         <span className="flex-1 truncate text-xs text-foreground">{ttsLanguage || '—'}</span>
-        <button
-          type="button"
-          onClick={() => openAdvancedSettingsAt('tts-language')}
-          className="shrink-0 flex items-center justify-center text-secondary-hover hover:text-foreground transition-colors"
-          title="Edit TTS language in settings"
-        >
-          <Settings2 size={12} />
-        </button>
+        <HoverTip label="Edit TTS language in settings">
+          <button
+            type="button"
+            onClick={() => openAdvancedSettingsAt('tts-language')}
+            className="shrink-0 flex items-center justify-center text-secondary-hover hover:text-foreground transition-colors"
+            aria-label="Edit TTS language in settings"
+          >
+            <Settings2 size={12} />
+          </button>
+        </HoverTip>
       </div>
     </div>
   );

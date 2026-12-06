@@ -5,6 +5,7 @@
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, useState } from 'react';
 import { NumberField } from '@/components/ui/NumberField';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { DAW } from '@/utils/constants';
 import type { TimelineOverrun } from './daw-overrun';
 
@@ -164,6 +165,7 @@ export function DAWRuler({
     : '';
 
   return (
+    <HoverTip label="Click to seek — drag to set a loop region — drag its edges to resize — double-click the loop to remove it">
     <div
       ref={rulerRef}
       onPointerDown={handlePointerDown}
@@ -173,7 +175,6 @@ export function DAWRuler({
         flexShrink: 0, borderBottom: '1px solid var(--color-border-strong)',
         cursor: 'crosshair', userSelect: 'none', minWidth: DAW.HEAD_WIDTH + totalDurationSec * pxPerSecond,
       }}
-      title="Click to seek — drag to set a loop region — drag its edges to resize — double-click the loop to remove it"
     >
       {/* Frosted backdrop — tracks scrolling vertically behind the sticky ruler
           are hidden behind the same glass treatment as the dock. */}
@@ -203,19 +204,20 @@ export function DAWRuler({
           </>
         )}
         {canEdit && !isBakingSchedule && overrun && onExtendTimeline && (
-          <button
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            onClick={onExtendTimeline}
-            title={`${overrunTitle} Click to extend the timeline to ${overrunEnd}.`}
-            style={{
-              border: '1px solid var(--color-warning)', borderRadius: '3px', background: 'transparent',
-              color: 'var(--color-warning)', cursor: 'pointer', fontSize: '9px', lineHeight: 1,
-              padding: '2px 4px', whiteSpace: 'nowrap',
-            }}
-          >
-            ⚠ Scene runs to {overrunEnd} · Extend
-          </button>
+          <HoverTip label={`${overrunTitle} Click to extend the timeline to ${overrunEnd}.`}>
+            <button
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={onExtendTimeline}
+              style={{
+                border: '1px solid var(--color-warning)', borderRadius: '3px', background: 'transparent',
+                color: 'var(--color-warning)', cursor: 'pointer', fontSize: '9px', lineHeight: 1,
+                padding: '2px 4px', whiteSpace: 'nowrap',
+              }}
+            >
+              ⚠ Scene runs to {overrunEnd} · Extend
+            </button>
+          </HoverTip>
         )}
       </div>
       <div style={{ position: 'relative', flex: 1 }}>
@@ -232,24 +234,24 @@ export function DAWRuler({
         )}
         {/* Edge handles — resize the committed loop region (also while resizing it). */}
         {loopRegion && activeLoop && (['start', 'end'] as const).map((edge) => (
-          <div
-            key={edge}
-            onPointerDown={(e) => handleLoopEdgePointerDown(e, edge)}
-            title={edge === 'start' ? 'Drag to move the loop start' : 'Drag to move the loop end'}
-            style={{
-              position: 'absolute', top: 0, height: '100%', zIndex: 2, cursor: 'ew-resize',
-              width: `${DAW.LOOP_HANDLE_HIT_PX}px`,
-              left: `${((edge === 'start' ? activeLoop.startMs : activeLoop.endMs) / 1000) * pxPerSecond - DAW.LOOP_HANDLE_HIT_PX / 2}px`,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          >
-            <span
+          <HoverTip key={edge} label={edge === 'start' ? 'Drag to move the loop start' : 'Drag to move the loop end'}>
+            <div
+              onPointerDown={(e) => handleLoopEdgePointerDown(e, edge)}
               style={{
-                width: `${DAW.LOOP_HANDLE_GRIP_WIDTH_PX}px`, height: `${DAW.LOOP_HANDLE_GRIP_HEIGHT_PX}px`,
-                borderRadius: '2px', backgroundColor: 'var(--color-primary)', pointerEvents: 'none',
+                position: 'absolute', top: 0, height: '100%', zIndex: 2, cursor: 'ew-resize',
+                width: `${DAW.LOOP_HANDLE_HIT_PX}px`,
+                left: `${((edge === 'start' ? activeLoop.startMs : activeLoop.endMs) / 1000) * pxPerSecond - DAW.LOOP_HANDLE_HIT_PX / 2}px`,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}
-            />
-          </div>
+            >
+              <span
+                style={{
+                  width: `${DAW.LOOP_HANDLE_GRIP_WIDTH_PX}px`, height: `${DAW.LOOP_HANDLE_GRIP_HEIGHT_PX}px`,
+                  borderRadius: '2px', backgroundColor: 'var(--color-primary)', pointerEvents: 'none',
+                }}
+              />
+            </div>
+          </HoverTip>
         ))}
         {ticks.map(({ x, label, isPrimary }, i) => {
           const isLast = i === ticks.length - 1;
@@ -294,37 +296,39 @@ export function DAWRuler({
                 autoFocus
                 onCommit={(v) => { if (v && v > 0) onDurationChange(v * 1000); onStopEditDuration(); }}
                 onKeyDown={(e) => { if (e.key === 'Escape') onStopEditDuration(); }}
-                containerStyle={{ width: '44px' }}
-                className="!text-xs"
               />
               {overrun && (
-                <span
-                  title={overrunTitle}
-                  style={{ fontSize: '9px', color: 'var(--color-warning)', whiteSpace: 'nowrap', lineHeight: 1 }}
-                >
-                  ⚠ needs {overrunEnd}
-                </span>
+                <HoverTip label={overrunTitle}>
+                  <span
+                    style={{ fontSize: '9px', color: 'var(--color-warning)', whiteSpace: 'nowrap', lineHeight: 1 }}
+                  >
+                    ⚠ needs {overrunEnd}
+                  </span>
+                </HoverTip>
               )}
             </>
           ) : (
-            <button
-              onClick={onStartEditDuration}
-              title={overrun ? `${overrunTitle} Click to edit the timeline duration (seconds).` : 'Edit timeline duration (seconds)'}
-              style={{
-                width: DAW.RULER_EDIT_BUTTON_SIZE, height: DAW.RULER_EDIT_BUTTON_SIZE,
-                borderRadius: '3px', border: 'none', background: 'transparent',
-                color: overrun ? 'var(--color-warning)' : 'var(--color-secondary-hover)', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
-              }}
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-              </svg>
-            </button>
+            <HoverTip label={overrun ? `${overrunTitle} Click to edit the timeline duration (seconds).` : 'Edit timeline duration (seconds)'}>
+              <button
+                onClick={onStartEditDuration}
+                aria-label="Edit timeline duration (seconds)"
+                style={{
+                  width: DAW.RULER_EDIT_BUTTON_SIZE, height: DAW.RULER_EDIT_BUTTON_SIZE,
+                  borderRadius: '3px', border: 'none', background: 'transparent',
+                  color: overrun ? 'var(--color-warning)' : 'var(--color-secondary-hover)', cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                }}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                </svg>
+              </button>
+            </HoverTip>
           )}
         </div>
         )}
       </div>
     </div>
+    </HoverTip>
   );
 }

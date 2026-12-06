@@ -10,6 +10,7 @@ import {
   renderWaveform,
 } from '@/lib/audio/utils/waveform-utils';
 import { AUDIO_VISUALIZATION } from '@/utils/constants';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { useResolvedColorTheme } from '@/hooks/useResolvedColorTheme';
 import { useWaveformInteraction } from '@/hooks/useWaveformInteraction';
 import { useElementSize } from '@/hooks/useElementSize';
@@ -159,18 +160,16 @@ export function AudioWaveformDisplay({
     );
   }
 
-  const hoverTitle = !hideTextInfo
-    ? `${audioInfo.filename}\n${audioInfo.sample_rate} Hz · ${formatIrDuration(audioInfo.duration)} · ${audioInfo.channels}`
-    : undefined;
+  const hoverNote = `${audioInfo.sample_rate} Hz · ${formatIrDuration(audioInfo.duration)} · ${audioInfo.channels}`;
 
   const graphBg = 'var(--color-secondary-lighter)';
 
   return (
+    <OptionalHoverTip label={hideTextInfo ? undefined : audioInfo.filename} note={hoverNote}>
     <div
       ref={containerRef}
       className={fill ? 'relative overflow-hidden w-full h-full' : 'relative overflow-hidden'}
       style={fill ? undefined : { width: AUDIO_VISUALIZATION.WAVEFORM_WIDTH }}
-      title={hoverTitle}
     >
       {!hideTextInfo && (
         <div
@@ -189,20 +188,22 @@ export function AudioWaveformDisplay({
             </p>
           </div>
           {onDownload && (
-            <button
-              type="button"
-              title="Download IR"
-              onClick={onDownload}
-              className="shrink-0 flex items-center rounded p-1 transition-colors hover:opacity-80"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--color-secondary-hover)',
-                cursor: 'pointer',
-              }}
-            >
-              <DownloadIcon />
-            </button>
+            <HoverTip label="Download IR">
+              <button
+                type="button"
+                aria-label="Download IR"
+                onClick={onDownload}
+                className="shrink-0 flex items-center rounded p-1 transition-colors hover:opacity-80"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--color-secondary-hover)',
+                  cursor: 'pointer',
+                }}
+              >
+                <DownloadIcon />
+              </button>
+            </HoverTip>
           )}
         </div>
       )}
@@ -218,22 +219,24 @@ export function AudioWaveformDisplay({
         />
 
         {viewport.zoom > 1 && (
-          <button
-            type="button"
-            onClick={resetViewport}
-            className={`absolute top-1 px-1.5 py-0.5 rounded text-[10px] transition-colors ${onClear ? 'right-7' : 'right-1'}`}
-            style={{
-              backgroundColor: 'var(--color-overlay-bg)',
-              color: 'var(--color-foreground)',
-              border: '1px solid var(--color-border-strong)',
-            }}
-            title="Reset zoom (or double-click)"
-          >
-            Reset
-          </button>
+          <HoverTip label="Reset zoom (or double-click)">
+            <button
+              type="button"
+              onClick={resetViewport}
+              className={`absolute top-1 px-1.5 py-0.5 rounded text-[10px] transition-colors ${onClear ? 'right-7' : 'right-1'}`}
+              style={{
+                backgroundColor: 'var(--color-overlay-bg)',
+                color: 'var(--color-foreground)',
+                border: '1px solid var(--color-border-strong)',
+              }}
+            >
+              Reset
+            </button>
+          </HoverTip>
         )}
 
       </div>
     </div>
+    </OptionalHoverTip>
   );
 }

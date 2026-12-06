@@ -72,7 +72,7 @@ export function PffdtdGridSpacingSlider({
     : gpuMaxPpw > 0 ? ceilMm(pffdtdGridSpacing(fmax, gpuMaxPpw)) : Infinity;
   const gpu = gpuLimitZone(gpuLimitMm, minMm, maxMm, 'below');
   const markers: Array<{ value: number; label: string }> = [
-    { value: recommendedMm, label: 'recommended' },
+    { value: recommendedMm, label: 'rec' },
     ...gpu.markers,
   ];
   if (usedPpw !== null) {
@@ -95,8 +95,10 @@ export function PffdtdGridSpacingSlider({
       defaultValue={recommendedMm}
       markers={markers}
       shadedRange={gpu.shadedRange}
+      // First line is the bold title; the colon-free description follows (a "cells: …" colon would split the title wrongly).
       sliderTitle={[
-        `Approximate size of the solver's cells: a run may refine it slightly so that walls fall on cell faces. `
+        'Approximate cell size',
+        `A run may refine it slightly so that walls fall on cell faces. `
           + `Recommended: ${recommendedMm.toFixed(1)} mm at ${formatHz(fmax)} `
           + `(${recommendedPpw} points per wavelength): enough for decay times, clarity, levels and listening. `
           + `Finer costs 16× the time per halving. Comparing waveforms sample by sample needs about `

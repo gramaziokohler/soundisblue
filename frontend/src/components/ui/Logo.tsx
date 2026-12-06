@@ -9,7 +9,7 @@ interface LogoProps {
   size?: number;
   /** `blue`: the mark sits on a solid primary surface, so the sphere is white. */
   ground?: LogoGround;
-  /** Accessible name; without it the mark is decorative (`aria-hidden`). */
+  /** Accessible name (an `aria-label`, never an SVG `<title>`, which would open a native tooltip); without it the mark is decorative (`aria-hidden`). */
   title?: string;
 }
 
@@ -25,10 +25,10 @@ export function Logo({ size = LOGO.DEFAULT_SIZE, ground = 'paper', title }: Logo
       width={size}
       height={size}
       role={title ? 'img' : undefined}
+      aria-label={title}
       aria-hidden={title ? undefined : true}
       focusable="false"
     >
-      {title && <title>{title}</title>}
       <ellipse className="logo__shadow" cx="50" cy="92" rx="24" ry="3.6" />
       <circle className="logo__sphere" cx="50" cy="44" r="34" />
     </svg>

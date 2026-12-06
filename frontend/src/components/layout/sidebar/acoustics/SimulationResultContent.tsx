@@ -27,7 +27,9 @@ import { CardSelect } from '@/components/ui/CardSelect';
 import { ColorScale } from '@/components/ui/ColorScale';
 import type { SimulationGradientMetric } from '@/store/uiStore';
 import { useUIStore } from '@/store/uiStore';
-import { useAcousticPathsStore, useGridListenersStore, usePffdtdFreeStore } from '@/store';
+import { useAcousticPathsStore, useAcousticsSimulationStore, useGridListenersStore, usePffdtdFreeStore } from '@/store';
+import { useComparedBandMetrics } from '@/hooks/useComparedBandMetrics';
+import { comparisonCardName } from '@/lib/acoustics/band-comparison';
 import { aggregateMappedPairMetrics, perReceiverMetricsOf } from '@/utils/acousticMetrics';
 import { PffdtdFieldResults } from './PffdtdFieldResults';
 import { PffdtdFreePositioningResults } from './PffdtdFreePositioningResults';
@@ -185,6 +187,22 @@ export function SimulationResultContent({
   const liveSounds = useSoundscapeStore((s) => s.soundscapeData);
   // Free-source runs start at the listeners: no per-source field outputs to show.
   const freeSourceRun = usePffdtdFreeStore((s) => (simulationId ? s.grids[simulationId]?.block?.mode === 'source' : false));
+
+  // ── Band chart comparison (right-click "Compare with other simulation(s)") ──
+  // The metrics table stays on this card's values; only its chart draws the compared cards.
+  const compared = useComparedBandMetrics(config.id);
+  const ownName = comparisonCardName(config);
+  const removeCompared = useCallback((otherId: string) => {
+    useAcousticsSimulationStore.getState().toggleComparison(config.id, otherId);
+  }, [config.id]);
+  const [metricsExpanded, setMetricsExpanded] = useState(false);
+  // Choosing a card to compare with opens the chart that shows it (the request waits here while the card is reduced).
+  const comparisonOpenRequest = useAcousticsSimulationStore((s) => s.comparisonOpenRequest);
+  useEffect(() => {
+    if (comparisonOpenRequest !== config.id) return;
+    setMetricsExpanded(true);
+    useAcousticsSimulationStore.getState().consumeComparisonOpenRequest();
+  }, [comparisonOpenRequest, config.id]);
   // ── Position mismatch detection ─────────────────────────────────────────
   const mismatchInfo = useMemo<{
     names: string[];
@@ -470,7 +488,16 @@ export function SimulationResultContent({
       {gridRun ? (
         // the other listeners' metrics while no point is selected (the point's are in the heatmap block)
         !selectedPointId && hasListedPairs && (metricsLoading ? <MetricsLoading /> : (
-          <AcousticMetricsTable params={shownParams} bands={bandMetrics} showPairCount />
+          <AcousticMetricsTable
+            params={shownParams}
+            bands={bandMetrics}
+            showPairCount
+            expanded={metricsExpanded}
+            onExpandedChange={setMetricsExpanded}
+            compared={compared}
+            name={ownName}
+            onRemoveCompared={removeCompared}
+          />
         ))
       ) : canUseGrid && perReceiverMetrics ? (
         <div className="card-stack--md">
@@ -513,7 +540,16 @@ export function SimulationResultContent({
       ) : metricsLoading ? (
         <MetricsLoading />
       ) : (
-        <AcousticMetricsTable params={shownParams} bands={bandMetrics} showPairCount />
+        <AcousticMetricsTable
+          params={shownParams}
+          bands={bandMetrics}
+          showPairCount
+          expanded={metricsExpanded}
+          onExpandedChange={setMetricsExpanded}
+          compared={compared}
+          name={ownName}
+          onRemoveCompared={removeCompared}
+        />
       )}
 
       {bandLimitHz !== null && (

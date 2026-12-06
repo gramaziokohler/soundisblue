@@ -24,6 +24,7 @@ import {
 } from '@/lib/audio/fx/stable-audio-render';
 import { Spinner } from '@/components/ui/Spinner';
 import { Badge } from '@/components/ui/Badge';
+import { NumberField } from '@/components/ui/NumberField';
 import { FxParamSlider } from './FxParamSlider';
 
 interface StableAudioEditorProps {
@@ -190,11 +191,11 @@ export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, o
           />
           <div className="card-field--row">
             <label className="text-[10px] text-secondary-hover">Seed</label>
-            <input
-              type="number"
+            <NumberField
               value={params.seed}
-              onChange={(e) => set({ seed: Number(e.target.value) }, true)}
-              className="w-24 px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:border-primary focus:outline-none"
+              precision={0}
+              aria-label="Seed"
+              onChange={(seed) => set({ seed }, true)}
             />
           </div>
         </div>

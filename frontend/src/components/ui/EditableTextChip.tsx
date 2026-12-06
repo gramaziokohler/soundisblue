@@ -3,6 +3,7 @@
 /** Chip showing a free-text value that turns into a text input on click. */
 
 import { useState, type KeyboardEvent } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 export interface EditableTextChipProps {
   /** Current value shown on the chip. */
@@ -49,32 +50,35 @@ export function EditableTextChip({ value, placeholder, title, disabled, onChange
 
   if (draft !== null) {
     return (
-      <span className="bubble-chip bubble-chip--on" title={title}>
-        <input
-          type="text"
-          className="bubble-chip__input bubble-chip__input--text"
-          value={draft}
-          placeholder={placeholder}
-          autoFocus
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={handleKeyDown}
-          aria-label={title}
-        />
-      </span>
+      <HoverTip label={title}>
+        <span className="bubble-chip bubble-chip--on">
+          <input
+            type="text"
+            className="bubble-chip__input bubble-chip__input--text"
+            value={draft}
+            placeholder={placeholder}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={handleKeyDown}
+            aria-label={title}
+          />
+        </span>
+      </HoverTip>
     );
   }
 
   return (
-    <button
-      type="button"
-      className="bubble-chip"
-      onClick={() => setDraft(value)}
-      disabled={disabled}
-      title={`${title} — click to change`}
-    >
-      {value}
-    </button>
+    <HoverTip label={`${title} — click to change`}>
+      <button
+        type="button"
+        className="bubble-chip"
+        onClick={() => setDraft(value)}
+        disabled={disabled}
+      >
+        {value}
+      </button>
+    </HoverTip>
   );
 }

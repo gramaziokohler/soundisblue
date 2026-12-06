@@ -18,6 +18,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { Search } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { bandShortLabel, categoryChipLabel, filterMaterials, listCategories, materialBands, sparklinePath, stepHighlight } from '@/lib/acoustics/material-list';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { MATERIAL_LIST, MATERIAL_SELECT } from '@/utils/constants';
@@ -54,7 +55,8 @@ export interface MaterialListProps {
 
 const CLEAR_ID = '';
 
-function AbsorptionCurve({ coeffs, color }: { coeffs: number[]; color: string }) {
+/** Small absorption-per-band curve of a material, in the material's absorption colour. */
+export function AbsorptionCurve({ coeffs, color }: { coeffs: number[]; color: string }) {
   const { SPARK_W: w, SPARK_H: h, SPARK_PAD: pad, SPARK_STROKE: stroke } = MATERIAL_LIST;
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" className="block">
@@ -129,7 +131,8 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
   const activeBands = active ? materialBands(activeCoeffs, active.center_freqs) : [];
 
   return (
-    <div className="material-list">
+    // min-h-0 / flex-auto: in the capped popover the rows area is the part that shrinks and scrolls; search, chips, detail and footer stay.
+    <div className="material-list min-h-0 flex-auto">
       <label className="material-list-search">
         <Search size={12} aria-hidden="true" />
         <input
@@ -153,17 +156,17 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
           {[null, ...categories].map((c) => {
             const label = c === null ? MATERIAL_LIST.ALL_LABEL : categoryChipLabel(c);
             return (
-              <button
-                key={c ?? '__all__'}
-                type="button"
-                role="radio"
-                aria-checked={category === c}
-                className="material-list-chip"
-                title={c !== null && label !== c ? c : undefined}
-                onClick={() => refilter(query, c)}
-              >
-                {label}
-              </button>
+              <OptionalHoverTip key={c ?? '__all__'} label={c !== null && label !== c ? c : undefined}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={category === c}
+                  className="material-list-chip"
+                  onClick={() => refilter(query, c)}
+                >
+                  {label}
+                </button>
+              </OptionalHoverTip>
             );
           })}
         </div>
@@ -174,8 +177,7 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
         id={`${uid}-list`}
         role="listbox"
         aria-label="Materials"
-        className="material-list-rows"
-        style={{ maxHeight: MATERIAL_LIST.LIST_MAX_HEIGHT_PX }}
+        className="material-list-rows min-h-0 flex-auto"
       >
         {hasClear && (
           <div
@@ -205,10 +207,12 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
               onClick={() => choose(m.id)}
             >
               <AbsorptionCurve coeffs={m.coeffs ?? [m.absorption]} color={colors.get(m.id) ?? 'currentColor'} />
-              <span className="material-list-name" title={m.name}>
-                {m.name}
-                {mark && <span className="material-list-mark">{mark}</span>}
-              </span>
+              <HoverTip label={m.name} onlyWhenTruncated>
+                <span className="material-list-name">
+                  {m.name}
+                  {mark && <span className="material-list-mark">{mark}</span>}
+                </span>
+              </HoverTip>
               <span className="material-list-mean">{m.absorption.toFixed(2)}</span>
             </div>
           );
@@ -219,7 +223,9 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
       {active && (
         <div className="material-list-detail">
           <div className="material-list-detail-head">
-            <span className="material-list-name" title={active.name}>{active.name}</span>
+            <HoverTip label={active.name} onlyWhenTruncated>
+              <span className="material-list-name">{active.name}</span>
+            </HoverTip>
             {active.category && <Badge variant="neutral">{categoryChipLabel(active.category)}</Badge>}
           </div>
           <div className="material-list-bands" style={{ gridTemplateColumns: `repeat(${activeCoeffs.length}, 1fr)` }}>

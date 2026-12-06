@@ -5,7 +5,8 @@
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, memo } from 'react';
 import { RangeSlider } from '@/components/ui/RangeSlider';
-import { DAW, DEFAULT_DBFS, SOUND_CATEGORIES, soundCategoryTooltip } from '@/utils/constants';
+import { HoverTip } from '@/components/ui/HoverTip';
+import { DAW, DEFAULT_DBFS, soundCategoryColor, soundCategoryTooltip } from '@/utils/constants';
 import type { TimelineSound } from '@/types/audio';
 
 /** Where the dock opens the track menu (kebab click or right-click on the head). */
@@ -103,8 +104,8 @@ function DAWTrackHeadImpl({
   }, [canEdit, onOpenMenu, hintAnchor]);
 
   const showSubLabel = trackHeight >= DAW.TRACK_HEIGHT_SUBLABEL_MIN;
-  // Same colour as the sound card's category badge; neutral when uncategorized.
-  const categoryColor = sound.soundGroup ? SOUND_CATEGORIES[sound.soundGroup].color : 'var(--color-secondary-hover)';
+  // Same hue as the dot of the sound card's category badge (the dock is a normal surface); grey when uncategorized.
+  const categoryColor = soundCategoryColor(sound.soundGroup);
 
   return (
     <div
@@ -145,52 +146,52 @@ function DAWTrackHeadImpl({
       />
       {/* Row 1: badge, name, kebab */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--card-space-xs)' }}>
-        <span
-          title={soundCategoryTooltip(sound.soundGroup)}
-          style={{
-            display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%',
-            backgroundColor: categoryColor, flexShrink: 0, cursor: 'help',
-          }}
-        />
-        <span
-          title={displayName}
-          onClick={onSelectSoundCard}
-          onDoubleClick={onZoomToEntity ? () => onZoomToEntity(hintAnchor()) : undefined}
-          style={{
-            fontSize: '10px', fontWeight: 600, color: 'var(--foreground)', flex: 1,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            cursor: onSelectSoundCard ? 'pointer' : 'default', lineHeight: 1.2,
-          }}
-        >
-          {displayName}
-        </span>
-        {(excludedCount ?? 0) > 0 && (
+        <HoverTip label={soundCategoryTooltip(sound.soundGroup)}>
+          <span className="category-dot" style={{ backgroundColor: categoryColor, cursor: 'help' }} />
+        </HoverTip>
+        <HoverTip label={displayName} onlyWhenTruncated>
           <span
-            title={`${excludedCount} iteration(s) excluded — timing link could not be satisfied`}
+            onClick={onSelectSoundCard}
+            onDoubleClick={onZoomToEntity ? () => onZoomToEntity(hintAnchor()) : undefined}
             style={{
-              fontSize: '8px', fontWeight: 700, lineHeight: 1, color: 'var(--color-error)',
-              border: '1px solid var(--color-error)', borderRadius: '3px', padding: '1px 3px',
+              fontSize: '10px', fontWeight: 600, color: 'var(--foreground)', flex: 1,
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              cursor: onSelectSoundCard ? 'pointer' : 'default', lineHeight: 1.2,
+            }}
+          >
+            {displayName}
+          </span>
+        </HoverTip>
+        {(excludedCount ?? 0) > 0 && (
+          <HoverTip label={`${excludedCount} iteration(s) excluded — timing link could not be satisfied`}>
+            <span
+              style={{
+                fontSize: '8px', fontWeight: 700, lineHeight: 1, color: 'var(--color-error)',
+                border: '1px solid var(--color-error)', borderRadius: '3px', padding: '1px 3px',
+                flexShrink: 0,
+              }}
+            >
+              {excludedCount}!
+            </span>
+          </HoverTip>
+        )}
+        {canEdit && onOpenMenu && (
+        <HoverTip label="Track options">
+          <button
+            ref={kebabRef}
+            onClick={openKebabMenu}
+            aria-label="Track options"
+            style={{
+              width: 14, height: 14, border: 'none', background: 'transparent', cursor: 'pointer',
+              color: 'var(--color-secondary-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
               flexShrink: 0,
             }}
           >
-            {excludedCount}!
-          </span>
-        )}
-        {canEdit && onOpenMenu && (
-        <button
-          ref={kebabRef}
-          onClick={openKebabMenu}
-          title="Track options"
-          style={{
-            width: 14, height: 14, border: 'none', background: 'transparent', cursor: 'pointer',
-            color: 'var(--color-secondary-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
-            flexShrink: 0,
-          }}
-        >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" />
-          </svg>
-        </button>
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" />
+            </svg>
+          </button>
+        </HoverTip>
         )}
       </div>
 
@@ -205,29 +206,33 @@ function DAWTrackHeadImpl({
 
       {/* Row 3: M/S + fader */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--card-space-xs)' }}>
-        <button
-          onClick={(e) => { e.stopPropagation(); onMute(); }}
-          title={isMuted ? 'Unmute' : 'Mute'}
-          style={{
-            fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
-            backgroundColor: isMuted ? 'var(--color-error)' : 'var(--color-secondary-light)',
-            color: isMuted ? 'var(--color-on-blue)' : 'var(--color-error)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
-          }}
-        >
-          M
-        </button>
-        <button
-          onClick={(e) => { e.stopPropagation(); onSolo(); }}
-          title={isSoloed ? 'Unsolo' : 'Solo'}
-          style={{
-            fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
-            // Same yellow as a selected sound sphere (useSpeckleSoundHighlight).
-            backgroundColor: isSoloed ? 'var(--color-warning)' : 'var(--color-secondary-light)',
-            color: isSoloed ? 'var(--color-on-warning)' : 'var(--color-warning)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
-          }}
-        >
-          S
-        </button>
+        <HoverTip label={isMuted ? 'Unmute' : 'Mute'}>
+          <button
+            onClick={(e) => { e.stopPropagation(); onMute(); }}
+            aria-label={isMuted ? 'Unmute' : 'Mute'}
+            style={{
+              fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
+              backgroundColor: isMuted ? 'var(--color-error)' : 'var(--color-secondary-light)',
+              color: isMuted ? 'var(--color-on-blue)' : 'var(--color-error)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
+            }}
+          >
+            M
+          </button>
+        </HoverTip>
+        <HoverTip label={isSoloed ? 'Unsolo' : 'Solo'}>
+          <button
+            onClick={(e) => { e.stopPropagation(); onSolo(); }}
+            aria-label={isSoloed ? 'Unsolo' : 'Solo'}
+            style={{
+              fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
+              // Same yellow as a selected sound sphere (useSpeckleSoundHighlight).
+              backgroundColor: isSoloed ? 'var(--color-warning)' : 'var(--color-secondary-light)',
+              color: isSoloed ? 'var(--color-on-warning)' : 'var(--color-warning)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
+            }}
+          >
+            S
+          </button>
+        </HoverTip>
         {canEdit && (
         <div style={{ flex: 1, minWidth: 0 }}>
           <RangeSlider

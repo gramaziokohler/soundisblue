@@ -71,7 +71,9 @@ export function groupedBars({ values, x0, x1, yOf, baseline }: GroupedBarsInput)
   if (seriesCount === 0 || bandCount === 0) return [];
   const cell = (x1 - x0) / bandCount;
   const room = cell * CHART.GROUP_FILL - CHART.BAR_GAP * (seriesCount - 1);
-  const width = Math.min(CHART.MAX_BAR_WIDTH, Math.max(CHART.MIN_BAR_WIDTH, room / seriesCount));
+  // The minimum never makes a group wider than its cell (four series in a narrow plot).
+  const fit = (cell - CHART.BAR_GAP * (seriesCount - 1)) / seriesCount;
+  const width = Math.min(CHART.MAX_BAR_WIDTH, Math.max(Math.min(CHART.MIN_BAR_WIDTH, fit), room / seriesCount));
   const groupWidth = width * seriesCount + CHART.BAR_GAP * (seriesCount - 1);
   const bars: BarRect[] = [];
   for (let band = 0; band < bandCount; band++) {

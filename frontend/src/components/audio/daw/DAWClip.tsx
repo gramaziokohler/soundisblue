@@ -7,6 +7,7 @@ import { API_BASE_URL, CLIP_VARIATION, DAW_CLIP_TRIM } from '@/utils/constants';
 import { DAWClipTrimHandle } from './DAWClipTrimHandle';
 import { subscribeColorTheme } from '@/utils/color-theme';
 import { Spinner } from '@/components/ui/Spinner';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { getAudioPeaks, type AudioPeaks } from '@/lib/audio/peaks-cache';
 import { drawSilhouettePath } from '@/lib/audio/waveform-silhouette';
 import type { IterationLink } from '@/types/audio';
@@ -222,20 +223,21 @@ function DAWClipImpl({
     isMuted ? 'rgba(150,150,150,0.4)' : isOverlapping ? `${color}55` : color
   }`;
 
+  const tipNote = isExcluded
+    ? `Excluded: ${excludedReason ?? 'timing link could not be satisfied'}`
+    : [
+        reanchorReason ? `${reanchorReason}. Drag it to place it yourself.` : '',
+        variationLabel ? `Variation ${variationLabel} (right-click to change)` : '',
+      ].filter(Boolean).join(' — ') || undefined;
+
   return (
+    <HoverTip label={name} note={tipNote}>
     <div
       onPointerDown={onPointerDownClip}
       onDoubleClick={onDoubleClick}
       onContextMenu={handleContextMenuEvt}
       onMouseEnter={() => { setIsHovered(true); onHover?.(); }}
       onMouseLeave={() => { setIsHovered(false); onHoverEnd?.(); }}
-      title={isExcluded
-        ? `${name} — excluded: ${excludedReason ?? 'timing link could not be satisfied'}`
-        : [
-            name,
-            reanchorReason ? `${reanchorReason}. Drag it to place it yourself.` : '',
-            variationLabel ? `Variation ${variationLabel} (right-click to change)` : '',
-          ].filter(Boolean).join(' — ')}
       style={{
         position: 'absolute',
         left: `${leftPx}px`,
@@ -360,7 +362,7 @@ function DAWClipImpl({
       >
         {iterationLink?.variantIndex !== undefined && (
           <span
-            title={`Variant ${String.fromCharCode(65 + iterationLink.variantIndex)}`}
+            aria-label={`Variant ${String.fromCharCode(65 + iterationLink.variantIndex)}`}
             style={{
               pointerEvents: 'none', fontSize: '7px', fontWeight: 700, lineHeight: 1,
               color: 'rgba(255,255,255,0.92)', backgroundColor: 'rgba(0,0,0,0.65)',
@@ -373,7 +375,7 @@ function DAWClipImpl({
 
         {iterationLink?.entityNodeId && (
           <span
-            title={`Linked: ${iterationLink.entityNodeId}`}
+            aria-label={`Linked: ${iterationLink.entityNodeId}`}
             style={{
               pointerEvents: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
               backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: '2px', padding: '1px 2px',
@@ -385,21 +387,24 @@ function DAWClipImpl({
         )}
 
         {isHovered && !isExcluded && isDraggable && (
-          <button
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
-            onPointerDown={(e) => e.stopPropagation()}
-            style={{
-              width: 13, height: 13, borderRadius: '2px', backgroundColor: 'var(--color-error)',
-              border: 'none', color: 'white', fontSize: '9px', cursor: 'pointer', display: 'flex',
-              alignItems: 'center', justifyContent: 'center', lineHeight: 1, padding: 0,
-            }}
-            title="Remove clip"
-          >
-            ×
-          </button>
+          <HoverTip label="Remove clip">
+            <button
+              onClick={(e) => { e.stopPropagation(); onDelete(); }}
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{
+                width: 13, height: 13, borderRadius: '2px', backgroundColor: 'var(--color-error)',
+                border: 'none', color: 'white', fontSize: '9px', cursor: 'pointer', display: 'flex',
+                alignItems: 'center', justifyContent: 'center', lineHeight: 1, padding: 0,
+              }}
+              aria-label="Remove clip"
+            >
+              ×
+            </button>
+          </HoverTip>
         )}
       </div>
     </div>
+    </HoverTip>
   );
 }
 

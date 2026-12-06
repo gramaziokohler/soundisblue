@@ -1,12 +1,16 @@
 /**
- * Reverberation-time estimate per octave band for the bottom-bar meter: the Eyring time of the acoustic
- * region's box with the mean absorption of the assigned materials in each band, before any run has measured it.
+ * Reverberation time per octave band for the bottom-bar meter: the Eyring estimate of the acoustic region's
+ * box with the mean absorption of the assigned materials in each band, before any run has measured it, or
+ * the simulated T30 of the activated card.
  */
 
 import { RT_METER } from '@/utils/constants';
 import { boxVolumeSurface, eyringRt60, type RoomBox } from '@/lib/acoustics/hybrid';
 import { materialBands } from '@/lib/acoustics/material-list';
+import type { BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { RtTarget } from '@/types/acoustics';
+import type { SourceReceiverIRMapping } from '@/types/audio';
+import { gridPointOf } from '@/utils/gridListenerPoints';
 
 /** What the estimate needs of a material: its octave-band coefficients, else its broadband value. */
 export interface RtMaterial {
@@ -43,6 +47,37 @@ export function estimateRtBands(
     const mean = assigned.reduce((sum, material) => sum + absorptionAt(material, hz), 0) / assigned.length;
     return { hz, seconds: eyringRt60(room, mean) };
   });
+}
+
+/**
+ * The simulated T30 of a card on the meter's bands: each metric band whose frequency is one of `bands` and
+ * that has a T30 (bands without one are left out). Null when no band is left.
+ */
+export function simulatedRtBands(
+  metrics: { frequencies: readonly number[]; values: Pick<BandMetrics['values'], 'T30'> } | null | undefined,
+  bands: readonly number[],
+): RtBand[] | null {
+  if (!metrics) return null;
+  const out: RtBand[] = [];
+  for (const hz of bands) {
+    const seconds = metrics.values.T30[metrics.frequencies.indexOf(hz)];
+    if (typeof seconds === 'number' && Number.isFinite(seconds)) out.push({ hz, seconds });
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * The IR mapping without the grid listener points, the listing a ray-tracing grid run's metrics table shows
+ * until a point is picked (its room-level rows are the single listeners'). Undefined stays undefined.
+ */
+export function withoutGridPoints(mapping: SourceReceiverIRMapping | undefined): SourceReceiverIRMapping | undefined {
+  if (!mapping) return mapping;
+  const out: SourceReceiverIRMapping = {};
+  for (const [sourceId, receivers] of Object.entries(mapping)) {
+    const kept = Object.fromEntries(Object.entries(receivers).filter(([receiverId]) => !gridPointOf(receiverId)));
+    if (Object.keys(kept).length) out[sourceId] = kept;
+  }
+  return out;
 }
 
 /** The one number of the button: the mean of the headline bands (500 Hz and 1 kHz); null when neither is present. */

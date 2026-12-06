@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import type { ClipVariation } from '@/types/audio';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { CLIP_VARIATION } from '@/utils/constants';
 
 export interface DAWClipVariationSectionProps {
@@ -37,20 +38,21 @@ function CompactSlider({ label, value, min, max, step, format, onChange, onCommi
   return (
     <div style={{ padding: '3px 10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
       <span style={{ ...mutedText, width: 28, flexShrink: 0 }}>{label}</span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onPointerUp={(e) => onCommit(Number(e.currentTarget.value))}
-        onKeyUp={(e) => onCommit(Number(e.currentTarget.value))}
-        onDoubleClick={() => { onChange(0); onCommit(0); }}
-        style={{ flex: 1, minWidth: 0, height: 12, accentColor: 'var(--color-primary)' }}
-        aria-label={label}
-        title="Double-click to reset to 0"
-      />
+      <HoverTip label="Double-click to reset to 0">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          onPointerUp={(e) => onCommit(Number(e.currentTarget.value))}
+          onKeyUp={(e) => onCommit(Number(e.currentTarget.value))}
+          onDoubleClick={() => { onChange(0); onCommit(0); }}
+          style={{ flex: 1, minWidth: 0, height: 12, accentColor: 'var(--color-primary)' }}
+          aria-label={label}
+        />
+      </HoverTip>
       <span style={{ ...mutedText, width: 40, flexShrink: 0, textAlign: 'right', fontFamily: 'monospace' }}>
         {format(value)}
       </span>
@@ -92,15 +94,16 @@ export function DAWClipVariationSection({ variation, isOverridden, onSet, onRero
         onChange={setDb}
         onCommit={(v) => onSet(cents, v)}
       />
-      <button
-        type="button"
-        role="menuitem"
-        className="nested-menu__row"
-        onClick={onReroll}
-        title="Draw a new random pitch and level for this occurrence"
-      >
-        Re-roll variation
-      </button>
+      <HoverTip label="Draw a new random pitch and level for this occurrence">
+        <button
+          type="button"
+          role="menuitem"
+          className="nested-menu__row"
+          onClick={onReroll}
+        >
+          Re-roll variation
+        </button>
+      </HoverTip>
       {isOverridden && (
         <button type="button" role="menuitem" className="nested-menu__row" onClick={onReset}>
           Reset to auto

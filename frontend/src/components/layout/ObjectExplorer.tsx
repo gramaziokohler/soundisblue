@@ -4,7 +4,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { VirtualTreeItem } from '@/components/scene/VirtualTreeItem';
-import { useSpeckleTree, getRootNodesForModel, getExplorerNodeId, getHeaderAndSubheader, countTopLevelLayers } from '@/hooks/useSpeckleTree';
+import { useSpeckleTree, getRootNodesForModel, getExplorerNodeId, getHeaderAndSubheader, countTopLevelLayers, getGeometryUnitIdsFromNode } from '@/hooks/useSpeckleTree';
 import { getCachedLeafIds, getCachedLeafIdSet } from '@/lib/speckle/world-tree-index';
 import { useFixedRowWindow } from '@/hooks/useFixedRowWindow';
 import { useSpeckleFiltering } from '@/hooks/useSpeckleFiltering';
@@ -18,6 +18,8 @@ import type { MaterialOption } from '@/components/ui/MaterialSelect';
 import { UI_RIGHT_SIDEBAR } from '@/utils/constants';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { HelperHint } from '@/components/ui/HelperHint';
+import { ObjectExplorerBar } from '@/components/scene/ObjectExplorerBar';
+import { OBJECT_EXPLORER_RESIZE_CLEARANCE_PX } from '@/components/scene/objectExplorerAcousticLayout';
 
 /**
  * ObjectExplorer Component
@@ -29,14 +31,22 @@ import { HelperHint } from '@/components/ui/HelperHint';
  * child object) renders a tri-state checkbox. Clicks in the tree or the 3D
  * viewer (single click, shift-click, box-drag) additively build the region;
  * the union of the picked geometry surfaces is previewed live in the viewer.
+ *
+ * Layout: the tree, then one bar (`ObjectExplorerBar`) that carries the picking
+ * progress and its Confirm action, the material editor for the selected rows,
+ * or the status line with "Edit region".
  */
 
 interface ObjectExplorerProps {
   resetAllRef?: React.MutableRefObject<(() => void) | null>;
   maxTreeHeight?: number;
+  /** Starts a new pick of the acoustic region ("Edit region" in the bar). Omit to hide it. */
+  onEditRegion?: () => void;
+  /** The active simulation was generated with another region: marks "Edit region". */
+  editRegionWarning?: boolean;
 }
 
-export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerProps = {}) {
+export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editRegionWarning = false }: ObjectExplorerProps = {}) {
   const modelFileName = useSpeckleStore((s) => s.modelFileName);
   const worldTreeVersion = useSpeckleStore((s) => s.worldTreeVersion);
   const { getViewerRef, setSelectedEntity, setSelectedObjectIds: storeSetSelectedObjectIds } = useSpeckleStore.getState();
@@ -145,6 +155,17 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     return s;
   }, [rootNodes, worldTree, worldTreeVersion]);
 
+  // The explorer's one count metric: objects. A geometry id that is only the display
+  // mesh of a Brep / BIM host is an alias of that host, so it is not counted.
+  const objectIdSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const node of rootNodes) {
+      for (const id of getGeometryUnitIdsFromNode(node)) s.add(id);
+    }
+    return s;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rootNodes, worldTree, worldTreeVersion]);
+
   // O(1) membership for the acoustic-mode "hidden in explorer" check per row.
   const acousticExplorerHiddenSet = useMemo(
     () => new Set(acousticExplorerHiddenIds),
@@ -154,11 +175,6 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
   // Number of top-level selectable layers — multi-layer models start collapsed
   // after an acoustic region is assigned (see effect below).
   const topLevelLayerCount = useMemo(() => countTopLevelLayers(worldTree), [worldTree]);
-
-  const totalFaceCount = useMemo(
-    () => Object.values(modelFaceCounts).reduce((sum, n) => sum + n, 0),
-    [modelFaceCounts],
-  );
 
   const selectedFaceCount = useMemo(() => {
     let sum = 0;
@@ -264,10 +280,9 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     });
   }, [virtualItems, isAcousticMode, selectedAcousticGeometryIds, isWholeModel, phase, rowLeafIds]);
 
-  // Geometry-leaf union across the currently selected rows. A material /
-  // scattering edit on any selected row applies to this whole set, so a
-  // multi-selection (shift-click in the tree or in the 3D viewer) is assigned
-  // in one action.
+  // Geometry-leaf union across the currently selected rows: what the material /
+  // scattering editor in the bottom bar applies to, so a multi-selection
+  // (shift-click in the tree or in the 3D viewer) is assigned in one action.
   const selectedRowGeometryIds = useMemo(() => {
     const set = new Set<string>();
     for (const item of filteredVirtualItems) {
@@ -278,6 +293,10 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     }
     return Array.from(set);
   }, [filteredVirtualItems, selectedObjectIds, rowLeafIds]);
+  const selectedObjectCount = useMemo(
+    () => selectedRowGeometryIds.filter((id) => objectIdSet.has(id)).length,
+    [selectedRowGeometryIds, objectIdSet],
+  );
 
   // Expose reset-all function to parent panel
   useEffect(() => {
@@ -631,11 +650,6 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     syncDraftToViewer();
   }, [syncDraftToViewer, rowLeafIds]);
 
-  const handleSelectAll = useCallback(() => {
-    draftLeafIdsRef.current = new Set(allModelGeometryIds);
-    syncDraftToViewer();
-  }, [allModelGeometryIds, syncDraftToViewer]);
-
   const handleCancelSelection = useCallback(() => {
     draftLeafIdsRef.current = new Set();
     lastDraftSyncRef.current = JSON.stringify([]);
@@ -769,6 +783,14 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     }
   }, [phase, toggleSelectionForItem, selectedObjectIds, setSelection, selectObjects, clearViewerSelection, storeSetSelectedObjectIds, toggleNodeExpansion, setSelectedEntity, modelFileName]);
 
+  // Drop the row selection (the bar's editor closes with it).
+  const handleClearRowSelection = useCallback(() => {
+    setDisableScrollOnNextSelection(true);
+    clearSelection();
+    clearViewerSelection();
+    storeSetSelectedObjectIds([]);
+  }, [clearSelection, clearViewerSelection, storeSetSelectedObjectIds]);
+
   const handleItemDoubleClick = useCallback((objectId: string) => {
     zoomToObjects([objectId]);
   }, [zoomToObjects]);
@@ -812,8 +834,20 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
     unhighlightObjects(objectIds);
   }, [unhighlightObjects]);
 
-  const selectedCount = draftLeafIdsRef.current.size;
-  const totalCount = allModelGeometryIds.size;
+  const pickedObjectCount = useMemo(() => {
+    let n = 0;
+    draftLeafIdsRef.current.forEach((id) => { if (objectIdSet.has(id)) n += 1; });
+    return n;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftVersion, objectIdSet]);
+
+  // Objects of the defined region: the bar counts the unassigned ones.
+  const regionObjectIds = useMemo(
+    () => (isWholeModel ? Array.from(allModelGeometryIds) : selectedAcousticGeometryIds)
+      .filter((id) => objectIdSet.has(id)),
+    [isWholeModel, allModelGeometryIds, selectedAcousticGeometryIds, objectIdSet],
+  );
+  const assignmentActive = isAcousticMaterialActive && hasDefinedLayer;
 
   // Render only the rows inside the tree viewport (rows have a fixed height).
   // A hidden panel (display: none) renders none. A fully expanded big model
@@ -833,77 +867,13 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
   }
   
   return (
-    <div className="flex flex-col min-h-0 space-y-2">
-      {/* Guided setup card — acoustic-region selection phase */}
+    <div className="flex flex-col min-h-0 gap-1">
+      {/* Selection phase: one line of guidance; progress and actions are in the bar below the tree */}
       {phase && (
-        <div
-          className="text-xs rounded border p-2"
-          style={{
-            backgroundColor: 'var(--color-primary-lighter)',
-            borderColor: 'var(--color-primary)',
-            color: 'var(--foreground)',
-          }}
-        >
-          <div className="font-semibold mb-1">Define the acoustic region</div>
-          <div className="leading-snug mb-1" style={{ color: 'var(--color-secondary-hover)' }}>
-            Select the surfaces that bound your room — they define the geometry used for acoustic simulation.
-          </div>
-          <div className="leading-snug mb-2" style={{ color: 'var(--color-secondary-hover)' }}>
-            Press Enter to confirm, Esc to clear.
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                className="px-2 py-0.5 rounded border transition-colors"
-                style={{ borderColor: 'var(--color-border-strong)', color: 'var(--foreground)' }}
-                onClick={handleSelectAll}
-              >
-                Select all
-              </button>
-              <button
-                type="button"
-                className="px-2 py-0.5 rounded border transition-colors disabled:opacity-50"
-                style={{ borderColor: 'var(--color-border-strong)', color: 'var(--foreground)' }}
-                onClick={handleCancelSelection}
-                disabled={selectedCount === 0}
-              >
-                Clear
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-right leading-tight" style={{ color: 'var(--color-secondary-hover)' }}>
-                {selectedCount} / {totalCount} surfaces
-                <br />
-                {selectedFaceCount.toLocaleString()} / {totalFaceCount.toLocaleString()} faces
-              </span>
-              <button
-                type="button"
-                className="px-2 py-0.5 rounded border transition-colors"
-                style={{ borderColor: 'var(--color-border-strong)', color: 'var(--foreground)' }}
-                onClick={handleCancelReassign}
-                title="Restore the previously assigned layer, or abort if none was assigned"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={selectedCount === 0}
-                className="px-2 py-0.5 rounded font-medium transition-colors disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--color-primary)',
-                  color: 'var(--color-on-blue)',
-                }}
-                onClick={handleConfirmSelection}
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
-            <div className="leading-snug text-xxs" style={{ color: 'var(--color-success)' }}>
-            Tip: Name a layer "Acoustics" in your 3D model to be auto-assigned as the acoustic region.
-            </div>
-        </div>
+        <p className="text-[11px] leading-snug" style={{ color: 'var(--color-secondary-hover)' }}>
+          Pick the surfaces that bound your room, here or in the 3D view: they are the geometry of the
+          acoustic simulation. A layer named &quot;Acoustics&quot; in your model is picked automatically.
+        </p>
       )}
 
       <HelperHint
@@ -915,12 +885,13 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
           {/* Scrolling Tree List */}
           <div
             ref={treeContainerRef}
-            className="border rounded flex-1 min-h-0"
+            className="border min-h-0 p-0.5 select-none"
             style={{
-              borderColor: 'var(--color-secondary-light)',
-              backgroundColor: 'var(--background)',
+              borderColor: 'var(--color-border)',
+              borderRadius: 'var(--radius-md)',
               maxHeight: maxTreeHeight ?? undefined,
-              overflowY: 'auto'
+              overflowY: 'auto',
+              scrollbarWidth: 'thin',
             }}
           >
             {rowWindow.padTop > 0 && <div style={{ height: `${rowWindow.padTop}px` }} aria-hidden="true" />}
@@ -964,11 +935,10 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
                     onMouseLeave={handleMouseLeave}
                     onToggleVisibility={handleToggleVisibility}
                     onToggleIsolation={handleToggleIsolation}
-                    acousticActive={isAcousticMaterialActive && hasDefinedLayer}
+                    acousticActive={assignmentActive}
                     showScattering={acousticCardType === 'pyroomacoustics'}
                     sortedMaterials={sortedMaterials}
                     materialColors={materialColors}
-                    selectedGeometryIds={selectedRowGeometryIds}
                     selectionPhase={phase}
                     selectionChecked={selectionChecked}
                     selectionIndeterminate={selectionIndeterminate}
@@ -993,71 +963,39 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
             {rowWindow.padBottom > 0 && <div style={{ height: `${rowWindow.padBottom}px` }} aria-hidden="true" />}
           </div>
 
-          {/* Filter controls */}
-          {!phase && ((isAcousticMode ? acousticExplorerHiddenIds.length : hiddenObjects.size) > 0 ||
-            (!isAcousticMode && isolatedObjects.size > 0)) && (
-            <div className="flex gap-2 text-xs">
-              {(isAcousticMode ? acousticExplorerHiddenIds.length : hiddenObjects.size) > 0 && (
-                <div
-                  className="px-2 py-1 rounded"
-                  style={{
-                    backgroundColor: 'var(--color-warning-light)',
-                    color: 'var(--color-warning)'
-                  }}
-                >
-                  {isAcousticMode ? acousticExplorerHiddenIds.length : hiddenObjects.size} hidden
-                </div>
-              )}
-              {!isAcousticMode && isolatedObjects.size > 0 && (
-                <div
-                  className="px-2 py-1 rounded"
-                  style={{
-                    backgroundColor: 'var(--color-blue-tint)',
-                    color: 'var(--color-blue-text)'
-                  }}
-                >
-                  {isolatedObjects.size} isolated
-                </div>
-              )}
-            </div>
-          )}
+          {/* Clear of the panel's resize handle in the bottom-right corner */}
+          <div style={{ paddingRight: `${OBJECT_EXPLORER_RESIZE_CLEARANCE_PX}px` }}>
+          <ObjectExplorerBar
+            picking={phase}
+            pickedObjects={pickedObjectCount}
+            totalObjects={objectIdSet.size}
+            canConfirmPick={draftLeafIdsRef.current.size > 0}
+            onCancelPick={handleCancelReassign}
+            onConfirmPick={handleConfirmSelection}
+            assignmentActive={assignmentActive}
+            showScattering={acousticCardType === 'pyroomacoustics'}
+            materials={sortedMaterials}
+            materialColors={materialColors}
+            selectedObjectCount={selectedObjectCount}
+            selectedGeometryIds={selectedRowGeometryIds}
+            onClearSelection={handleClearRowSelection}
+            regionObjectIds={regionObjectIds}
+            hiddenCount={isAcousticMode ? acousticExplorerHiddenIds.length : hiddenObjects.size}
+            isolatedCount={isAcousticMode ? 0 : isolatedObjects.size}
+            onEditRegion={onEditRegion}
+            editRegionWarning={editRegionWarning}
+          />
+          </div>
         </>
       ) : (
-        /* Loading/Empty state */
-        <div
-          className="border rounded p-4 text-center text-xs flex-1"
-          style={{
-            borderColor: 'var(--color-secondary-light)',
-            backgroundColor: 'var(--background)',
-            color: 'var(--color-secondary-hover)',
-            minHeight: '150px',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px'
-          }}
-        >
-          <div style={{ fontSize: '24px' }}>📦</div>
-          <div>Loading object tree from Speckle...</div>
-          <div style={{ fontSize: '10px', color: 'var(--color-secondary-hover)', fontFamily: 'monospace' }}>
-            Viewer ref: {viewerRef?.current ? '✓' : '✗'}<br/>
-            World tree: {worldTree ? '✓' : '✗'}<br/>
-            Tree loaded: {hasLoadedTreeRef.current ? '✓' : '✗'}<br/>
-            Root nodes: {rootNodes.length}<br/>
-            Virtual items: {filteredVirtualItems.length}
-          </div>
-          <button
-            onClick={refreshTree}
-            className="text-xs px-2 py-1 rounded mt-2"
-            style={{
-              backgroundColor: 'var(--color-success)',
-              color: 'white',
-              cursor: 'pointer'
-            }}
-          >
-          </button>
-        </div>
+        <EmptyState
+          message={worldTree ? 'No objects to show in this view' : 'Loading the object tree…'}
+          action={
+            <button type="button" className="btn-secondary" style={{ width: 'auto' }} onClick={refreshTree}>
+              Reload
+            </button>
+          }
+        />
       )}
     </div>
   );

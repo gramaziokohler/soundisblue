@@ -3,6 +3,7 @@
 /** Free-text text-to-speech language field with voice-library suggestions and backend validation on commit. */
 
 import { useEffect, useRef, type CSSProperties, type Ref } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
 import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
 import { TTS_LANGUAGE, UI_BORDER_RADIUS } from '@/utils/constants';
@@ -90,18 +91,21 @@ export function TtsLanguageInput({ value, onChange, placeholder, inputRef, style
               className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-secondary-light text-foreground"
               style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
             >
-              <button type="button" className="hover:text-primary" onClick={() => { onChange(name); commit(name); }} title="Use this voice">
-                {name}
-              </button>
-              <button
-                type="button"
-                className="text-secondary-hover hover:text-error"
-                onClick={() => void deleteCustomDialect(name)}
-                aria-label={`Delete custom voice ${name}`}
-                title="Delete custom voice"
-              >
-                ×
-              </button>
+              <HoverTip label="Use this voice">
+                <button type="button" className="hover:text-primary" onClick={() => { onChange(name); commit(name); }}>
+                  {name}
+                </button>
+              </HoverTip>
+              <HoverTip label="Delete custom voice">
+                <button
+                  type="button"
+                  className="text-secondary-hover hover:text-error"
+                  onClick={() => void deleteCustomDialect(name)}
+                  aria-label={`Delete custom voice ${name}`}
+                >
+                  ×
+                </button>
+              </HoverTip>
             </span>
           ))}
         </div>

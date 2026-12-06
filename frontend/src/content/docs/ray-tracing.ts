@@ -30,12 +30,6 @@ export const rayTracing: DocEntry = {
       summary: 'Raise it for more exact early reflections. Order 0 keeps only the direct sound.',
     },
     {
-      key: 'air_absorption',
-      label: 'Air absorption',
-      summary: 'Keep it on for a real room; turn it off to leave out the damping by air.',
-      body: 'With the compas_acoustics engine, the temperature and relative humidity under Additional settings set the absorption (ISO 9613-1).',
-    },
-    {
       key: 'ray_tracing',
       label: 'Ray tracing (hybrid)',
       summary: 'Turn it on to trace rays for the late reverberation. Off skips the rays.',
@@ -48,22 +42,16 @@ export const rayTracing: DocEntry = {
       body: 'The recommended count comes from the volume of the box around the acoustic layer, or around the model when there is none, so that each bin of the late energy histogram stays within about 1 dB. Double-click the maximum label to raise the limit of the slider.',
     },
     {
-      key: 'parallel',
-      label: 'Parallel processing',
-      summary: 'Leave it on to use several server processes for one run.',
-      body: 'A run uses up to 8 processes by default, never more than the server has CPUs. Processes left over split the rays of each room, so the result is statistically equivalent to a single process but not bit-identical. Off runs everything in one process.',
+      key: 'tail',
+      label: 'Reverb tail',
+      summary: 'Automatic follows the rays. Pick Eyring or Sabine for a statistical tail.',
+      body: 'Only for ambisonic output with the compas_acoustics engine. Automatic is ray-traced when ray tracing is on and Eyring otherwise. Ray-traced as reference follows the energy decay of a ray-traced run. Eyring gives a diffuse-field decay from the room volume and absorption, best for evenly absorbing rooms. Sabine is for lightly absorbing rooms only. Ray-traced SH moments takes the late energy, its decay and its arrival direction from the rays, and is available for FOA only.',
     },
     {
       key: 'diffraction',
       label: 'Edge diffraction',
       summary: 'Turn it on when sound must reach behind obstacles or around corners.',
       body: 'UDFA is a fast first-order diffraction filter. BTMS is the reference: first and second order, slower, and for ambisonic output only. Both need the compas_acoustics engine. Diffraction is not available when the run maps grid listeners.',
-    },
-    {
-      key: 'tail',
-      label: 'Reverb tail',
-      summary: 'Automatic follows the rays. Pick Eyring or Sabine for a statistical tail.',
-      body: 'Only for ambisonic output with the compas_acoustics engine. Automatic is ray-traced when ray tracing is on and Eyring otherwise. Ray-traced as reference follows the energy decay of a ray-traced run. Eyring gives a diffuse-field decay from the room volume and absorption, best for evenly absorbing rooms. Sabine is for lightly absorbing rooms only. Ray-traced SH moments takes the late energy, its decay and its arrival direction from the rays, and is available for FOA only.',
     },
     {
       key: 'engine',
@@ -101,6 +89,12 @@ export const rayTracing: DocEntry = {
       hidden: true,
     },
     {
+      key: 'air_absorption',
+      label: 'Air absorption',
+      summary: 'Keep it on for a real room; turn it off to leave out the damping by air.',
+      body: 'With the compas_acoustics engine, the temperature and relative humidity under Additional settings set the absorption (ISO 9613-1).',
+    },
+    {
       key: 'air_temperature',
       label: 'Custom air temperature',
       summary: 'Turn it on to set the temperature yourself. Off derives it from the sound speed.',
@@ -127,6 +121,12 @@ export const rayTracing: DocEntry = {
       label: 'Seed',
       summary: 'Change it to see how much the ray tracing varies. The same seed gives the same result.',
       hidden: true,
+    },
+    {
+      key: 'parallel',
+      label: 'Parallel processing',
+      summary: 'Leave it on to use several server processes for one run.',
+      body: 'A run uses up to 8 processes by default, never more than the server has CPUs. Processes left over split the rays of each room, so the result is statistically equivalent to a single process but not bit-identical. Off runs everything in one process.',
     },
   ],
 };

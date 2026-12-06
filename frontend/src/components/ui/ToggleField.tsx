@@ -22,7 +22,7 @@ export interface ToggleFieldProps {
   modified?: boolean;
   /** Help card opened by hovering the label (the control's doc entry). */
   help?: HoverHelp;
-  /** Colour of the switch and the label when checked (a card section's colour); default primary. */
+  /** Colour of the switch and the label when checked (a card section's colour); default primary. Ignored on blue. */
   color?: string;
 }
 
@@ -56,7 +56,8 @@ export function ToggleField({
   help,
   color,
 }: ToggleFieldProps) {
-  const tint = checked && color ? color : undefined;
+  // On the blue card the switch is the accent yellow (`.card-generated .toggle-switch`); a section colour would be blue on blue.
+  const tint = checked && color && !onBlueBackground ? color : undefined;
   return (
     <label
       className={`toggle-row ${checked ? "checked" : ""} ${className}`}

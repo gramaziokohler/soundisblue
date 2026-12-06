@@ -9,6 +9,7 @@ import { useWorkspaceModelEntries, type WorkspaceModelEntry } from '@/hooks/useW
 import { useSendScenesToModel } from '@/hooks/useSendScenesToModel';
 import { buildSpeckleSelectPayload, formatRelativeTime, type SpeckleSelectData } from '@/components/scene/modelBrowserShared';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
 import { Notice } from '@/components/ui/Notice';
 import { SANDBOX_MODEL_ID, SCENE_TRANSFER, UI_BORDER_RADIUS } from '@/utils/constants';
@@ -115,7 +116,9 @@ function SelectRow({
         />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block text-xs text-foreground truncate" title={title}>{title}</span>
+        <HoverTip label={title} onlyWhenTruncated>
+          <span className="block text-xs text-foreground truncate">{title}</span>
+        </HoverTip>
         {hint && <span className="block text-[11px] text-secondary-hover truncate">{hint}</span>}
       </span>
     </div>

@@ -189,10 +189,12 @@ export function engineFormFields(settings: GeometricEngineSettings & { simulatio
   if (settings.ray_energy_threshold_db !== undefined) fields.ray_energy_threshold_db = String(settings.ray_energy_threshold_db);
   if (settings.seed !== undefined) fields.seed = String(settings.seed);
   if (settings.scattering_split !== undefined) fields.scattering_split = String(settings.scattering_split);
+  // Humidity belongs to the custom air group: without a custom temperature the control is hidden, so a
+  // value left on an older saved card is not sent (the engine then uses its default).
   if (settings.air_temperature !== undefined && settings.air_temperature !== null) {
     fields.air_temperature = String(settings.air_temperature);
+    if (settings.air_humidity !== undefined) fields.air_humidity = String(settings.air_humidity);
   }
-  if (settings.air_humidity !== undefined) fields.air_humidity = String(settings.air_humidity);
   if (settings.excluded_edges?.length) fields.excluded_edges = JSON.stringify(settings.excluded_edges);
   if (settings.paths_diffraction) fields.paths_diffraction = 'true';
   if (settings.paths_max_order !== undefined) fields.paths_max_order = String(settings.paths_max_order);
@@ -223,9 +225,9 @@ export function engineSummaryRows(settings: GeometricEngineSettings & { simulati
   if (settings.scattering_split) rows.push({ label: 'Scattered Early Part', value: 'Yes' });
   if (settings.air_temperature !== undefined && settings.air_temperature !== null) {
     rows.push({ label: 'Air Temperature', value: `${settings.air_temperature} °C` });
-  }
-  if (settings.air_humidity !== undefined && settings.air_humidity !== GA_ENGINE.AIR_HUMIDITY_DEFAULT) {
-    rows.push({ label: 'Humidity', value: `${settings.air_humidity} %` });
+    if (settings.air_humidity !== undefined && settings.air_humidity !== GA_ENGINE.AIR_HUMIDITY_DEFAULT) {
+      rows.push({ label: 'Humidity', value: `${settings.air_humidity} %` });
+    }
   }
   if (settings.ray_energy_threshold_db !== undefined && settings.ray_energy_threshold_db !== GA_ENGINE.RAY_ENERGY_THRESHOLD_DB_DEFAULT) {
     rows.push({ label: 'Ray Energy Cut', value: `${settings.ray_energy_threshold_db} dB` });

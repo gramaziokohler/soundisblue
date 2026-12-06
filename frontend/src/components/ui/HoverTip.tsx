@@ -2,16 +2,21 @@
 
 /** The one hover family: a label, a label with its shortcut keycaps, or a help card with a looping image, two lines and a docs link. */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ShortcutKeys } from '@/components/ui/ShortcutKeys';
 import { toAriaKeyShortcuts } from '@/utils/platform';
 import { computeTipPosition, type TipPosition } from '@/utils/hoverTipPlacement';
+import { splitTipLabel } from '@/utils/hoverTipText';
 import { HOVER_TIP, KEYBOARD_SHORTCUTS, type ShortcutDef, type ShortcutId } from '@/utils/constants';
 import type { HoverHelp } from '@/types';
 
 interface HoverTipProps {
-  /** Level 1: the action name (also the accessible name of icon-only triggers, set by the caller). */
+  /**
+   * Level 1: the action name (also the accessible name of icon-only triggers, set by the caller). Without a
+   * `note`, a sentence is split by `splitTipLabel`: "Lead-in: rest" shows the lead-in bold, a long text with
+   * no lead-in shows in normal weight, a short label stays bold.
+   */
   label: string;
   /** Level 2: keycaps after the label (Ctrl on Windows, the Mac glyphs on macOS). */
   shortcut?: ShortcutId;
@@ -19,6 +24,8 @@ interface HoverTipProps {
   note?: string;
   /** Level 3: loop, title, two lines and a docs link. Replaces the label. */
   help?: HoverHelp;
+  /** The label only repeats text the trigger cuts short (`truncate`): open the tip only while that text overflows. */
+  onlyWhenTruncated?: boolean;
   children: ReactNode;
 }
 
@@ -26,6 +33,13 @@ const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 /** Only a real mouse hovers: a touch or pen press must not open a tip that blocks the click. */
 const isMouse = (e: PointerEvent) => e.pointerType === 'mouse';
+
+/** Lets a tip inside another tip's trigger (a badge in a titled row) take over while the pointer is on it. */
+interface ParentTipApi {
+  suppress: () => void;
+  release: () => void;
+}
+const ParentTipContext = createContext<ParentTipApi | null>(null);
 
 /**
  * Hover / focus tip in three levels, all on one frosted surface:
@@ -37,9 +51,10 @@ const isMouse = (e: PointerEvent) => e.pointerType === 'mouse';
  * It appears after `HOVER_TIP.SHOW_DELAY_MS`, above the trigger (below when there is no room), never over it.
  * The help card stays open while the pointer moves from the trigger onto it (it holds a link) and every
  * level closes on Escape, scroll or press. Wraps its trigger in a `display: contents` span so it never
- * affects layout. It calls no API and reads no store: the help content comes in as props.
+ * affects layout. It calls no API and reads no store: the help content comes in as props. A tip nested in
+ * another tip's trigger replaces the outer one while the pointer is on it (one tip at a time).
  */
-export function HoverTip({ label, shortcut, note, help, children }: HoverTipProps) {
+export function HoverTip({ label, shortcut, note, help, onlyWhenTruncated = false, children }: HoverTipProps) {
   const def: ShortcutDef | undefined = shortcut ? KEYBOARD_SHORTCUTS[shortcut] : undefined;
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -47,6 +62,8 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
   const hideTimerRef = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<TipPosition | null>(null);
+  const parentTip = useContext(ParentTipContext);
+  const suppressedRef = useRef(false);
 
   const clearTimers = () => {
     if (showTimerRef.current !== null) window.clearTimeout(showTimerRef.current);
@@ -57,8 +74,14 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
 
   const show = useCallback(() => {
     clearTimers();
-    showTimerRef.current = window.setTimeout(() => setOpen(true), HOVER_TIP.SHOW_DELAY_MS);
-  }, []);
+    // An empty label is the "no tip right now" state of OptionalHoverTip (the wrapper stays, so the trigger keeps its identity).
+    if (!label || suppressedRef.current) return;
+    showTimerRef.current = window.setTimeout(() => {
+      const trigger = wrapperRef.current?.firstElementChild;
+      if (onlyWhenTruncated && trigger && trigger.scrollWidth <= trigger.clientWidth) return;
+      setOpen(true);
+    }, HOVER_TIP.SHOW_DELAY_MS);
+  }, [label, onlyWhenTruncated]);
 
   const hide = useCallback(() => {
     clearTimers();
@@ -73,6 +96,12 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
   }, [hide]);
 
   useEffect(() => clearTimers, []);
+
+  // A tip nested in this trigger closes this one while the pointer is on it, and hands the pointer back on leave.
+  const ownApi = useMemo<ParentTipApi>(() => ({
+    suppress: () => { suppressedRef.current = true; hide(); },
+    release: () => { suppressedRef.current = false; show(); },
+  }), [hide, show]);
 
   // Close on scroll, on any press outside the tip, and on Escape, so it never lingers over moved content.
   useEffect(() => {
@@ -108,12 +137,16 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
 
   const onPointerEnter = (e: PointerEvent) => {
     if (!isMouse(e)) return;
+    if (label) parentTip?.suppress();
     // Entering from the help card (a React child through the portal) lands here too: keep it open.
     if (open) { clearTimers(); return; }
     show();
   };
   const onPointerLeave = (e: PointerEvent) => {
     if (!isMouse(e)) return;
+    // A nested tip that unmounted while hovered never released this one: leaving the trigger does.
+    suppressedRef.current = false;
+    if (label) parentTip?.release();
     if (help && open) hideSoon();
     else hide();
   };
@@ -123,6 +156,9 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
   };
 
   const secondary = note ?? def?.hint;
+  // An explicit note keeps the label whole (it is a name); otherwise a sentence is split so only its lead-in is bold.
+  const { title, body } = useMemo(() => (note === undefined ? splitTipLabel(label) : { title: label, body: '' }), [label, note]);
+  const inlineBody = Boolean(title && body && title.endsWith(':'));
 
   return (
     <span
@@ -135,7 +171,7 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
       onFocus={(e) => { if (e.target.matches(':focus-visible')) show(); }}
       onBlur={onBlur}
     >
-      {children}
+      <ParentTipContext.Provider value={ownApi}>{children}</ParentTipContext.Provider>
       {open && typeof document !== 'undefined' && createPortal(
         <div
           ref={tipRef}
@@ -157,9 +193,18 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
           ) : (
             <>
               <div className="hover-tip__row">
-                <span className="hover-tip__label">{label}</span>
+                {inlineBody ? (
+                  <span className="hover-tip__text">
+                    <span className="hover-tip__label">{title}</span>{' '}{body}
+                  </span>
+                ) : title ? (
+                  <span className="hover-tip__label">{title}</span>
+                ) : (
+                  <span className="hover-tip__text">{body}</span>
+                )}
                 {def && <ShortcutKeys keys={def.keys} altKeys={def.altKeys} />}
               </div>
+              {title && body && !inlineBody && <div className="hover-tip__hint">{body}</div>}
               {secondary && <div className="hover-tip__hint">{secondary}</div>}
             </>
           )}
@@ -200,9 +245,12 @@ interface OptionalHoverTipProps extends Omit<HoverTipProps, 'label'> {
   label?: string;
 }
 
-/** HoverTip when `label` is set, otherwise renders children unchanged. */
+/**
+ * HoverTip that opens only while `label` is set. The wrapper stays when it is not, so a label that comes
+ * and goes (disabled reasons, conditional notes) never remounts the trigger.
+ */
 export function OptionalHoverTip({ label, children, ...rest }: OptionalHoverTipProps) {
-  return label ? <HoverTip label={label} {...rest}>{children}</HoverTip> : <>{children}</>;
+  return <HoverTip label={label ?? ''} {...rest}>{children}</HoverTip>;
 }
 
 /** aria-keyshortcuts value for a shortcut id (undefined when none). */

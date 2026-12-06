@@ -4,6 +4,7 @@
 
 import { Gauge } from 'lucide-react';
 import { BarButton } from '@/components/ui/BarButton';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { MeterBar } from '@/components/ui/MeterBar';
 import { useUIStore } from '@/store';
 import { useCanEdit } from '@/hooks/useCanEdit';
@@ -48,31 +49,34 @@ export function PerformanceMeterButton() {
   const compact = viewport.width < PERFORMANCE_METER.COMPACT_BELOW_PX;
   return (
     <div className="relative flex items-center">
-      <button
-        type="button"
-        className={`perf-meter-strip${open ? ' perf-meter-strip--open' : ''}`}
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        title={`${PERFORMANCE_METER.BUTTON_TITLE} — ${PERFORMANCE_METER.HEADROOM_WORDS[state.headroom]}`}
-      >
-        <span className={`perf-meter-dot perf-level--${state.headroom}`} />
-        {!compact && (
-          <span className="perf-meter-strip__bars">
-            {STRIP_METRICS.map((id) => (
-              <span key={id} className="perf-meter-strip__item" title={metricTitle(id, state.sample)}>
-                <span className="perf-meter-strip__label">{PERFORMANCE_METER.LABELS[id]}</span>
-                <MeterBar
-                  value={state.display[id]}
-                  peak={state.peaks[id]}
-                  level={state.levels[id]}
-                  width={PERFORMANCE_METER.STRIP_BAR_WIDTH}
-                  compact
-                />
-              </span>
-            ))}
-          </span>
-        )}
-      </button>
+      <HoverTip label={`${PERFORMANCE_METER.BUTTON_TITLE} — ${PERFORMANCE_METER.HEADROOM_WORDS[state.headroom]}`}>
+        <button
+          type="button"
+          className={`perf-meter-strip${open ? ' perf-meter-strip--open' : ''}`}
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+        >
+          <span className={`perf-meter-dot perf-level--${state.headroom}`} />
+          {!compact && (
+            <span className="perf-meter-strip__bars">
+              {STRIP_METRICS.map((id) => (
+                <HoverTip key={id} label={metricTitle(id, state.sample)}>
+                  <span className="perf-meter-strip__item">
+                    <span className="perf-meter-strip__label">{PERFORMANCE_METER.LABELS[id]}</span>
+                    <MeterBar
+                      value={state.display[id]}
+                      peak={state.peaks[id]}
+                      level={state.levels[id]}
+                      width={PERFORMANCE_METER.STRIP_BAR_WIDTH}
+                      compact
+                    />
+                  </span>
+                </HoverTip>
+              ))}
+            </span>
+          )}
+        </button>
+      </HoverTip>
       {open && (
         <PerformanceMeterPanel
           state={state}

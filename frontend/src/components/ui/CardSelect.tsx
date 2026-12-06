@@ -12,11 +12,13 @@
  * When there are `CARD_SELECT_INLINE_MAX_OPTIONS` or fewer choices, renders
  * `TextSelect` instead (horizontal plain-text labels).
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CARD_SELECT_INLINE_MAX_OPTIONS } from "@/utils/constants";
+import { computeMenuPlacement, computeSideMenuPlacement } from "@/utils/menuPlacement";
 import { TextSelect } from "@/components/ui/TextSelect";
+import { HoverTip } from "@/components/ui/HoverTip";
 
 export interface CardSelectOption {
   value: string;
@@ -53,8 +55,18 @@ export interface CardSelectProps {
    * the trigger's label. Needs `menuContentWidth`.
    */
   menuContent?: (close: () => void) => ReactNode;
-  /** Width in px of the popover when `menuContent` is set (own width, not the trigger's); clamped to the viewport. */
+  /**
+   * Width in px of the popover when `menuContent` is set (own width, not the trigger's); clamped to the viewport.
+   * Such a popover is placed by its measured height (below, above, or shifted to stay on screen), follows the
+   * window size and its own content height, and is a flex column: the content decides which part shrinks.
+   */
   menuContentWidth?: number;
+  /**
+   * For a `menuContent` popover: the element to open beside (e.g. the floating panel the trigger is in),
+   * on its right or left, whichever has room, so the popover does not cover that element. When neither
+   * side is wide enough the popover opens above or below the trigger as usual.
+   */
+  menuBeside?: () => HTMLElement | null;
   onOpenChange?: (open: boolean) => void;
   onOptionMouseEnter?: (option: CardSelectOption, e: React.MouseEvent<HTMLDivElement>) => void;
   onOptionMouseLeave?: () => void;
@@ -116,6 +128,7 @@ export function CardSelect({
   menuFooter,
   menuContent,
   menuContentWidth,
+  menuBeside,
   onOpenChange,
   onOptionMouseEnter,
   onOptionMouseLeave,
@@ -133,8 +146,6 @@ export function CardSelect({
     top: number;
     transform?: string;
     triggerWidth?: number;
-    /** Distance from the viewport bottom: an upward custom-content popover hugs its trigger whatever its height. */
-    bottom?: number;
   } | null>(null);
   const [menuHeight, setMenuHeight] = useState(menuMaxHeight);
 
@@ -149,6 +160,78 @@ export function CardSelect({
     setIsOpen(open);
     onOpenChange?.(open);
   };
+
+  /** A custom-content popover (the material picker): placed by its measured height instead of a guessed one. */
+  const panelWidth = menuContent && menuContentWidth !== undefined ? menuContentWidth : undefined;
+  const hasMenu = menuPos !== null;
+
+  const placePanel = useCallback(() => {
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu || panelWidth === undefined) return;
+    const rect = trigger.getBoundingClientRect();
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const besideRect = menuBeside?.()?.getBoundingClientRect();
+    if (besideRect) {
+      const sideWidth = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+      const beside = computeSideMenuPlacement({
+        anchorLeft: besideRect.left,
+        anchorRight: besideRect.right,
+        triggerBottom: rect.bottom,
+        menuWidth: sideWidth,
+        menuHeight: menu.getBoundingClientRect().height,
+        maxHeight: menuMaxHeight,
+        viewportWidth: vw,
+        viewportHeight: vh,
+        gap: MENU_GAP,
+        margin: MENU_VIEWPORT_MARGIN,
+      });
+      if (beside) {
+        setOpenUpward(false);
+        setMenuHeight(beside.maxHeight);
+        setMenuPos((prev) =>
+          prev && prev.top === beside.top && prev.left === beside.left && prev.triggerWidth === sideWidth
+            ? prev
+            : { left: beside.left, top: beside.top, triggerWidth: sideWidth },
+        );
+        return;
+      }
+    }
+    const placement = computeMenuPlacement({
+      triggerTop: rect.top,
+      triggerBottom: rect.bottom,
+      menuHeight: menu.getBoundingClientRect().height,
+      maxHeight: menuMaxHeight,
+      viewportHeight: vh,
+      gap: MENU_GAP,
+      margin: MENU_VIEWPORT_MARGIN,
+    });
+    const width = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+    const wantedLeft = alignMenu === "right" ? rect.right - width : rect.left;
+    const left = Math.max(MENU_VIEWPORT_MARGIN, Math.min(wantedLeft, vw - width - MENU_VIEWPORT_MARGIN));
+    setOpenUpward(placement.side === "above");
+    setMenuHeight(placement.maxHeight);
+    setMenuPos((prev) =>
+      prev && prev.top === placement.top && prev.left === left && prev.triggerWidth === width
+        ? prev
+        : { left, top: placement.top, triggerWidth: width },
+    );
+  }, [panelWidth, menuMaxHeight, alignMenu, menuBeside]);
+
+  // Place before the first paint, then follow the window and the menu's own height (search filtering, a detail opening).
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!isOpen || !hasMenu || panelWidth === undefined || !menu) return;
+    placePanel();
+    const observer = new ResizeObserver(placePanel);
+    observer.observe(menu);
+    window.addEventListener("resize", placePanel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", placePanel);
+    };
+  }, [isOpen, hasMenu, panelWidth, placePanel]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -169,7 +252,8 @@ export function CardSelect({
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
+    // A custom-content popover repositions on resize (placePanel); the others close.
+    if (panelWidth === undefined) window.addEventListener("resize", onScroll);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
@@ -198,14 +282,16 @@ export function CardSelect({
       setOpenUpward(wantsUpward);
       setMenuHeight(height);
 
-      if (menuContent && menuContentWidth !== undefined) {
-        const width = Math.min(menuContentWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+      if (panelWidth !== undefined) {
+        // First guess below the trigger at the full cap; the layout effect measures and places it before paint.
+        const width = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
         const wantedLeft = alignMenu === "right" ? rect.right - width : rect.left;
+        setOpenUpward(false);
+        setMenuHeight(Math.min(menuMaxHeight, vh - 2 * MENU_VIEWPORT_MARGIN));
         setMenuPos({
           left: Math.max(MENU_VIEWPORT_MARGIN, Math.min(wantedLeft, vw - width - MENU_VIEWPORT_MARGIN)),
-          top,
+          top: rect.bottom + MENU_GAP,
           triggerWidth: width,
-          ...(wantsUpward ? { bottom: vh - rect.top + MENU_GAP } : {}),
         });
       } else if (alignMenu === "right") {
         setMenuPos({
@@ -264,8 +350,10 @@ export function CardSelect({
   const menuStyle: CSSProperties = {
     position: "fixed",
     left: menuPos?.left,
-    ...(menuPos?.bottom !== undefined ? { bottom: menuPos.bottom } : { top: menuPos?.top }),
+    top: menuPos?.top,
     transform: menuPos?.transform,
+    // A custom-content popover lays its content out as a column so a flexible part can shrink inside the capped height.
+    ...(panelWidth !== undefined ? { display: "flex", flexDirection: "column" as const } : {}),
     width: menuContent || resolvedMenuWidth !== "content" ? menuPos?.triggerWidth : "max-content",
     minWidth: !menuContent && resolvedMenuWidth === "content" ? menuPos?.triggerWidth : undefined,
     maxWidth: menuMaxWidth,
@@ -276,35 +364,36 @@ export function CardSelect({
 
   return (
     <div ref={rootRef} className={rootClass}>
-      <button
-        ref={triggerRef}
-        type="button"
-        role="combobox"
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-        disabled={disabled}
-        onClick={handleTriggerClick}
-        onMouseEnter={onTriggerMouseEnter}
-        onMouseLeave={onTriggerMouseLeave}
-        className={triggerClass}
-        style={mergedTriggerStyle}
-        title={selected?.title ?? displayLabel}
-      >
-        <SelectLabel
-          label={displayLabel}
-          badgeColor={resolvedTriggerBadge}
-          truncate={!!triggerMaxWidth || !fitContent}
-        />
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          aria-hidden="true"
+      <HoverTip label={selected?.title ?? displayLabel}>
+        <button
+          ref={triggerRef}
+          type="button"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+          disabled={disabled}
+          onClick={handleTriggerClick}
+          onMouseEnter={onTriggerMouseEnter}
+          onMouseLeave={onTriggerMouseLeave}
+          className={triggerClass}
+          style={mergedTriggerStyle}
         >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
+          <SelectLabel
+            label={displayLabel}
+            badgeColor={resolvedTriggerBadge}
+            truncate={!!triggerMaxWidth || !fitContent}
+          />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            aria-hidden="true"
+          >
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </HoverTip>
 
       {isOpen && menuPos &&
         createPortal(
@@ -324,29 +413,29 @@ export function CardSelect({
               const active = opt.value === value;
               const hasBadge = !!opt.badgeColor;
               return (
-                <div
-                  key={opt.value}
-                  role="option"
-                  aria-selected={active}
-                  className={[
-                    "select-opt",
-                    active ? "active" : "",
-                    compact ? "compact" : "",
-                    hasBadge ? "has-badge" : "",
-                    opt.disabled ? "opacity-40 cursor-not-allowed" : "",
-                  ].filter(Boolean).join(" ")}
-                  style={opt.style}
-                  title={opt.title ?? opt.label}
-                  onMouseEnter={(e) => onOptionMouseEnter?.(opt, e)}
-                  onMouseLeave={onOptionMouseLeave}
-                  onClick={() => {
-                    if (opt.disabled) return;
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                >
-                  <SelectLabel label={opt.label} badgeColor={opt.badgeColor} truncate />
-                </div>
+                <HoverTip key={opt.value} label={opt.title ?? opt.label}>
+                  <div
+                    role="option"
+                    aria-selected={active}
+                    className={[
+                      "select-opt",
+                      active ? "active" : "",
+                      compact ? "compact" : "",
+                      hasBadge ? "has-badge" : "",
+                      opt.disabled ? "opacity-40 cursor-not-allowed" : "",
+                    ].filter(Boolean).join(" ")}
+                    style={opt.style}
+                    onMouseEnter={(e) => onOptionMouseEnter?.(opt, e)}
+                    onMouseLeave={onOptionMouseLeave}
+                    onClick={() => {
+                      if (opt.disabled) return;
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <SelectLabel label={opt.label} badgeColor={opt.badgeColor} truncate />
+                  </div>
+                </HoverTip>
               );
             })}
             {!menuContent && menuFooter && (

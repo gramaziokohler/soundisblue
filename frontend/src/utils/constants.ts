@@ -229,9 +229,10 @@ export const MATERIAL_SELECT = {
   OBJECT_EXPLORER_TRIGGER_MAX_PX: 180,
   RESONANCE_TRIGGER_MAX_PX: 128,
   /** Width of the opened picker (MaterialList), whatever the trigger's width. */
-  MENU_WIDTH_PX: 260,
-  /** Tallest the opened picker grows before it shrinks to the room on screen. */
-  MENU_MAX_HEIGHT_PX: 400,
+  MENU_WIDTH_PX: 340,
+  /** Tallest the opened picker grows: the rows area takes what is left of it after the search, category
+   * chips, detail and footer (about 224 px), and scrolls. A viewport shorter than this caps it further. */
+  MENU_MAX_HEIGHT_PX: 435,
   /** Trigger placeholder and clear-row label when no material is assigned. */
   PLACEHOLDER_LABEL: 'Select...',
   /** Clear-row label when the target surfaces already carry a material. */
@@ -246,8 +247,6 @@ export const MATERIAL_LIST = {
   SEARCH_PLACEHOLDER: 'Search materials',
   ALL_LABEL: 'All',
   EMPTY_MESSAGE: 'No material matches. Clear the search or pick All.',
-  /** Scroll height of the rows (px); the list shrinks when there are fewer. */
-  LIST_MAX_HEIGHT_PX: 176,
   /** Absorption curve in a row (px) and its inner margin. */
   SPARK_W: 40,
   SPARK_H: 18,
@@ -474,7 +473,7 @@ export const STORAGE_KEYS = {
 
 /** "beta" superscript on the bottom-bar wordmark (components/scene/BetaBadge.tsx). */
 export const BETA_BADGE = {
-  LABEL: 'beta',
+  LABEL: 'β',
   TITLE: 'Sound is blue is in beta',
   MESSAGE: 'Updates land often and may reload the page without warning.',
 } as const;
@@ -582,7 +581,7 @@ export const UI_RIGHT_SIDEBAR = {
   WIDTH: 260,                // Default width in pixels
   HEADER_HEIGHT: 48,         // Header height in pixels
   PADDING: UI_SPACING.MD,    // Internal padding
-  TREE_ITEM_HEIGHT: 40,      // Height of each tree item in pixels
+  TREE_ITEM_HEIGHT: 24,      // Height of each tree item in pixels (one line: the control height)
   TREE_WINDOW_OVERSCAN: 8,   // Rows rendered above/below the visible tree viewport
   TREE_WINDOW_INITIAL_ROWS: 30, // Rows rendered before the tree viewport is measured
   TREE_MAX_HEIGHT: 700,      // Maximum height of scrolling tree view
@@ -1843,6 +1842,18 @@ export const CHART = {
   CROSSHAIR_FAST_STEP: 10,
 } as const;
 
+/** Comparing simulation cards in the band chart (right-click a simulated card). */
+export const BAND_CHART = {
+  /** Most other cards drawn next to the card in focus (4 series in all) */
+  MAX_COMPARED: 3,
+  MENU_LABEL: 'Compare with other simulation(s)',
+  MENU_NONE: 'No other simulated card',
+  /** Side of the square tile the bar texture of series 3 and 4 repeats (CSS px) */
+  TEXTURE_TILE: 4,
+  /** Hover text and accessible name of a legend entry's remove button (the card name follows) */
+  REMOVE_LABEL: 'Stop comparing with',
+} as const;
+
 /** Pinned (click-to-open) impulse-response preview panel */
 export const IR_PREVIEW_PANEL = {
   /** Estimated height used to place and clamp the panel before it is measured */
@@ -1850,8 +1861,8 @@ export const IR_PREVIEW_PANEL = {
   HEADER_HEIGHT: 40,
   /** Metrics table under the graph, collapsed (title + header row + single numbers) */
   METRICS_HEIGHT: 80,
-  /** Height the metrics table gains when expanded: its 7 octave-band rows (140) and the band chart above them (176) */
-  METRICS_BANDS_HEIGHT: 316,
+  /** Height the metrics table gains when expanded: its 7 octave-band rows (140) or the band chart (160), whichever view is shown */
+  METRICS_BANDS_HEIGHT: 160,
   MIN_WIDTH: 240,
   MIN_HEIGHT: 150,
   /** Gap kept to the sidebar when the panel first opens */
@@ -2594,9 +2605,19 @@ export const RT_METER = {
   DECIMALS: 2,
   PANEL_WIDTH: 260,
   LABEL: 'RT',
-  TIP: 'Estimated reverberation time (Eyring, from the region box and assigned materials)',
-  PANEL_TITLE: 'Reverberation time, estimate',
+  /** Button hover text: the title, then where the number comes from. */
+  TIP_TITLE: 'Reverberation time',
+  TIP: 'Estimated with the Eyring formula from the region box and assigned materials.',
+  /** Source line while an activated card's simulated T30 is shown (the card name follows). */
+  TIP_SIMULATED: 'Simulated T30',
+  /** Added to the hover text when the headline is outside the target range (the range follows). */
+  OUTSIDE_NOTE: 'Outside the target range',
+  PANEL_TITLE: 'Reverberation time',
+  /** Source line of the panel: the estimate, or the simulated card (`SOURCE_SIMULATED · <card name>`). */
+  SOURCE_ESTIMATE: 'Estimate from materials',
+  SOURCE_SIMULATED: 'Simulated',
   NOTE: 'Estimate before simulation. Run a simulation for measured values.',
+  NOTE_SIMULATED: 'T30 per octave band, averaged over the listeners of the card.',
   OUTSIDE_WORD: 'outside the target',
   TARGET_LABEL: 'Target',
   TARGET_MIN_LABEL: 'Target minimum (s)',
@@ -2803,21 +2824,36 @@ export const AREA_DRAWING = {
 // Sound Categories (foley analysis)
 // ============================================================================
 
-/** Canonical sound-category labels, Badge variants, matching colours (DAW track dots) and hover text. */
+/**
+ * Canonical sound-category labels, hues and hover text: the one source of the category colour.
+ *
+ * "The same colour" means the same hue family per category on each surface: `color` on a normal surface
+ * (paper cards, the DAW dock) and `onBlueColor` on a blue generated card, where the primary blue would
+ * vanish, so background takes a light tint of it. Every surface draws the hue as a dot (the sound card's
+ * category Badge `dotColor`, the DAW track head dot) through `soundCategoryColor`, so two categories never
+ * collapse into one colour (the old on-blue Badge variants turned both background and speech yellow).
+ */
 export const SOUND_CATEGORIES = {
   background: {
-    label: 'Background', variant: 'info', color: 'var(--color-primary)',
+    label: 'Background', color: 'var(--color-primary)',
+    onBlueColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-on-blue))',
     description: 'Continuous ambience that plays for the whole scene',
   },
   sound_event: {
-    label: 'Sound Event', variant: 'success', color: 'var(--color-success)',
+    label: 'Sound Event', color: 'var(--color-success)', onBlueColor: 'var(--color-success)',
     description: 'Discrete sound placed at points in time',
   },
   speech: {
-    label: 'Speech', variant: 'warning', color: 'var(--color-warning)',
+    label: 'Speech', color: 'var(--color-warning)', onBlueColor: 'var(--color-warning)',
     description: 'Spoken dialogue lines',
   },
 } as const;
+
+/** Hue of a sound category (grey when uncategorized) on a normal surface or on a blue card. */
+export function soundCategoryColor(key: SoundCategoryKey | undefined, onBlue = false): string {
+  if (!key) return onBlue ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)';
+  return onBlue ? SOUND_CATEGORIES[key].onBlueColor : SOUND_CATEGORIES[key].color;
+}
 
 /** Hover text for a sound-category badge / DAW track dot. */
 export function soundCategoryTooltip(key: SoundCategoryKey | undefined): string {
@@ -3360,6 +3396,7 @@ export const HOVER_TIP = {
   MAX_WIDTH: 260,   // px — label levels
   HELP_WIDTH: 220,  // px — help card
   VIEWPORT_MARGIN: 8, // px — keep the tip this far inside the window
+  TITLE_MAX_CHARS: 48, // longest text shown bold: a lead-in, a first line, or a whole short label
 } as const;
 
 /** Separator between key chips in ShortcutDef.keys ("Ctrl + Enter"). */

@@ -3,6 +3,7 @@
 /** Kebab trigger, dropdown and menu items shared by the Load-model list cards. */
 
 import React, { useEffect, useRef } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 /**
  * ModelCardMenu
@@ -48,39 +49,41 @@ interface ModelCardMenuTriggerProps {
 /** Vertical-ellipsis button that toggles the card menu. */
 export function ModelCardMenuTrigger({ open, onToggle }: ModelCardMenuTriggerProps) {
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onToggle();
-      }}
-      title="More options"
-      aria-haspopup="menu"
-      aria-expanded={open}
-      className="hover:bg-secondary-lighter"
-      style={{
-        position: 'absolute',
-        top: 6,
-        right: 6,
-        width: 22,
-        height: 22,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: 4,
-        border: 'none',
-        background: open ? 'var(--color-secondary-lighter)' : undefined,
-        color: 'var(--color-secondary-hover)',
-        cursor: 'pointer',
-        padding: 0,
-      }}
-    >
-      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <circle cx="12" cy="5" r="1.5" />
-        <circle cx="12" cy="12" r="1.5" />
-        <circle cx="12" cy="19" r="1.5" />
-      </svg>
-    </button>
+    <HoverTip label="More options">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggle();
+        }}
+        aria-label="More options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="hover:bg-secondary-lighter"
+        style={{
+          position: 'absolute',
+          top: 6,
+          right: 6,
+          width: 22,
+          height: 22,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: 4,
+          border: 'none',
+          background: open ? 'var(--color-secondary-lighter)' : undefined,
+          color: 'var(--color-secondary-hover)',
+          cursor: 'pointer',
+          padding: 0,
+        }}
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5" r="1.5" />
+          <circle cx="12" cy="12" r="1.5" />
+          <circle cx="12" cy="19" r="1.5" />
+        </svg>
+      </button>
+    </HoverTip>
   );
 }
 

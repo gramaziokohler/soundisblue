@@ -19,6 +19,7 @@
  * ```
  */
 import { CardSelect } from "@/components/ui/CardSelect";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { Notice } from "@/components/ui/Notice";
 import { useAudioOutputDevices } from "@/hooks/useAudioOutputDevices";
 import { useAudioControlsStore } from "@/store";
@@ -31,15 +32,16 @@ interface ShowDeviceNamesButtonProps {
 /** "Show device names" link — triggers the media permission grant that exposes labels. */
 export function ShowDeviceNamesButton({ requesting, onClick }: ShowDeviceNamesButtonProps) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={requesting}
-      className="text-[10px] text-left text-blue-text transition-opacity hover:opacity-60 disabled:opacity-40"
-      title="Device names require audio input permission"
-    >
-      {requesting ? "Requesting…" : "Show device names"}
-    </button>
+    <HoverTip label="Device names require audio input permission">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={requesting}
+        className="text-[10px] text-left text-blue-text transition-opacity hover:opacity-60 disabled:opacity-40"
+      >
+        {requesting ? "Requesting…" : "Show device names"}
+      </button>
+    </HoverTip>
   );
 }
 

@@ -36,10 +36,11 @@ import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
 import { useShareLinkedSimulations } from '@/hooks/useShareLinkedSimulations';
 import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
-import { Power, ChevronDown, ChevronRight, Eye, Copy } from 'lucide-react';
+import { Power, ChevronDown, ChevronRight, Eye, Copy, BarChart3 } from 'lucide-react';
 import { CardSection, type CardTypeOption } from '@/components/ui/CardSection';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Bubble, BubbleAddButton, BubbleHeading } from '@/components/ui/Bubble';
 import { SimulationTypeIcon } from '@/components/ui/BubbleIcons';
 import { BubbleLink, bubbleAnchorId, bubblePanelId } from '@/components/ui/BubbleLink';
@@ -132,7 +133,9 @@ import {
   RESONANCE_AUDIO,
   SIMPLE_MODE,
   COPY_MATERIALS,
+  BAND_CHART,
 } from '@/utils/constants';
+import { comparisonCardName, isComparableConfig } from '@/lib/acoustics/band-comparison';
 import { groupSimulationSources } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
@@ -326,6 +329,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const { getViewerRef, clearMaterialColors, setViewMode } = useSpeckleStore.getState();
   const handleReorderSimulationConfigs = useAcousticsSimulationStore((s) => s.handleReorderConfigs);
   const duplicateConfigAt = useAcousticsSimulationStore((s) => s.duplicateConfigAt);
+  // Read here so the card menu's comparison checkmarks follow the store.
+  const comparisonByConfig = useAcousticsSimulationStore((s) => s.comparisonByConfig);
   const viewerRef = useMemo<{ current: any }>(() => ({ get current() { return getViewerRef(); } }), [getViewerRef]);
 
   // Read listeners/receivers from global store (no longer passed as props)
@@ -1565,20 +1570,22 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const header = (
   <div className="flex items-center gap-2 w-full justify-between">
     {simulationConfigs.length > 0 && hasAnyCompletedCard && (
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          handleToggleAudioRendering();
-        }}
-        className={`p-1.5 rounded-full transition-colors flex items-center justify-center ${
-          isAudioActive
-            ? 'bg-primary text-white'
-            : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100'
-        }`}
-        title={isAudioActive ? "Disable Auralization" : "Enable Auralization"}
-      >
-        <Power size={11} />
-      </button>
+      <HoverTip label={isAudioActive ? "Disable Auralization" : "Enable Auralization"}>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleAudioRendering();
+          }}
+          className={`p-1.5 rounded-full transition-colors flex items-center justify-center ${
+            isAudioActive
+              ? 'bg-primary text-white'
+              : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100'
+          }`}
+          aria-label={isAudioActive ? "Disable Auralization" : "Enable Auralization"}
+        >
+          <Power size={11} />
+        </button>
+      </HoverTip>
     )}
   </div>
     );
@@ -1616,6 +1623,34 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         ),
         label: 'Duplicate simulation',
         onClick: (e) => { e.stopPropagation(); handleDuplicateSimulation(index); },
+      });
+    }
+    // Compare the band chart with other generated cards (edit mode only: the share view cannot load their results).
+    if (canEdit && isComparableConfig(config)) {
+      const compared = comparisonByConfig[config.id] ?? [];
+      const others = simulationConfigs.filter((c) => c.id !== config.id && isComparableConfig(c));
+      customButtons.push({
+        key: 'compare-simulations',
+        icon: <BarChart3 className="h-3 w-3" />,
+        label: BAND_CHART.MENU_LABEL,
+        subItems: others.length === 0
+          ? [{ key: 'none', label: BAND_CHART.MENU_NONE, disabled: true, onClick: () => {} }]
+          : others.map((other) => {
+            const selected = compared.includes(other.id);
+            return {
+              key: other.id,
+              label: comparisonCardName(other),
+              isActive: selected,
+              // A full selection takes no further card, but a chosen one can still be dropped.
+              disabled: !selected && compared.length >= BAND_CHART.MAX_COMPARED,
+              onClick: (e: React.MouseEvent) => {
+                e.stopPropagation();
+                useAcousticsSimulationStore.getState().toggleComparison(config.id, other.id);
+                // Show the chart: open the card (its table opens the chart on the request).
+                if (!selected && expandedCardIndex !== index) handleExpandedIndexChange(index);
+              },
+            };
+          }),
       });
     }
     if (canEdit && onUpdateSimulationConfig) {
@@ -2110,22 +2145,25 @@ export function AcousticsSection(props: AcousticsSectionProps) {
           ] as const).map(({ mode, label }) => {
             const isActive = mode === 'single' ? singleIRMode : !singleIRMode;
             return (
-              <button
+              <HoverTip
                 key={mode}
-                onClick={() => handleUpdateConfig(index, { irImportMode: mode } as any)}
-                className="flex-1 px-2 py-1 rounded text-[11px] font-medium transition-colors"
-                style={isActive
-                  ? {
-                      backgroundColor: isCompleted ? 'var(--color-on-blue)' : 'var(--color-primary)',
-                      color: isCompleted ? 'var(--color-primary)' : 'var(--color-on-blue)',
-                    }
-                  : { color: isCompleted ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)' }}
-                title={mode === 'single'
+                label={mode === 'single'
                   ? 'One IR per listener, applied to all its source pairs'
                   : 'One IR per source–listener pair'}
               >
-                {label}
-              </button>
+                <button
+                  onClick={() => handleUpdateConfig(index, { irImportMode: mode })}
+                  className="flex-1 px-2 py-1 rounded text-[11px] font-medium transition-colors"
+                  style={isActive
+                    ? {
+                        backgroundColor: isCompleted ? 'var(--color-on-blue)' : 'var(--color-primary)',
+                        color: isCompleted ? 'var(--color-primary)' : 'var(--color-on-blue)',
+                      }
+                    : { color: isCompleted ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)' }}
+                >
+                  {label}
+                </button>
+              </HoverTip>
             );
           })}
         </div>

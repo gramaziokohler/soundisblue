@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { Minus, X } from 'lucide-react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { MeterBar } from '@/components/ui/MeterBar';
 import { Sparkline } from '@/components/ui/Sparkline';
 import { PERFORMANCE_METER, SCENE_BOTTOM_BAR } from '@/utils/constants';
@@ -47,30 +48,38 @@ export function PerformanceMeterPanel({ state, onClose, onHideMeter, onResetPeak
           <span className={`perf-meter-dot perf-level--${headroom}`} />
           {PERFORMANCE_METER.HEADROOM_WORDS[headroom]}
         </span>
-        <button type="button" className="perf-meter-panel__close" title={PERFORMANCE_METER.REDUCE_PANEL_TITLE} onClick={onClose}>
-          <Minus size={12} aria-hidden="true" />
-        </button>
-        <button type="button" className="perf-meter-panel__close" title={PERFORMANCE_METER.HIDE_TITLE} onClick={onHideMeter}>
-          <X size={12} aria-hidden="true" />
-        </button>
+        <HoverTip label={PERFORMANCE_METER.REDUCE_PANEL_TITLE}>
+          <button type="button" className="perf-meter-panel__close" aria-label={PERFORMANCE_METER.REDUCE_PANEL_TITLE} onClick={onClose}>
+            <Minus size={12} aria-hidden="true" />
+          </button>
+        </HoverTip>
+        <HoverTip label={PERFORMANCE_METER.HIDE_TITLE}>
+          <button type="button" className="perf-meter-panel__close" aria-label={PERFORMANCE_METER.HIDE_TITLE} onClick={onHideMeter}>
+            <X size={12} aria-hidden="true" />
+          </button>
+        </HoverTip>
       </div>
 
-      <button type="button" className="perf-meter-panel__rows" onClick={onResetPeaks} title="Click to reset peaks">
-        {PERFORMANCE_METRICS.map((id) => (
-          <span key={id} className="perf-meter-row" title={metricTitle(id, sample)}>
-            <span className="perf-meter-row__label">{PERFORMANCE_METER.LABELS[id]}</span>
-            <MeterBar value={display[id]} peak={peaks[id]} level={levels[id]} width={PERFORMANCE_METER.STRIP_BAR_WIDTH * 2} />
-            <Sparkline
-              values={history[id]}
-              length={PERFORMANCE_METER.HISTORY_LENGTH}
-              width={PERFORMANCE_METER.SPARK_WIDTH}
-              height={PERFORMANCE_METER.SPARK_HEIGHT}
-              level={levels[id]}
-            />
-            <span className="perf-meter-row__value">{metricValueText(id, sample)}</span>
-          </span>
-        ))}
-      </button>
+      <HoverTip label="Click to reset peaks">
+        <button type="button" className="perf-meter-panel__rows" onClick={onResetPeaks}>
+          {PERFORMANCE_METRICS.map((id) => (
+            <HoverTip key={id} label={metricTitle(id, sample)}>
+              <span className="perf-meter-row">
+                <span className="perf-meter-row__label">{PERFORMANCE_METER.LABELS[id]}</span>
+                <MeterBar value={display[id]} peak={peaks[id]} level={levels[id]} width={PERFORMANCE_METER.STRIP_BAR_WIDTH * 2} />
+                <Sparkline
+                  values={history[id]}
+                  length={PERFORMANCE_METER.HISTORY_LENGTH}
+                  width={PERFORMANCE_METER.SPARK_WIDTH}
+                  height={PERFORMANCE_METER.SPARK_HEIGHT}
+                  level={levels[id]}
+                />
+                <span className="perf-meter-row__value">{metricValueText(id, sample)}</span>
+              </span>
+            </HoverTip>
+          ))}
+        </button>
+      </HoverTip>
 
       <div className="perf-meter-panel__footer">
         <button

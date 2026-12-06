@@ -17,6 +17,12 @@ export interface IconButtonProps {
   /** Recolors the icon for legibility on a blue surface (generated card, run button). */
   onBlue?: boolean;
   disabled?: boolean;
+  /**
+   * Toggle state: when true the icon takes the emphasis colour (`text-blue-text`: blue on paper, the accent
+   * yellow inside a generated card) at full opacity (unless disabled), and the button reports `aria-pressed`.
+   * Leave it undefined for a plain action button.
+   */
+  active?: boolean;
   /** Keyboard shortcut: shown as keycaps in the hover tip. */
   shortcut?: ShortcutId;
 }
@@ -31,10 +37,17 @@ export interface IconButtonProps {
  * ```tsx
  * <IconButton icon={<Minus />} label="Reduce" onClick={reduce} onBlue={isGenerated} />
  * <IconButton icon={<X />} label="Remove" danger onClick={askToRemove} />
+ * <IconButton icon={shown ? <Eye /> : <EyeOff />} label="Show box" active={shown} onClick={toggle} />
  * ```
  */
-export function IconButton({ icon, label, onClick, danger = false, onBlue = false, disabled = false, shortcut }: IconButtonProps) {
-  const className = ['icon-btn', danger ? 'icon-btn--danger' : '', onBlue ? 'icon-btn--on-blue' : ''].filter(Boolean).join(' ');
+export function IconButton({ icon, label, onClick, danger = false, onBlue = false, disabled = false, active, shortcut }: IconButtonProps) {
+  // `!` beats the unlayered `.icon-btn` / `.icon-btn--on-blue` colour and opacity rules.
+  const className = [
+    'icon-btn',
+    danger ? 'icon-btn--danger' : '',
+    onBlue ? 'icon-btn--on-blue' : '',
+    active ? '!text-blue-text enabled:!opacity-100' : '',
+  ].filter(Boolean).join(' ');
   const button = (
     <button
       type="button"
@@ -42,6 +55,7 @@ export function IconButton({ icon, label, onClick, danger = false, onBlue = fals
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
+      aria-pressed={active}
       aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
     >
       {icon}

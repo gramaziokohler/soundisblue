@@ -236,6 +236,7 @@ function CardView<TConfig extends CardBaseConfig>({
       ? `card-generated backdrop-blur-lg backdrop-saturate-150${isReduced ? ' card-reduced' : ''}`
       : 'bg-surface border-border',
     error ? 'border-error' : '',
+    dimmed ? 'card-dimmed' : '',
   ].filter(Boolean).join(' ');
 
   const titleClassName = [
@@ -416,7 +417,6 @@ function CardView<TConfig extends CardBaseConfig>({
       style={{
         ...cardColorStyle,
         ...(error ? { borderColor: `var(--color-error)` } : {}),
-        ...(dimmed ? { filter: 'brightness(0.55)' } : {}),
       }}
     >
       {/* Uniform inset from the card border on all sides (--card-inset) — keeps
@@ -473,15 +473,16 @@ function CardView<TConfig extends CardBaseConfig>({
           ) : (
             <div
               className={`${titleClassName} min-w-0 overflow-hidden`}
-              title={displayName}
             >
               <div className="flex items-center gap-1.5 min-w-0">
-                <div className="truncate">
-                  {displayName}
-                </div>
+                {/* Tip on the name only: the badge beside it has its own. */}
+                <HoverTip label={displayName} onlyWhenTruncated>
+                  <div className="truncate">
+                    {displayName}
+                  </div>
+                </HoverTip>
                 {isExpanded && headerBadge && (
-                  // Empty title: keep the title's native tooltip off the badge (it has its own).
-                  <div className="flex-shrink-0" title="" onClick={e => e.stopPropagation()}>
+                  <div className="flex-shrink-0" onClick={e => e.stopPropagation()}>
                     {headerBadge}
                   </div>
                 )}
@@ -656,12 +657,11 @@ function CardView<TConfig extends CardBaseConfig>({
             {showFooterNote && footerNoteEl}
             {showVersion && (
               <div className="flex items-center gap-1 min-w-0">
-                <div
-                  className={`text-xxs min-w-0 truncate ${onBlue ? 'text-on-blue-muted' : 'text-text-3'}`}
-                  title={versionTitle}
-                >
-                  {versionTitle}
-                </div>
+                <HoverTip label={versionTitle} onlyWhenTruncated>
+                  <div className={`text-xxs min-w-0 truncate ${onBlue ? 'text-on-blue-muted' : 'text-text-3'}`}>
+                    {versionTitle}
+                  </div>
+                </HoverTip>
                 {/* Info ("i") popover — right after the version text, only on
                     cards that expose a version. */}
                 <div className="flex-shrink-0">

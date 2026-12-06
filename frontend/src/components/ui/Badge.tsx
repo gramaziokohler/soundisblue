@@ -49,8 +49,8 @@ const VARIANT_CLASSES: Record<BadgeVariant, string> = {
 };
 
 const SIZE_CLASSES = {
-  xs: "text-[9.5px] px-1.5 py-[2px] rounded-full",
-  sm: "text-[10.5px] px-2 py-0.5 rounded-full",
+  xs: "text-[9px] px-1.5 h-[var(--chip-height)] rounded-full",
+  sm: "text-[10px] px-2 h-[var(--chip-height)] rounded-full",
 };
 
 export function Badge({

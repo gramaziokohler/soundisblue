@@ -295,7 +295,7 @@ export function DAWRuler({
                 onCommit={(v) => { if (v && v > 0) onDurationChange(v * 1000); onStopEditDuration(); }}
                 onKeyDown={(e) => { if (e.key === 'Escape') onStopEditDuration(); }}
                 containerStyle={{ width: '44px' }}
-                className="!text-xs !py-0.5"
+                className="!text-xs"
               />
               {overrun && (
                 <span

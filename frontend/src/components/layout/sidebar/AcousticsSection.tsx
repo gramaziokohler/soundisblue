@@ -2195,8 +2195,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
                       maxLabel={safeHi.toFixed(2)}
                       markers={hasAssignedPeaks
                         ? [
-                            { value: safeLo, label: 'mute', tone: 'error' as const },
-                            { value: safeHi, label: 'clip', tone: 'warning' as const },
+                            { value: safeLo, label: 'mute' },
+                            { value: safeHi, label: 'clip' },
                           ]
                         : undefined}
                       onBlueBackground={isCompleted}

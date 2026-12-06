@@ -77,7 +77,7 @@ export function CardChipGroup({
             role={mode === 'single' ? 'radio' : 'checkbox'}
             aria-checked={isOn}
             title={titles?.[option]}
-            className="px-1.5 py-0.5 text-[10px] leading-tight rounded border transition-colors disabled:opacity-50"
+            className="h-[var(--chip-height)] px-1.5 text-[10px] leading-none rounded-full border transition-colors disabled:opacity-50"
             style={chipStyle(isOn, onBlueBackground)}
             onClick={() => toggle(option)}
             disabled={disabled}

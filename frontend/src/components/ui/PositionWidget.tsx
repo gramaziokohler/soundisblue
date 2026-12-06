@@ -84,7 +84,7 @@ export function PositionWidget({
               fontFamily: "var(--font-mono)",
               fontSize: "0.75rem",
             }}
-            className="!text-xs !py-0.5"
+            className="!text-xs"
             onChange={(n) => {
               const newPos: [number, number, number] = [
                 position?.[0] ?? 0,

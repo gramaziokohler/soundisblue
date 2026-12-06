@@ -69,7 +69,7 @@ export function OptionToggle<T extends string>({ options, value, onChange }: Opt
           type="button"
           onClick={() => !option.disabled && onChange(option.value)}
           disabled={option.disabled}
-          className="flex-1 px-2 py-1.5 text-xs rounded transition-colors"
+          className="flex-1 min-h-[var(--control-height)] px-2 py-[3px] text-[11px] leading-4 rounded-md whitespace-nowrap transition-colors"
           style={optionStyle(value === option.value, option.tone ?? 'primary', !!option.disabled)}
           title={option.title}
         >

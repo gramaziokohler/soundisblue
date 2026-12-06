@@ -70,7 +70,7 @@ function LegendBoundField({ label, value, onChange, onBlueBackground }: {
         onChange={onChange}
         onBlueBackground={onBlueBackground}
         containerStyle={{ width: `${LEGEND_FIELD_WIDTH_CH}ch` }}
-        className="!text-xs !py-0.5"
+        className="!text-xs"
         aria-label={label}
       />
       <span

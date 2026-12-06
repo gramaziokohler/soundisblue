@@ -412,7 +412,7 @@ export function CardSection<TItem extends CardBaseConfig>({
               onClick={handleToggleTypeSelector}
               title={addButtonTitle}
               aria-label={addButtonTitle}
-              className={`flex items-center justify-center w-6 h-6 rounded-full transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
+              className={`flex items-center justify-center w-[var(--chip-height)] h-[var(--chip-height)] rounded-md transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
               style={{ color: 'var(--color-on-blue)' }}
             >
               <span className="text-sm leading-none">+</span>

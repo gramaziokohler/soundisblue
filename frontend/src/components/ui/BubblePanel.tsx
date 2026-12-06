@@ -3,8 +3,9 @@
 /** Panel a Simple-mode bubble expands into, with an editable title, power toggle, reduce and confirmed remove. */
 
 import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { Power } from "lucide-react";
+import { Minus, Power } from "lucide-react";
 import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
+import { IconButton } from "@/components/ui/IconButton";
 import { useNameEditing } from "@/utils/useNameEditing";
 import { SIMPLE_MODE } from "@/utils/constants";
 import { useCanEdit } from "@/hooks/useCanEdit";
@@ -164,11 +165,7 @@ export function BubblePanel({
           </div>
           {actions}
           {onReduce && (
-            <button type="button" className="bubble-panel__icon-btn" onClick={onReduce} title="Reduce" aria-label="Reduce">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M3 8h10" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
-              </svg>
-            </button>
+            <IconButton icon={<Minus />} label="Reduce" onClick={onReduce} />
           )}
         </header>
       )}

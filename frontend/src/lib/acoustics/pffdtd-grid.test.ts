@@ -30,7 +30,7 @@ describe('pffdtdMaxGridProduct', () => {
 
 
 describe('gpuLimitZone', () => {
-  const tick = (value: number) => [{ value, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }];
+  const tick = (value: number) => [{ value, label: PFFDTD.GPU_MAX_MARKER_LABEL }];
 
   it('shades the part above the limit of a max-frequency or PPW slider', () => {
     expect(gpuLimitZone(30, 6, 80, 'above')).toEqual({ markers: tick(30), shadedRange: { from: 30, to: 80 } });

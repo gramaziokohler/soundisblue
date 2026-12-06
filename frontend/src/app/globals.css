@@ -3450,6 +3450,14 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   border-radius: 8px 8px 0 0;
   background: var(--color-accent);
 }
+/* A hard limit (GPU memory), not a suggestion: an error-tone tick instead of the yellow half-disc. */
+.sun-marker--limit {
+  width: 2px;
+  height: 6px;
+  margin-left: -1px;
+  border-radius: 0;
+  background: var(--color-error);
+}
 .sun-marker__label {
   position: absolute;
   left: 100%;

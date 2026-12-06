@@ -42,9 +42,23 @@ describe('groupedBars', () => {
     expect((left + right) / 2).toBeCloseTo(50);
   });
 
-  it('keeps every bar at least the minimum width, however narrow the plot', () => {
-    const bars = groupedBars({ ...base, x1: 40, values: [[1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1]] });
+  it('keeps a bar at the minimum width while its group still fits the cell', () => {
+    // cell 30 px: 70 % of it leaves 9.5 px per bar; four series would get 4.5 px and take the minimum instead
+    const values = [[1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1]];
+    const bars = groupedBars({ ...base, x1: 240, values: [...values, ...values].slice(0, 3) });
     expect(Math.min(...bars.map((b) => b.width))).toBeGreaterThanOrEqual(CHART.MIN_BAR_WIDTH);
+  });
+
+  it('never lets a group grow wider than its cell, however narrow the plot', () => {
+    const values = [[1, 2, 3, 4, 5, 6, 7], [7, 6, 5, 4, 3, 2, 1]];
+    const x1 = base.x0 + 7 * 30;
+    const bars = groupedBars({ ...base, x1, values: [...values, ...values] });
+    const cell = (x1 - base.x0) / 7;
+    for (let band = 0; band < 7; band++) {
+      const g = bars.filter((b) => b.band === band);
+      const width = Math.max(...g.map((b) => b.x + b.width)) - Math.min(...g.map((b) => b.x));
+      expect(width).toBeLessThanOrEqual(cell + 1e-9);
+    }
   });
 
   it('caps the bar width in a wide plot', () => {

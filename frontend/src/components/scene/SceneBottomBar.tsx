@@ -468,7 +468,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             icon={<CircleHelp size={ICON} strokeWidth={2} aria-hidden="true" />}
           />
         )}
-        {/* Reads stores only, so the read-only share view shows it too. */}
+        {/* Stores plus the activated card's run results, fetched through the public share URL in the share view. */}
         <RtMeterButton />
         {canEdit && (
         <>

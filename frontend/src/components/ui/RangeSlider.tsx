@@ -46,7 +46,7 @@ interface RangeSliderProps {
    * Suggested or limit values drawn as a yellow half-disc behind the track, with a small label at its top right.
    * Used to flag the exact points where a value would clip / mute (e.g. IR gain).
    */
-  markers?: Array<{ value: number; label: string }>;
+  markers?: Array<{ value: number; label: string; tone?: 'limit' }>;
   /**
    * A part of the track shaded in the error tone, in slider values (e.g. the settings whose grid
    * does not fit the GPU). The ends of the range reach the track's ends.
@@ -269,7 +269,7 @@ export function RangeSlider({
                 />
               )}
               {markers?.map((m, i) => (
-                <span key={`marker-${i}`} aria-hidden className="sun-marker c-slider-marker" style={{ left: markerLeft(m.value) }}>
+                <span key={`marker-${i}`} aria-hidden className={`sun-marker c-slider-marker${m.tone === 'limit' ? ' sun-marker--limit' : ''}`} style={{ left: markerLeft(m.value) }}>
                   <span className="sun-marker__label">{m.label}</span>
                 </span>
               ))}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatGridSpacing, gpuMaxMarker, pffdtdDispersionErrorPercent, pffdtdGridEstimate, pffdtdGridSpacing,
-  pffdtdMaxGridProduct, pffdtdPpwForSpacing, pffdtdRecommendedPpw,
+  formatGridSpacing, gpuLimitZone, pffdtdGridEstimate, pffdtdGridSpacing,
+  pffdtdMaxGridProduct, pffdtdPpwForSpacing, pffdtdRecommendedPpw, waveGpuWarning,
 } from './pffdtd-grid';
 import { PFFDTD } from '@/utils/constants';
 
@@ -11,7 +11,7 @@ const GB = 1e9;
 describe('pffdtdMaxGridProduct', () => {
   it('finds the largest fmax · PPW whose grid fits the memory', () => {
     const k = pffdtdMaxGridProduct(room, 'double', 8 * GB);
-    const bytesAt = (product: number) => pffdtdGridEstimate(room, PFFDTD.SPEED_OF_SOUND / product, 'double', null).bytes;
+    const bytesAt = (product: number) => pffdtdGridEstimate(room, PFFDTD.SPEED_OF_SOUND / product, 'double').bytes;
     expect(bytesAt(k)).toBeLessThanOrEqual(8 * GB);
     expect(bytesAt(k * 1.01)).toBeGreaterThan(8 * GB);
   });
@@ -29,13 +29,40 @@ describe('pffdtdMaxGridProduct', () => {
 });
 
 
-describe('gpuMaxMarker', () => {
-  it('draws a tick inside the range, pins one below it, none above or unknown', () => {
-    expect(gpuMaxMarker(30, 6, 80)).toEqual([{ value: 30, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }]);
-    expect(gpuMaxMarker(2, 6, 80)[0].value).toBe(6);
-    expect(gpuMaxMarker(Infinity, 6, 80)).toEqual([]);
-    expect(gpuMaxMarker(90, 6, 80)).toEqual([]);
-    expect(gpuMaxMarker(null, 6, 80)).toEqual([]);
+describe('gpuLimitZone', () => {
+  const tick = (value: number) => [{ value, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }];
+
+  it('shades the part above the limit of a max-frequency or PPW slider', () => {
+    expect(gpuLimitZone(30, 6, 80, 'above')).toEqual({ markers: tick(30), shadedRange: { from: 30, to: 80 } });
+    expect(gpuLimitZone(2, 6, 80, 'above')).toEqual({ markers: tick(6), shadedRange: { from: 6, to: 80 } }); // nothing fits
+    expect(gpuLimitZone(Infinity, 6, 80, 'above')).toEqual({ markers: [] });
+    expect(gpuLimitZone(90, 6, 80, 'above')).toEqual({ markers: [] });
+    expect(gpuLimitZone(null, 6, 80, 'above')).toEqual({ markers: [] });
+  });
+
+  it('shades the part below the limit of a grid-spacing slider', () => {
+    expect(gpuLimitZone(12.5, 5, 60, 'below')).toEqual({ markers: tick(12.5), shadedRange: { from: 5, to: 12.5 } });
+    expect(gpuLimitZone(Infinity, 5, 60, 'below')).toEqual({ markers: tick(60), shadedRange: { from: 5, to: 60 } }); // nothing fits
+    expect(gpuLimitZone(3, 5, 60, 'below')).toEqual({ markers: [] });
+  });
+
+  it('puts both ticks on one limit: fmax x PPW = K', () => {
+    const k = pffdtdMaxGridProduct(room, 'double', 2 * GB);
+    const ppw = 12;
+    const fmaxTick = gpuLimitZone(k / ppw, PFFDTD.FMAX_MIN, PFFDTD.FMAX_MAX, 'above').markers[0].value;
+    // at that max frequency, the spacing tick is the spacing of the same grid
+    expect(pffdtdGridSpacing(fmaxTick, ppw)).toBeCloseTo(PFFDTD.SPEED_OF_SOUND / k, 9);
+    expect(pffdtdGridEstimate(room, PFFDTD.SPEED_OF_SOUND / k, 'double').bytes).toBeLessThanOrEqual(2 * GB);
+  });
+});
+
+describe('waveGpuWarning', () => {
+  it('reports a grid that does not fit, and nothing when it fits or is unknown', () => {
+    expect(waveGpuWarning(room, 0.01, 'double', 8 * GB)).toMatch(/switch to single precision/);
+    expect(waveGpuWarning(room, 0.01, 'single', 8 * GB)).not.toMatch(/single precision/);
+    expect(waveGpuWarning(room, 0.1, 'double', 8 * GB)).toBeNull();
+    expect(waveGpuWarning(null, 0.01, 'double', 8 * GB)).toBeNull();
+    expect(waveGpuWarning(room, 0.01, 'double', null)).toBeNull();
   });
 });
 
@@ -60,11 +87,6 @@ describe('grid spacing <-> points per wavelength', () => {
     expect(pffdtdGridSpacing(1600, ppw)).toBeGreaterThanOrEqual(PFFDTD.SINGLE_MIN_SPACING_M);
     expect(pffdtdRecommendedPpw(4000, 'single')).toBe(PFFDTD.RECOMMENDED_PPW_MIN);
     expect(pffdtdRecommendedPpw(4000, 'double')).toBe(PFFDTD.RECOMMENDED_PPW);
-  });
-
-  it('gives the sound-speed error of the grid', () => {
-    expect(pffdtdDispersionErrorPercent(10.5)).toBeCloseTo(1.0, 1);
-    expect(pffdtdDispersionErrorPercent(PFFDTD.PHASE_ACCURATE_PPW)).toBeLessThan(0.15);
   });
 
   it('formats a card grid for the settings summaries', () => {

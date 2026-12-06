@@ -1,8 +1,9 @@
 /**
  * AcousticMetricsTable — the acoustic metrics of a simulation card (averaged over its pairs) or of
  * one IR (the IR preview panel), as one expandable table: a row of single numbers (T30, EDT, C50,
- * C80, D50 = mean of the 500 Hz and 1 kHz bands; STI over all bands) that the chevron next to the
- * title expands into one row per octave band (125 Hz - 8 kHz) under it, column by column.
+ * C80, D50 = mean of the 500 Hz and 1 kHz bands, or of the calculated bands for a band-limited
+ * response that has neither; STI over all bands) that the chevron next to the title expands into one
+ * row per octave band (125 Hz - 8 kHz) under it, column by column.
  *
  * A doubtful value is marked with `*` (single number: estimate / unreliable decay; band: T30 decay
  * too short); a missing value shows "–". The table is transparent, so it takes the background of
@@ -31,8 +32,17 @@ export interface AcousticMetricMeta {
 }
 
 const ISO_MEAN = 'mean of 500 Hz and 1 kHz';
-/** Upper band of that mean: a response that stops below it has no single numbers. */
-const ISO_MEAN_TOP_BAND_HZ = 1000;
+
+const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
+
+/** How a single number was formed: the ISO mean, or (band-limited response) the bands it averages. */
+function overallText(meta: AcousticMetricMeta, params: AcousticParameters | null): string {
+  const range = meta.key === 'sti' ? undefined : params?.headlineBands?.[meta.key];
+  if (!range) return meta.overall;
+  return range[0] === range[1]
+    ? `the calculated band, ${bandHz(range[0])}`
+    : `mean of the calculated bands, ${bandHz(range[0])} – ${bandHz(range[1])}`;
+}
 
 export const ACOUSTIC_METRICS: AcousticMetricMeta[] = [
   { key: 't30', band: 'T30', label: 'T30', unit: 's', digits: 2, title: 'Reverberation time (−5 to −35 dB decay)', overall: ISO_MEAN },
@@ -117,11 +127,6 @@ export function AcousticMetricsTable({
   const cell = 'border px-1 text-center';
   const rowLabel = `${cell} text-[9px] font-normal whitespace-nowrap`;
   const unreliableT30 = !!bands && bands.unreliableT30.some(Boolean);
-  // A wave run below fmax 1.4 kHz has no 1 kHz band (and none at 500 Hz below 707 Hz).
-  const topIsoBand = bands ? bands.frequencies.indexOf(ISO_MEAN_TOP_BAND_HZ) : -1;
-  const noSingleNumbers = !!bands && columns.some((m) => m.overall === ISO_MEAN)
-    && columns.every((m) => m.overall !== ISO_MEAN
-      || (params?.[m.key] == null && (topIsoBand < 0 || bands.values[m.band][topIsoBand] == null)));
   const footnote = [
     showPairCount && bands ? `Mean of ${bands.pairs} source–listener pair${bands.pairs === 1 ? '' : 's'}` : null,
     unreliableT30 ? '* decay too short for a reliable T30' : null,
@@ -177,7 +182,9 @@ export function AcousticMetricsTable({
                 scope="row"
                 className={`${rowLabel} py-1`}
                 style={{ borderColor: border, color: muted }}
-                title="Single numbers (ISO 3382-1)"
+                title={params?.headlineBands
+                  ? 'Single numbers: this band-limited response has no 500 Hz / 1 kHz mean, so they average the calculated bands'
+                  : 'Single numbers (ISO 3382-1)'}
               >
                 Avg
               </th>
@@ -190,7 +197,7 @@ export function AcousticMetricsTable({
                   key={col.key}
                   className={`${cell} py-1 text-[10px] font-semibold ${warning ? 'text-warning' : ''}`}
                   style={warning ? { borderColor: border } : { borderColor: border, color: text }}
-                  title={warning ?? `${col.title}, ${col.overall}`}
+                  title={warning ?? `${col.title}, ${overallText(col, params)}`}
                 >
                   {value == null ? '–' : formatAcousticMetric(col, value)}
                   {warning ? '*' : ''}
@@ -221,12 +228,6 @@ export function AcousticMetricsTable({
           ))}
         </tbody>
       </table>
-      {noSingleNumbers && (
-        <p className="text-[10px]" style={{ color: muted }}>
-          No single numbers: they average the 500 Hz and 1 kHz bands, which this band-limited response does not
-          reach.{expanded ? '' : ' Expand for the bands it has.'}
-        </p>
-      )}
       {expanded && footnote && (
         <p className="text-[10px]" style={{ color: muted }}>{footnote}</p>
       )}

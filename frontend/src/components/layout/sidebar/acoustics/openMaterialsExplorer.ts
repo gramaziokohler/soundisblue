@@ -2,7 +2,7 @@
  * openMaterialsExplorer
  *
  * Shared "jump to the materials in the Object Explorer" action. Used by the
- * material count dot in SimulationSummaryBar and by AcousticMaterialsSummary so
+ * material count dot in SimulationSummaryBar and by AcousticMaterialChips so
  * both behave identically: switch the viewer to acoustic view mode and reveal
  * the Object Explorer panel.
  */

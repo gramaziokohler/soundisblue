@@ -9,6 +9,8 @@
  * 4. Issues (errors and warnings): hover highlights in 3D, click frames the camera.
  * 5. 3D preview: the toggle, then its colour and filter options (collapsible).
  * 6. Details and auto-fixes (collapsible): mesh statistics and the info-level notes.
+ * 7. With a wave part: the wave grid's voxel preview (PffdtdVoxelPreviewPanel, as on the wave-based
+ *    card), launched with the geometry check. Its voxels and the mesh preview exclude each other in 3D.
  *
  * Same store and job as SimulationPreflightPanel (kept for the other cards); this is only the layout.
  */
@@ -26,6 +28,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
+import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
 import type { PreflightPanelControl } from './SimulationPreflightPanel';
 import type { PreflightStats } from '@/types/simulationPreflight';
 
@@ -35,6 +38,8 @@ interface HybridCheckPanelProps extends PreflightPanelControl {
   onStart?: () => void;
   startDisabled?: boolean;
   startDisabledReason?: string;
+  /** The wave grid's voxel preview (cards with a wave part). */
+  voxelPreview?: VoxelPreviewControl;
 }
 
 type Verdict = 'ok' | 'warnings' | 'errors';
@@ -87,6 +92,7 @@ export function HybridCheckPanel({
   onStart,
   startDisabled = false,
   startDisabledReason,
+  voxelPreview,
 }: HybridCheckPanelProps) {
   const entry = useSimulationPreflightStore((s) => s.entries[configId]);
   const previewConfigId = useSimulationPreflightStore((s) => s.previewConfigId);
@@ -220,6 +226,9 @@ export function HybridCheckPanel({
           </CollapsibleGroup>
         </>
       )}
+
+      {/* 7. Wave grid */}
+      {voxelPreview && <PffdtdVoxelPreviewPanel configId={configId} {...voxelPreview} />}
 
       {onStart && (
         <button

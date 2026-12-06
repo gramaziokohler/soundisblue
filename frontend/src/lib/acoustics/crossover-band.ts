@@ -5,7 +5,7 @@
 
 import { HYBRID, HYBRID_BAND, PFFDTD } from '@/utils/constants';
 import { planCrossover } from '@/lib/acoustics/hybrid';
-import { pffdtdGridSpacing, waveGridFit } from '@/lib/acoustics/pffdtd-grid';
+import { pffdtdGridSpacing, waveGpuWarning } from '@/lib/acoustics/pffdtd-grid';
 import type { HybridParts, HybridSettings } from '@/types/acoustics';
 
 const LOG_SPAN = Math.log(HYBRID_BAND.AXIS_MAX_HZ / HYBRID_BAND.AXIS_MIN_HZ);
@@ -107,7 +107,7 @@ export function hybridWaveGpuWarning(
   if ((settings.parts ?? HYBRID.PARTS_DEFAULT) === 'rays') return null;
   const { waveFmax } = hybridWaveBand(settings, recommendedHz);
   const h = waveFmax !== null ? pffdtdGridSpacing(waveFmax, settings.ppw) : null;
-  return waveGridFit(extents, h, settings.precision, settings.duration, availableBytes).warning;
+  return waveGpuWarning(extents, h, settings.precision, availableBytes);
 }
 
 /** Which part a run's note is about (coloured with that part on the card), or null for the crossover itself. */
@@ -121,4 +121,19 @@ export function notePart(note: string): 'wave' | 'rays' | null {
 export function floorCrossover(hz: number): number {
   const stepped = Math.floor(hz / HYBRID.CROSSOVER_HZ_STEP) * HYBRID.CROSSOVER_HZ_STEP;
   return Math.min(HYBRID.CROSSOVER_HZ_MAX, Math.max(HYBRID.CROSSOVER_HZ_MIN, stepped));
+}
+
+/**
+ * The wave grid of a hybrid card as the voxel preview takes it (fmax and PPW in the wave card's
+ * ranges): the wave band's top and the card's PPW, or the same grid spacing c / (fmax · PPW) at a
+ * clamped fmax when the band's top is outside them. Null without a wave part, before the band's
+ * top is known, or when no PPW in range gives that spacing.
+ */
+export function hybridVoxelGrid(settings: HybridSettings, recommendedHz: number | null): { fmax: number; ppw: number } | null {
+  if ((settings.parts ?? HYBRID.PARTS_DEFAULT) === 'rays') return null;
+  const { waveFmax } = hybridWaveBand(settings, recommendedHz);
+  if (waveFmax === null) return null;
+  const fmax = Math.min(PFFDTD.FMAX_MAX, Math.max(PFFDTD.FMAX_MIN, waveFmax));
+  const ppw = (waveFmax * settings.ppw) / fmax;
+  return ppw >= PFFDTD.PPW_MIN && ppw <= PFFDTD.PPW_MAX ? { fmax, ppw } : null;
 }

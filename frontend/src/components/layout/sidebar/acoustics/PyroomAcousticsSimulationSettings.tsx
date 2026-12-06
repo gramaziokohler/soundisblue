@@ -36,7 +36,7 @@ import type { PyroomAcousticsSimulationConfig } from '@/types/acoustics';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { CardSelect } from '@/components/ui/CardSelect';
-import { AcousticMaterialsSummary } from './AcousticMaterialsSummary';
+import { AcousticMaterialChips } from './AcousticMaterialChips';
 import { ModifiedMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 
 const RAYS_STEP = 1000;
@@ -140,6 +140,9 @@ export function PyroomAcousticsSimulationSettings({
         />
       </div>
 
+      {/* Materials, where the hybrid and wave-based cards show them */}
+      <AcousticMaterialChips modified={isModified('materials')} />
+
       {/* Image Source Order Slider */}
       <RangeSlider
         label="Image-Source order"
@@ -203,8 +206,6 @@ export function PyroomAcousticsSimulationSettings({
         disabled={config.isRunning}
         gridRun={gridRun}
       />
-
-      <AcousticMaterialsSummary modified={isModified('materials')} />
 
       {/* Note: Action button, progress bar, and stop button are rendered by Card component */}
     </div>

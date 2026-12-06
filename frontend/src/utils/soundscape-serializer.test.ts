@@ -83,4 +83,16 @@ describe('wave-based (PFFDTD) free positioning settings', () => {
     expect(restoredSettings({ simulation_mode: 'mono' })).toMatchObject({ free_mode: 'off', free_grid_spacing: 0.5 });
     expect(restoredSettings({ simulation_mode: 'mono', free_mode: 'sideways' })).toMatchObject({ free_mode: 'off' });
   });
+
+  it('keeps the IR length of older saves and follows the room when none is saved', () => {
+    // every save before the "Length from the room's decay" toggle holds the length the card ran with
+    expect(restoredSettings({ simulation_mode: 'mono', duration: 1.5 })).toMatchObject({ duration: 1.5 });
+    expect(restoredSettings({ simulation_mode: 'mono', duration: 99 })).toMatchObject({ duration: 5 });
+    expect(restoredSettings({ simulation_mode: 'mono' })).toMatchObject({ duration: null });
+  });
+
+  it('keeps the precision a save ran with: double unless it says single', () => {
+    expect(restoredSettings({ simulation_mode: 'mono', precision: 'single' })).toMatchObject({ precision: 'single' });
+    expect(restoredSettings({ simulation_mode: 'mono' })).toMatchObject({ precision: 'double' });
+  });
 });

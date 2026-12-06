@@ -1203,12 +1203,12 @@ PFFDTD_DEFAULT_DURATION = 1.0        # s, IR length
 PFFDTD_DURATION_MIN = 0.05
 PFFDTD_DURATION_MAX = 5.0
 PFFDTD_PRECISION = "double"          # callers that pass no precision (tests, validation): A3 needs double
-# Wave-based / hybrid cards choose per run; single is the default (half the GPU memory, ~1.5x faster).
+# Wave-based / hybrid cards choose per run; double is the default (single: half the GPU memory, ~1.5x faster).
 # Benchmark (tests/benchmarks/precision_rt, 2026-11-22): single matches double in band level, T30/EDT,
 # C80 and the early waveform at any RT when h >= PFFDTD_SINGLE_MIN_SPACING_M; below it the 63 Hz band
-# drifts (early error -28 dB at 17 mm, -17 dB at 8 mm). The card warns below that spacing.
+# drifts (early error -28 dB at 17 mm, -17 dB at 8 mm). The precision toggle's hover text says so.
 PFFDTD_PRECISIONS = ("single", "double")
-PFFDTD_PRECISION_DEFAULT = "single"
+PFFDTD_PRECISION_DEFAULT = "double"
 PFFDTD_SINGLE_MIN_SPACING_M = 0.020
 # Single precision only: extra 4th-order high-pass after the 10 Hz low-cut. The differentiated source
 # that single needs leaves a sub-10 Hz drift at -53 dB re the IR peak; this takes it to ~-100 dB.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { bandFrequency, bandGpuMaxHz, bandPosition, formatHz, hybridWaveGpuWarning, notePart, snapCrossover } from './crossover-band';
+import { bandFrequency, bandGpuMaxHz, bandPosition, formatHz, hybridVoxelGrid, hybridWaveGpuWarning, notePart, snapCrossover } from './crossover-band';
 import { materialColumnsType, type SimulationConfig } from '@/types/acoustics';
 import { FrequencyText } from '@/components/layout/sidebar/acoustics/FrequencyText';
 import { hybridFormFields, defaultHybridSettings, restoreHybridSettings } from './hybrid';
@@ -58,6 +58,23 @@ describe('hybridWaveGpuWarning', () => {
     expect(hybridWaveGpuWarning({ ...settings, parts: 'rays' }, null, room, 1e8)).toBeNull();
     expect(hybridWaveGpuWarning(settings, null, room, null)).toBeNull();      // memory unknown
     expect(hybridWaveGpuWarning({ ...settings, crossover_hz: 40 }, null, room, 1e12)).toBeNull();
+  });
+});
+
+describe('hybridVoxelGrid', () => {
+  const manual = (crossover_hz: number, ppw = 12) =>
+    ({ ...defaultHybridSettings(), crossover_mode: 'manual' as const, crossover_hz, ppw });
+
+  it('previews the wave band of a card with a wave part', () => {
+    expect(hybridVoxelGrid({ ...manual(200), parts: 'wave' }, null)).toEqual({ fmax: 200, ppw: 12 });
+    expect(hybridVoxelGrid({ ...manual(200), parts: 'rays' }, null)).toBeNull();
+  });
+
+  it('keeps the grid spacing when the band top is below the preview range', () => {
+    const grid = hybridVoxelGrid({ ...manual(60), parts: 'wave' }, null);
+    expect(grid?.fmax).toBe(PFFDTD.FMAX_MIN);
+    expect((grid?.fmax ?? 0) * (grid?.ppw ?? 0)).toBeCloseTo(60 * 12);
+    expect(hybridVoxelGrid({ ...manual(40, 6), parts: 'wave' }, null)).toBeNull(); // 2.4 PPW at 100 Hz
   });
 });
 

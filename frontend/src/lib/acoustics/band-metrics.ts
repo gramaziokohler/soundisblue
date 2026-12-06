@@ -3,7 +3,8 @@
  *
  * The backend measures each IR once with the compas_acoustics Analyser and stores, per
  * source-listener pair (results JSON) and per IR (metadata), `acoustic_parameters_bands`. The
- * card's single numbers are the ISO mean of this table's 500 Hz and 1 kHz columns.
+ * card's single numbers are the ISO mean of this table's 500 Hz and 1 kHz columns (the mean of the
+ * calculated bands for a band-limited response that has neither).
  * `aggregateBandMetrics` averages the pairs band by band, skipping values a pair could not measure
  * and pairs whose IR is tagged low energy, and flags the bands whose decay is too short to trust.
  * `withBandHeadline` reads the single numbers back off that table, so the metrics table's collapsed
@@ -138,8 +139,12 @@ const HEADLINE_FROM_BANDS: Array<{ key: 't30' | 'edt' | 'c50' | 'c80' | 'd50'; b
  * `params` with T30, EDT, C50, C80 and D50 read off `bands`: the mean of its 500 Hz and 1 kHz
  * columns, as the Analyser's `*_overall` is per IR. Over several pairs this is the band-wise mean
  * the table shows, so the single numbers and the band rows cannot disagree. A metric missing either
- * column keeps its measured value (null for a band-limited IR). STI is IEC-weighted over all bands,
- * not a mean of its band values, so it is kept as measured.
+ * column keeps its measured value. STI is IEC-weighted over all bands, not a mean of its band
+ * values, so it is kept as measured.
+ *
+ * A band-limited response (a wave run below 1.4 kHz: no value at all in the 500 Hz or 1 kHz band)
+ * cannot form that mean: each metric missing it is then the mean of the bands that were calculated,
+ * and `headlineBands` says which (the metrics table's hover text names them).
  */
 export function withBandHeadline(
   params: AcousticParameters | null,
@@ -148,15 +153,29 @@ export function withBandHeadline(
   if (!bands) return params;
   const lo = bands.frequencies.indexOf(500);
   const hi = bands.frequencies.indexOf(1000);
-  if (lo < 0 || hi < 0) return params;
+  const calculated = bands.frequencies.map((_, band) => BAND_METRIC_KEYS.some((key) => bands.values[key][band] !== null));
+  const bandLimited = calculated.some(Boolean) && (lo < 0 || hi < 0 || !calculated[lo] || !calculated[hi]);
+  if ((lo < 0 || hi < 0) && !bandLimited) return params;
   const out: AcousticParameters = params
     ? { ...params }
     : { t30: null, edt: null, c50: null, c80: null, d50: null, sti: null };
+  const headlineBands: NonNullable<AcousticParameters['headlineBands']> = {};
   for (const { key, band, scale } of HEADLINE_FROM_BANDS) {
-    const a = bands.values[band][lo];
-    const b = bands.values[band][hi];
-    if (a !== null && b !== null) out[key] = ((a + b) / 2) * scale;
+    const a = lo < 0 ? null : bands.values[band][lo];
+    const b = hi < 0 ? null : bands.values[band][hi];
+    if (a !== null && b !== null) {
+      out[key] = ((a + b) / 2) * scale;
+      continue;
+    }
+    if (!bandLimited) continue;
+    const used = bands.frequencies
+      .map((hz, i) => ({ hz, value: bands.values[band][i] }))
+      .filter((v): v is { hz: number; value: number } => v.value !== null);
+    if (used.length === 0) continue;
+    out[key] = (used.reduce((sum, v) => sum + v.value, 0) / used.length) * scale;
+    headlineBands[key] = [used[0].hz, used[used.length - 1].hz];
   }
+  if (Object.keys(headlineBands).length > 0) out.headlineBands = headlineBands;
   return out;
 }
 

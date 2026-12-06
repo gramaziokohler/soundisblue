@@ -29,7 +29,7 @@ export interface PffdtdGpuMemory {
   solve_running: boolean;
 }
 
-/** Solver precision of a wave-based run (single: half the GPU memory, accurate at grid h >= 20 mm). */
+/** Solver precision of a wave-based run (default double; single: half the GPU memory, accurate at grid h >= 20 mm). */
 export type PffdtdPrecision = 'single' | 'double';
 
 /** Wave-based card settings (sent as form fields to the run endpoint). */
@@ -37,7 +37,8 @@ export interface PffdtdSettings {
   simulation_mode: string; // "mono" | "foa"
   fmax: number;
   ppw: number;
-  duration: number;
+  /** IR length in s; null = from the room's decay (as the hybrid's wave part). */
+  duration: number | null;
   air_absorption: boolean;
   precision: PffdtdPrecision;
   /** Free positioning: after the run a moved listener / source gets its IR without re-running. */

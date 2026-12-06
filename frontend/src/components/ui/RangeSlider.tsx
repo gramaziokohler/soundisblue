@@ -42,6 +42,11 @@ interface RangeSliderProps {
    * Used to flag the exact points where a value would clip / mute (e.g. IR gain).
    */
   markers?: Array<{ value: number; label: string; tone?: 'primary' | 'warning' | 'error' }>;
+  /**
+   * A part of the track shaded in the error tone, in slider values (e.g. the settings whose grid
+   * does not fit the GPU). The ends of the range reach the track's ends.
+   */
+  shadedRange?: { from: number; to: number };
   /** Tooltip on the slider track itself; replaces the default double-click-reset hint. */
   sliderTitle?: string;
   /** Flags the label with a "*" — value changed since the card was generated. */
@@ -106,6 +111,7 @@ export function RangeSlider({
   onBlueBackground = false,
   defaultValue,
   markers,
+  shadedRange,
   modified = false,
   sliderTitle,
   onMaxChange,
@@ -198,6 +204,12 @@ export function RangeSlider({
 
   const hasMarkers = !!(markers && markers.length > 0);
 
+  // A shaded range starts / ends at the track's own ends when it reaches the slider's min / max.
+  const shadeEdge = (v: number): string => (v <= min ? '0px' : v >= max ? '100%' : markerLeft(v));
+  const shade = shadedRange && shadedRange.to > shadedRange.from
+    ? { left: shadeEdge(shadedRange.from), right: shadeEdge(shadedRange.to) }
+    : null;
+
   return (
     <div
       className={`${className}`}
@@ -239,6 +251,17 @@ export function RangeSlider({
                 style={sliderStyle}
                 title={sliderTitle ?? (defaultValue !== undefined ? `Double-click to reset (${resolvedFormatValue(defaultValue)})` : hoverText)}
               />
+              {shade && (
+                <span
+                  aria-hidden
+                  className="absolute top-1/2 h-[5px] -translate-y-1/2 rounded-full pointer-events-none"
+                  style={{
+                    left: shade.left,
+                    width: `calc(${shade.right} - ${shade.left})`,
+                    backgroundColor: 'color-mix(in srgb, var(--color-error) 45%, transparent)',
+                  }}
+                />
+              )}
               {markers?.map((m, i) => (
                 <span
                   key={`marker-tick-${i}`}

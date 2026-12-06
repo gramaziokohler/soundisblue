@@ -53,7 +53,7 @@ export function getSimulationSettingsRows(config: EngineSimulationConfig, solved
     rows.push(
       { label: 'Max frequency', value: `${s.fmax} Hz` },
       { label: 'Grid spacing', value: formatGridSpacing(s.fmax, s.ppw) },
-      { label: 'IR duration', value: `${s.duration} s` },
+      { label: 'IR length', value: s.duration === null ? 'From the decay' : `${s.duration} s` },
       { label: 'Precision', value: s.precision === 'single' ? 'Single' : 'Double' },
       { label: 'Air absorption', value: yesNo(s.air_absorption) },
     );

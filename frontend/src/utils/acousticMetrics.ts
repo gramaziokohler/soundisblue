@@ -27,6 +27,11 @@ export interface AcousticParameters {
   edtReliable?: boolean;
   /** Image-source-only simulation (no ray-traced diffuse tail): the decay times are an estimate */
   t30IsEstimate?: boolean;
+  /**
+   * Band-limited response: the single numbers that are the mean of the calculated bands instead of
+   * 500 Hz and 1 kHz, with the lowest and highest band averaged (band-metrics withBandHeadline).
+   */
+  headlineBands?: Partial<Record<'t30' | 'edt' | 'c50' | 'c80' | 'd50', [number, number]>>;
 }
 
 /** The single-number keys a card averages (and the gradient map can show). */

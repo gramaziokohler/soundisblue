@@ -1,32 +1,47 @@
 /**
  * useDirectionalSources
  *
- * How many simulated sources currently carry a directivity, and how many
+ * How many simulated sources a run would send with a directivity, and how many
  * listeners a wave-based (PFFDTD) run would have to start from: directional
  * sources make PFFDTD run reciprocally — one GPU run per listener, four for FOA.
+ * Counts the same sounds the card's run uses: the active sound scene, without
+ * muted (or solo-excluded) tracks, one selected variant per prompt.
  *
  * Returns `{ directionalCount, listenerCount, runs(simulationMode) }`.
  */
 
 import { useCallback, useMemo } from 'react';
-import { useSoundscapeStore } from '@/store/soundscapeStore';
-import { useReceiversStore } from '@/store/receiversStore';
-import { useGridListenersStore } from '@/store/gridListenersStore';
-import { useAudioControlsStore } from '@/store/audioControlsStore';
-import { collapseVariantsToOne, groupSoundsByPosition } from '@/utils/positionKey';
+import {
+  useAudioControlsStore,
+  useGridListenersStore,
+  useReceiversStore,
+  useSoundscapeStore,
+  useUIStore,
+} from '@/store';
+import { countDirectionalSimulationSources } from '@/utils/directionalSources';
 import { PYROOMACOUSTICS_SIMULATION_MODE_FOA } from '@/utils/constants';
 
 export function useDirectionalSources() {
   const soundscapeData = useSoundscapeStore((s) => s.soundscapeData);
+  const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
+  const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
   const selectedVariants = useAudioControlsStore((s) => s.selectedVariants);
+  const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
+  const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
   const receivers = useReceiversStore((s) => s.receivers);
   const gridListeners = useGridListenersStore((s) => s.gridListeners);
 
-  const directionalCount = useMemo(() => {
-    if (!soundscapeData?.length) return 0;
-    const { sourceDirectivities } = groupSoundsByPosition(collapseVariantsToOne(soundscapeData, selectedVariants));
-    return [...sourceDirectivities.values()].filter(Boolean).length;
-  }, [soundscapeData, selectedVariants]);
+  const directionalCount = useMemo(
+    () => countDirectionalSimulationSources({
+      sounds: soundscapeData ?? [],
+      cards: soundConfigs ?? [],
+      activeSoundParentIndex,
+      mutedSounds,
+      soloedSounds,
+      selectedVariants,
+    }),
+    [soundscapeData, soundConfigs, activeSoundParentIndex, mutedSounds, soloedSounds, selectedVariants],
+  );
 
   const listenerCount = useMemo(
     () =>

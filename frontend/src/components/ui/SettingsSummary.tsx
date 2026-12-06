@@ -335,7 +335,7 @@ export function getSettingsRows(config: CardBaseConfig): SettingsRow[] {
     rows.push({ label: 'Simulation Mode', value: s.simulation_mode === 'foa' ? 'FOA' : 'Mono' });
     rows.push({ label: 'Max Frequency', value: `${s.fmax} Hz (band-limited)` });
     rows.push({ label: 'Grid Spacing', value: formatGridSpacing(s.fmax, s.ppw) });
-    rows.push({ label: 'IR Duration', value: `${s.duration} s` });
+    rows.push({ label: 'IR Length', value: s.duration === null ? 'From the decay' : `${s.duration} s` });
     if (s.air_absorption) rows.push({ label: 'Air Absorption', value: 'Yes' });
     return rows;
   }

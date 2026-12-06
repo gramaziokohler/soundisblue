@@ -1763,7 +1763,7 @@ export const apiService = {
     geometricEngine?: string;
     diffraction?: string;
     /** PFFDTD: the card's grid and solver (GPU memory and runtime checks). */
-    pffdtd?: { fmax: number; ppw: number; duration: number; precision: PffdtdPrecision };
+    pffdtd?: { fmax: number; ppw: number; duration: number | null; precision: PffdtdPrecision };
   }): Promise<{ job_id: string }> {
     const formData = new FormData();
     formData.append('engine', params.engine);
@@ -1780,7 +1780,8 @@ export const apiService = {
     if (params.pffdtd) {
       formData.append('fmax', String(params.pffdtd.fmax));
       formData.append('ppw', String(params.pffdtd.ppw));
-      formData.append('duration', String(params.pffdtd.duration));
+      // null: from the room's decay (the check then sizes its runtime estimate with the backend default)
+      if (params.pffdtd.duration !== null) formData.append('duration', String(params.pffdtd.duration));
       formData.append('precision', params.pffdtd.precision);
     }
     if (params.geometryObjectIds?.length) {
@@ -1971,7 +1972,8 @@ export const apiService = {
     formData.append('simulation_mode', settings.simulation_mode);
     formData.append('fmax', String(settings.fmax));
     formData.append('ppw', String(settings.ppw));
-    formData.append('duration', String(settings.duration));
+    // null: the backend takes the length from the room's decay (pffdtd_job.run_duration)
+    if (settings.duration !== null) formData.append('duration', String(settings.duration));
     formData.append('air_absorption', String(settings.air_absorption));
     formData.append('precision', settings.precision);
     formData.append('free_mode', settings.free_mode);

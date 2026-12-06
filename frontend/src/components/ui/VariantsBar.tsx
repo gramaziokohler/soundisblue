@@ -29,6 +29,7 @@
 
 import { RefreshCw } from 'lucide-react';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 interface VariantsBarItem {
   /** Stable React key for the square. */
@@ -149,18 +150,19 @@ export function VariantsBar({
 
       {/* Regenerate the active variant in place — same prompt, new render. */}
       {onRegenerateVariant && (
-        <button
-          type="button"
-          onClick={onRegenerateVariant}
-          disabled={isRegeneratingVariant}
-          title="Regenerate this variant"
-          aria-label="Regenerate this variant"
-          className={`tag add relative flex-shrink-0 ml-auto flex items-center justify-center ${
-            isRegeneratingVariant ? 'opacity-60 cursor-wait' : ''
-          }`}
-        >
-          <RefreshCw size={12} className={isRegeneratingVariant ? 'animate-spin' : ''} />
-        </button>
+        <HoverTip label="Regenerate this variant">
+          <button
+            type="button"
+            onClick={onRegenerateVariant}
+            disabled={isRegeneratingVariant}
+            aria-label="Regenerate this variant"
+            className={`tag add relative flex-shrink-0 ml-auto flex items-center justify-center ${
+              isRegeneratingVariant ? 'opacity-60 cursor-wait' : ''
+            }`}
+          >
+            <RefreshCw size={12} className={isRegeneratingVariant ? 'animate-spin' : ''} />
+          </button>
+        </HoverTip>
       )}
     </div>
   );

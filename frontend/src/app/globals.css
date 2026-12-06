@@ -131,7 +131,7 @@
   --radius-xs: 2px; /* keep: rollout step 3 (meter bars, scrollbar thumb, stop square) */
   --radius-sm: 4px; /* keep: rollout step 3 (checkbox, key cap) */
   --radius-md: 6px;
-  --radius-lg: 8px; /* keep: rollout step 4 (notices, tooltips) */
+  --radius-lg: 8px;
   --radius-xl: 12px;
   --radius-full: 999px; /* chips, badges, toggle, slider track */
 
@@ -1539,28 +1539,6 @@ canvas {
   background: var(--color-primary-lighter);
   outline: none;
 }
-.bar-beta__note {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 10px);
-  z-index: 10050;
-  display: none;
-  flex-direction: column;
-  gap: 3px;
-  width: 240px;
-  padding: 6px 8px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  box-shadow: var(--shadow-lg);
-  color: var(--foreground);
-  pointer-events: none;
-  animation: shortcut-tooltip-in 0.12s ease-out;
-}
-.bar-beta:hover .bar-beta__note,
-.bar-beta:focus-within .bar-beta__note {
-  display: flex;
-}
 .bar-btn {
   position: relative;
   display: flex;
@@ -1972,7 +1950,7 @@ button.mv-row:hover:not(:disabled) {
   font-size: 10px;
   color: var(--color-secondary-hover);
 }
-/* Key chip group — shortcuts popover + ShortcutTooltip (components/ui/ShortcutKeys.tsx) */
+/* Key chip group — shortcuts popover + HoverTip (components/ui/ShortcutKeys.tsx) */
 .kbd-group {
   display: inline-flex;
   align-items: center;
@@ -2001,40 +1979,87 @@ button.mv-row:hover:not(:disabled) {
   border-radius: 4px;
   white-space: nowrap;
 }
-/* Hover tooltip with action name + key chips (components/ui/ShortcutTooltip.tsx) */
-.shortcut-tooltip {
+/* Hover family (components/ui/HoverTip.tsx): label, label + keycaps, help card. The blur is the Tailwind
+   backdrop-blur utility on the element (Tailwind 4 strips backdrop-filter from custom CSS). */
+.hover-tip {
   position: fixed;
   z-index: 10050;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  box-shadow: var(--shadow-lg);
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  background: var(--color-overlay-bg);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   color: var(--foreground);
+  font-size: 10px;
+  line-height: 14px;
   pointer-events: none;
-  animation: shortcut-tooltip-in 0.12s ease-out;
+  animation: hover-tip-in 0.12s ease both;
 }
-@keyframes shortcut-tooltip-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+@keyframes hover-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
 }
-.shortcut-tooltip__row {
+@media (prefers-reduced-motion: reduce) {
+  .hover-tip { animation: none; }
+}
+.hover-tip .kbd {
+  height: 16px;
+  min-width: 16px;
+  font-size: 9px;
+}
+.hover-tip__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
-.shortcut-tooltip__label {
-  font-size: 11px;
-  font-weight: 500;
+.hover-tip__label {
+  font-weight: 600;
 }
-.shortcut-tooltip__hint {
-  font-size: 10px;
-  line-height: 1.35;
+.hover-tip__hint {
   color: var(--color-secondary-hover);
+}
+/* Help card: the pointer can move onto it (it holds a link), so it takes pointer events. */
+.hover-tip--help {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.hover-tip__media {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--color-secondary-lighter);
+  border-bottom: 1px solid var(--color-border);
+}
+.hover-tip__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 8px;
+}
+.hover-tip__title {
+  font-size: 11px;
+  font-weight: 600;
+}
+.hover-tip__summary {
+  margin: 0;
+  color: var(--color-secondary-hover);
+}
+.hover-tip__more {
+  margin-top: 4px;
+  align-self: flex-start;
+  color: var(--color-blue-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.hover-tip__more:hover {
+  text-decoration: underline;
 }
 .bar-popover__title {
   font-size: 9px;

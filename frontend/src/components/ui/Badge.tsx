@@ -3,6 +3,7 @@
 /** Small bordered metadata chip with neutral and semantic variants, optionally clickable. */
 
 import type { ReactNode } from "react";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 /**
  * Badge Component
@@ -64,13 +65,14 @@ export function Badge({
   onBlueBackground = false,
 }: BadgeProps) {
   return (
-    <span
-      onClick={onClick}
-      title={title}
-      style={onBlueBackground ? { backgroundColor: 'var(--color-blue-chip-bg)' } : undefined}
-      className={`font-medium flex-shrink-0 whitespace-nowrap ${inline ? "inline" : "inline-flex items-center"} border ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${onClick ? "cursor-pointer transition-colors" : ""} ${className}`}
-    >
-      {children}
-    </span>
+    <OptionalHoverTip label={title}>
+      <span
+        onClick={onClick}
+        style={onBlueBackground ? { backgroundColor: 'var(--color-blue-chip-bg)' } : undefined}
+        className={`font-medium flex-shrink-0 whitespace-nowrap ${inline ? "inline" : "inline-flex items-center"} border ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${onClick ? "cursor-pointer transition-colors" : ""} ${className}`}
+      >
+        {children}
+      </span>
+    </OptionalHoverTip>
   );
 }

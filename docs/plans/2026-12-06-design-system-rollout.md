@@ -30,7 +30,7 @@ Each step is one pull request, smallest and safest first. Tier: Flexible (stylin
 | 1 | Tokens | `globals.css`: accent, glass, radius and height tokens; dark fixes; retire info and the light blue; warning and receiver point at the accent. `ui-conventions.mdc` to the 4 px rhythm. | done (branch `ui/design-tokens`) |
 | 2 | Card | Frosted blue instead of the mix, no error bar, settings directly on blue, the icon-button set (reduce, close, stop) and the run-progress button. | done (branch `ui/ds-card`) |
 | 3 | Controls | One height per kind; the yellow half-disc on sliders; whole-pixel type; `:focus-visible` ring on range sliders and native checkboxes. | done (branch `ui/ds-controls`) |
-| 4 | Hover family | One component for labels, shortcut tips and help cards. | todo |
+| 4 | Hover family | One component for labels, shortcut tips and help cards. | done (branch `ui/ds-hover`) |
 | 5 | Simulation widgets | MaterialList and BandEditor, ColorScale with the scale setting, the result charts, the reverberation meter. The crossover band keeps its place and takes the rising-sun marker. | todo |
 | 6 | Identity | Final sphere artwork, favicon set, hover levitation. Blocked on the open wordmark decision (LogoLab). | todo |
 | 7 | Docs | The doc site, one content entry per simulation type and parameter, loops, and the help cards reading from it. | todo |

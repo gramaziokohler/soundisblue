@@ -3,7 +3,7 @@
 /** Small square icon button (20 px) for reduce, close, stop and other card actions, on paper or on blue. */
 
 import type { MouseEvent, ReactNode } from 'react';
-import { OptionalShortcutTooltip, ariaKeyShortcuts } from '@/components/ui/ShortcutTooltip';
+import { HoverTip, ariaKeyShortcuts } from '@/components/ui/HoverTip';
 import type { ShortcutId } from '@/utils/constants';
 
 export interface IconButtonProps {
@@ -17,7 +17,7 @@ export interface IconButtonProps {
   /** Recolors the icon for legibility on a blue surface (generated card, run button). */
   onBlue?: boolean;
   disabled?: boolean;
-  /** Keyboard shortcut: replaces the native title with a ShortcutTooltip. */
+  /** Keyboard shortcut: shown as keycaps in the hover tip. */
   shortcut?: ShortcutId;
 }
 
@@ -41,12 +41,11 @@ export function IconButton({ icon, label, onClick, danger = false, onBlue = fals
       className={className}
       onClick={onClick}
       disabled={disabled}
-      title={shortcut ? undefined : label}
       aria-label={label}
       aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
     >
       {icon}
     </button>
   );
-  return <OptionalShortcutTooltip shortcut={shortcut} label={label}>{button}</OptionalShortcutTooltip>;
+  return <HoverTip label={label} shortcut={shortcut}>{button}</HoverTip>;
 }

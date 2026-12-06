@@ -1,10 +1,10 @@
 "use client";
 
-/** Icon button for the scene bottom bar with optional label, active and warning tints, count badge and shortcut tooltip. */
+/** Icon button for the scene bottom bar with optional label, active and warning tints, count badge and hover tip. */
 
 import type { MouseEvent, ReactNode } from "react";
 import { NOTIFICATIONS, type ShortcutId } from "@/utils/constants";
-import { OptionalShortcutTooltip, ariaKeyShortcuts } from "@/components/ui/ShortcutTooltip";
+import { HoverTip, ariaKeyShortcuts } from "@/components/ui/HoverTip";
 
 export interface BarButtonProps {
   icon: ReactNode;
@@ -25,7 +25,7 @@ export interface BarButtonProps {
   /** Small warning dot (e.g. "new version available"). */
   dot?: boolean;
   id?: string;
-  /** Keyboard shortcut — replaces the native title with a ShortcutTooltip (title becomes its label). */
+  /** Keyboard shortcut, shown as keycaps after the title in the hover tip. */
   shortcut?: ShortcutId;
 }
 
@@ -63,7 +63,6 @@ export function BarButton({
       className={classes}
       onClick={onClick}
       disabled={disabled}
-      title={shortcut ? undefined : title}
       aria-label={title}
       aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
       aria-pressed={active}
@@ -76,5 +75,5 @@ export function BarButton({
       {dot && <span className="bar-btn__dot" aria-hidden="true" />}
     </button>
   );
-  return <OptionalShortcutTooltip shortcut={shortcut} label={title}>{button}</OptionalShortcutTooltip>;
+  return <HoverTip label={title} shortcut={shortcut}>{button}</HoverTip>;
 }

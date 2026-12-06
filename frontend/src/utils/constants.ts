@@ -3073,7 +3073,7 @@ export const CUSTOM_SELECTION_HIGHLIGHT = {
 } as const;
 
 // Keyboard shortcuts — single source of truth for the global handler
-// (hooks/useGlobalShortcuts.ts), the hover tooltips (ui/ShortcutTooltip.tsx)
+// (hooks/useGlobalShortcuts.ts), the hover tips (ui/HoverTip.tsx)
 // and the shortcuts popover (scene/SceneShortcutsButton.tsx).
 // `keys` uses "Ctrl" for the platform modifier (shown as ⌘ on macOS) and
 // " + " between chips.
@@ -3240,11 +3240,14 @@ export const ABSORPTION_LEGEND = {
   BAR_HEIGHT: 8,   // px
 } as const;
 
-export const SHORTCUT_TOOLTIP = {
-  SHOW_DELAY_MS: 450,
-  OFFSET: 8,        // px between trigger and tooltip
-  MAX_WIDTH: 260,   // px
-  VIEWPORT_MARGIN: 8, // px — keep the tooltip this far inside the window
+// Hover family (components/ui/HoverTip.tsx): a label, a label with its shortcut, a help card.
+export const HOVER_TIP = {
+  SHOW_DELAY_MS: 300,
+  HIDE_GRACE_MS: 150, // help card only: time to cross the gap from the trigger onto the card
+  OFFSET: 8,        // px between trigger and tip
+  MAX_WIDTH: 260,   // px — label levels
+  HELP_WIDTH: 220,  // px — help card
+  VIEWPORT_MARGIN: 8, // px — keep the tip this far inside the window
 } as const;
 
 /** Separator between key chips in ShortcutDef.keys ("Ctrl + Enter"). */

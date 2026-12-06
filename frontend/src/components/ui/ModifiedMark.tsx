@@ -3,6 +3,7 @@
 /** Context provider, hook and mark that flag settings fields changed since a card was generated. */
 
 import { createContext, useCallback, useContext, type ReactNode } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 /**
  * Modified-field marks for generated-card settings editors.
@@ -46,12 +47,16 @@ export function useIsFieldModified(): (field: string) => boolean {
   return useCallback((field: string) => fields.has(field), [fields]);
 }
 
+const MODIFIED_TIP = 'Changed since last generation';
+
 /** "*" suffix flagging a label whose value changed since the last generation. */
 export function ModifiedMark() {
   return (
-    <span className="modified-mark" title="Changed since last generation" aria-label="modified">
-      *
-    </span>
+    <HoverTip label={MODIFIED_TIP}>
+      <span className="modified-mark" aria-label="modified">
+        *
+      </span>
+    </HoverTip>
   );
 }
 
@@ -62,8 +67,10 @@ export function ModifiedMark() {
 export function ModifiedCornerMark({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <span className="modified-mark modified-mark--corner" title="Changed since last generation" aria-label="modified">
-      *
-    </span>
+    <HoverTip label={MODIFIED_TIP}>
+      <span className="modified-mark modified-mark--corner" aria-label="modified">
+        *
+      </span>
+    </HoverTip>
   );
 }

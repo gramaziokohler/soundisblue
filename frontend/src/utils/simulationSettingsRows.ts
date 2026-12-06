@@ -4,6 +4,7 @@ import type { SettingsRow } from '@/components/ui/SettingsSummary';
 import type { EngineSimulationConfig, GeometricEngineSettings } from '@/types/acoustics';
 import { engineSummaryRows } from '@/lib/acoustics/geometric-engine';
 import { GA_ENGINE } from '@/utils/constants';
+import { formatGridSpacing } from '@/lib/acoustics/pffdtd-grid';
 
 /** Geometric (image sources + rays) part: its main fields, always shown. */
 interface GeometricMainSettings extends GeometricEngineSettings {
@@ -51,7 +52,7 @@ export function getSimulationSettingsRows(config: EngineSimulationConfig, solved
     const s = config.settings;
     rows.push(
       { label: 'Max frequency', value: `${s.fmax} Hz` },
-      { label: 'Points per wavelength', value: String(s.ppw) },
+      { label: 'Grid spacing', value: formatGridSpacing(s.fmax, s.ppw) },
       { label: 'IR duration', value: `${s.duration} s` },
       { label: 'Precision', value: s.precision === 'single' ? 'Single' : 'Double' },
       { label: 'Air absorption', value: yesNo(s.air_absorption) },

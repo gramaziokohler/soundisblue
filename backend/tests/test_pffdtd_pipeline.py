@@ -237,6 +237,21 @@ def test_pffdtd_field_outputs(tmp_path, monkeypatch):
     assert d < 1.0, d
 
 
+def test_pffdtd_strength_g_single_matches_double(tmp_path, monkeypatch):
+    """Single precision runs a differentiated source; its strength-G volume must still be the pressure's."""
+    monkeypatch.setattr(pffdtd_job, "PFFDTD_FIELD_DIR", str(tmp_path))
+    volumes = {}
+    for precision in ("double", "single"):
+        _, results = _run(tmp_path, "mono", tag=f"g_{precision}", air_absorption=False,
+                          field_plane_z=PLANE_Z, precision=precision)
+        vol = results["field"]["volume"]
+        shape = (vol["nz"], vol["ny"], vol["nx"])
+        air = _field_file(tmp_path, vol["mask_file"], np.uint8).reshape(shape) == 0
+        volumes[precision] = _field_file(tmp_path, vol["sources"][0]["spl_volume_file"], np.float32).reshape(shape)[air]
+    diff = volumes["single"] - volumes["double"]
+    assert np.max(np.abs(diff)) < 0.5, (float(np.median(diff)), float(np.max(np.abs(diff))))
+
+
 def test_pffdtd_derived_source_matches_fresh_prepare(tmp_path, monkeypatch):
     """Source 2 runs on source 1's voxelisation; its IR equals a run that voxelises for it."""
     monkeypatch.setattr(pffdtd_job, "PFFDTD_FIELD_DIR", str(tmp_path))

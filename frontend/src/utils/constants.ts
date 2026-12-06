@@ -2557,7 +2557,25 @@ export const PFFDTD = {
   FMAX_MIN: 100,
   FMAX_MAX: 4000,
   FMAX_STEP: 50,
-  DEFAULT_PPW: 20, // points per wavelength at fmax
+  /**
+   * Points per wavelength at fmax of a new card = RECOMMENDED_PPW (mirrors PFFDTD_DEFAULT_PPW). The
+   * cards show it as a grid spacing: h = c / (fmax · PPW).
+   */
+  DEFAULT_PPW: 12,
+  /**
+   * Recommended grid: RECOMMENDED_PPW keeps the grid's sound-speed error at fmax under 1 % (decay,
+   * clarity, band levels and auralisation do not need more). In single precision it is lowered,
+   * down to RECOMMENDED_PPW_MIN, to keep the spacing at SINGLE_MIN_SPACING_M or coarser.
+   */
+  RECOMMENDED_PPW: 12,
+  RECOMMENDED_PPW_MIN: 10,
+  /**
+   * Worst-direction sound-speed (dispersion) error of the solver's 7-point Cartesian scheme at its
+   * Courant limit, at fmax: DISPERSION_ERROR_COEFF / PPW² (1 % at 10.5, 0.14 % at 28).
+   */
+  DISPERSION_ERROR_COEFF: 1.1,
+  /** Grid spacing slider step (mm). */
+  SPACING_STEP_MM: 0.1,
   /** Solver precision (mirrors PFFDTD_PRECISION_DEFAULT): single = half the GPU memory, ~1.5x faster. */
   DEFAULT_PRECISION: 'single' as const,
   /**

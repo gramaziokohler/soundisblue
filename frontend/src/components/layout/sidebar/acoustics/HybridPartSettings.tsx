@@ -24,6 +24,7 @@ import { ToggleField } from '@/components/ui/ToggleField';
 import { gpuMaxMarker } from '@/lib/acoustics/pffdtd-grid';
 import { GeometricEngineSettings } from './GeometricEngineSettings';
 import { PffdtdPrecisionToggle } from './PffdtdPrecisionToggle';
+import { PffdtdGridSpacingSlider } from './PffdtdGridSpacingSlider';
 import type { GeometricEngineSettings as EngineSettings, HybridSettings } from '@/types/acoustics';
 
 type SetField = <K extends keyof HybridSettings>(field: K, value: HybridSettings[K]) => void;
@@ -60,21 +61,39 @@ export function WavePartSettings({
       ? [{ value: Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX), label: `used ${Math.round(usedPpw)}`, tone: 'warning' as const }]
       : []),
   ];
+  // The wave band's top frequency (known once the crossover is): the grid is then set as a spacing.
+  const waveFmax = waveSpacing !== null ? PFFDTD.SPEED_OF_SOUND / (waveSpacing * s.ppw) : null;
+  const sliderTitle = [gpuTitle, usedPpw !== null ? usedTitle : undefined].filter(Boolean).join('\n') || undefined;
   return (
     <div className="card-stack--md">
-      <RangeSlider
-        label="Points per wavelength"
-        modified={isModified('ppw')}
-        value={s.ppw}
-        min={PFFDTD.PPW_MIN}
-        max={PFFDTD.PPW_MAX}
-        step={1}
-        onChange={(v) => set('ppw', v)}
-        disabled={disabled}
-        defaultValue={HYBRID.DEFAULT_PPW}
-        markers={ppwMarkers}
-        sliderTitle={[gpuTitle, usedPpw !== null ? usedTitle : undefined].filter(Boolean).join('\n') || undefined}
-      />
+      {waveFmax !== null ? (
+        <PffdtdGridSpacingSlider
+          fmax={waveFmax}
+          ppw={s.ppw}
+          precision={s.precision}
+          onChange={(v) => set('ppw', v)}
+          disabled={disabled}
+          modified={isModified('ppw')}
+          gpuMaxPpw={ppwMax}
+          usedPpw={usedPpw}
+          title={sliderTitle}
+        />
+      ) : (
+        // no crossover yet (no room estimate): the spacing is unknown, so the grid is set per wavelength
+        <RangeSlider
+          label="Grid points per wavelength"
+          modified={isModified('ppw')}
+          value={s.ppw}
+          min={PFFDTD.PPW_MIN}
+          max={PFFDTD.PPW_MAX}
+          step={1}
+          onChange={(v) => set('ppw', v)}
+          disabled={disabled}
+          defaultValue={HYBRID.DEFAULT_PPW}
+          markers={ppwMarkers}
+          sliderTitle={sliderTitle}
+        />
+      )}
       <ToggleField
         checked={autoDuration}
         onChange={(on) => set('duration', on ? null : PFFDTD.DEFAULT_DURATION)}

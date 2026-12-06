@@ -31,6 +31,8 @@ export interface AcousticMetricMeta {
 }
 
 const ISO_MEAN = 'mean of 500 Hz and 1 kHz';
+/** Upper band of that mean: a response that stops below it has no single numbers. */
+const ISO_MEAN_TOP_BAND_HZ = 1000;
 
 export const ACOUSTIC_METRICS: AcousticMetricMeta[] = [
   { key: 't30', band: 'T30', label: 'T30', unit: 's', digits: 2, title: 'Reverberation time (−5 to −35 dB decay)', overall: ISO_MEAN },
@@ -115,6 +117,11 @@ export function AcousticMetricsTable({
   const cell = 'border px-1 text-center';
   const rowLabel = `${cell} text-[9px] font-normal whitespace-nowrap`;
   const unreliableT30 = !!bands && bands.unreliableT30.some(Boolean);
+  // A wave run below fmax 1.4 kHz has no 1 kHz band (and none at 500 Hz below 707 Hz).
+  const topIsoBand = bands ? bands.frequencies.indexOf(ISO_MEAN_TOP_BAND_HZ) : -1;
+  const noSingleNumbers = !!bands && columns.some((m) => m.overall === ISO_MEAN)
+    && columns.every((m) => m.overall !== ISO_MEAN
+      || (params?.[m.key] == null && (topIsoBand < 0 || bands.values[m.band][topIsoBand] == null)));
   const footnote = [
     showPairCount && bands ? `Mean of ${bands.pairs} source–listener pair${bands.pairs === 1 ? '' : 's'}` : null,
     unreliableT30 ? '* decay too short for a reliable T30' : null,
@@ -214,6 +221,12 @@ export function AcousticMetricsTable({
           ))}
         </tbody>
       </table>
+      {noSingleNumbers && (
+        <p className="text-[10px]" style={{ color: muted }}>
+          No single numbers: they average the 500 Hz and 1 kHz bands, which this band-limited response does not
+          reach.{expanded ? '' : ' Expand for the bands it has.'}
+        </p>
+      )}
       {expanded && footnote && (
         <p className="text-[10px]" style={{ color: muted }}>{footnote}</p>
       )}

@@ -45,12 +45,14 @@ export interface IRImportResult {
 }
 
 /**
- * Calculate average of values for a given key from acoustic parameters array
+ * Calculate average of values for a given key from acoustic parameters array.
+ * Only real numbers count: a band-limited wave run reports null (JSON) for the single
+ * numbers it cannot form, and `isNaN(null)` is false, so null used to average as 0.
  */
 function calculateAverage(allParams: any[], key: string): number | null {
   const values = allParams
     .map((p: any) => p[key])
-    .filter((v: any) => v !== undefined && !isNaN(v));
+    .filter((v: any): v is number => typeof v === 'number' && !isNaN(v));
   return values.length > 0 
     ? values.reduce((a: number, b: number) => a + b, 0) / values.length 
     : null;

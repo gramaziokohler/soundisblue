@@ -1148,6 +1148,11 @@ IR_FORMAT_TOA = "toa"  # Third-Order Ambisonics (16 channels)
 # IR File Storage
 IMPULSE_RESPONSE_DIR = "./temp/static/impulse_responses"
 IMPULSE_RESPONSE_URL_PREFIX = "/static/impulse_responses"
+# Band-limited IR detection (utils/ir_band_limit.py): an IR whose first channel holds this share of
+# its energy below a quarter of Nyquist (6 kHz at 48 kHz; wave runs stop at PFFDTD_FMAX_MAX = 4 kHz)
+# is tagged with that frequency as ``band_limit_hz``.
+IR_BAND_LIMIT_ENERGY_FRACTION = 0.99
+IR_BAND_LIMIT_MAX_NYQUIST_FRACTION = 0.25
 
 # Supported IR Channel Counts
 SUPPORTED_IR_CHANNELS = [1, 2, 4, 9, 16]  # Mono, Binaural, FOA, SOA, TOA
@@ -1186,7 +1191,11 @@ PFFDTD_VOXEL_CACHE_DIR = str(BACKEND_DIR / "temp" / "pffdtd_voxels")
 PFFDTD_DEFAULT_FMAX = 500.0          # Hz
 PFFDTD_FMAX_MIN = 100.0
 PFFDTD_FMAX_MAX = 4000.0
-PFFDTD_DEFAULT_PPW = 20.0
+# Default 12: the grid's sound-speed error at fmax is about 1.1 / PPW^2 (0.8 %), enough for decay, clarity,
+# band levels and auralisation. Checked on a 632 m3 room at fmax 1 kHz (2026-12-05): against PPW 20, T30
+# within 0.05 s, EDT within 0.07 s, C80 within 0.5 dB, band levels within 0.15 dB, at 0.3x the GPU time.
+# The cards show it as a grid spacing (frontend PFFDTD.RECOMMENDED_PPW).
+PFFDTD_DEFAULT_PPW = 12.0
 PFFDTD_PPW_MIN = 6.0
 PFFDTD_PPW_MAX = 80.0
 PFFDTD_PHASE_ACCURATE_PPW = 28.0

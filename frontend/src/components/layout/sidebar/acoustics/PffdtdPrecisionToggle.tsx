@@ -73,7 +73,7 @@ export function PffdtdPrecisionToggle({ precision, gridSpacing, onChange, disabl
           title={
             `Grid h ≈ ${cm(gridSpacing)} is finer than ${cm(PFFDTD.SINGLE_MIN_SPACING_M)}: single precision then drifts ` +
             'from double in the low bands (63 Hz early-response error about -28 dB at 1.7 cm, -17 dB at 0.8 cm; ' +
-            'level and C80 off by 0.1-0.3 dB). Switch to double, or lower the max frequency / points per wavelength.'
+            'level and C80 off by 0.1-0.3 dB). Switch to double, lower the max frequency or use a coarser grid spacing.'
           }
         >
           <Notice

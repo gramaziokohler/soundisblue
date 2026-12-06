@@ -13,6 +13,35 @@ export function pffdtdGridSpacing(fmax: number, ppw: number): number {
   return PFFDTD.SPEED_OF_SOUND / (fmax * ppw);
 }
 
+/**
+ * "about 28.6 mm (12 points per wavelength)": a card's grid as its settings summaries show it.
+ * "about": the backend may refine the spacing to align walls (plan_grid).
+ */
+export function formatGridSpacing(fmax: number, ppw: number): string {
+  return `about ${(pffdtdGridSpacing(fmax, ppw) * 1000).toFixed(1)} mm (${Math.round(ppw * 10) / 10} points per wavelength)`;
+}
+
+/** Points per wavelength at `fmax` of a grid of spacing `h` (metres), kept inside the solver's range. */
+export function pffdtdPpwForSpacing(fmax: number, h: number): number {
+  const ppw = PFFDTD.SPEED_OF_SOUND / (fmax * h);
+  return Math.round(Math.min(Math.max(ppw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX) * 100) / 100;
+}
+
+/**
+ * Recommended points per wavelength at `fmax`: PFFDTD.RECOMMENDED_PPW, lowered in single precision
+ * (not below RECOMMENDED_PPW_MIN) so the spacing stays at SINGLE_MIN_SPACING_M or coarser.
+ */
+export function pffdtdRecommendedPpw(fmax: number, precision: PffdtdPrecision): number {
+  if (precision !== 'single') return PFFDTD.RECOMMENDED_PPW;
+  const singleLimit = PFFDTD.SPEED_OF_SOUND / (fmax * PFFDTD.SINGLE_MIN_SPACING_M);
+  return Math.min(PFFDTD.RECOMMENDED_PPW, Math.max(PFFDTD.RECOMMENDED_PPW_MIN, Math.floor(singleLimit * 10) / 10));
+}
+
+/** Worst-direction sound-speed error (%) of the grid at fmax for this many points per wavelength. */
+export function pffdtdDispersionErrorPercent(ppw: number): number {
+  return (100 * PFFDTD.DISPERSION_ERROR_COEFF) / (ppw * ppw);
+}
+
 /** Minimum source / listener distance to a surface for this grid (metres). */
 export function pffdtdSeedClearance(fmax: number, ppw: number): number {
   return PFFDTD.SEED_CLEARANCE_CELLS * pffdtdGridSpacing(fmax, ppw);
@@ -98,7 +127,7 @@ export function waveGridFit(
   const warning = tooLarge && availableBytes !== null
     ? `The grid needs ${gbText(grid.bytes)} of GPU memory, ${gbText(availableBytes)} available`
       + (precision === 'double' ? ': switch to single precision, or lower' : ': lower')
-      + ' the max frequency or the points per wavelength.'
+      + ' the max frequency or use a coarser grid spacing.'
     : null;
   return { grid, tooLarge, warning };
 }

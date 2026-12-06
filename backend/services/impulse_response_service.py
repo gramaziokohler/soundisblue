@@ -19,6 +19,7 @@ from config.constants import (
     AUDIO_SAMPLE_RATE
 )
 from models.schemas import ImpulseResponseMetadata, IRFormat
+from utils.ir_band_limit import detect_band_limit_hz
 from utils.ir_filename import ir_file_stem
 from utils.resampling import resample_to
 
@@ -29,9 +30,9 @@ class ImpulseResponseService:
     def __init__(self):
         """Initialize IR service and ensure directories exist"""
         os.makedirs(IMPULSE_RESPONSE_DIR, exist_ok=True)
-        # path -> (mtime, peak) cache so list_impulse_responses does not re-read
+        # path -> (mtime, peak, band limit) cache so list_impulse_responses does not re-read
         # every file's samples on each call.
-        self._peak_cache: dict[str, tuple[float, float]] = {}
+        self._peak_cache: dict[str, tuple[float, float, Optional[float]]] = {}
 
     @staticmethod
     def _library_dir(workspace_id: Optional[str]) -> Path:
@@ -198,10 +199,10 @@ class ImpulseResponseService:
         
         # Save processed IR
         # Transpose back to (samples, channels) for soundfile
-        # 16-bit unless the IR exceeds full scale: a simulated IR is at 1/r re 1 m, above 1.0
-        # within a metre of the source, and PCM would clip it.
-        subtype = 'FLOAT' if self._compute_peak(audio_data) > 1.0 else 'PCM_16'
-        sf.write(output_path, audio_data.T, sample_rate, subtype=subtype)
+        # Always 32-bit float. A simulated IR is at 1/r re 1 m: above 1.0 within a metre of the
+        # source (PCM would clip it), and far below full scale when band-limited (a wave IR at
+        # fmax 1 kHz peaks near -40 dBFS, where 16-bit PCM cut the decay at about -73 dB).
+        sf.write(output_path, audio_data.T, sample_rate, subtype='FLOAT')
         
         # Get file size
         file_size = os.path.getsize(output_path)
@@ -232,6 +233,7 @@ class ImpulseResponseService:
             duration=duration,
             file_size=file_size,
             peak_amplitude=peak_amplitude,
+            band_limit_hz=detect_band_limit_hz(audio_data[0], sample_rate),
             acoustic_parameters=metrics.get("acoustic_parameters"),
             acoustic_parameters_bands=metrics.get("acoustic_parameters_bands"),
         )
@@ -285,11 +287,12 @@ class ImpulseResponseService:
                 mtime = os.path.getmtime(filepath)
                 cached = self._peak_cache.get(filepath)
                 if cached is not None and cached[0] == mtime:
-                    peak_amplitude = cached[1]
+                    _, peak_amplitude, band_limit_hz = cached
                 else:
                     ir_samples, _ = sf.read(filepath, always_2d=True)
                     peak_amplitude = self._compute_peak(ir_samples)
-                    self._peak_cache[filepath] = (mtime, peak_amplitude)
+                    band_limit_hz = detect_band_limit_hz(ir_samples[:, 0], sample_rate)
+                    self._peak_cache[filepath] = (mtime, peak_amplitude, band_limit_hz)
                 
                 metadata = ImpulseResponseMetadata(
                     id=file_hash,
@@ -301,7 +304,8 @@ class ImpulseResponseService:
                     sample_rate=sample_rate,
                     duration=duration,
                     file_size=file_size,
-                    peak_amplitude=peak_amplitude
+                    peak_amplitude=peak_amplitude,
+                    band_limit_hz=band_limit_hz,
                 )
                 
                 irs.append(metadata)

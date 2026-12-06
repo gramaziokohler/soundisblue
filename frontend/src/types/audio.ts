@@ -210,6 +210,7 @@ export interface ImpulseResponseMetadata {
   fileSize: number; // Size in bytes
   peakAmplitude?: number; // Peak absolute amplitude in the float-normalised [-1, 1] domain
   peak_amplitude?: number; // snake_case variant returned by the backend
+  band_limit_hz?: number | null; // upper band limit of a band-limited IR (a wave-based run stops at its fmax)
   acousticParameters?: IRAcousticParameters; // Metrics measured at upload time (camel alias)
   acoustic_parameters?: IRAcousticParameters; // snake_case variant returned by the backend
   acoustic_parameters_bands?: IRBandMetrics; // the same analysis per octave band

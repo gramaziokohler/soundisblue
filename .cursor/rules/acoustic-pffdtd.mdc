@@ -47,7 +47,7 @@ Rules:
   `usePffdtdGpuLimit(precision)` bisects the largest product that fits the live budget over the
   acoustic region's box (`pffdtdMaxGridProduct`, same node count as `pffdtdGridEstimate`; the BRAS
   `_plan_domain` cube-root PPW reduction solves the same fit by steps). Wave card: fmax tick = K / PPW,
-  PPW tick = K / fmax. Hybrid: the crossover band's GPU max
+  grid-spacing tick at PPW = K / fmax. Hybrid: the crossover band's GPU max
   (`bandGpuMaxHz`, see Parts below). Single precision lifts K by 2^(1/3).
   Estimates: the backend may raise the hybrid PPW for seed clearance. **Wave fit (hybrid):** when
   the card's wave grid does not fit the GPU free now, or a seed near a surface forces a finer grid,
@@ -60,6 +60,15 @@ Rules:
   it (HybridWaveFitNotice: pick the other option -> confirm -> card set to it and restarted) and
   its Setup step draws the used crossover / PPW as orange "used" lines. One shared poll
   (`usePffdtdGpuMemory`) serves every caller.
+- **The cards show grid spacing (mm), the setting stored is still `ppw`.** `PffdtdGridSpacingSlider`
+  converts with `pffdtdPpwForSpacing`, so a new fmax keeps the accuracy and moves the spacing; API and
+  saved scenes are unchanged. Its line gives the points per wavelength and the sound-speed error at
+  fmax (`pffdtdDispersionErrorPercent`, about 1.1 / PPW²: 1 % at 10.5). Recommended and default: 12
+  (`pffdtdRecommendedPpw`, `PFFDTD_DEFAULT_PPW`), lowered to >= 10 in single precision to keep
+  h >= 20 mm. Measured 2026-12-05 on model `d6aae1de14` at fmax 1 kHz against PPW 20: T30 within
+  0.05 s, band levels within 0.15 dB, 191 s instead of 702 s GPU. The hybrid card falls back to a
+  points-per-wavelength slider until its wave fmax is known. The wave card's IR duration slider marks
+  the room's Eyring decay (`useHybridRoomEstimate`) and warns when the duration is shorter.
 - Wave-based cards' geometry check runs with engine `pffdtd` (grid, memory, runtime, clearance)
   and the card's fmax / ppw / duration / precision.
 - **Grid alignment:** cell faces start at the bbox minimum (CartGrid 3.5-cell offset); `plan_grid`
@@ -101,7 +110,15 @@ Rules:
   - Strength-G maps are ratios and unaffected; `energy_level_db` shifts with the scale.
   - The uniform-pressure mode (a ramp in a rigid room) is removed by the 10 Hz low-cut.
   - IRs carry nothing above `fmax` (`band_limited: true`), so their peak and energy stay well
-    below a broadband IR: about −34 dB on the direct peak at fmax 500 Hz.
+    below a broadband IR: the direct peak is fmax / Nyquist of a full-band one (about −34 dB at
+    fmax 500 Hz, −28 dB at 1 kHz) while each band's level is unchanged. Never judge such an IR by its
+    peak: the IR library detects the limit from the file (`utils/ir_band_limit.detect_band_limit_hz`
+    → `band_limit_hz`), the "Low energy" tag scales the peak back first (`utils/irEnergy.ts`), and
+    the row shows a "≤ fmax" badge.
+  - The IR library always saves 32-bit float (`impulse_response_service`): 16-bit PCM floors a
+    wave IR's tail at about −73 dB re its peak and breaks T30.
+  - Headline metrics average the 500 Hz and 1 kHz bands; a band is dropped when f·√2 > fmax, so a
+    low-fmax run has per-band values only (`calculateAverage` skips missing values, never counts 0).
 - **FOA:** 6 pressure probes at ±1 cell around each receiver; X/Y/Z = c·∫∂p/∂axis dt → ACN W,Y,Z,X,
   SN3D (`encoding_method: "pressure_gradient"`). Sources/receivers need
   `PFFDTD_SEED_CLEARANCE_CELLS` (3) cells of clearance from any surface (`pffdtd_seed_clearance` error).
@@ -118,6 +135,9 @@ Rules:
     `soundisblue_extra.h5`). The band is the IR chain: 10 Hz low-cut, low-pass at fmax. The same list
     is also the snapshot gather, so the IR runs get the **lattice** and the animation runs the
     **plane** (`derive(..., plane_ixyz=plane.ixyz, acc_sos=None)`). Never give both one list.
+  - Single precision drives a differentiated source: the IRs are integrated back afterwards, and
+    the accumulation must be too (`sim_prepare.undifferentiating_sos` on `acc_sos`), or G reads
+    60–70 dB high. `test_pffdtd_strength_g_single_matches_double` guards it.
   - `lattice_nodes()` takes every `PFFDTD_SPL_VOLUME_STRIDE`-th node (4: +7 % GPU time on a
     23.7 M-node model; 3: +15 %, 2: +52 %), one node per block centre. The stride is raised until
     the lattice has ≤ `PFFDTD_SPL_VOLUME_MAX_NODES` nodes.

@@ -2,7 +2,7 @@
  * PffdtdSimulationSettings Component
  *
  * Settings UI of the wave-based (PFFDTD, GPU FDTD) simulation card: output
- * mode, grid (max frequency × points per wavelength), IR length, air
+ * mode, grid (max frequency and grid spacing), IR length, air
  * absorption. The strength-G (SPL) volume is always recorded everywhere; the
  * pressure-wave animation is generated on demand from the results. Shows the live grid spacing and the solver's limits (band limit,
  * staircased oblique walls, seed clearance).
@@ -29,9 +29,11 @@ import { AcousticMaterialsSummary } from './AcousticMaterialsSummary';
 import { PffdtdFreePositioningSettings } from './PffdtdFreePositioningSettings';
 import { PffdtdPrecisionToggle } from './PffdtdPrecisionToggle';
 import { PffdtdGridEstimate } from './PffdtdGridEstimate';
+import { PffdtdGridSpacingSlider } from './PffdtdGridSpacingSlider';
 import { ModifiedMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 import { useDirectionalSources } from '@/hooks/useDirectionalSources';
 import { usePffdtdGpuLimit } from '@/hooks/usePffdtdGpuLimit';
+import { useHybridRoomEstimate } from '@/hooks/useHybridRoomEstimate';
 
 interface PffdtdSimulationSettingsProps {
   config: PffdtdSimulationConfig;
@@ -62,6 +64,12 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
   // and composes a first-order pattern per octave band; no SPL map / animation then.
   const { directionalCount, listenerCount, runs } = useDirectionalSources();
   const directionalRuns = runs(s.simulation_mode);
+  // Recommended IR length: the room's decay (Eyring, low-frequency absorption) on the slider's steps.
+  // A shorter response cuts the tail and leaves too little decay for T30.
+  const { estimate } = useHybridRoomEstimate();
+  const recommendedDuration = estimate
+    ? Math.min(PFFDTD.DURATION_MAX, Math.max(PFFDTD.DURATION_MIN, Math.ceil(estimate.rt60 / PFFDTD.DURATION_STEP) * PFFDTD.DURATION_STEP))
+    : null;
 
   return (
     <div className="card-stack">
@@ -97,7 +105,7 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
         />
       </div>
 
-      {/* Grid: max frequency × points per wavelength → spacing h */}
+      {/* Grid: max frequency and spacing h (stored as points per wavelength at fmax) */}
       <div className="card-stack--tight">
         <RangeSlider
           label="Max frequency"
@@ -113,25 +121,18 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
           markers={gpuMaxMarker(maxProduct === null ? null : maxProduct / s.ppw, PFFDTD.FMAX_MIN, PFFDTD.FMAX_MAX)}
           sliderTitle={gpuTitle}
         />
-        <RangeSlider
-          label="Points per wavelength"
-          modified={isSettingModified('ppw')}
-          value={s.ppw}
-          min={PFFDTD.PPW_MIN}
-          max={PFFDTD.PPW_MAX}
-          step={1}
+        <PffdtdGridSpacingSlider
+          fmax={s.fmax}
+          ppw={s.ppw}
+          precision={s.precision}
           onChange={(v) => handleSettingChange('ppw', v)}
           disabled={disabled}
-          defaultValue={PFFDTD.DEFAULT_PPW}
-          markers={[
-            { value: PFFDTD.PHASE_ACCURATE_PPW, label: 'accurate', tone: 'primary' },
-            ...gpuMaxMarker(maxProduct === null ? null : maxProduct / s.fmax, PFFDTD.PPW_MIN, PFFDTD.PPW_MAX),
-          ]}
-          sliderTitle={[`≥ ${PFFDTD.PHASE_ACCURATE_PPW} PPW keeps the grid's phase error negligible at the max frequency`, gpuTitle]
-            .filter(Boolean).join('\n')}
+          modified={isSettingModified('ppw')}
+          gpuMaxPpw={maxProduct === null ? null : maxProduct / s.fmax}
+          title={gpuTitle}
         />
         <span className="text-xxs text-secondary-hover">
-          grid h ≈ c / (fmax · PPW) = {cm(h)} · clearance {cm(clearance)}
+          Sources and listeners need {cm(clearance)} of clearance from any surface
         </span>
       </div>
 
@@ -154,8 +155,17 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
         step={PFFDTD.DURATION_STEP}
         onChange={(v) => handleSettingChange('duration', v)}
         disabled={disabled}
-        defaultValue={PFFDTD.DEFAULT_DURATION}
+        defaultValue={recommendedDuration ?? PFFDTD.DEFAULT_DURATION}
+        markers={recommendedDuration === null ? undefined : [{ value: recommendedDuration, label: 'room decay', tone: 'primary' }]}
+        sliderTitle={estimate
+          ? `Recommended: at least the room's decay, about ${estimate.rt60.toFixed(1)} s (Eyring estimate from the acoustic region and the low-frequency absorption of its materials). Double-click to set it.`
+          : undefined}
       />
+      {recommendedDuration !== null && s.duration < recommendedDuration - PFFDTD.DURATION_STEP / 2 && (
+        <span className="text-xxs text-warning">
+          Shorter than the room&apos;s estimated decay ({estimate?.rt60.toFixed(1)} s, a rough estimate): the tail may be cut and T30 unreliable.
+        </span>
+      )}
 
       <ToggleField
         checked={s.air_absorption}

@@ -175,6 +175,9 @@ class ImpulseResponseMetadata(BaseModel):
     # Peak absolute amplitude (max across channels, float-normalised [-1, 1] domain).
     # Used by the import-irs gain slider to place clip/mute thresholds.
     peak_amplitude: Optional[float] = None
+    # Upper band limit (Hz) of a band-limited IR (a wave-based run stops at its fmax), else None.
+    # Its peak is lower than a broadband IR's by about band_limit_hz / Nyquist at the same band levels.
+    band_limit_hz: Optional[float] = None
     # Acoustic metrics of this IR (utils.acoustic_measurement.measure_ir, the compas_acoustics
     # Analyser): single numbers (T30/EDT/C50/C80/D50/STI, relative level) and per octave band.
     # Measured at upload, or carried over from the simulation results for an imported run IR.

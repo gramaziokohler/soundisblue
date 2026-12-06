@@ -19,6 +19,7 @@ import { useAudioControlsStore } from '@/store';
 import { ModifiedFieldsProvider } from '@/components/ui/ModifiedMark';
 import { formatScenarioPeople } from '@/utils/scenarioSpeech';
 import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
+import { formatGridSpacing } from '@/lib/acoustics/pffdtd-grid';
 
 /**
  * SettingsSummary Component
@@ -333,7 +334,7 @@ export function getSettingsRows(config: CardBaseConfig): SettingsRow[] {
     const s = (config as PffdtdSimulationConfig).settings;
     rows.push({ label: 'Simulation Mode', value: s.simulation_mode === 'foa' ? 'FOA' : 'Mono' });
     rows.push({ label: 'Max Frequency', value: `${s.fmax} Hz (band-limited)` });
-    rows.push({ label: 'Points per Wavelength', value: String(s.ppw) });
+    rows.push({ label: 'Grid Spacing', value: formatGridSpacing(s.fmax, s.ppw) });
     rows.push({ label: 'IR Duration', value: `${s.duration} s` });
     if (s.air_absorption) rows.push({ label: 'Air Absorption', value: 'Yes' });
     return rows;

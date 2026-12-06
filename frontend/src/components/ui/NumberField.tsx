@@ -22,6 +22,7 @@
  */
 import { useEffect, useState } from "react";
 import type { CSSProperties, InputHTMLAttributes } from "react";
+import { HoverTip } from "@/components/ui/HoverTip";
 
 export interface NumberFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
@@ -55,6 +56,7 @@ export function NumberField({
   className = "",
   containerStyle,
   onBlueBackground = false,
+  title,
   ...rest
 }: NumberFieldProps) {
   // Draft holds the raw text while the user is typing. `null` = not editing.
@@ -91,13 +93,15 @@ export function NumberField({
     onCommit?.(parsed);
   };
 
-  return (
+  // `title` is shown as the hover tip (never as the native tooltip) and names the input for assistive tech.
+  const field = (
     <span
       className="relative inline-block align-middle"
       style={{ minWidth: 0, ...containerStyle }}
     >
       <input
         type="number"
+        aria-label={title}
         inputMode="decimal"
         value={displayValue}
         disabled={disabled}
@@ -124,12 +128,12 @@ export function NumberField({
       {prefix && (
         <span
           aria-hidden
-          className={`pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 pr-1 text-[9px] font-medium uppercase select-none ${onBlueBackground ? "" : "text-text-3"}`}
-          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : undefined}
+          className={`pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 pr-1 text-[9px] font-medium uppercase select-none ${onBlueBackground ? "text-on-blue-muted" : "text-text-3"}`}
         >
           {prefix}
         </span>
       )}
     </span>
   );
+  return title ? <HoverTip label={title}>{field}</HoverTip> : field;
 }

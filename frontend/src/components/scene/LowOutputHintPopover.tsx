@@ -3,6 +3,7 @@
 /** Popover above the play button that explains why the scene sounds too quiet and offers a one-click fix. */
 
 import { Icon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useLowOutputHints } from '@/hooks/useLowOutputHints';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
 
@@ -46,12 +47,14 @@ export function LowOutputHintPopover(props: LowOutputHintPopoverProps) {
           </button>
         )}
       </div>
-      <button type="button" className="bar-hint__close" onClick={dismiss} title="Don't show this again" aria-label="Dismiss hint">
-        <Icon size="12px">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </Icon>
-      </button>
+      <HoverTip label="Don't show this again">
+        <button type="button" className="bar-hint__close" onClick={dismiss} aria-label="Dismiss hint">
+          <Icon size="12px">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </Icon>
+        </button>
+      </HoverTip>
     </div>
   );
 }

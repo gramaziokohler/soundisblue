@@ -3,6 +3,7 @@
 /** DAW-style horizontal level bar with a level-coloured fill and an optional peak-hold tick. */
 
 import type { MeterLevel } from "@/types";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 export interface MeterBarProps {
   /** Fill 0..1 (null = no data: an empty track). */
@@ -31,18 +32,19 @@ export interface MeterBarProps {
  */
 export function MeterBar({ value, peak, level, width, compact = false, title }: MeterBarProps) {
   return (
-    <span
-      className={`meter-bar meter-bar--${level}${compact ? " meter-bar--compact" : ""}`}
-      style={{ width }}
-      title={title}
-      role="meter"
-      aria-valuemin={0}
-      aria-valuemax={1}
-      aria-valuenow={value ?? undefined}
-      aria-label={title}
-    >
-      <span className="meter-bar__fill" style={{ transform: `scaleX(${value ?? 0})` }} />
-      {peak !== undefined && peak > 0 && <span className="meter-bar__peak" style={{ left: `${peak * 100}%` }} />}
-    </span>
+    <OptionalHoverTip label={title}>
+      <span
+        className={`meter-bar meter-bar--${level}${compact ? " meter-bar--compact" : ""}`}
+        style={{ width }}
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={1}
+        aria-valuenow={value ?? undefined}
+        aria-label={title}
+      >
+        <span className="meter-bar__fill" style={{ transform: `scaleX(${value ?? 0})` }} />
+        {peak !== undefined && peak > 0 && <span className="meter-bar__peak" style={{ left: `${peak * 100}%` }} />}
+      </span>
+    </OptionalHoverTip>
   );
 }

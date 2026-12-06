@@ -229,9 +229,10 @@ export const MATERIAL_SELECT = {
   OBJECT_EXPLORER_TRIGGER_MAX_PX: 180,
   RESONANCE_TRIGGER_MAX_PX: 128,
   /** Width of the opened picker (MaterialList), whatever the trigger's width. */
-  MENU_WIDTH_PX: 260,
-  /** Tallest the opened picker grows before it shrinks to the room on screen. */
-  MENU_MAX_HEIGHT_PX: 400,
+  MENU_WIDTH_PX: 340,
+  /** Tallest the opened picker grows before it shrinks to the room on screen: the rows
+   * (MATERIAL_LIST.LIST_MAX_HEIGHT_PX) plus search, category chips, detail and footer (about 224 px). */
+  MENU_MAX_HEIGHT_PX: 580,
   /** Trigger placeholder and clear-row label when no material is assigned. */
   PLACEHOLDER_LABEL: 'Select...',
   /** Clear-row label when the target surfaces already carry a material. */
@@ -247,7 +248,7 @@ export const MATERIAL_LIST = {
   ALL_LABEL: 'All',
   EMPTY_MESSAGE: 'No material matches. Clear the search or pick All.',
   /** Scroll height of the rows (px); the list shrinks when there are fewer. */
-  LIST_MAX_HEIGHT_PX: 176,
+  LIST_MAX_HEIGHT_PX: 352,
   /** Absorption curve in a row (px) and its inner margin. */
   SPARK_W: 40,
   SPARK_H: 18,
@@ -474,7 +475,7 @@ export const STORAGE_KEYS = {
 
 /** "beta" superscript on the bottom-bar wordmark (components/scene/BetaBadge.tsx). */
 export const BETA_BADGE = {
-  LABEL: 'beta',
+  LABEL: 'β',
   TITLE: 'Sound is blue is in beta',
   MESSAGE: 'Updates land often and may reload the page without warning.',
 } as const;
@@ -1843,6 +1844,18 @@ export const CHART = {
   CROSSHAIR_FAST_STEP: 10,
 } as const;
 
+/** Comparing simulation cards in the band chart (right-click a simulated card). */
+export const BAND_CHART = {
+  /** Most other cards drawn next to the card in focus (4 series in all) */
+  MAX_COMPARED: 3,
+  MENU_LABEL: 'Compare with other simulation(s)',
+  MENU_NONE: 'No other simulated card',
+  /** Side of the square tile the bar texture of series 3 and 4 repeats (CSS px) */
+  TEXTURE_TILE: 4,
+  /** Hover text and accessible name of a legend entry's remove button (the card name follows) */
+  REMOVE_LABEL: 'Stop comparing with',
+} as const;
+
 /** Pinned (click-to-open) impulse-response preview panel */
 export const IR_PREVIEW_PANEL = {
   /** Estimated height used to place and clamp the panel before it is measured */
@@ -2595,8 +2608,14 @@ export const RT_METER = {
   PANEL_WIDTH: 260,
   LABEL: 'RT',
   TIP: 'Estimated reverberation time (Eyring, from the region box and assigned materials)',
-  PANEL_TITLE: 'Reverberation time, estimate',
+  /** Button hover text while an activated card's simulated T30 is shown (the card name follows). */
+  TIP_SIMULATED: 'Simulated reverberation time (T30)',
+  PANEL_TITLE: 'Reverberation time',
+  /** Source line of the panel: the estimate, or the simulated card (`SOURCE_SIMULATED · <card name>`). */
+  SOURCE_ESTIMATE: 'Estimate from materials',
+  SOURCE_SIMULATED: 'Simulated',
   NOTE: 'Estimate before simulation. Run a simulation for measured values.',
+  NOTE_SIMULATED: 'T30 per octave band, averaged over the listeners of the card.',
   OUTSIDE_WORD: 'outside the target',
   TARGET_LABEL: 'Target',
   TARGET_MIN_LABEL: 'Target minimum (s)',

@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import { NumberField } from "./NumberField";
 import { ModifiedMark } from "./ModifiedMark";
 import { HelpText } from "./HelpText";
+import { HoverTip, OptionalHoverTip } from "./HoverTip";
 import type { HoverHelp } from "@/types/help";
 import { decimalsFromStep, estimateFieldWidthCh } from "./numberFieldSizing";
 
@@ -154,6 +155,10 @@ export function RangeSlider({
     onChangeCommitted?.(clamped);
   };
 
+  // Classes, not inline colours: `.card-generated .text-secondary-hover` remaps the grey on a generated
+  // card (an inline style would beat it); `onBlueBackground` covers blue surfaces outside such a card.
+  const mutedTextClass = onBlueBackground ? "text-on-blue-muted" : "text-secondary-hover";
+
   const fieldWidthCh = estimateFieldWidthCh(min, max, resolvedPrecision);
   const fillPercent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
   const sliderStyle = {
@@ -163,27 +168,31 @@ export function RangeSlider({
   } as CSSProperties;
 
   const valueField = (
-    <span className="inline-flex items-baseline gap-1 shrink-0">
-      <NumberField
-        value={value}
-        precision={resolvedPrecision}
-        onChange={handleFieldChange}
-        onCommit={handleFieldCommit}
-        disabled={disabled}
-        onBlueBackground={onBlueBackground}
-        containerStyle={{ width: `${fieldWidthCh}ch` }}
-        className="!text-xs"
-      />
-      {unit && (
-        <span
-          className="text-[10px] whitespace-nowrap"
-          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : { color: 'var(--color-secondary-hover)' }}
-        >
-          {unit}
-        </span>
-      )}
-    </span>
+    <OptionalHoverTip label={hoverText}>
+      <span className="inline-flex items-baseline gap-1 shrink-0">
+        <NumberField
+          value={value}
+          precision={resolvedPrecision}
+          onChange={handleFieldChange}
+          onCommit={handleFieldCommit}
+          disabled={disabled}
+          onBlueBackground={onBlueBackground}
+          containerStyle={{ width: `${fieldWidthCh}ch` }}
+          className="!text-xs"
+        />
+        {unit && (
+          <span
+            className={`text-[10px] whitespace-nowrap ${mutedTextClass}`}
+          >
+            {unit}
+          </span>
+        )}
+      </span>
+    </OptionalHoverTip>
   );
+
+  // One hover tip per zone (label, track, value): nested tips would open together.
+  const sliderTip = sliderTitle ?? (defaultValue !== undefined ? `Double-click to reset (${resolvedFormatValue(defaultValue)})` : hoverText);
 
   // Determine display labels: use provided prop, or fallback to the numeric value
   const displayMin = minLabel ?? min.toString();
@@ -209,7 +218,6 @@ export function RangeSlider({
   return (
     <div
       className={`${className}`}
-      title={hoverText}
     >
       {/*
         Label + editable value (left) + slider, on one line when there's room.
@@ -220,10 +228,13 @@ export function RangeSlider({
       */}
       <div className="flex flex-wrap items-center gap-1">
         <span
-          className="text-xxs whitespace-nowrap shrink-0"
-          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : { color: 'var(--color-secondary-hover)' }}
+          className={`text-xxs whitespace-nowrap shrink-0 ${mutedTextClass}`}
         >
-          <HelpText help={help}>{label}</HelpText>
+          {help || !hoverText ? (
+            <HelpText help={help}>{label}</HelpText>
+          ) : (
+            <HoverTip label={hoverText}><span>{label}</span></HoverTip>
+          )}
           {modified && <ModifiedMark />}
         </span>
         <div className="flex items-center gap-1 flex-1">
@@ -232,21 +243,22 @@ export function RangeSlider({
             style={{ minWidth: `${MIN_SLIDER_WIDTH_PX}px` }}
           >
             <div className="relative isolate">
-              <input
-                type="range"
-                min={min}
-                max={max}
-                step={step}
-                value={value}
-                onChange={handleChange}
-                onPointerDown={() => onDragStart?.()}
-                onPointerUp={handlePointerUp}
-                onDoubleClick={handleDoubleClick}
-                disabled={disabled}
-                className={`c-slider w-full ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-                style={sliderStyle}
-                title={sliderTitle ?? (defaultValue !== undefined ? `Double-click to reset (${resolvedFormatValue(defaultValue)})` : hoverText)}
-              />
+              <OptionalHoverTip label={sliderTip}>
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={step}
+                  value={value}
+                  onChange={handleChange}
+                  onPointerDown={() => onDragStart?.()}
+                  onPointerUp={handlePointerUp}
+                  onDoubleClick={handleDoubleClick}
+                  disabled={disabled}
+                  className={`c-slider w-full ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+                  style={sliderStyle}
+                />
+              </OptionalHoverTip>
               {shade && (
                 <span
                   aria-hidden
@@ -272,8 +284,7 @@ export function RangeSlider({
       {/* Min/Max Labels */}
       {showLabels && (
         <div
-          className="flex justify-between text-xs mt-0.5"
-          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : { color: 'var(--color-secondary-hover)' }}
+          className={`flex justify-between text-xs mt-0.5 ${mutedTextClass}`}
         >
           <span>{displayMin}</span>
           {onMaxChange && !disabled ? (
@@ -308,16 +319,17 @@ function EditableMaxLabel({ label, max, precision, onCommit, onBlueBackground }:
 
   if (!isEditing) {
     return (
-      <span
-        className="cursor-text"
-        title="Double-click to edit maximum"
-        onDoubleClick={() => {
-          cancelledRef.current = false;
-          setIsEditing(true);
-        }}
-      >
-        {label}
-      </span>
+      <HoverTip label="Double-click to edit maximum">
+        <span
+          className="cursor-text"
+          onDoubleClick={() => {
+            cancelledRef.current = false;
+            setIsEditing(true);
+          }}
+        >
+          {label}
+        </span>
+      </HoverTip>
     );
   }
 

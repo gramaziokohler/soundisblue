@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { Sparkles } from 'lucide-react';
 import { FX_TYPES, FX_TYPE_LABELS, isStableAudioFx, type FxType } from '@/lib/audio/fx/fx-types';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 
 interface FxAddMenuProps {
   onAdd: (type: FxType) => void;
@@ -95,32 +96,32 @@ export function FxAddMenu({ onAdd, disableStableAudio = false }: FxAddMenuProps)
           {FX_TYPES.map((type) => {
             const disabled = disableStableAudio && isStableAudioFx(type);
             return (
-              <button
-                key={type}
-                type="button"
-                disabled={disabled}
-                title={disabled ? STABLE_AUDIO_SPEECH_DISABLED_TITLE : undefined}
-                className={`inline-flex items-center gap-1 text-[10px] leading-none px-2 py-1 rounded-full transition-colors ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-                style={{
-                  border: '1px solid var(--color-border-strong)',
-                  color: 'var(--color-secondary-hover)',
-                  background: 'transparent',
-                }}
-                onMouseEnter={(e) => {
-                  if (disabled) return;
-                  e.currentTarget.style.color = 'var(--color-primary)';
-                  e.currentTarget.style.borderColor = 'var(--color-primary)';
-                }}
-                onMouseLeave={(e) => {
-                  if (disabled) return;
-                  e.currentTarget.style.color = 'var(--color-secondary-hover)';
-                  e.currentTarget.style.borderColor = 'var(--color-border-strong)';
-                }}
-                onClick={() => { onAdd(type); setOpen(false); }}
-              >
-                {isStableAudioFx(type) && <Sparkles size={10} />}
-                {FX_TYPE_LABELS[type]}
-              </button>
+              <OptionalHoverTip key={type} label={disabled ? STABLE_AUDIO_SPEECH_DISABLED_TITLE : undefined}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className={`inline-flex items-center gap-1 text-[10px] leading-none px-2 py-1 rounded-full transition-colors ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  style={{
+                    border: '1px solid var(--color-border-strong)',
+                    color: 'var(--color-secondary-hover)',
+                    background: 'transparent',
+                  }}
+                  onMouseEnter={(e) => {
+                    if (disabled) return;
+                    e.currentTarget.style.color = 'var(--color-primary)';
+                    e.currentTarget.style.borderColor = 'var(--color-primary)';
+                  }}
+                  onMouseLeave={(e) => {
+                    if (disabled) return;
+                    e.currentTarget.style.color = 'var(--color-secondary-hover)';
+                    e.currentTarget.style.borderColor = 'var(--color-border-strong)';
+                  }}
+                  onClick={() => { onAdd(type); setOpen(false); }}
+                >
+                  {isStableAudioFx(type) && <Sparkles size={10} />}
+                  {FX_TYPE_LABELS[type]}
+                </button>
+              </OptionalHoverTip>
             );
           })}
         </div>,

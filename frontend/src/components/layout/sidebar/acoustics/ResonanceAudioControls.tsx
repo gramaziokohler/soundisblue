@@ -2,12 +2,13 @@
 
 /** Controls of a Resonance Audio simulation card for its rooms, materials and positions. */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { ResonanceAudioMaterialUI } from '@/components/acoustics/ResonanceAudioMaterialUI';
-import { ToggleField } from '@/components/ui/ToggleField';
+import { ShoeboxDisclosure } from '@/components/acoustics/ShoeboxDisclosure';
+import { IconButton } from '@/components/ui/IconButton';
 import { PositionWidget } from '@/components/ui/PositionWidget';
 import { Notice } from '@/components/ui/Notice';
-import { RefreshIcon } from '@/components/ui/Icon';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useAcousticsSimulationStore, useUIStore } from '@/store';
 import { aabbsOverlap } from '@/lib/audio/utils/resonance-rooms';
@@ -20,6 +21,11 @@ interface ResonanceAudioControlsProps {
   config: ResonanceSimulationConfig;
   className?: string;
 }
+
+/** Decimals of the closed room summary ("6.0 × 4.0 × 2.8 m"); the fields keep their own 2. */
+const SIZE_SUMMARY_PRECISION = 1;
+
+const AXES_WDH = ['W', 'D', 'H'] as const;
 
 function centerOf(room: ResonanceRoom): [number, number, number] {
   const b = room.bounds;
@@ -44,13 +50,18 @@ function sizeOf(room: ResonanceRoom): [number, number, number] {
 /**
  * ShoeBox Acoustics Controls
  *
- * Per-card room: position, size, materials, and bounding-box visibility.
+ * Per-card room: position, size, materials, and bounding-box visibility. Two lines by default:
+ * "Room" (size summary, show-box and fit-to-model buttons; opens Position and Size) and "Materials"
+ * (all-faces picker; opens the six faces). The box is usually moved with the gumball in the viewer.
  */
 export function ResonanceAudioControls({
   config,
   className = '',
 }: ResonanceAudioControlsProps) {
   const canEdit = useCanEdit();
+  // Same rule as the Card's blue shell (hasResult = completed).
+  const onBlue = config.state === 'completed';
+  const [roomOpen, setRoomOpen] = useState(false);
   const hiddenResonanceBoxIds = useAcousticsSimulationStore((s) => s.hiddenResonanceBoxIds);
   const activeResonanceIds = useAcousticsSimulationStore((s) => s.activeResonanceIds);
   const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
@@ -107,39 +118,53 @@ export function ResonanceAudioControls({
     useAcousticsSimulationStore.getState().resetResonanceRoom(config.id, bounds);
   };
 
+  const sizeSummary = `${size.map((v) => v.toFixed(SIZE_SUMMARY_PRECISION)).join(' × ')} m`;
+
   return (
     <div className={`card-stack min-w-0 ${className}`}>
-      <div className="flex items-center justify-between gap-1">
-        <ToggleField
-          className="flex-1 min-w-0"
-          checked={showBox}
-          onChange={() => useAcousticsSimulationStore.getState().toggleResonanceBoxHidden(config.id)}
-          label="Show Bounding Box"
+      <ShoeboxDisclosure
+        label="Room"
+        summary={sizeSummary}
+        open={roomOpen}
+        onOpenChange={setRoomOpen}
+        bodyClassName="shoebox-geometry"
+        actions={
+          <>
+            <IconButton
+              icon={showBox ? <Eye /> : <EyeOff />}
+              label={showBox ? 'Hide bounding box' : 'Show bounding box'}
+              onClick={() => useAcousticsSimulationStore.getState().toggleResonanceBoxHidden(config.id)}
+              disabled={!canEdit}
+              onBlue={onBlue}
+            />
+            <IconButton
+              icon={<RefreshCw />}
+              label="Reset bounding box to model bounds"
+              onClick={handleReset}
+              disabled={!canEdit}
+              onBlue={onBlue}
+            />
+          </>
+        }
+      >
+        <PositionWidget
+          layout="inline"
+          label="Position"
+          position={position}
+          onUpdatePosition={applyCenter}
           disabled={!canEdit}
+          onBlueBackground={onBlue}
         />
-        <button
-          onClick={handleReset}
+        <PositionWidget
+          layout="inline"
+          label="Size"
+          axisLabels={AXES_WDH}
+          position={size}
+          onUpdatePosition={applySize}
           disabled={!canEdit}
-          className="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-md text-secondary-hover hover:text-foreground hover:bg-secondary-light transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          title="Reset bounding box to model bounds"
-        >
-          <RefreshIcon size="0.8rem" />
-        </button>
-      </div>
-
-      <PositionWidget
-        label="Position"
-        position={position}
-        onUpdatePosition={applyCenter}
-        disabled={!canEdit}
-      />
-      <PositionWidget
-        label="Size"
-        axisLabels={['W', 'D', 'H']}
-        position={size}
-        onUpdatePosition={applySize}
-        disabled={!canEdit}
-      />
+          onBlueBackground={onBlue}
+        />
+      </ShoeboxDisclosure>
 
       {overlappingNames.length > 0 && (
         <Notice
@@ -152,6 +177,7 @@ export function ResonanceAudioControls({
       <ResonanceAudioMaterialUI
         materials={materials}
         onUpdateMaterials={canEdit ? handleMaterials : () => {}}
+        disabled={!canEdit}
       />
     </div>
   );

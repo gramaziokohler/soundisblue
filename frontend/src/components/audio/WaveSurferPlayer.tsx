@@ -10,7 +10,7 @@ import { dbfsToLinear } from '@/utils/utils';
 import { useUIStore } from '@/store';
 import { subscribeColorTheme } from '@/utils/color-theme';
 import { Spinner } from '@/components/ui/Spinner';
-import { HoverTip } from '@/components/ui/HoverTip';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import {
   createSilhouetteRenderFunction,
   resolveCssVar,
@@ -510,8 +510,8 @@ export function WaveSurferPlayer({
         onMouseLeave={() => setIsHovered(false)}
       >
         {/* Overlay for pointer interactions */}
+        <OptionalHoverTip label={waveformTooltip}>
         <div
-          title={waveformTooltip}
           style={{
             position: 'relative',
             cursor,
@@ -605,37 +605,39 @@ export function WaveSurferPlayer({
             </div>
           )}
         </div>
+        </OptionalHoverTip>
 
         {/* Resize handle — bottom edge */}
-        <div
-          onPointerDown={handleResizePointerDown}
-          onPointerMove={handleResizePointerMove}
-          onPointerUp={handleResizePointerUp}
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: '6px',
-            cursor: 'ns-resize',
-            zIndex: 10,
-          }}
-          title="Drag to resize waveform"
-        >
+        <HoverTip label="Drag to resize waveform">
           <div
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={handleResizePointerUp}
             style={{
               position: 'absolute',
-              bottom: 1,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: '24px',
-              height: '3px',
-              borderRadius: '2px',
-              backgroundColor: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
-              opacity: 0.6,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: '6px',
+              cursor: 'ns-resize',
+              zIndex: 10,
             }}
-          />
-        </div>
+          >
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 1,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: '24px',
+                height: '3px',
+                borderRadius: '2px',
+                backgroundColor: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
+                opacity: 0.6,
+              }}
+            />
+          </div>
+        </HoverTip>
       </div>
 
       {/* Time display and controls */}

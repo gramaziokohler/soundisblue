@@ -5,6 +5,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import type { AnalyzeModelConfig } from '@/types/analysis';
 import { getAnalysisGroupColor } from '@/utils/utils';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { useSpeckleStore, useAnalysisStore } from '@/store';
 
 /**
@@ -146,13 +147,13 @@ export function AnalyzeModelResultContent({ config, configIndex }: Props) {
             <div key={i}>
               {/* Collapsed row */}
               {!isExpanded && (
+                <OptionalHoverTip label={ids.length > 0 ? `Click to zoom to ${ids.length} ${ids.length === 1 ? 'object' : 'objects'}` : (obj.description || undefined)}>
                 <div
                   className="flex items-center gap-2 py-1 pl-1 pr-1 cursor-pointer hover:opacity-80 transition-opacity"
                   style={{ borderLeft: `3px solid ${color}` }}
                   onMouseEnter={() => ids.length > 0 && setHoveredIndex(i)}
                   onMouseLeave={() => setHoveredIndex(null)}
                   onClick={() => handleClick(i, ids)}
-                  title={ids.length > 0 ? `Click to zoom to ${ids.length} ${ids.length === 1 ? 'object' : 'objects'}` : (obj.description || undefined)}
                 >
                   <span
                     className="text-xs font-medium truncate flex-1 min-w-0"
@@ -166,6 +167,7 @@ export function AnalyzeModelResultContent({ config, configIndex }: Props) {
                     </span>
                   )}
                 </div>
+                </OptionalHoverTip>
               )}
 
               {/* Expanded: info mode */}
@@ -177,30 +179,33 @@ export function AnalyzeModelResultContent({ config, configIndex }: Props) {
                   onMouseLeave={() => setHoveredIndex(null)}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      className="text-left text-xs font-medium flex-1 min-w-0"
-                      style={{ color: 'var(--color-on-blue)' }}
-                      onClick={() => {
-                        setExpandedIndex(null);
-                        setEditingIndex(null);
-                      }}
-                      title="Click to collapse"
-                    >
-                      {obj.name}
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartEditing(i);
-                      }}
-                      className="on-blue-btn flex-shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-all cursor-pointer"
-                      title="Edit group info"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H8v-2.414a2 2 0 01.586-1.414z" />
-                      </svg>
-                    </button>
+                    <HoverTip label="Click to collapse">
+                      <button
+                        type="button"
+                        className="text-left text-xs font-medium flex-1 min-w-0"
+                        style={{ color: 'var(--color-on-blue)' }}
+                        onClick={() => {
+                          setExpandedIndex(null);
+                          setEditingIndex(null);
+                        }}
+                      >
+                        {obj.name}
+                      </button>
+                    </HoverTip>
+                    <HoverTip label="Edit group info">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartEditing(i);
+                        }}
+                        className="on-blue-btn flex-shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-all cursor-pointer"
+                        aria-label="Edit group info"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H8v-2.414a2 2 0 01.586-1.414z" />
+                        </svg>
+                      </button>
+                    </HoverTip>
                   </div>
                   {obj.description && (
                     <p
@@ -232,18 +237,19 @@ export function AnalyzeModelResultContent({ config, configIndex }: Props) {
                   onMouseEnter={() => ids.length > 0 && setHoveredIndex(i)}
                   onMouseLeave={() => setHoveredIndex(null)}
                 >
-                  <button
-                    type="button"
-                    className="text-left text-xs font-medium"
-                    style={{ color: 'var(--color-on-blue)' }}
-                    onClick={() => {
-                      setExpandedIndex(null);
-                      setEditingIndex(null);
-                    }}
-                    title="Click to collapse"
-                  >
-                    Edit Group
-                  </button>
+                  <HoverTip label="Click to collapse">
+                    <button
+                      type="button"
+                      className="text-left text-xs font-medium"
+                      style={{ color: 'var(--color-on-blue)' }}
+                      onClick={() => {
+                        setExpandedIndex(null);
+                        setEditingIndex(null);
+                      }}
+                    >
+                      Edit Group
+                    </button>
+                  </HoverTip>
                   <input
                     className="w-full text-xs rounded px-2 py-1 placeholder:text-on-blue-muted"
                     style={{

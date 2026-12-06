@@ -1,7 +1,7 @@
 /**
  * HybridPartSettings — the settings of the part selected on the crossover band of the hybrid
- * card: the wave solver's (grid, IR length, precision, level match) or the rays' (rays, image
- * sources, air, diffraction; parallel processing and the engine options under "Additional settings").
+ * card: the wave solver's (grid, IR length, precision, level match) or the rays' (image
+ * sources, ray tracing and rays, diffraction; air, parallel processing and the engine options under "Additional settings").
  * The crossover itself is set on the band only.
  *
  * The parent colours them with the part's colour (`--section-accent`).
@@ -19,6 +19,7 @@ import {
   PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MAX,
   PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN,
 } from '@/utils/constants';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { useDocHelp } from '@/hooks/useDocHelp';
@@ -55,10 +56,12 @@ interface WavePartSettingsProps extends PartSettingsProps {
   usedPpw?: number | null;
   usedPrecision?: HybridSettings['precision'] | null;
   usedTitle?: string;
+  /** The card is generated (solid blue): the toggles drop their blue section tint. */
+  onBlue?: boolean;
 }
 
 export function WavePartSettings({
-  settings: s, set, isModified, disabled, joined, waveSpacing, ppwMax, gpuTitle, usedPpw = null, usedPrecision = null, usedTitle,
+  settings: s, set, isModified, disabled, joined, waveSpacing, ppwMax, gpuTitle, usedPpw = null, usedPrecision = null, usedTitle, onBlue = false,
 }: WavePartSettingsProps) {
   const autoDuration = s.duration === null;
   const docHelp = useDocHelp();
@@ -111,6 +114,7 @@ export function WavePartSettings({
         modified={isModified('duration')}
         disabled={disabled}
         color={WAVE_COLOR}
+        onBlueBackground={onBlue}
       />
       {!autoDuration && (
         <RangeSlider
@@ -131,11 +135,14 @@ export function WavePartSettings({
         disabled={disabled}
         modified={isModified('precision')}
         color={WAVE_COLOR}
+        onBlueBackground={onBlue}
       />
       {usedPrecision !== null && (
-        <span className="text-xxs leading-4" style={{ color: 'var(--color-warning)' }} title={usedTitle}>
-          The simulation used {usedPrecision} precision.
-        </span>
+        <OptionalHoverTip label={usedTitle}>
+          <span className="text-xxs leading-4" style={{ color: 'var(--color-warning)' }}>
+            The simulation used {usedPrecision} precision.
+          </span>
+        </OptionalHoverTip>
       )}
       {joined && (
         <ToggleField
@@ -146,32 +153,23 @@ export function WavePartSettings({
           modified={isModified('level_match')}
           disabled={disabled}
           color={WAVE_COLOR}
+          onBlueBackground={onBlue}
         />
       )}
     </div>
   );
 }
 
-export function RaysPartSettings({ settings: s, set, isModified, disabled }: PartSettingsProps) {
+interface RaysPartSettingsProps extends PartSettingsProps {
+  /** Several fields in one update (two `set` calls in a row lose the first). */
+  setMany: (patch: Partial<HybridSettings>) => void;
+}
+
+export function RaysPartSettings({ settings: s, set, setMany, isModified, disabled }: RaysPartSettingsProps) {
   const docHelp = useDocHelp();
   const help = (key: string) => docHelp(`${RAYS_DOC_ID}.${key}`);
   return (
     <div className="card-stack--md">
-      {s.ray_tracing && (
-        <RangeSlider
-          label="Rays"
-          help={help('n_rays')}
-          modified={isModified('n_rays')}
-          value={s.n_rays}
-          min={PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN}
-          max={Math.max(PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MAX, s.n_rays)}
-          step={1000}
-          onChange={(v) => set('n_rays', v)}
-          disabled={disabled}
-          defaultValue={PYROOMACOUSTICS_RAY_TRACING_N_RAYS}
-          showLabels
-        />
-      )}
       <RangeSlider
         label="Image-Source order"
         help={help('max_order')}
@@ -184,29 +182,49 @@ export function RaysPartSettings({ settings: s, set, isModified, disabled }: Par
         disabled={disabled}
         defaultValue={PYROOMACOUSTICS_DEFAULT_MAX_ORDER}
       />
-      <ToggleField
-        checked={s.air_absorption}
-        onChange={(v) => set('air_absorption', v)}
-        label="Air absorption"
-        help={help('air_absorption')}
-        modified={isModified('air_absorption')}
-        disabled={disabled}
-      />
-      <ToggleField
-        checked={s.ray_tracing}
-        onChange={(v) => set('ray_tracing', v)}
-        label="Ray tracing (late reverberation)"
-        modified={isModified('ray_tracing')}
-        disabled={disabled}
-      />
+      <div className="card-stack--tight">
+        <ToggleField
+          checked={s.ray_tracing}
+          onChange={(v) => set('ray_tracing', v)}
+          label="Ray tracing (late reverberation)"
+          modified={isModified('ray_tracing')}
+          disabled={disabled}
+        />
+        {s.ray_tracing && (
+          <RangeSlider
+            label="Rays"
+            help={help('n_rays')}
+            modified={isModified('n_rays')}
+            value={s.n_rays}
+            min={PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN}
+            max={Math.max(PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MAX, s.n_rays)}
+            step={1000}
+            onChange={(v) => set('n_rays', v)}
+            disabled={disabled}
+            defaultValue={PYROOMACOUSTICS_RAY_TRACING_N_RAYS}
+            showLabels
+          />
+        )}
+      </div>
       <GeometricEngineSettings
         settings={s}
         onChange={(field, value) => set(field as keyof HybridSettings, value as HybridSettings[keyof HybridSettings])}
+        onChangeMany={setMany}
         isModified={(field: keyof EngineSettings) => isModified(field)}
         disabled={disabled}
         lockEngine
         additionalVariant="section"
-        additionalExtraModified={isModified('parallel')}
+        additionalExtraModified={isModified('air_absorption') || isModified('parallel')}
+        airAbsorption={(
+          <ToggleField
+            checked={s.air_absorption}
+            onChange={(v) => set('air_absorption', v)}
+            label="Air absorption"
+            help={help('air_absorption')}
+            modified={isModified('air_absorption')}
+            disabled={disabled}
+          />
+        )}
         additionalExtra={(
           <ToggleField
             checked={s.parallel}

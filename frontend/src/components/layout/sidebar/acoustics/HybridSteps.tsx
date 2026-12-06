@@ -14,6 +14,7 @@
 
 import { useState } from 'react';
 import { Check, RotateCcw, Square } from 'lucide-react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ProgressLanes } from '@/components/ui/ProgressLanes';
 import { Spinner } from '@/components/ui/Spinner';
@@ -86,16 +87,17 @@ export function HybridStepBar({ step, reached, running = false, onStep, clickabl
               {i + 1}. {s.label}
             </button>
             {s.id === 'setup' && onReset && (
-              <button
-                type="button"
-                onClick={onReset}
-                className="flex cursor-pointer items-center transition-opacity hover:opacity-70"
-                style={{ color: 'var(--color-warning)' }}
-                title="Reset the settings to the last run's"
-                aria-label="Reset the settings to the last run's"
-              >
-                <RotateCcw size={10} />
-              </button>
+              <HoverTip label="Reset the settings to the last run's">
+                <button
+                  type="button"
+                  onClick={onReset}
+                  className="flex cursor-pointer items-center transition-opacity hover:opacity-70"
+                  style={{ color: 'var(--color-warning)' }}
+                  aria-label="Reset the settings to the last run's"
+                >
+                  <RotateCcw size={10} />
+                </button>
+              </HoverTip>
             )}
           </div>
         );
@@ -125,16 +127,17 @@ export function HybridRerunPrompt({ onCheckFirst, onRunNow }: HybridRerunPromptP
   const button = 'cursor-pointer rounded border px-2 text-xxs font-semibold leading-5 transition-opacity hover:opacity-80';
   if (!confirming) {
     return (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        className={`flex items-center justify-center gap-1 ${button}`}
-        style={{ borderColor: 'var(--color-on-blue)', color: 'var(--color-on-blue)' }}
-        title="The settings changed since this run"
-      >
-        <RotateCcw size={10} />
-        Re-run simulation
-      </button>
+      <HoverTip label="The settings changed since this run">
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className={`flex items-center justify-center gap-1 ${button}`}
+          style={{ borderColor: 'var(--color-on-blue)', color: 'var(--color-on-blue)' }}
+        >
+          <RotateCcw size={10} />
+          Re-run simulation
+        </button>
+      </HoverTip>
     );
   }
   return (
@@ -187,30 +190,32 @@ export function HybridRunStep({
           style={{ borderColor: 'var(--color-warning)' }}
         >
           <span className="min-w-0 flex-1 text-xs leading-4">The settings changed since this run started.</span>
-          <button
-            type="button"
-            onClick={onRerun}
-            className="flex shrink-0 cursor-pointer items-center gap-1 rounded border border-primary bg-transparent px-2 text-xxs font-semibold leading-4 text-primary transition-colors hover:bg-primary hover:text-white"
-            title="Stop this run and start one with the current settings"
-          >
-            <RotateCcw size={10} />
-            Re-run
-          </button>
+          <HoverTip label="Stop this run and start one with the current settings">
+            <button
+              type="button"
+              onClick={onRerun}
+              className="flex shrink-0 cursor-pointer items-center gap-1 rounded border border-primary bg-transparent px-2 text-xxs font-semibold leading-4 text-primary transition-colors hover:bg-primary hover:text-white"
+            >
+              <RotateCcw size={10} />
+              Re-run
+            </button>
+          </HoverTip>
         </div>
       )}
       <div className="card-field">
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate text-xs">{status || 'Running...'}</span>
           <span className="text-xxs font-mono text-secondary-hover">{Math.round(progress)}%</span>
-          <button
-            type="button"
-            onClick={onStop}
-            className="flex shrink-0 cursor-pointer items-center gap-1 text-xxs text-secondary-hover transition-colors hover:text-error"
-            title="Stop the simulation"
-          >
-            <Square size={9} fill="currentColor" />
-            Stop
-          </button>
+          <HoverTip label="Stop the simulation">
+            <button
+              type="button"
+              onClick={onStop}
+              className="flex shrink-0 cursor-pointer items-center gap-1 text-xxs text-secondary-hover transition-colors hover:text-error"
+            >
+              <Square size={9} fill="currentColor" />
+              Stop
+            </button>
+          </HoverTip>
         </div>
         <ProgressBar value={progress / 100} label="Simulation progress" />
       </div>

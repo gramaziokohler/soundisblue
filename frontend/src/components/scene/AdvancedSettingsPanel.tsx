@@ -5,6 +5,7 @@
 import { AdvancedSettingsSection } from '@/components/layout/sidebar/AdvancedSettingsSection';
 import type { AdvancedSettingsSectionProps } from '@/components/layout/sidebar/AdvancedSettingsSection';
 import { ResizeHandles } from '@/components/ui/ResizeHandles';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { FLOATING_WINDOW } from '@/utils/constants';
 
@@ -52,24 +53,26 @@ export function AdvancedSettingsPanel({ isVisible, onClose, ...settingsProps }: 
         onPointerDown={startDrag}
       >
         <span className="text-sm font-semibold text-foreground">Settings</span>
-        <button
-          onClick={onClose}
-          className="flex items-center justify-center rounded transition-colors"
-          style={{
-            width: '24px',
-            height: '24px',
-            color: 'var(--color-secondary-hover)',
-            backgroundColor: 'transparent',
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-          title="Close"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+        <HoverTip label="Close">
+          <button
+            onClick={onClose}
+            className="flex items-center justify-center rounded transition-colors"
+            style={{
+              width: '24px',
+              height: '24px',
+              color: 'var(--color-secondary-hover)',
+              backgroundColor: 'transparent',
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+            aria-label="Close"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </HoverTip>
       </div>
 
       {/* Content — scrolls when the panel is smaller than its settings */}

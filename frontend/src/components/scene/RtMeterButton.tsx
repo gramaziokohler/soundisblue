@@ -5,15 +5,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { RtMeterPanel } from '@/components/scene/RtMeterPanel';
-import { useRtEstimate } from '@/hooks/useRtEstimate';
+import { useRtMeterBands } from '@/hooks/useRtMeterBands';
 import { isOutsideTarget, rtHeadline } from '@/lib/acoustics/rt-estimate';
 import { useSpeckleStore, useUIStore } from '@/store';
 import { RT_METER } from '@/utils/constants';
 
 /**
- * The estimate before any simulation, in the bottom bar next to the performance meter. It shows only in
- * the Acoustics view mode and once an estimate exists (a region box and an assigned material). The
- * button reads "RT" and the headline in seconds, with an accent dot when it leaves the target range.
+ * The reverberation time in the bottom bar next to the performance meter: the estimate before any simulation,
+ * the simulated T30 once a completed card is activated. It shows only in the Acoustics view mode and once
+ * there is a value (a region box and an assigned material, or a simulated card). The button reads "RT" and
+ * the headline in seconds, with an accent dot when it leaves the target range; its hover text names the source.
  */
 export function RtMeterButton() {
   const isAcoustic = useSpeckleStore((s) => s.viewMode === 'acoustic');
@@ -21,7 +22,7 @@ export function RtMeterButton() {
 }
 
 function RtMeter() {
-  const bands = useRtEstimate();
+  const { bands, source, cardName } = useRtMeterBands();
   const target = useUIStore((s) => s.rtTarget);
   const setTarget = useUIStore((s) => s.setRtTarget);
   const [open, setOpen] = useState(false);
@@ -48,22 +49,23 @@ function RtMeter() {
 
   const outside = isOutsideTarget(headline, target);
   const value = headline.toFixed(RT_METER.DECIMALS);
+  const tip = source === 'simulated' ? `${RT_METER.TIP_SIMULATED} · ${cardName}` : RT_METER.TIP;
   return (
     <div ref={rootRef} className="relative flex items-center">
-      <HoverTip label={RT_METER.TIP}>
+      <HoverTip label={tip}>
         <button
           type="button"
           className="bar-btn rt-btn"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-label={`${RT_METER.TIP}: ${value} s${outside ? `, ${RT_METER.OUTSIDE_WORD}` : ''}`}
+          aria-label={`${tip}: ${value} s${outside ? `, ${RT_METER.OUTSIDE_WORD}` : ''}`}
         >
           <span>{RT_METER.LABEL}</span>
           <span className="rt-btn__value">{value} s</span>
           {outside && <span className="rt-dot" aria-hidden="true" />}
         </button>
       </HoverTip>
-      {open && <RtMeterPanel bands={bands} target={target} onTargetChange={setTarget} />}
+      {open && <RtMeterPanel bands={bands} source={source} cardName={cardName} target={target} onTargetChange={setTarget} />}
     </div>
   );
 }

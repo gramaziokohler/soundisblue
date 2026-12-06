@@ -8,6 +8,7 @@ import type { ScenarioConfig } from '@/types/analysis';
 import type { AnalyzeModelConfig } from '@/types/analysis';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useAnalysisStore, useCardFlowStore, useScenarioPreviewStore, useSpeckleStore } from '@/store';
 import { pauseStore, commitStore } from '@/store';
 import { ScenarioResultContent } from './ScenarioResultContent';
@@ -54,17 +55,17 @@ export function ScenarioTextRenderer({ text }: { text: string }) {
         part.type === 'text' ? (
           <span key={i}>{part.value}</span>
         ) : (
-          <span
-            key={i}
-            className="cursor-pointer font-medium underline decoration-dotted"
-            style={{ color: 'var(--color-warning)' }}
-            onMouseEnter={() => part.ids.length > 0 && highlightObjectForHover(part.ids)}
-            onMouseLeave={() => clearHoverHighlight()}
-            onClick={() => part.ids.length > 0 && zoomToObjectById(part.ids)}
-            title={`Click to zoom to ${part.ids.length > 1 ? `${part.ids.length} objects` : 'object'}`}
-          >
-            {part.name}
-          </span>
+          <HoverTip key={i} label={`Click to zoom to ${part.ids.length > 1 ? `${part.ids.length} objects` : 'object'}`}>
+            <span
+              className="cursor-pointer font-medium underline decoration-dotted"
+              style={{ color: 'var(--color-warning)' }}
+              onMouseEnter={() => part.ids.length > 0 && highlightObjectForHover(part.ids)}
+              onMouseLeave={() => clearHoverHighlight()}
+              onClick={() => part.ids.length > 0 && zoomToObjectById(part.ids)}
+            >
+              {part.name}
+            </span>
+          </HoverTip>
         ),
       )}
     </span>

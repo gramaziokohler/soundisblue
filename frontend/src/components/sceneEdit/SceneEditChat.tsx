@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useSceneEditChat } from '@/hooks/useSceneEditChat';
 import { isModEnter } from '@/lib/shortcuts/keyboard-utils';
 import { SCENE_EDIT } from '@/utils/constants';
@@ -106,22 +107,25 @@ export function SceneEditChat({ usageIndex, autoFocus }: SceneEditChatProps) {
             aria-label="Ask for a change to this scene"
           />
           {turn?.phase === 'planning' ? (
-            <button type="button" className="bubble-chip" onClick={cancel} title="Stop planning this edit">
-              Stop
-            </button>
+            <HoverTip label="Stop planning this edit">
+              <button type="button" className="bubble-chip" onClick={cancel}>
+                Stop
+              </button>
+            </HoverTip>
           ) : (
-            <button
-              type="button"
-              className="bubble-send"
-              onClick={() => submit()}
-              disabled={!canSend || !draft.trim()}
-              aria-label="Send"
-              title="Apply this change (Enter)"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            <HoverTip label="Apply this change (Enter)">
+              <button
+                type="button"
+                className="bubble-send"
+                onClick={() => submit()}
+                disabled={!canSend || !draft.trim()}
+                aria-label="Send"
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </HoverTip>
           )}
         </div>
       )}

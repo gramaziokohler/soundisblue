@@ -34,6 +34,7 @@ Each step is one pull request, smallest and safest first. Tier: Flexible (stylin
 | 5 | Simulation widgets | MaterialList and BandEditor, ColorScale with the scale setting, the result charts, the reverberation meter. The crossover band keeps its place and takes the rising-sun marker. | done (branch `ui/ds-sim-widgets`) |
 | 6 | Identity | Final sphere artwork, favicon set, hover levitation. The wordmark keeps its current colour until the open decision (LogoLab) is settled. | done (branch `ui/ds-identity`) |
 | 7 | Docs | The doc site, one content entry per simulation type and parameter, loops, and the help cards reading from it. | done (branch `ui/ds-docs`); loops and posters still to record |
+| 8 | Review round 1 | The user's notes after running the stack: yellow highlights on blue cards in light theme, reduced vs muted look, compact shoebox card, one hover family everywhere, ray-tracing settings order, simulated values in the reverberation meter, compare simulations in the band chart. | done (branch `ui/ds-polish`) |
 
 ## Step 1 notes (what replaced the info blue)
 

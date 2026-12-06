@@ -17,6 +17,7 @@ import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CARD_SELECT_INLINE_MAX_OPTIONS } from "@/utils/constants";
 import { TextSelect } from "@/components/ui/TextSelect";
+import { HoverTip } from "@/components/ui/HoverTip";
 
 export interface CardSelectOption {
   value: string;
@@ -276,35 +277,36 @@ export function CardSelect({
 
   return (
     <div ref={rootRef} className={rootClass}>
-      <button
-        ref={triggerRef}
-        type="button"
-        role="combobox"
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-        disabled={disabled}
-        onClick={handleTriggerClick}
-        onMouseEnter={onTriggerMouseEnter}
-        onMouseLeave={onTriggerMouseLeave}
-        className={triggerClass}
-        style={mergedTriggerStyle}
-        title={selected?.title ?? displayLabel}
-      >
-        <SelectLabel
-          label={displayLabel}
-          badgeColor={resolvedTriggerBadge}
-          truncate={!!triggerMaxWidth || !fitContent}
-        />
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          aria-hidden="true"
+      <HoverTip label={selected?.title ?? displayLabel}>
+        <button
+          ref={triggerRef}
+          type="button"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-haspopup="listbox"
+          disabled={disabled}
+          onClick={handleTriggerClick}
+          onMouseEnter={onTriggerMouseEnter}
+          onMouseLeave={onTriggerMouseLeave}
+          className={triggerClass}
+          style={mergedTriggerStyle}
         >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
+          <SelectLabel
+            label={displayLabel}
+            badgeColor={resolvedTriggerBadge}
+            truncate={!!triggerMaxWidth || !fitContent}
+          />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            aria-hidden="true"
+          >
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </HoverTip>
 
       {isOpen && menuPos &&
         createPortal(
@@ -324,29 +326,29 @@ export function CardSelect({
               const active = opt.value === value;
               const hasBadge = !!opt.badgeColor;
               return (
-                <div
-                  key={opt.value}
-                  role="option"
-                  aria-selected={active}
-                  className={[
-                    "select-opt",
-                    active ? "active" : "",
-                    compact ? "compact" : "",
-                    hasBadge ? "has-badge" : "",
-                    opt.disabled ? "opacity-40 cursor-not-allowed" : "",
-                  ].filter(Boolean).join(" ")}
-                  style={opt.style}
-                  title={opt.title ?? opt.label}
-                  onMouseEnter={(e) => onOptionMouseEnter?.(opt, e)}
-                  onMouseLeave={onOptionMouseLeave}
-                  onClick={() => {
-                    if (opt.disabled) return;
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                >
-                  <SelectLabel label={opt.label} badgeColor={opt.badgeColor} truncate />
-                </div>
+                <HoverTip key={opt.value} label={opt.title ?? opt.label}>
+                  <div
+                    role="option"
+                    aria-selected={active}
+                    className={[
+                      "select-opt",
+                      active ? "active" : "",
+                      compact ? "compact" : "",
+                      hasBadge ? "has-badge" : "",
+                      opt.disabled ? "opacity-40 cursor-not-allowed" : "",
+                    ].filter(Boolean).join(" ")}
+                    style={opt.style}
+                    onMouseEnter={(e) => onOptionMouseEnter?.(opt, e)}
+                    onMouseLeave={onOptionMouseLeave}
+                    onClick={() => {
+                      if (opt.disabled) return;
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <SelectLabel label={opt.label} badgeColor={opt.badgeColor} truncate />
+                  </div>
+                </HoverTip>
               );
             })}
             {!menuContent && menuFooter && (

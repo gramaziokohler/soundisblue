@@ -5,6 +5,7 @@
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import { FX_TYPE_LABELS, isStableAudioFx, type FxInstance, type FxParams } from '@/lib/audio/fx/fx-types';
 import { FxInstanceEditor } from './editors/FxInstanceEditor';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 interface FxRowProps {
   soundId: string;
@@ -55,22 +56,26 @@ export function FxRow({
               {FX_TYPE_LABELS[instance.type]}
             </span>
           </button>
-          <div
-            role="switch"
-            aria-checked={instance.enabled}
-            title={instance.enabled ? 'Bypass' : 'Enable'}
-            className={`toggle-switch ${instance.enabled ? 'checked' : ''}`}
-            onClick={(e) => { e.stopPropagation(); onToggleEnabled(!instance.enabled); }}
-          />
-          <button
-            type="button"
-            data-no-drag
-            className="text-xs text-secondary-hover hover:text-foreground px-1"
-            title="Remove effect"
-            onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          >
-            ×
-          </button>
+          <HoverTip label={instance.enabled ? 'Bypass' : 'Enable'}>
+            <div
+              role="switch"
+              aria-checked={instance.enabled}
+              aria-label={instance.enabled ? 'Bypass' : 'Enable'}
+              className={`toggle-switch ${instance.enabled ? 'checked' : ''}`}
+              onClick={(e) => { e.stopPropagation(); onToggleEnabled(!instance.enabled); }}
+            />
+          </HoverTip>
+          <HoverTip label="Remove effect">
+            <button
+              type="button"
+              data-no-drag
+              className="text-xs text-secondary-hover hover:text-foreground px-1"
+              aria-label="Remove effect"
+              onClick={(e) => { e.stopPropagation(); onRemove(); }}
+            >
+              ×
+            </button>
+          </HoverTip>
         </div>
         {expanded && (
           <div className="card-collapse-body">

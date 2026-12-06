@@ -15,6 +15,7 @@
 import { useMemo, useState } from 'react';
 import { useAcousticMaterialStore, useCustomMaterialStore } from '@/store';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { buildMiniHistogramSVG } from '@/lib/audio/utils/absorption-histogram-utils';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
@@ -39,12 +40,14 @@ function MaterialRow({ material, actions }: { material: CustomMaterialRecord; ac
         style={{ backgroundColor: getMaterialColorByAbsorption(material.absorption) }}
         aria-hidden
       />
-      <span className="min-w-0 flex-1" title={material.description || material.name}>
-        <span className="block truncate text-xs text-foreground">{material.name}</span>
-        {material.description && (
-          <span className="block truncate text-[10px] text-secondary-hover">{material.description}</span>
-        )}
-      </span>
+      <HoverTip label={material.description || material.name}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs text-foreground">{material.name}</span>
+          {material.description && (
+            <span className="block truncate text-[10px] text-secondary-hover">{material.description}</span>
+          )}
+        </span>
+      </HoverTip>
       <span className="shrink-0 text-[10px] text-secondary-hover tabular-nums">
         {(material.absorption * 100).toFixed(0)}%
       </span>

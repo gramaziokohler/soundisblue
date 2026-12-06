@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bookmark, Bug } from 'lucide-react';
 import { BarButton } from '@/components/ui/BarButton';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { BugReportPanel } from '@/components/ui/BugReportPanel';
 import { FeedbackPanel, type FeedbackTab } from '@/components/ui/FeedbackPanel';
 import { useBugReport } from '@/hooks/useBugReport';
@@ -150,18 +151,19 @@ export function BugReportButton({ variant }: BugReportButtonProps) {
         zIndex: BUG_REPORT.Z_INDEX,
       }}
     >
-      <button
-        type="button"
-        className="bug-report-fab backdrop-blur-lg backdrop-saturate-150"
-        data-active={open}
-        onClick={() => setPanelOpen(!open)}
-        title={title}
-        aria-label={title}
-        aria-expanded={open}
-        style={{ width: BUG_REPORT.FLOATING_SIZE, height: BUG_REPORT.FLOATING_SIZE }}
-      >
-        <Icon size={SCENE_BOTTOM_BAR.ICON_SIZE + 2} aria-hidden="true" />
-      </button>
+      <HoverTip label={title}>
+        <button
+          type="button"
+          className="bug-report-fab backdrop-blur-lg backdrop-saturate-150"
+          data-active={open}
+          onClick={() => setPanelOpen(!open)}
+          aria-label={title}
+          aria-expanded={open}
+          style={{ width: BUG_REPORT.FLOATING_SIZE, height: BUG_REPORT.FLOATING_SIZE }}
+        >
+          <Icon size={SCENE_BOTTOM_BAR.ICON_SIZE + 2} aria-hidden="true" />
+        </button>
+      </HoverTip>
       {panel}
     </div>,
     document.body,

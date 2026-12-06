@@ -62,6 +62,8 @@ const PART_COLOR: Record<HybridPart, string> = {
 export function HybridSimulationSettings({ config, onUpdateConfig }: HybridSimulationSettingsProps) {
   const s = config.settings;
   const disabled = false;
+  // Generated card: solid blue, so a toggle's blue section tint would vanish (same rule as ResonanceAudioControls).
+  const onBlue = config.state === 'completed';
   const docHelp = useDocHelp();
   const parts = hybridParts(s);
   const joined = parts === 'both';
@@ -211,9 +213,16 @@ export function HybridSimulationSettings({ config, onUpdateConfig }: HybridSimul
             usedPpw={used?.ppw ?? null}
             usedPrecision={used?.precision ?? null}
             usedTitle={usedTitle}
+            onBlue={onBlue}
           />
         ) : (
-          <RaysPartSettings settings={s} set={set} isModified={isSettingModified} disabled={disabled} />
+          <RaysPartSettings
+            settings={s}
+            set={set}
+            setMany={(patch) => onUpdateConfig({ settings: { ...s, ...patch } })}
+            isModified={isSettingModified}
+            disabled={disabled}
+          />
         )}
       </div>
     </div>

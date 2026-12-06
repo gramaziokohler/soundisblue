@@ -17,6 +17,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAcousticMaterialStore, usePffdtdVisualsStore, useSimulationPreflightStore } from '@/store';
 import { Badge } from '@/components/ui/Badge';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -116,16 +117,17 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
   const button = isRunning ? (
     <button type="button" disabled className={BUTTON_OFF}>Voxelising...</button>
   ) : payload && !isStale ? (
-    <button
-      type="button"
-      aria-pressed={isShown}
-      disabled={!entry?.points}
-      onClick={() => showVoxels(!isShown)}
-      className={isShown ? BUTTON_ON : BUTTON_OFF}
-      title={isShown ? 'Hide the voxel points in 3D' : 'Show the voxel points in 3D'}
-    >
-      {isShown ? 'Hide voxels' : 'Show voxels'}
-    </button>
+    <HoverTip label={isShown ? 'Hide the voxel points in 3D' : 'Show the voxel points in 3D'}>
+      <button
+        type="button"
+        aria-pressed={isShown}
+        disabled={!entry?.points}
+        onClick={() => showVoxels(!isShown)}
+        className={isShown ? BUTTON_ON : BUTTON_OFF}
+      >
+        {isShown ? 'Hide voxels' : 'Show voxels'}
+      </button>
+    </HoverTip>
   ) : (
     <button type="button" disabled={disabled} onClick={onRun} className={BUTTON_OFF}>
       {payload ? 'Re-preview' : 'Preview voxels'}
@@ -213,22 +215,23 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
                 const isFocused = focusedProblemId === problem.id;
                 return (
                   <li key={problem.id}>
-                    <button
-                      type="button"
-                      className={`flex w-full cursor-pointer items-start gap-1.5 rounded px-1 text-left text-xs leading-4 transition-colors hover:bg-secondary-light ${isFocused ? 'bg-secondary-light' : ''}`}
-                      onClick={() => {
-                        // Located problems also switch the voxel overlay on (the camera frames them).
-                        if (located && !isShown) showVoxels(true);
-                        focusProblem(isFocused ? null : problem.id);
-                      }}
-                      title={located ? 'Show in 3D' : undefined}
-                    >
-                      <span className={`mt-1 h-2 w-2 flex-none rounded-full ${SEVERITY_DOT[problem.severity]}`} />
-                      <span className="min-w-0 flex-1">
-                        {problem.title}
-                        {isFocused && <span className="card-collapse-body block text-xxs text-secondary-hover">{problem.detail}</span>}
-                      </span>
-                    </button>
+                    <OptionalHoverTip label={located ? 'Show in 3D' : undefined}>
+                      <button
+                        type="button"
+                        className={`flex w-full cursor-pointer items-start gap-1.5 rounded px-1 text-left text-xs leading-4 transition-colors hover:bg-secondary-light ${isFocused ? 'bg-secondary-light' : ''}`}
+                        onClick={() => {
+                          // Located problems also switch the voxel overlay on (the camera frames them).
+                          if (located && !isShown) showVoxels(true);
+                          focusProblem(isFocused ? null : problem.id);
+                        }}
+                      >
+                        <span className={`mt-1 h-2 w-2 flex-none rounded-full ${SEVERITY_DOT[problem.severity]}`} />
+                        <span className="min-w-0 flex-1">
+                          {problem.title}
+                          {isFocused && <span className="card-collapse-body block text-xxs text-secondary-hover">{problem.detail}</span>}
+                        </span>
+                      </button>
+                    </OptionalHoverTip>
                   </li>
                 );
               })}

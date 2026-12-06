@@ -5,6 +5,7 @@
 import { type CSSProperties } from 'react';
 import { X } from 'lucide-react';
 import { BugReportPanel } from '@/components/ui/BugReportPanel';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { MomentPanel } from '@/components/ui/MomentPanel';
 import { BUG_REPORT, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import type { UseBugReportResult } from '@/hooks/useBugReport';
@@ -73,9 +74,11 @@ export function FeedbackPanel({ tab, onTabChange, onClose, moment, report, pseud
         <div className="bug-report" role="dialog" aria-label="Capture a moment">
           <div className="bug-report__header">
             <span className="bug-report__title">Capture a moment</span>
-            <button type="button" className="bar-btn" onClick={onClose} aria-label="Close" title="Close">
-              <X size={SCENE_BOTTOM_BAR.ICON_SIZE} />
-            </button>
+            <HoverTip label="Close">
+              <button type="button" className="bar-btn" onClick={onClose} aria-label="Close">
+                <X size={SCENE_BOTTOM_BAR.ICON_SIZE} />
+              </button>
+            </HoverTip>
           </div>
           <MomentPanel {...moment} pseudonym={pseudonym} />
         </div>

@@ -10,6 +10,7 @@ import { useAcousticMaterialStore, useAcousticLayerStore, useSpeckleStore, useAc
 import { RefreshIcon } from '@/components/ui/Icon';
 import { CardButton, CloseIcon } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Info, TriangleAlert } from 'lucide-react';
 import {
@@ -125,28 +126,31 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
 
   /** "Re-assign acoustic layer" text button, danger-colored, placed right of the title. */
   const reassignButton = showReassign ? (
-    <button
-      data-no-drag
-      onClick={handleReassignClick}
-      className="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap transition-colors"
-      style={{
-        color: 'var(--color-error)',
-        borderColor: 'var(--color-error)',
-        backgroundColor: 'transparent',
-      }}
-      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-error-light)')}
-      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-      title={acousticRegionMismatch
+    <HoverTip
+      label={acousticRegionMismatch
         ? 'This simulation was generated with different acoustic layers — click to restore them'
         : 'Re-assign acoustic layer'}
     >
-      <span className="flex items-center gap-1">
-        {acousticRegionMismatch && (
-          <TriangleAlert size={11} strokeWidth={2.5} className="shrink-0" aria-hidden />
-        )}
-        Re-assign
-      </span>
-    </button>
+      <button
+        data-no-drag
+        onClick={handleReassignClick}
+        className="shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap transition-colors"
+        style={{
+          color: 'var(--color-error)',
+          borderColor: 'var(--color-error)',
+          backgroundColor: 'transparent',
+        }}
+        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-error-light)')}
+        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+      >
+        <span className="flex items-center gap-1">
+          {acousticRegionMismatch && (
+            <TriangleAlert size={11} strokeWidth={2.5} className="shrink-0" aria-hidden />
+          )}
+          Re-assign
+        </span>
+      </button>
+    </HoverTip>
   ) : null;
 
   /** Portal popup: restore the region the active card was generated with. */
@@ -420,22 +424,24 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
             </span>
           )}
           <div className="flex items-center justify-end gap-2 justify-self-end">
-            <button
-              data-no-drag
-              onClick={() => resetAllRef.current?.()}
-              className="flex items-center justify-center rounded transition-colors"
-              style={{
-                width: '18px',
-                height: '18px',
-                color: 'var(--color-secondary-hover)',
-                backgroundColor: 'transparent',
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-              title="Reset hidden / isolated items"
-            >
-              <RefreshIcon size="0.8rem" />
-            </button>
+            <HoverTip label="Reset hidden / isolated items">
+              <button
+                data-no-drag
+                onClick={() => resetAllRef.current?.()}
+                className="flex items-center justify-center rounded transition-colors"
+                style={{
+                  width: '18px',
+                  height: '18px',
+                  color: 'var(--color-secondary-hover)',
+                  backgroundColor: 'transparent',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
+                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                aria-label="Reset hidden / isolated items"
+              >
+                <RefreshIcon size="0.8rem" />
+              </button>
+            </HoverTip>
             <div data-no-drag>
               <CardButton
                 icon={<CloseIcon />}
@@ -471,22 +477,24 @@ export function ObjectExplorerPanel({ onClose, isVisible, isRightSidebarExpanded
           {reassignButton}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            data-no-drag
-            onClick={() => resetAllRef.current?.()}
-            className="flex items-center justify-center rounded transition-colors"
-            style={{
-              width: '18px',
-              height: '18px',
-              color: 'var(--color-secondary-hover)',
-              backgroundColor: 'transparent',
-            }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            title="Reset hidden / isolated items"
-          >
-            <RefreshIcon size="0.8rem" />
-          </button>
+          <HoverTip label="Reset hidden / isolated items">
+            <button
+              data-no-drag
+              onClick={() => resetAllRef.current?.()}
+              className="flex items-center justify-center rounded transition-colors"
+              style={{
+                width: '18px',
+                height: '18px',
+                color: 'var(--color-secondary-hover)',
+                backgroundColor: 'transparent',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--color-secondary-light)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              aria-label="Reset hidden / isolated items"
+            >
+              <RefreshIcon size="0.8rem" />
+            </button>
+          </HoverTip>
           <div data-no-drag>
             <CardButton
               icon={<CloseIcon />}

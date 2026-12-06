@@ -430,7 +430,7 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
-                    <OptionalHoverTip key={option.type} label={option.enabled && option.help ? option.label : undefined} help={option.help}>
+                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
@@ -441,7 +441,6 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? (option.help ? undefined : option.label) : option.disabledTooltip}
                     >
                       {option.label}
                     </button>
@@ -530,7 +529,7 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
-                    <OptionalHoverTip key={option.type} label={option.enabled && option.help ? option.label : undefined} help={option.help}>
+                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
@@ -541,7 +540,6 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? (option.help ? undefined : option.label) : option.disabledTooltip}
                     >
                       {option.label}
                     </button>

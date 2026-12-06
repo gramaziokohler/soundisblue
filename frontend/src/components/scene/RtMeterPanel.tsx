@@ -3,6 +3,7 @@
 /** Panel of the reverberation-time meter: one bar per octave band over the target range, and the target's two fields. */
 
 import { NumberField } from '@/components/ui/NumberField';
+import type { RtMeterSource } from '@/hooks/useRtMeterBands';
 import { bandShortLabel } from '@/lib/acoustics/material-list';
 import { isOutsideTarget, rtAxisMax, withTargetEdge, type RtBand } from '@/lib/acoustics/rt-estimate';
 import { RT_METER, SCENE_BOTTOM_BAR } from '@/utils/constants';
@@ -10,6 +11,9 @@ import type { RtTarget } from '@/types/acoustics';
 
 interface RtMeterPanelProps {
   bands: readonly RtBand[];
+  /** Where the bands come from; `cardName` names the simulated card. */
+  source: RtMeterSource;
+  cardName: string | null;
   target: RtTarget;
   onTargetChange: (target: RtTarget) => void;
 }
@@ -19,10 +23,11 @@ const seconds = (value: number) => value.toFixed(RT_METER.DECIMALS);
 
 /**
  * Floating frosted panel above the bottom-bar button. The bars share one time axis; the target range is
- * drawn across them as a band, and a bar outside it carries the accent dot (an estimate is not an error,
- * so nothing turns red). Its fields edit the target, a view preference kept in the UI store.
+ * drawn across them as a band, and a bar outside it carries the accent dot (neither an estimate nor a
+ * simulated value is an error, so nothing turns red). A line under the title names the source. Its fields edit the target, a view preference kept in the UI store.
  */
-export function RtMeterPanel({ bands, target, onTargetChange }: RtMeterPanelProps) {
+export function RtMeterPanel({ bands, source, cardName, target, onTargetChange }: RtMeterPanelProps) {
+  const simulated = source === 'simulated';
   const axisMax = rtAxisMax(bands, target);
   const commit = (edge: 'min' | 'max') => (value: number | null) => {
     if (value === null || !Number.isFinite(value)) return;
@@ -42,6 +47,9 @@ export function RtMeterPanel({ bands, target, onTargetChange }: RtMeterPanelProp
       }}
     >
       <span className="rt-panel__title">{RT_METER.PANEL_TITLE}</span>
+      <span className="rt-panel__note">
+        {simulated ? `${RT_METER.SOURCE_SIMULATED} · ${cardName}` : RT_METER.SOURCE_ESTIMATE}
+      </span>
 
       <div className="rt-plot" aria-hidden="true">
         <div
@@ -97,7 +105,7 @@ export function RtMeterPanel({ bands, target, onTargetChange }: RtMeterPanelProp
         <span>s</span>
       </div>
 
-      <p className="rt-panel__note">{RT_METER.NOTE}</p>
+      <p className="rt-panel__note">{simulated ? RT_METER.NOTE_SIMULATED : RT_METER.NOTE}</p>
     </div>
   );
 }

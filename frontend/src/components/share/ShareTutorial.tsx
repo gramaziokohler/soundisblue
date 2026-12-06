@@ -5,6 +5,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Power } from 'lucide-react';
 import { Icon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import type { AnchorRect } from '@/hooks/useAnchorRect';
 import { useShareTutorial, type ShareTutorialPlacement, type ShareTutorialStep } from '@/hooks/useShareTutorial';
 import { SHARE_TUTORIAL, SHARE_VIEW } from '@/utils/constants';
@@ -81,39 +82,42 @@ function TipCard({ step, number, anchorRect, hasPrev, isLast, onNext, onPrev, on
           )}
         </p>
         <div className="share-tutorial-tip__nav">
-          <button
-            type="button"
-            className="share-tutorial-tip__arrow"
-            onClick={onPrev}
-            disabled={!hasPrev}
-            title={SHARE_TUTORIAL.PREV_LABEL}
-            aria-label={SHARE_TUTORIAL.PREV_LABEL}
-          >
-            <ChevronLeft size={SHARE_TUTORIAL.ARROW_ICON_SIZE} strokeWidth={2.2} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="share-tutorial-tip__arrow"
-            onClick={onNext}
-            title={nextLabel}
-            aria-label={nextLabel}
-          >
-            <ChevronRight size={SHARE_TUTORIAL.ARROW_ICON_SIZE} strokeWidth={2.2} aria-hidden="true" />
-          </button>
+          <HoverTip label={SHARE_TUTORIAL.PREV_LABEL}>
+            <button
+              type="button"
+              className="share-tutorial-tip__arrow"
+              onClick={onPrev}
+              disabled={!hasPrev}
+              aria-label={SHARE_TUTORIAL.PREV_LABEL}
+            >
+              <ChevronLeft size={SHARE_TUTORIAL.ARROW_ICON_SIZE} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          </HoverTip>
+          <HoverTip label={nextLabel}>
+            <button
+              type="button"
+              className="share-tutorial-tip__arrow"
+              onClick={onNext}
+              aria-label={nextLabel}
+            >
+              <ChevronRight size={SHARE_TUTORIAL.ARROW_ICON_SIZE} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          </HoverTip>
         </div>
       </div>
-      <button
-        type="button"
-        className="bar-hint__close"
-        onClick={onSkip}
-        title={SHARE_TUTORIAL.SKIP_LABEL}
-        aria-label={SHARE_TUTORIAL.SKIP_LABEL}
-      >
-        <Icon size="12px">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </Icon>
-      </button>
+      <HoverTip label={SHARE_TUTORIAL.SKIP_LABEL}>
+        <button
+          type="button"
+          className="bar-hint__close"
+          onClick={onSkip}
+          aria-label={SHARE_TUTORIAL.SKIP_LABEL}
+        >
+          <Icon size="12px">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </Icon>
+        </button>
+      </HoverTip>
     </div>
   );
 }

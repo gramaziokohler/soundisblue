@@ -9,6 +9,7 @@ import { UsageSection } from "./sidebar/UsageSection";
 import { SoundGenerationSection } from "./sidebar/SoundGenerationSection";
 import { buildSoundGenerationSectionProps } from "./sidebar/soundSectionProps";
 import { ContextMenu } from "@/components/ui/ContextMenu";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 import type { ContextMenuItem } from "@/components/ui/ContextMenu";
 import { UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE, SCENE_BOTTOM_BAR, STORAGE_KEYS } from "@/utils/constants";
 import { readCssPx, clampToViewportWidth } from "@/utils/scale";
@@ -1014,20 +1015,23 @@ export function Sidebar(props: SidebarProps) {
           transition: 'left 300ms ease-in-out',
         }}
       >
-        <button
-          onClick={() => { const v = !isExpanded;  setIsExpanded(v); useUIStore.getState().setIsLeftSidebarExpanded(v); }}
-          title={isExpanded ? 'Collapse panel' : 'Open panel'}
-          style={{ width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`, height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px` }}
-          className={`sidebar-toggle-handle backdrop-blur-lg backdrop-saturate-150 ${!isExpanded ? 'sidebar-toggle-handle--bounce' : 'sidebar-toggle-handle--expanded'}`}
-        >
-          <svg width={UI_SIDEBAR_TOGGLE.ICON_WIDTH} height={UI_SIDEBAR_TOGGLE.ICON_HEIGHT} viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-            {isExpanded ? (
-              <path d="M7 3L2 8L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            ) : (
-              <path d="M3 3L8 8L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            )}
-          </svg>
-        </button>
+        {/* Collapsed: the "Soundscape" label beside the handle names it, so no tip then. */}
+        <OptionalHoverTip label={isExpanded ? 'Collapse panel' : undefined}>
+          <button
+            onClick={() => { const v = !isExpanded;  setIsExpanded(v); useUIStore.getState().setIsLeftSidebarExpanded(v); }}
+            aria-label={isExpanded ? 'Collapse panel' : 'Open panel'}
+            style={{ width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`, height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px` }}
+            className={`sidebar-toggle-handle backdrop-blur-lg backdrop-saturate-150 ${!isExpanded ? 'sidebar-toggle-handle--bounce' : 'sidebar-toggle-handle--expanded'}`}
+          >
+            <svg width={UI_SIDEBAR_TOGGLE.ICON_WIDTH} height={UI_SIDEBAR_TOGGLE.ICON_HEIGHT} viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              {isExpanded ? (
+                <path d="M7 3L2 8L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              ) : (
+                <path d="M3 3L8 8L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              )}
+            </svg>
+          </button>
+        </OptionalHoverTip>
         {!isExpanded && (
           <span
             style={{ left: `calc(100% + ${UI_SIDEBAR_TOGGLE.LABEL_OFFSET}px)`, top: '50%', transform: 'translateY(-50%)' }}
@@ -1095,6 +1099,7 @@ export function Sidebar(props: SidebarProps) {
         <div className="flex-shrink-0 px-4 pt-4 pb-2">
           <nav className="flex font-semibold items-center gap-1 text-xs select-none" aria-label="Steps">
             {/* Context step — always clickable */}
+            <OptionalHoverTip label={contextTooltip}>
             <button
               className={`transition-colors flex-1 min-w-0 truncate ${
                 currentStep === 0
@@ -1132,32 +1137,33 @@ export function Sidebar(props: SidebarProps) {
               }}
               onContextMenu={openBreadcrumbMenu('context')}
               aria-current={currentStep === 0 ? 'step' : undefined}
-              title={contextTooltip}
             >
               {contextBreadcrumbLabel}
             </button>
+            </OptionalHoverTip>
             <span className="text-adaptive opacity-80 shrink-0" aria-hidden="true">›</span>
             {/* Usage step — always clickable; audio contexts land on their placeholder usage card.
                 Badge lives in this wrapper (not inside the `truncate`/overflow-hidden button)
                 so it isn't clipped by the button's own bounds. */}
             <div className="relative flex-1 min-w-0">
-              <button
-                className={`transition-colors w-full min-w-0 truncate ${
-                  currentStep === 1
-                    ? 'bg-primary text-on-blue px-0.5 py-0.5'
-                    : usageBreadcrumbBlue
-                    ? 'text-blue-text hover:bg-secondary-light cursor-pointer'
-                    : usageBreadcrumbHasCards
-                    ? 'text-adaptive hover:bg-secondary-light cursor-pointer'
-                    : 'text-adaptive opacity-80 hover:bg-secondary-light cursor-pointer'
-                }`}
-                onClick={handleUsageBreadcrumbClick}
-                onContextMenu={openBreadcrumbMenu('usage')}
-                aria-current={currentStep === 1 ? 'step' : undefined}
-                title={usageTooltip}
-              >
-                {usageBreadcrumbLabel}
-              </button>
+              <OptionalHoverTip label={usageTooltip}>
+                <button
+                  className={`transition-colors w-full min-w-0 truncate ${
+                    currentStep === 1
+                      ? 'bg-primary text-on-blue px-0.5 py-0.5'
+                      : usageBreadcrumbBlue
+                      ? 'text-blue-text hover:bg-secondary-light cursor-pointer'
+                      : usageBreadcrumbHasCards
+                      ? 'text-adaptive hover:bg-secondary-light cursor-pointer'
+                      : 'text-adaptive opacity-80 hover:bg-secondary-light cursor-pointer'
+                  }`}
+                  onClick={handleUsageBreadcrumbClick}
+                  onContextMenu={openBreadcrumbMenu('usage')}
+                  aria-current={currentStep === 1 ? 'step' : undefined}
+                >
+                  {usageBreadcrumbLabel}
+                </button>
+              </OptionalHoverTip>
               {usageBreadcrumbBlue && (
                 <span className="absolute -top-1.5 -right-1.5 z-10 min-w-[14px] h-[14px] px-[3px] rounded-full bg-primary text-on-blue text-[8px] font-bold flex items-center justify-center leading-none pointer-events-none">
                   {usageChildCountForExpandedContext}
@@ -1167,25 +1173,26 @@ export function Sidebar(props: SidebarProps) {
             <span className="text-adaptive opacity-80 shrink-0" aria-hidden="true">›</span>
             {/* Sounds step — always clickable; creates placeholder parent cards when needed */}
             <div className="relative flex-1 min-w-0">
-              <button
-                id="sidebar-sounds-breadcrumb"
-                className={`transition-colors w-full min-w-0 truncate ${
-                  currentStep === 2
-                    ? 'bg-primary text-on-blue px-0.5 py-0.5'
-                    : soundsBreadcrumbBlue
-                    ? 'text-blue-text hover:bg-secondary-light cursor-pointer'
-                    : soundsBreadcrumbHasCards
-                    ? 'text-adaptive hover:bg-secondary-light cursor-pointer'
-                    : 'text-adaptive opacity-80 hover:bg-secondary-light cursor-pointer'
-                }`}
-                onClick={() => {
-                  handleSoundsBreadcrumbClick();
-                }}
-                aria-current={currentStep === 2 ? 'step' : undefined}
-                title={soundsTooltip}
-              >
-                Sounds
-              </button>
+              <OptionalHoverTip label={soundsTooltip}>
+                <button
+                  id="sidebar-sounds-breadcrumb"
+                  className={`transition-colors w-full min-w-0 truncate ${
+                    currentStep === 2
+                      ? 'bg-primary text-on-blue px-0.5 py-0.5'
+                      : soundsBreadcrumbBlue
+                      ? 'text-blue-text hover:bg-secondary-light cursor-pointer'
+                      : soundsBreadcrumbHasCards
+                      ? 'text-adaptive hover:bg-secondary-light cursor-pointer'
+                      : 'text-adaptive opacity-80 hover:bg-secondary-light cursor-pointer'
+                  }`}
+                  onClick={() => {
+                    handleSoundsBreadcrumbClick();
+                  }}
+                  aria-current={currentStep === 2 ? 'step' : undefined}
+                >
+                  Sounds
+                </button>
+              </OptionalHoverTip>
               {soundsBreadcrumbBlue && (
                 <span className="absolute -top-1.5 -right-1.5 z-10 min-w-[14px] h-[14px] px-[3px] rounded-full bg-primary text-on-blue text-[8px] font-bold flex items-center justify-center leading-none pointer-events-none">
                   {soundsBreadcrumbCount}

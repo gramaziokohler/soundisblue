@@ -30,6 +30,7 @@ import type { SoundEvent } from '@/types';
 import { SoundEditorCanvas } from './SoundEditorCanvas';
 import { FxStack } from './FxStack';
 import { Spinner } from '@/components/ui/Spinner';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 
 function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -389,41 +390,45 @@ export function SoundEditorWindow() {
               {formatTime(currentTime)} / {formatTime(duration)}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handlePlayPause}
-                disabled={!buffer}
-                className="w-7 h-7 flex items-center justify-center rounded-full"
-                style={{ background: 'var(--color-primary)', color: 'var(--color-on-blue)', opacity: buffer ? 1 : 0.5, border: 'none' }}
-                title={playing ? 'Pause' : 'Play'}
-              >
-                {playing ? (
+              <HoverTip label={playing ? 'Pause' : 'Play'}>
+                <button
+                  type="button"
+                  onClick={handlePlayPause}
+                  disabled={!buffer}
+                  className="w-7 h-7 flex items-center justify-center rounded-full"
+                  style={{ background: 'var(--color-primary)', color: 'var(--color-on-blue)', opacity: buffer ? 1 : 0.5, border: 'none' }}
+                  aria-label={playing ? 'Pause' : 'Play'}
+                >
+                  {playing ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  )}
+                </button>
+              </HoverTip>
+              <HoverTip label="Stop">
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  disabled={!playing}
+                  className="w-7 h-7 flex items-center justify-center rounded-full"
+                  style={{
+                    background: playing ? 'var(--color-surface)' : 'var(--color-secondary-lighter)',
+                    color: playing ? 'var(--color-error)' : 'var(--color-secondary-hover)',
+                    border: '1px solid var(--color-border-strong)',
+                  }}
+                  aria-label="Stop"
+                >
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                    <rect x="6" y="4" width="4" height="16" rx="1" />
-                    <rect x="14" y="4" width="4" height="16" rx="1" />
+                    <rect x="6" y="6" width="12" height="12" rx="1" />
                   </svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleStop}
-                disabled={!playing}
-                className="w-7 h-7 flex items-center justify-center rounded-full"
-                style={{
-                  background: playing ? 'var(--color-surface)' : 'var(--color-secondary-lighter)',
-                  color: playing ? 'var(--color-error)' : 'var(--color-secondary-hover)',
-                  border: '1px solid var(--color-border-strong)',
-                }}
-                title="Stop"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                  <rect x="6" y="6" width="12" height="12" rx="1" />
-                </svg>
-              </button>
+                </button>
+              </HoverTip>
             </div>
           </div>
 
@@ -443,9 +448,9 @@ export function SoundEditorWindow() {
           className="flex items-center justify-between px-4 py-3"
           style={{ borderTop: '1px solid var(--color-border)' }}
         >
+          <OptionalHoverTip label={variants.length < 2 ? 'Only one variant' : undefined}>
           <div
             className={`flex items-center gap-2 ${saving || variants.length < 2 ? 'opacity-40' : ''}`}
-            title={variants.length < 2 ? 'Only one variant' : undefined}
           >
             <span
               className="text-xs transition-colors"
@@ -462,6 +467,7 @@ export function SoundEditorWindow() {
               onClick={() => setApplyToAll((v) => !v)}
             />
           </div>
+          </OptionalHoverTip>
           <button
             type="button"
             disabled={saving || !buffer}

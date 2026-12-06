@@ -11,6 +11,7 @@ import { resolveSoundAudioUrl } from '@/lib/audio/utils/resolve-sound-url';
 import { isStableAudioFx } from '@/lib/audio/fx/fx-types';
 import { Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { WaveSurferPlayer } from './WaveSurferPlayer';
 import type { SoundEvent } from '@/types';
@@ -373,40 +374,44 @@ export function SoundCardWaveSurfer({
         FX
       </Badge>
       {hasSavedFx && (
-        <span
-          role="switch"
-          aria-checked={fxEnabled}
-          title={fxEnabled ? 'Disable processed sound' : 'Enable processed sound'}
-          className={`toggle-switch ${fxEnabled ? 'checked' : ''}`}
-          style={{ transform: 'scale(0.75)', transformOrigin: 'center' }}
-          onClick={toggleFx}
-        />
+        <HoverTip label={fxEnabled ? 'Disable processed sound' : 'Enable processed sound'}>
+          <span
+            role="switch"
+            aria-checked={fxEnabled}
+            aria-label={fxEnabled ? 'Disable processed sound' : 'Enable processed sound'}
+            className={`toggle-switch ${fxEnabled ? 'checked' : ''}`}
+            style={{ transform: 'scale(0.75)', transformOrigin: 'center' }}
+            onClick={toggleFx}
+          />
+        </HoverTip>
       )}
     </span>
   );
 
   const trimClearButton =
     isTrimActive && canEdit ? (
-      <button
-        onClick={() => {
-          setLocalTrimStart(0);
-          setLocalTrimEnd(1);
-          trimStartRef.current = 0;
-          trimEndRef.current = 1;
-          commitTrim(0, 1);
-          if (wsRef.current) {
-            wsRef.current.seekTo(0);
-            setCurrentTime(0);
-            if (soundId) seekPreviewInstances(soundId, 0);
-          }
-          onStop();
-        }}
-        className="text-xs px-1 rounded"
-        style={{ color: 'var(--color-on-blue-muted)', backgroundColor: 'transparent', border: '1px solid var(--color-on-blue-muted)' }}
-        title="Clear trim"
-      >
-        ×
-      </button>
+      <HoverTip label="Clear trim">
+        <button
+          onClick={() => {
+            setLocalTrimStart(0);
+            setLocalTrimEnd(1);
+            trimStartRef.current = 0;
+            trimEndRef.current = 1;
+            commitTrim(0, 1);
+            if (wsRef.current) {
+              wsRef.current.seekTo(0);
+              setCurrentTime(0);
+              if (soundId) seekPreviewInstances(soundId, 0);
+            }
+            onStop();
+          }}
+          className="text-xs px-1 rounded"
+          style={{ color: 'var(--color-on-blue-muted)', backgroundColor: 'transparent', border: '1px solid var(--color-on-blue-muted)' }}
+          aria-label="Clear trim"
+        >
+          ×
+        </button>
+      </HoverTip>
     ) : null;
 
   return (
@@ -497,68 +502,70 @@ export function SoundCardWaveSurfer({
       )}
 
       {/* Left trim handle */}
-      <div
-        title="Trim start — drag to adjust"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: `${localTrimStart * 100}%`,
-          transform: 'translateX(-50%)',
-          width: '3px',
-          height: '100%',
-          backgroundColor: 'var(--color-warning-hover)',
-          pointerEvents: showLeftHandle ? 'auto' : 'none',
-          borderRadius: '1.5px',
-          zIndex: 5,
-          opacity: showLeftHandle ? 1 : 0,
-          transition: 'opacity 0.12s ease',
-        }}
-      >
+      <HoverTip label="Trim start — drag to adjust">
         <div
           style={{
             position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            width: '8px',
-            height: '14px',
-            backgroundColor: 'var(--color-warning)',
-            borderRadius: '3px',
+            top: 0,
+            left: `${localTrimStart * 100}%`,
+            transform: 'translateX(-50%)',
+            width: '3px',
+            height: '100%',
+            backgroundColor: 'var(--color-warning-hover)',
+            pointerEvents: showLeftHandle ? 'auto' : 'none',
+            borderRadius: '1.5px',
+            zIndex: 5,
+            opacity: showLeftHandle ? 1 : 0,
+            transition: 'opacity 0.12s ease',
           }}
-        />
-      </div>
+        >
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              width: '8px',
+              height: '14px',
+              backgroundColor: 'var(--color-warning)',
+              borderRadius: '3px',
+            }}
+          />
+        </div>
+      </HoverTip>
 
       {/* Right trim handle */}
-      <div
-        title="Trim end — drag to adjust"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: `${localTrimEnd * 100}%`,
-          transform: 'translateX(-50%)',
-          width: '3px',
-          height: '100%',
-          backgroundColor: 'var(--color-warning)',
-          pointerEvents: showRightHandle ? 'auto' : 'none',
-          borderRadius: '2px',
-          zIndex: 5,
-          opacity: showRightHandle ? 1 : 0,
-          transition: 'opacity 0.12s ease',
-        }}
-      >
+      <HoverTip label="Trim end — drag to adjust">
         <div
           style={{
             position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            width: '8px',
-            height: '14px',
+            top: 0,
+            left: `${localTrimEnd * 100}%`,
+            transform: 'translateX(-50%)',
+            width: '3px',
+            height: '100%',
             backgroundColor: 'var(--color-warning)',
-            borderRadius: '3px',
+            pointerEvents: showRightHandle ? 'auto' : 'none',
+            borderRadius: '2px',
+            zIndex: 5,
+            opacity: showRightHandle ? 1 : 0,
+            transition: 'opacity 0.12s ease',
           }}
-        />
-      </div>
+        >
+          <div
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              width: '8px',
+              height: '14px',
+              backgroundColor: 'var(--color-warning)',
+              borderRadius: '3px',
+            }}
+          />
+        </div>
+      </HoverTip>
     </WaveSurferPlayer>
   );
 }

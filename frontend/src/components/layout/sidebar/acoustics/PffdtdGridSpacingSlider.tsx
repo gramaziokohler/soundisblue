@@ -72,7 +72,7 @@ export function PffdtdGridSpacingSlider({
     : gpuMaxPpw > 0 ? ceilMm(pffdtdGridSpacing(fmax, gpuMaxPpw)) : Infinity;
   const gpu = gpuLimitZone(gpuLimitMm, minMm, maxMm, 'below');
   const markers: Array<{ value: number; label: string }> = [
-    { value: recommendedMm, label: 'recommended' },
+    { value: recommendedMm, label: 'rec' },
     ...gpu.markers,
   ];
   if (usedPpw !== null) {

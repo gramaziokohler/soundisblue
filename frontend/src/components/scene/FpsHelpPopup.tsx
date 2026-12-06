@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { MouseIcon } from '@/components/ui/MouseIcon';
 import { ShortcutKeys } from '@/components/ui/ShortcutKeys';
 import { useOneTimeHint } from '@/hooks/useOneTimeHint';
@@ -88,12 +89,14 @@ export function FpsHelpPopup({ active, anchorRef }: FpsHelpPopupProps) {
           ))}
         </div>
       </div>
-      <button type="button" className="bar-hint__close" onClick={() => setVisible(false)} title="Close" aria-label="Close FPS help">
-        <Icon size="12px">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </Icon>
-      </button>
+      <HoverTip label="Close">
+        <button type="button" className="bar-hint__close" onClick={() => setVisible(false)} aria-label="Close FPS help">
+          <Icon size="12px">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </Icon>
+        </button>
+      </HoverTip>
     </div>
   );
 }

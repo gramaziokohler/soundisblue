@@ -17,6 +17,7 @@ import { ObjectPickerBar } from "@/components/ui/ObjectPickerBar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SoundPreContent, SoundResultContent } from "./sound";
 import { Badge } from "@/components/ui/Badge";
+import { HoverTip, OptionalHoverTip } from "@/components/ui/HoverTip";
 import { ToggleField } from "@/components/ui/ToggleField";
 import type { VariantsBarProps } from "@/components/ui/VariantsBar";
 import { createTtsSpeechLines } from "@/hooks/useTtsSpeechLines";
@@ -886,6 +887,7 @@ export function SoundGenerationSection({
           Linked entities:
         </span>
           {hasMultipleEntities ? (
+          <OptionalHoverTip label={isTimelineManaged ? 'Managed by timeline' : undefined}>
           <div
             className="flex gap-1 overflow-x-auto flex-shrink-0"
             style={{
@@ -895,11 +897,19 @@ export function SoundGenerationSection({
                 : `${isGenerated ? 'var(--color-on-blue)' : 'var(--color-primary)'} transparent`,
               opacity: isTimelineManaged ? 0.4 : 1,
             }}
-            title={isTimelineManaged ? 'Managed by timeline' : undefined}
           >
             {config.entities!.map((entity: any, idx: number) => (
-              <button
+              <HoverTip
                 key={idx}
+                label={
+                  isTimelineManaged
+                    ? 'Managed by timeline — different entities per iteration'
+                    : timelineEntityId !== null
+                      ? 'Assigned via timeline — select a different entity from the DAW'
+                      : (entity.name || `Entity ${entity.index !== undefined ? entity.index : idx + 1}`)
+                }
+              >
+              <button
                 onClick={(e) => {
                   if (timelineEntityId !== null) return;
                   e.stopPropagation();
@@ -922,31 +932,34 @@ export function SoundGenerationSection({
                         color: isGenerated ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-light)',
                         cursor: timelineEntityId !== null ? 'not-allowed' : undefined,
                       }}
-                title={
-                  isTimelineManaged
-                    ? 'Managed by timeline — different entities per iteration'
-                    : timelineEntityId !== null
-                      ? 'Assigned via timeline — select a different entity from the DAW'
-                      : (entity.name || `Entity ${entity.index !== undefined ? entity.index : idx + 1}`)
-                }
               >
                 {idx + 1}
               </button>
+              </HoverTip>
             ))}
           </div>
+          </OptionalHoverTip>
         ) : (
-          <span className={`text-[10px] truncate ${isGenerated ? '' : 'text-secondary-hover'}`}
-            style={{ opacity: isTimelineManaged ? 0.4 : 1, color: isGenerated ? 'var(--color-on-blue-muted)' : undefined }}
-            title={isTimelineManaged ? 'Managed by timeline — different entities per iteration' : linkedEntityLabel}
-          >
-            {linkedEntityLabel}
-          </span>
+          <OptionalHoverTip label={isTimelineManaged ? 'Managed by timeline — different entities per iteration' : linkedEntityLabel}>
+            <span className={`text-[10px] truncate ${isGenerated ? '' : 'text-secondary-hover'}`}
+              style={{ opacity: isTimelineManaged ? 0.4 : 1, color: isGenerated ? 'var(--color-on-blue-muted)' : undefined }}
+            >
+              {linkedEntityLabel}
+            </span>
+          </OptionalHoverTip>
         )}
       </div>
     ) : null;
 
+    const linkTipLabel = isCurrentlyLinking
+      ? 'Multi-select active — click entities in the 3D view (click here to finish)'
+      : linkedEntityLabel
+        ? `Linked to: ${linkedEntityLabel} — click to unlink`
+        : 'Link to entities';
     const linkHeaderPrefix = showLinkButton ? (
+      <HoverTip label={linkTipLabel}>
       <button
+        aria-label={linkTipLabel}
         onClick={(e) => {
           e.stopPropagation();
           if (isCurrentlyLinking) {
@@ -959,18 +972,11 @@ export function SoundGenerationSection({
             onStartLinkingEntity?.(originalIndex);
           }
         }}
-        title={
-          isCurrentlyLinking
-            ? 'Multi-select active — click entities in the 3D view (click here to finish)'
-            : linkedEntityLabel
-              ? `Linked to: ${linkedEntityLabel} — click to unlink`
-              : 'Link to entities'
-        }
         className={`flex-shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-all opacity-80 ${
           isCurrentlyLinking ? 'animate-pulse' : ''
         } ${(isCurrentlyLinking || isLinkedInHeader)
           ? (isGenerated
-              ? 'text-primary bg-on-blue hover:bg-blue-chip-bg'
+              ? 'text-accent hover:bg-blue-chip-bg'
               : 'bg-primary text-on-blue dark:text-foreground')
           : (isGenerated
               ? 'text-on-blue-muted hover:bg-blue-chip-bg'
@@ -981,6 +987,7 @@ export function SoundGenerationSection({
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
         </svg>
       </button>
+      </HoverTip>
     ) : undefined;
 
     // Linking mode — shared selection bar (same UX as grid-listener cards).
@@ -1057,13 +1064,15 @@ export function SoundGenerationSection({
     // Background cards: per-card "Global" switch beside the badge. On = the bed
     // plays without direction/distance (still convolved) and its sphere hides.
     const globalToggle = categoryKey === 'background' ? (
-      <div title="Global: plays everywhere in the mix without direction or distance attenuation, still convolved by the room. Its sound sphere is hidden; turn off to hear it from the sphere again.">
-        <ToggleField
-          checked={isConfigGlobal(config)}
-          onChange={(v) => onUpdateConfig(originalIndex, 'global_playback', v)}
-          label="Global"
-        />
-      </div>
+      <HoverTip label="Global: plays everywhere in the mix without direction or distance attenuation, still convolved by the room. Its sound sphere is hidden; turn off to hear it from the sphere again.">
+        <div>
+          <ToggleField
+            checked={isConfigGlobal(config)}
+            onChange={(v) => onUpdateConfig(originalIndex, 'global_playback', v)}
+            label="Global"
+          />
+        </div>
+      </HoverTip>
     ) : null;
 
     const metaBadgeRow = (categoryBadge || triggerBadge) ? (
@@ -1458,15 +1467,16 @@ export function SoundGenerationSection({
           )}
           {showReorchestrate && (
             <div className="flex-1">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={handleReorchestrate}
-                disabled={isBakingSchedule || isReorchestrating}
-                title="Re-run the orchestrate agent on the edited sounds and rebuild the timeline"
-              >
-                <span>{(isBakingSchedule || isReorchestrating) ? 'Re-orchestrating…' : 'Re-orchestrate timeline'}</span>
-              </button>
+              <HoverTip label="Re-run the orchestrate agent on the edited sounds and rebuild the timeline">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleReorchestrate}
+                  disabled={isBakingSchedule || isReorchestrating}
+                >
+                  <span>{(isBakingSchedule || isReorchestrating) ? 'Re-orchestrating…' : 'Re-orchestrate timeline'}</span>
+                </button>
+              </HoverTip>
             </div>
           )}
         </div>

@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 import { useAcousticMaterialStore } from '@/store';
 import { MaterialSelect, type MaterialOption } from '@/components/ui/MaterialSelect';
 import { NumberField } from '@/components/ui/NumberField';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { OBJECT_EXPLORER_SCATTERING_FIELD_CH } from '@/components/scene/objectExplorerAcousticLayout';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import {
@@ -94,10 +95,10 @@ export function TreeItemAcousticControls({
 
   return (
     <>
+      <OptionalHoverTip label={selectionTitle}>
       <div
         className="flex justify-end min-w-0 justify-self-end"
         data-no-drag
-        title={selectionTitle}
         onClick={(e) => e.stopPropagation()}
       >
         <MaterialSelect
@@ -115,12 +116,13 @@ export function TreeItemAcousticControls({
           variant="explorer"
         />
       </div>
+      </OptionalHoverTip>
 
       {showScattering && (
+        <OptionalHoverTip label={selectionTitle}>
         <div
           className="flex justify-center min-w-0 justify-self-center"
           data-no-drag
-          title={selectionTitle}
           onClick={(e) => e.stopPropagation()}
         >
           <NumberField
@@ -144,6 +146,7 @@ export function TreeItemAcousticControls({
             }}
           />
         </div>
+        </OptionalHoverTip>
       )}
     </>
   );

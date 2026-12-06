@@ -18,6 +18,7 @@ import type { MaterialOption } from '@/components/ui/MaterialSelect';
 import { UI_RIGHT_SIDEBAR } from '@/utils/constants';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { HelperHint } from '@/components/ui/HelperHint';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 /**
  * ObjectExplorer Component
@@ -877,15 +878,16 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight }: ObjectExplorerPro
                 <br />
                 {selectedFaceCount.toLocaleString()} / {totalFaceCount.toLocaleString()} faces
               </span>
-              <button
-                type="button"
-                className="px-2 py-0.5 rounded border transition-colors"
-                style={{ borderColor: 'var(--color-border-strong)', color: 'var(--foreground)' }}
-                onClick={handleCancelReassign}
-                title="Restore the previously assigned layer, or abort if none was assigned"
-              >
-                Cancel
-              </button>
+              <HoverTip label="Restore the previously assigned layer, or abort if none was assigned">
+                <button
+                  type="button"
+                  className="px-2 py-0.5 rounded border transition-colors"
+                  style={{ borderColor: 'var(--color-border-strong)', color: 'var(--foreground)' }}
+                  onClick={handleCancelReassign}
+                >
+                  Cancel
+                </button>
+              </HoverTip>
               <button
                 type="button"
                 disabled={selectedCount === 0}

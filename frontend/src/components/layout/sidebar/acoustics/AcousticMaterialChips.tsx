@@ -19,6 +19,7 @@ import { Pencil } from 'lucide-react';
 import { useAcousticMaterialStore } from '@/store';
 import { ACOUSTIC_MATERIAL_CHIPS } from '@/utils/constants';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedMark } from '@/components/ui/ModifiedMark';
 import { SectionHighlight } from '@/components/ui/SectionHighlight';
 import { OBJECT_EXPLORER_PANEL_ID, openMaterialsExplorer } from './openMaterialsExplorer';
@@ -32,18 +33,19 @@ interface MaterialChip {
 
 function Chip({ chip }: { chip: MaterialChip }) {
   return (
-    <span
-      className="inline-flex max-w-full items-center gap-1 rounded border px-1.5 text-xxs leading-4"
-      style={{
-        borderColor: chip.color,
-        backgroundColor: `color-mix(in srgb, ${chip.color} ${ACOUSTIC_MATERIAL_CHIPS.TINT_PCT}%, transparent)`,
-      }}
-      title={`${chip.name}: ${chip.count} object${chip.count === 1 ? '' : 's'}`}
-    >
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} />
-      <span className="truncate">{chip.name}</span>
-      <span className="text-secondary-hover">{chip.count}</span>
-    </span>
+    <HoverTip label={`${chip.name}: ${chip.count} object${chip.count === 1 ? '' : 's'}`}>
+      <span
+        className="inline-flex max-w-full items-center gap-1 rounded border px-1.5 text-xxs leading-4"
+        style={{
+          borderColor: chip.color,
+          backgroundColor: `color-mix(in srgb, ${chip.color} ${ACOUSTIC_MATERIAL_CHIPS.TINT_PCT}%, transparent)`,
+        }}
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: chip.color }} />
+        <span className="truncate">{chip.name}</span>
+        <span className="text-secondary-hover">{chip.count}</span>
+      </span>
+    </HoverTip>
   );
 }
 
@@ -74,26 +76,28 @@ export function AcousticMaterialChips({ modified = false }: { modified?: boolean
         <span className="text-xxs text-secondary-hover">
           Acoustic materials{modified && <ModifiedMark />}
         </span>
-        <button
-          type="button"
-          className="flex cursor-pointer items-center text-secondary-hover transition-colors hover:text-foreground"
-          title="Edit the materials in the Object Explorer"
-          aria-label="Edit the materials"
-        >
-          <Pencil size={11} />
-        </button>
+        <HoverTip label="Edit the materials in the Object Explorer">
+          <button
+            type="button"
+            className="flex cursor-pointer items-center text-secondary-hover transition-colors hover:text-foreground"
+            aria-label="Edit the materials"
+          >
+            <Pencil size={11} />
+          </button>
+        </HoverTip>
       </div>
       {chips.length > 0 ? (
         <div className="flex flex-wrap gap-1">
           {visible.map((chip) => <Chip key={chip.id} chip={chip} />)}
           {hidden.length > 0 && (
-            <span
-              className="inline-flex items-center rounded border px-1.5 text-xxs leading-4 text-secondary-hover"
-              style={{ borderColor: 'var(--color-border-strong)' }}
-              title={hidden.map((c) => `${c.name}: ${c.count}`).join('\n')}
-            >
-              +{hidden.length}
-            </span>
+            <HoverTip label={hidden.map((c) => `${c.name}: ${c.count}`).join('\n')}>
+              <span
+                className="inline-flex items-center rounded border px-1.5 text-xxs leading-4 text-secondary-hover"
+                style={{ borderColor: 'var(--color-border-strong)' }}
+              >
+                +{hidden.length}
+              </span>
+            </HoverTip>
           )}
         </div>
       ) : (

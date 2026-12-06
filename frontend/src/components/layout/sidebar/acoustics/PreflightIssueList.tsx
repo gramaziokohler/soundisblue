@@ -10,6 +10,7 @@
 
 import { useMemo, useState } from 'react';
 import { useSimulationPreflightStore } from '@/store';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { SIMULATION_PREFLIGHT } from '@/utils/constants';
 import type { PreflightIssue, PreflightSeverity } from '@/types/simulationPreflight';
 
@@ -58,18 +59,19 @@ export function PreflightIssueList({ issues, showInfo }: PreflightIssueListProps
         const more = issue.object_ids.length - objects.length;
         return (
           <li key={issue.id} onMouseEnter={() => hoverIssue(issue.id)}>
-            <button
-              type="button"
-              className={`flex w-full cursor-pointer items-start gap-1.5 rounded px-1 text-left text-xs leading-4 transition-colors hover:bg-secondary-light ${isFocused ? 'bg-secondary-light' : ''}`}
-              onClick={() => {
-                setExpanded(isOpen ? null : issue.id);
-                if (hasLocation(issue)) focusIssue(issue.id);
-              }}
-              title={hasLocation(issue) ? 'Show in 3D' : undefined}
-            >
-              <span className={`mt-1 h-2 w-2 flex-none rounded-full ${SEVERITY_DOT[issue.severity]}`} />
-              <span className="min-w-0 flex-1">{issue.title}</span>
-            </button>
+            <OptionalHoverTip label={hasLocation(issue) ? 'Show in 3D' : undefined}>
+              <button
+                type="button"
+                className={`flex w-full cursor-pointer items-start gap-1.5 rounded px-1 text-left text-xs leading-4 transition-colors hover:bg-secondary-light ${isFocused ? 'bg-secondary-light' : ''}`}
+                onClick={() => {
+                  setExpanded(isOpen ? null : issue.id);
+                  if (hasLocation(issue)) focusIssue(issue.id);
+                }}
+              >
+                <span className={`mt-1 h-2 w-2 flex-none rounded-full ${SEVERITY_DOT[issue.severity]}`} />
+                <span className="min-w-0 flex-1">{issue.title}</span>
+              </button>
+            </OptionalHoverTip>
             {isOpen && (
               <div className="card-collapse-body pl-4 text-xxs leading-4 text-secondary-hover">
                 <p>{issue.detail}</p>

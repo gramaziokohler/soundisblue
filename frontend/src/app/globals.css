@@ -31,8 +31,8 @@
   --color-surface: #f6f5ee;
   --color-surface-2: #fafaf6;
 
-  /* Reduced (collapsed) generated card — the blue at 55 %, named --blue-glass. */
-  --color-reduced-surface: #002aff8d;
+  /* Reduced (collapsed) generated card — the blue at 72 % (64 % dark), named --blue-glass: clearly blue, clearly "on". */
+  --color-reduced-surface: #002affb8;
 
   --color-field-hover: #e8e7dd;
   --color-border: rgba(0, 0, 0, 0.08);
@@ -107,6 +107,9 @@
    * Light series-2 is a deeper teal so bars and lines reach 3:1 on the card surface. */
   --series-1: var(--color-primary);
   --series-2: #2b8a7f;
+  /* Series 3 and 4 (cards compared in the band chart) also carry a texture, so colour is not the only cue. */
+  --series-3: var(--color-warning-hover);
+  --series-4: var(--color-material-end);
 
   /* Three.js receiver (listener) cube color — the accent yellow */
   --color-receiver: var(--color-accent);
@@ -254,12 +257,13 @@
     --color-secondary-lighter: #0f1012;
     --color-surface: #16171a;
     --color-surface-2: #1c1e22;
-    --color-reduced-surface: #002aff75;
+    --color-reduced-surface: #002affa3;
     --color-field-hover: #131418;
     --color-border: rgba(255, 255, 255, 0.07);
     --color-border-strong: rgba(255, 255, 255, 0.15);
     --color-text-3: #85888f;
     --series-2: var(--color-material-start);
+    --series-3: var(--color-accent);
     --color-blue-text: var(--color-accent);
     --color-blue-tint: rgba(78, 107, 255, 0.13);
     --color-toggle-label: #dbdbdb;
@@ -284,12 +288,13 @@ html[data-theme="dark"] {
   --color-secondary-lighter: #0f1012;
   --color-surface: #16171a;
   --color-surface-2: #1c1e22;
-  --color-reduced-surface: #002aff75;
+  --color-reduced-surface: #002affa3;
   --color-field-hover: #131418;
   --color-border: rgba(255, 255, 255, 0.07);
   --color-border-strong: rgba(255, 255, 255, 0.15);
   --color-text-3: #85888f;
   --series-2: var(--color-material-start);
+  --series-3: var(--color-accent);
   --color-blue-text: var(--color-accent);
   --color-blue-tint: rgba(78, 107, 255, 0.13);
   --color-toggle-label: #dbdbdb;
@@ -1523,8 +1528,7 @@ canvas {
   display: flex;
   align-items: center;
   height: 28px;
-  padding: 0 6px 0 2px;
-  gap: 5px;
+  padding: 0 6px;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -1583,10 +1587,13 @@ canvas {
   margin-left: -7px;
 }
 .bar-beta__tag {
-  transform: translateY(-6px);
-  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  transform: translateY(-3px);
+  padding: 0 4px;
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -2043,7 +2050,8 @@ button.mv-row:hover:not(:disabled) {
    backdrop-blur utility on the element (Tailwind 4 strips backdrop-filter from custom CSS). */
 .hover-tip {
   position: fixed;
-  z-index: 10050;
+  /* Above every portaled surface (modals 99990, select menus 99999, histograms 100000, DAW menus 999999). */
+  z-index: 1000001;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2076,11 +2084,14 @@ button.mv-row:hover:not(:disabled) {
   justify-content: space-between;
   gap: 8px;
 }
+/* pre-line: a label or note built from several lines (a list of cards) keeps its line breaks. */
 .hover-tip__label {
   font-weight: 600;
+  white-space: pre-line;
 }
 .hover-tip__hint {
   color: var(--color-secondary-hover);
+  white-space: pre-line;
 }
 /* Help card: the pointer can move onto it (it holds a link), so it takes pointer events. */
 .hover-tip--help {
@@ -3252,6 +3263,56 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   border-top: 1px solid var(--color-border);
 }
 
+/* Shoebox card (components/acoustics/ShoeboxDisclosure.tsx): each group is one 24 px row
+   (chevron, label, summary, actions) that opens its body on the 4 px rhythm. */
+.shoebox-disclosure__head {
+  display: flex;
+  align-items: center;
+  gap: var(--card-gap-label);
+  min-width: 0;
+  min-height: var(--control-height);
+}
+.shoebox-disclosure__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--card-gap-label);
+  min-width: 0;
+  min-height: var(--chip-height);
+  text-align: left;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.shoebox-disclosure__toggle svg { flex-shrink: 0; color: var(--color-text-3); transition: transform 0.15s; }
+.shoebox-disclosure__toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.shoebox-disclosure__toggle:hover .shoebox-disclosure__summary { color: var(--foreground); }
+.shoebox-disclosure__toggle:focus-visible { outline: 1px solid var(--color-primary); outline-offset: 1px; }
+.shoebox-disclosure__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--card-space-xxs);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.card-generated .shoebox-disclosure__toggle svg { color: var(--color-on-blue-muted); }
+.card-generated .shoebox-disclosure__toggle:hover .shoebox-disclosure__summary { color: var(--color-on-blue); }
+.card-generated .shoebox-disclosure__toggle:focus-visible { outline-color: var(--color-on-blue); }
+/* Position / Size: inline PositionWidget rows whose labels share one column. */
+.shoebox-geometry {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--card-gap-row) var(--card-gap-label);
+}
+.shoebox-geometry > .position-widget-row { display: contents; }
+/* Six faces as opposite pairs, two per row; each picker fills its column. */
+.shoebox-faces {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--card-gap-row) var(--card-gap-label);
+}
+.shoebox-faces .material-select .select { flex: 1; min-width: 0; }
+
 /* Absorption band editor (components/acoustics/BandEditor.tsx) */
 .band-editor { position: relative; width: 100%; }
 .band-editor-plot {
@@ -3377,10 +3438,10 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
  * range sliders (RangeSlider `markers`, below) and on the crossover band (CrossoverBand). */
 .sun-marker {
   position: absolute;
-  width: 14px;
-  height: 7px;
-  margin-left: -7px;
-  border-radius: 14px 14px 0 0;
+  width: 8px;
+  height: 4px;
+  margin-left: -4px;
+  border-radius: 8px 8px 0 0;
   background: var(--color-accent);
 }
 .sun-marker__label {
@@ -3413,11 +3474,12 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 }
 .sun-marker--band:disabled { cursor: default; }
 .sun-marker--band:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-/* A larger target than the small half-disc, reaching down to the band's edge. */
+/* A larger target than the small half-disc, reaching down to the band's edge (24 × 13 px, as before the
+ * half-disc went from 14 × 7 to 8 × 4). */
 .sun-marker--band::after {
   content: '';
   position: absolute;
-  inset: -6px -5px 0;
+  inset: -9px -8px 0;
 }
 
 /* Footer CTA */
@@ -3755,6 +3817,8 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 
 /* Card frame: the shape every state shares (pending, generated, reduced). */
 .card-frame { border-radius: var(--radius-xl); }
+/* Muted card ("dimmed" prop): clearly off, greyed out; the title stays legible in both themes. */
+.card-dimmed { filter: grayscale(0.85) opacity(0.6); }
 
 /* Generated (blue) card — the one blue frosted by alpha only (--blue-glass-strong); the blur
  * comes from the Tailwind backdrop-blur utilities on the card (raw backdrop-filter in custom
@@ -3767,6 +3831,9 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   color: var(--color-on-blue);
 }
 .card-generated.card-reduced { background: var(--blue-glass); }
+/* Emphasis on the blue card is the accent yellow in both themes (dark already does this); every
+ * `text-blue-text` and `var(--color-blue-text)` inside the card resolves it at the use site. */
+.card-generated { --color-blue-text: var(--color-accent); }
 .card-generated .text-foreground {
   color: var(--color-on-blue);
 }
@@ -3777,6 +3844,15 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .card-generated .text-neutral-300 {
   color: var(--color-on-blue-muted);
 }
+/* Hover greys that are class-only (Tailwind hover: utilities): lighten on blue instead of going grey/dark. */
+.card-generated .hover\:bg-secondary-light:hover {
+  background-color: var(--color-blue-chip-bg);
+}
+.card-generated .hover\:text-foreground:hover {
+  color: var(--color-on-blue);
+}
+.collapsible-rule { background-color: var(--color-secondary-light); }
+.card-generated .collapsible-rule { background-color: var(--color-on-blue-faint); }
 .card-generated .xyz-input {
   background: var(--color-blue-chip-bg);
   border-color: var(--color-on-blue-faint);
@@ -3859,9 +3935,9 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   background: var(--color-blue-chip-bg);
 }
 .card-generated .ck.checked {
-  background: var(--color-on-blue);
-  border-color: var(--color-on-blue);
-  color: var(--color-primary);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
 }
 .card-generated .ck-row > span:last-child {
   color: var(--color-on-blue-muted);
@@ -3870,25 +3946,25 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   color: var(--color-on-blue);
 }
 .card-generated .toggle-row__label {
-  color: var(--color-on-blue-muted);
+  color: var(--color-on-blue);
 }
 .card-generated .toggle-row.checked .toggle-row__label {
   color: var(--color-on-blue);
 }
 .card-generated .toggle-switch {
-  border-color: var(--color-on-blue-faint);
+  border-color: var(--color-on-blue-muted);
   background: var(--color-blue-chip-bg);
 }
 .card-generated .toggle-switch.checked {
-  background: var(--color-on-blue);
-  border-color: var(--color-on-blue);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 .card-generated .toggle-switch::after {
-  background: var(--color-primary);
+  background: var(--color-on-blue-muted);
   box-shadow: none;
 }
 .card-generated .toggle-switch.checked::after {
-  background: var(--color-primary);
+  background: var(--color-on-accent);
 }
 /* FX chip sits on the solid-blue generated card where the default primary
  * variant text (#002aff) is unreadable — keep it on-blue. Hover lightens the
@@ -4036,6 +4112,9 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); }
 .chart-swatch--1 { background: var(--series-1); }
 .chart-swatch--2 { background: var(--series-2); }
+.chart-swatch--3 { background: repeating-linear-gradient(45deg, var(--series-3) 0 2px, var(--color-surface-2) 2px 4px); }
+.chart-swatch--4 { background: radial-gradient(circle, var(--color-surface-2) 1px, var(--series-4) 1.5px); }
+.chart-legend--row { flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }
 .chart-svg:focus-visible { outline: 1px solid var(--color-border-strong); outline-offset: 2px; }
 .chart-grid { stroke: var(--color-border); stroke-width: 1; }
@@ -4044,6 +4123,9 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-tick--active { fill: var(--foreground); font-weight: 600; }
 .chart-bar--1 { fill: var(--series-1); }
 .chart-bar--2 { fill: var(--series-2); }
+.chart-bar--3 { fill: var(--series-3); }
+.chart-bar--4 { fill: var(--series-4); }
+.chart-texture { fill: var(--color-surface-2); }
 .chart-bar--dim { opacity: 0.35; }
 .chart-bar--weak { opacity: 0.45; }
 .chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
@@ -4065,6 +4147,10 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-box[data-tone="blue"] .chart-bar--1 { background: var(--color-on-blue); fill: var(--color-on-blue); }
 .chart-box[data-tone="blue"] .chart-swatch--2,
 .chart-box[data-tone="blue"] .chart-bar--2 { background: var(--color-material-start); fill: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-swatch--3 { background: repeating-linear-gradient(45deg, var(--color-accent) 0 2px, var(--color-primary) 2px 4px); }
+.chart-box[data-tone="blue"] .chart-swatch--4 { background: radial-gradient(circle, var(--color-primary) 1px, var(--series-4) 1.5px); }
+.chart-box[data-tone="blue"] .chart-bar--3 { fill: var(--color-accent); }
+.chart-box[data-tone="blue"] .chart-texture { fill: var(--color-primary); }
 .chart-box[data-tone="blue"] .chart-line--1 { stroke: var(--color-on-blue); }
 .chart-box[data-tone="blue"] .chart-line--2 { stroke: var(--color-material-start); }
 .chart-box[data-tone="blue"] .chart-cross { stroke: var(--color-on-blue); }

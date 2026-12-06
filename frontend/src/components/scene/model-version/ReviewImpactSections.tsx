@@ -5,6 +5,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useAcousticMaterialStore } from '@/store';
 import { MaterialSelect, type MaterialOption } from '@/components/ui/MaterialSelect';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { MODEL_VERSION } from '@/utils/constants';
 import { assignedMaterialId, describeObjectChange, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
@@ -34,9 +35,11 @@ export function ReviewRow({
   return (
     <div className="flex items-center gap-2" style={{ padding: '2px 0' }}>
       {onClick ? (
-        <button type="button" className="mv-row mv-row--link flex-1 min-w-0" title={title} onClick={onClick}>
-          {content}
-        </button>
+        <OptionalHoverTip label={title}>
+          <button type="button" className="mv-row mv-row--link flex-1 min-w-0" onClick={onClick}>
+            {content}
+          </button>
+        </OptionalHoverTip>
       ) : (
         <span className="flex items-center gap-2 flex-1 min-w-0" style={{ padding: '3px 6px' }}>{content}</span>
       )}
@@ -130,14 +133,15 @@ function MaterialControl({
     );
   }
   return (
-    <button
-      type="button"
-      className="mv-btn"
-      title="Switch to Acoustics and select these surfaces to assign a material"
-      onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(rawIds); }}
-    >
-      Assign
-    </button>
+    <HoverTip label="Switch to Acoustics and select these surfaces to assign a material">
+      <button
+        type="button"
+        className="mv-btn"
+        onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(rawIds); }}
+      >
+        Assign
+      </button>
+    </HoverTip>
   );
 }
 
@@ -152,13 +156,14 @@ function RegionObjectRow({ row, materials }: { row: RegionRow; materials: Review
   return (
     <div className="flex items-center gap-2" style={{ padding: '3px 0' }}>
       <span className={DOT_CLASS[obj.status]} aria-hidden="true" />
-      <span
-        className={removed ? 'flex-1 min-w-0 truncate mv-muted' : 'flex-1 min-w-0 truncate'}
-        style={removed ? { textDecoration: 'line-through' } : undefined}
-        title={obj.layer ? `${obj.name} — ${obj.layer}` : obj.name}
-      >
-        {obj.name} · {describeObjectChange(obj)}
-      </span>
+      <HoverTip label={obj.layer ? `${obj.name} — ${obj.layer}` : obj.name}>
+        <span
+          className={removed ? 'flex-1 min-w-0 truncate mv-muted' : 'flex-1 min-w-0 truncate'}
+          style={removed ? { textDecoration: 'line-through' } : undefined}
+        >
+          {obj.name} · {describeObjectChange(obj)}
+        </span>
+      </HoverTip>
       {!removed && materialId && !materials.editable && (
         <span className="mv-hint truncate" style={{ maxWidth: 110 }}>{materials.nameOf(materialId)}</span>
       )}
@@ -189,23 +194,25 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
   return (
     <div style={{ borderTop: '1px solid var(--color-border)' }}>
       <div className="flex items-center gap-2" style={{ padding: '3px 0' }}>
-        <button type="button" className="mv-row mv-row--link flex-1 min-w-0" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={title}>
-          <span aria-hidden="true" style={{ width: 10, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }}>▸</span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{label}</span>
-            <span className="mv-hint flex items-center gap-1.5 flex-wrap">
-              {rows.length} surface{rows.length === 1 ? '' : 's'}
-              {counts.map(([status, n]) => (
-                <span key={status} className="inline-flex items-center gap-1">
-                  <span className={DOT_CLASS[status]} aria-hidden="true" /> {n}
-                </span>
-              ))}
-              {missing.length > 0 && (
-                <span style={{ color: 'var(--color-error)' }}>· {missing.length} without material</span>
-              )}
+        <OptionalHoverTip label={title}>
+          <button type="button" className="mv-row mv-row--link flex-1 min-w-0" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <span aria-hidden="true" style={{ width: 10, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined, transition: 'transform 0.15s' }}>▸</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{label}</span>
+              <span className="mv-hint flex items-center gap-1.5 flex-wrap">
+                {rows.length} surface{rows.length === 1 ? '' : 's'}
+                {counts.map(([status, n]) => (
+                  <span key={status} className="inline-flex items-center gap-1">
+                    <span className={DOT_CLASS[status]} aria-hidden="true" /> {n}
+                  </span>
+                ))}
+                {missing.length > 0 && (
+                  <span style={{ color: 'var(--color-error)' }}>· {missing.length} without material</span>
+                )}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        </OptionalHoverTip>
         {targetIds.length > 0 && (
           <MaterialControl
             rawIds={targetIds}

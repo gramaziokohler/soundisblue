@@ -4,6 +4,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { linkKey, linkMemberCount, useShareConfigStore, type ShareLinkEnd } from "@/store";
 import type { ShareItemKind, ShareLink } from "@/types/share";
 import { boardItemKey, buildBoardSegments, type BoardRect, type BoardSegment } from "@/utils/shareBoardGeometry";
@@ -129,9 +130,11 @@ export function ShareLinkBoard({ items, links }: ShareLinkBoardProps) {
         </svg>
 
         {COLUMNS.map((kind) => (
-          <span key={`h-${kind}`} className="min-w-0 truncate text-[9px] uppercase tracking-wider text-secondary-hover" title={SHARE_SETTINGS.BOARD_COLUMNS[kind]}>
-            {SHARE_SETTINGS.BOARD_COLUMNS[kind]}
-          </span>
+          <HoverTip key={`h-${kind}`} label={SHARE_SETTINGS.BOARD_COLUMNS[kind]} onlyWhenTruncated>
+            <span className="min-w-0 truncate text-[9px] uppercase tracking-wider text-secondary-hover">
+              {SHARE_SETTINGS.BOARD_COLUMNS[kind]}
+            </span>
+          </HoverTip>
         ))}
 
         {COLUMNS.map((kind) => (
@@ -145,27 +148,27 @@ export function ShareLinkBoard({ items, links }: ShareLinkBoardProps) {
                 const isPending = pending?.kind === kind && pending.id === item.id;
                 const linked = linksOf(end).length > 0;
                 return (
-                  <button
-                    key={key}
-                    type="button"
-                    ref={(el) => { if (el) chipRefs.current.set(key, el); else chipRefs.current.delete(key); }}
-                    onClick={() => handleItemClick(end)}
-                    onMouseEnter={() => setHovered(end)}
-                    onMouseLeave={() => setHovered(null)}
-                    aria-pressed={isPending}
-                    title={item.label}
-                    className="relative w-full min-w-0 truncate px-1.5 py-1 text-left text-[10px] transition-colors"
-                    style={{
-                      zIndex: 1,
-                      borderRadius: `${UI_BORDER_RADIUS.SM}px`,
-                      // Opaque so a line skipping the middle column passes behind its chips.
-                      background: isPending ? "var(--color-primary)" : "var(--color-secondary-lighter)",
-                      color: isPending ? "var(--color-on-blue)" : "var(--color-foreground)",
-                      border: `1px solid ${linked && !isPending ? "var(--color-primary)" : "transparent"}`,
-                    }}
-                  >
-                    {item.label}
-                  </button>
+                  <HoverTip key={key} label={item.label} onlyWhenTruncated>
+                    <button
+                      type="button"
+                      ref={(el) => { if (el) chipRefs.current.set(key, el); else chipRefs.current.delete(key); }}
+                      onClick={() => handleItemClick(end)}
+                      onMouseEnter={() => setHovered(end)}
+                      onMouseLeave={() => setHovered(null)}
+                      aria-pressed={isPending}
+                      className="relative w-full min-w-0 truncate px-1.5 py-1 text-left text-[10px] transition-colors"
+                      style={{
+                        zIndex: 1,
+                        borderRadius: `${UI_BORDER_RADIUS.SM}px`,
+                        // Opaque so a line skipping the middle column passes behind its chips.
+                        background: isPending ? "var(--color-primary)" : "var(--color-secondary-lighter)",
+                        color: isPending ? "var(--color-on-blue)" : "var(--color-foreground)",
+                        border: `1px solid ${linked && !isPending ? "var(--color-primary)" : "transparent"}`,
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  </HoverTip>
                 );
               })
             )}
@@ -193,16 +196,19 @@ export function ShareLinkBoard({ items, links }: ShareLinkBoardProps) {
                 onMouseEnter={() => setHovered({ linkId: link.id })}
                 onMouseLeave={() => setHovered(null)}
               >
-                <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
-                <button
-                  type="button"
-                  onClick={() => removeLink(link.id)}
-                  title={SHARE_SETTINGS.BOARD_REMOVE_LINK}
-                  aria-label={SHARE_SETTINGS.BOARD_REMOVE_LINK}
-                  className="shrink-0 text-secondary-hover opacity-0 transition-opacity hover:text-error focus:opacity-100 group-hover:opacity-100"
-                >
-                  <X size={11} />
-                </button>
+                <HoverTip label={label} onlyWhenTruncated>
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                </HoverTip>
+                <HoverTip label={SHARE_SETTINGS.BOARD_REMOVE_LINK}>
+                  <button
+                    type="button"
+                    onClick={() => removeLink(link.id)}
+                    aria-label={SHARE_SETTINGS.BOARD_REMOVE_LINK}
+                    className="shrink-0 text-secondary-hover opacity-0 transition-opacity hover:text-error focus:opacity-100 group-hover:opacity-100"
+                  >
+                    <X size={11} />
+                  </button>
+                </HoverTip>
               </div>
             );
           })

@@ -163,16 +163,8 @@ export function PyroomAcousticsSimulationSettings({
         defaultValue={PYROOMACOUSTICS_DEFAULT_MAX_ORDER}
       />
 
-      {/* Toggles + conditional ray-tracing params — a related group */}
+      {/* Ray tracing toggle and its ray count — a related group */}
       <div className="card-stack--tight">
-        <ToggleField
-          checked={config.settings.air_absorption}
-          onChange={(checked) => handleSettingChange('air_absorption', checked)}
-          label="Air absorption"
-          help={help('air_absorption')}
-          modified={isSettingModified('air_absorption')}
-          disabled={config.isRunning}
-        />
         <ToggleField
           checked={config.settings.ray_tracing}
           onChange={(checked) => handleSettingChange('ray_tracing', checked)}
@@ -199,23 +191,39 @@ export function PyroomAcousticsSimulationSettings({
             sliderTitle={rayTooltip}
           />
         )}
-        <ToggleField
-          checked={config.settings.parallel ?? PYROOMACOUSTICS_DEFAULT_PARALLEL}
-          onChange={(checked) => handleSettingChange('parallel', checked)}
-          label="Parallel processing"
-          help={help('parallel')}
-          modified={isSettingModified('parallel')}
-          disabled={config.isRunning}
-        />
       </div>
 
-      {/* compas_acoustics engine: diffraction, reverb tail, air, seed */}
+      {/* compas_acoustics engine: reverb tail, diffraction, then Additional settings (air, seed, parallel processing) */}
       <GeometricEngineSettings
         settings={config.settings}
         onChange={(field, value) => handleSettingChange(field as keyof PyroomAcousticsSimulationConfig['settings'], value)}
+        onChangeMany={(patch) => onUpdateConfig({
+          settings: { ...config.settings, ...patch },
+        } as Partial<PyroomAcousticsSimulationConfig>)}
         isModified={(field: keyof EngineSettings) => isSettingModified(field)}
         disabled={config.isRunning}
         gridRun={gridRun}
+        additionalExtraModified={isSettingModified('air_absorption') || isSettingModified('parallel')}
+        airAbsorption={(
+          <ToggleField
+            checked={config.settings.air_absorption}
+            onChange={(checked) => handleSettingChange('air_absorption', checked)}
+            label="Air absorption"
+            help={help('air_absorption')}
+            modified={isSettingModified('air_absorption')}
+            disabled={config.isRunning}
+          />
+        )}
+        additionalExtra={(
+          <ToggleField
+            checked={config.settings.parallel ?? PYROOMACOUSTICS_DEFAULT_PARALLEL}
+            onChange={(checked) => handleSettingChange('parallel', checked)}
+            label="Parallel processing"
+            help={help('parallel')}
+            modified={isSettingModified('parallel')}
+            disabled={config.isRunning}
+          />
+        )}
       />
 
       {/* Note: Action button, progress bar, and stop button are rendered by Card component */}

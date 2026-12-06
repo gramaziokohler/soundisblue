@@ -11,6 +11,7 @@
  * what it sits on: the blue card or the IR preview (`tone`).
  *
  * Expanded, a bar chart of one parameter per band (BandChart) sits above the band rows; the rows keep the exact values.
+ * With `compared` cards the chart draws them next to this one; the table itself keeps only this card's values.
  *
  * Usage: `<AcousticMetricsTable params={withBandHeadline(params, bands)} bands={bands} tone="surface" />`
  */
@@ -20,6 +21,8 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { BandChart } from '@/components/acoustics/BandChart';
+import { HoverTip } from '@/components/ui/HoverTip';
+import { alignBandSeries, type BandComparisonEntry } from '@/lib/acoustics/band-comparison';
 import { formatBandFrequency, metricWarning, type BandMetricKey, type BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
 
@@ -92,6 +95,11 @@ export interface AcousticMetricsTableProps {
   onExpandedChange?: (expanded: boolean) => void;
   /** Says under the band rows how many source-listener pairs they average. */
   showPairCount?: boolean;
+  /** Other cards the band chart draws next to this one, each with the id its legend's remove button reports. */
+  compared?: BandComparisonEntry[];
+  /** This card's name in the chart legend once cards are compared. */
+  name?: string;
+  onRemoveCompared?: (id: string) => void;
 }
 
 export function AcousticMetricsTable({
@@ -101,6 +109,9 @@ export function AcousticMetricsTable({
   expanded: controlledExpanded,
   onExpandedChange,
   showPairCount = false,
+  compared,
+  name = 'Result',
+  onRemoveCompared,
 }: AcousticMetricsTableProps) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const [chartParameter, setChartParameter] = useState<BandMetricKey>('T30');
@@ -122,6 +133,10 @@ export function AcousticMetricsTable({
     .map((m) => ({ key: m.band, label: m.label, unit: m.unit, digits: m.digits, title: m.title }));
   const chartKey = chartParameters.some((p) => p.key === chartParameter) ? chartParameter : chartParameters[0]?.key;
 
+  const comparison = bandRows && chartKey && compared && compared.length > 0
+    ? alignBandSeries([{ name, metrics: bandRows }, ...compared], chartKey)
+    : null;
+
   const cell = 'border px-1 text-center';
   const rowLabel = `${cell} text-[9px] font-normal whitespace-nowrap`;
   const unreliableT30 = !!bands && bands.unreliableT30.some(Boolean);
@@ -137,16 +152,18 @@ export function AcousticMetricsTable({
           Acoustic Metrics
         </h3>
         {bands && (
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={expanded}
-            title={expanded ? 'Hide the per-band values' : 'Show the per-band values (125 Hz – 8 kHz)'}
-            className="flex shrink-0 cursor-pointer items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100"
-            style={{ color: text }}
-          >
-            <ChevronDown size={12} className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
-          </button>
+          <HoverTip label={expanded ? 'Hide the per-band values' : 'Show the per-band values (125 Hz – 8 kHz)'}>
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={expanded}
+              aria-label={expanded ? 'Hide the per-band values' : 'Show the per-band values (125 Hz – 8 kHz)'}
+              className="flex shrink-0 cursor-pointer items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100"
+              style={{ color: text }}
+            >
+              <ChevronDown size={12} className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
+            </button>
+          </HoverTip>
         )}
       </div>
       {bandRows && chartKey && (
@@ -154,9 +171,10 @@ export function AcousticMetricsTable({
           parameter={chartKey}
           onParameterChange={setChartParameter}
           parameters={chartParameters}
-          bands={bandRows.frequencies}
-          series={[{ name: 'Result', values: bandRows.values[chartKey] }]}
-          weakBands={chartKey === 'T30' ? bandRows.unreliableT30 : undefined}
+          bands={comparison?.frequencies ?? bandRows.frequencies}
+          series={comparison?.series ?? [{ name: 'Result', values: bandRows.values[chartKey] }]}
+          onRemoveSeries={onRemoveCompared}
+          weakBands={chartKey === 'T30' ? comparison?.unreliableT30 ?? bandRows.unreliableT30 : undefined}
           weakNote={SHORT_DECAY_WARNING}
           tone={tone}
         />
@@ -178,9 +196,9 @@ export function AcousticMetricsTable({
                 key={col.key}
                 className={`${cell} py-0.5 text-[9px] font-medium`}
                 style={{ borderColor: border, color: muted }}
-                title={col.title}
               >
-                {col.label}
+                {/* A table cell cannot hold the tip's wrapper: the label inside it carries the tip. */}
+                <HoverTip label={col.title}><span>{col.label}</span></HoverTip>
               </th>
             ))}
           </tr>
@@ -192,11 +210,14 @@ export function AcousticMetricsTable({
                 scope="row"
                 className={`${rowLabel} py-1`}
                 style={{ borderColor: border, color: muted }}
-                title={params?.headlineBands
-                  ? 'Single numbers: this band-limited response has no 500 Hz / 1 kHz mean, so they average the calculated bands'
-                  : 'Single numbers (ISO 3382-1)'}
               >
-                Avg
+                <HoverTip
+                  label={params?.headlineBands
+                    ? 'Single numbers: this band-limited response has no 500 Hz / 1 kHz mean, so they average the calculated bands'
+                    : 'Single numbers (ISO 3382-1)'}
+                >
+                  <span>Avg</span>
+                </HoverTip>
               </th>
             )}
             {columns.map((col) => {
@@ -207,10 +228,13 @@ export function AcousticMetricsTable({
                   key={col.key}
                   className={`${cell} py-1 text-[10px] font-semibold ${warning ? 'text-warning' : ''}`}
                   style={warning ? { borderColor: border } : { borderColor: border, color: text }}
-                  title={warning ?? `${col.title}, ${overallText(col, params)}`}
                 >
-                  {value == null ? '–' : formatAcousticMetric(col, value)}
-                  {warning ? '*' : ''}
+                  <HoverTip label={warning ?? `${col.title}, ${overallText(col, params)}`}>
+                    <span>
+                      {value == null ? '–' : formatAcousticMetric(col, value)}
+                      {warning ? '*' : ''}
+                    </span>
+                  </HoverTip>
                 </td>
               );
             })}
@@ -228,9 +252,14 @@ export function AcousticMetricsTable({
                     key={col.key}
                     className={`${cell} py-0.5 text-[10px]`}
                     style={{ borderColor: border, color: doubtful ? muted : text }}
-                    title={doubtful ? SHORT_DECAY_WARNING : undefined}
                   >
-                    {value == null ? '–' : `${value.toFixed(col.digits)}${doubtful ? '*' : ''}`}
+                    {doubtful ? (
+                      <HoverTip label={SHORT_DECAY_WARNING}>
+                        <span>{value == null ? '–' : `${value.toFixed(col.digits)}*`}</span>
+                      </HoverTip>
+                    ) : (
+                      value == null ? '–' : value.toFixed(col.digits)
+                    )}
                   </td>
                 );
               })}

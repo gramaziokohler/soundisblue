@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { MouseIcon } from '@/components/ui/MouseIcon';
 import { useOneTimeHint } from '@/hooks/useOneTimeHint';
 import { useUIStore } from '@/store';
@@ -119,18 +120,19 @@ export function FpsControlsHint() {
       <span className="fps-controls-hint__item">
         Leave <kbd className="kbd">Esc</kbd> or <ExitIcon />
       </span>
-      <button
-        type="button"
-        className="bar-hint__close"
-        onClick={handleClose}
-        title={FPS_CONTROLS_HINT.CLOSE_LABEL}
-        aria-label={FPS_CONTROLS_HINT.CLOSE_LABEL}
-      >
-        <Icon size="12px">
-          <line x1="18" y1="6" x2="6" y2="18" />
-          <line x1="6" y1="6" x2="18" y2="18" />
-        </Icon>
-      </button>
+      <HoverTip label={FPS_CONTROLS_HINT.CLOSE_LABEL}>
+        <button
+          type="button"
+          className="bar-hint__close"
+          onClick={handleClose}
+          aria-label={FPS_CONTROLS_HINT.CLOSE_LABEL}
+        >
+          <Icon size="12px">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </Icon>
+        </button>
+      </HoverTip>
     </div>
   );
 }

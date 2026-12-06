@@ -8,6 +8,7 @@ import { Download, X } from 'lucide-react';
 import { ResponsePlot, type ResponsePlotSeries } from '@/components/acoustics/ResponsePlot';
 import { AudioWaveformDisplay, getDefaultWaveformHeight } from '@/components/audio/AudioWaveformDisplay';
 import { FrequencyResponseDisplay } from '@/components/audio/FrequencyResponseDisplay';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { getChannelNames } from '@/lib/audio/utils/waveform-utils';
 import { clampToViewport, clampToViewportHeight, clampToViewportWidth } from '@/utils/scale';
 import { AUDIO_VISUALIZATION, IR_PREVIEW_PANEL } from '@/utils/constants';
@@ -117,12 +118,14 @@ export function IRPreviewContent({
         }}
         {...dragHandlers}
       >
-        <div className="min-w-0 flex-1" title={name}>
-          <p className="text-xs font-medium truncate" style={{ color: 'var(--color-foreground)' }}>{name}</p>
-          <p className="text-[10px] truncate" style={{ color: 'var(--color-secondary-hover)' }}>
-            {sampleRate} Hz · {channelLabel}
-          </p>
-        </div>
+        <HoverTip label={name}>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium truncate" style={{ color: 'var(--color-foreground)' }}>{name}</p>
+            <p className="text-[10px] truncate" style={{ color: 'var(--color-secondary-hover)' }}>
+              {sampleRate} Hz · {channelLabel}
+            </p>
+          </div>
+        </HoverTip>
         <div
           data-no-drag
           role="group"
@@ -131,44 +134,49 @@ export function IRPreviewContent({
           style={{ borderColor: 'var(--color-border-strong)' }}
         >
           {MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              title={m.title}
-              aria-pressed={mode === m.id}
-              onClick={() => onModeChange(m.id)}
-              className="px-1.5 py-0.5 text-[10px] font-medium transition-colors"
-              style={
-                mode === m.id
-                  ? { backgroundColor: 'var(--color-primary)', color: 'var(--color-on-blue)' }
-                  : { backgroundColor: 'transparent', color: 'var(--color-secondary-hover)' }
-              }
-            >
-              {m.label}
-            </button>
+            <HoverTip key={m.id} label={m.title}>
+              <button
+                type="button"
+                aria-label={m.title}
+                aria-pressed={mode === m.id}
+                onClick={() => onModeChange(m.id)}
+                className="px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+                style={
+                  mode === m.id
+                    ? { backgroundColor: 'var(--color-primary)', color: 'var(--color-on-blue)' }
+                    : { backgroundColor: 'transparent', color: 'var(--color-secondary-hover)' }
+                }
+              >
+                {m.label}
+              </button>
+            </HoverTip>
           ))}
         </div>
-        <button
-          data-no-drag
-          type="button"
-          title="Download IR"
-          onClick={onDownload}
-          className={iconBtn}
-          style={{ color: 'var(--color-secondary-hover)' }}
-        >
-          <Download size={12} />
-        </button>
-        {onClose && (
+        <HoverTip label="Download IR">
           <button
             data-no-drag
             type="button"
-            title="Close"
-            onClick={onClose}
+            aria-label="Download IR"
+            onClick={onDownload}
             className={iconBtn}
             style={{ color: 'var(--color-secondary-hover)' }}
           >
-            <X size={12} />
+            <Download size={12} />
           </button>
+        </HoverTip>
+        {onClose && (
+          <HoverTip label="Close">
+            <button
+              data-no-drag
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className={iconBtn}
+              style={{ color: 'var(--color-secondary-hover)' }}
+            >
+              <X size={12} />
+            </button>
+          </HoverTip>
         )}
       </div>
 
@@ -374,19 +382,20 @@ export function IRPreviewPanel({
           onPointerCancel: endGesture,
         }}
       />
-      <div
-        title="Resize"
-        className="absolute bottom-0 right-0 z-10 w-4 h-4 cursor-nwse-resize"
-        style={{
-          touchAction: 'none',
-          background:
-            'linear-gradient(135deg, transparent 50%, var(--color-border-strong) 50%, var(--color-border-strong) 60%, transparent 60%, transparent 75%, var(--color-border-strong) 75%, var(--color-border-strong) 85%, transparent 85%)',
-        }}
-        onPointerDown={startGesture('resize')}
-        onPointerMove={moveGesture}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
-      />
+      <HoverTip label="Resize">
+        <div
+          className="absolute bottom-0 right-0 z-10 w-4 h-4 cursor-nwse-resize"
+          style={{
+            touchAction: 'none',
+            background:
+              'linear-gradient(135deg, transparent 50%, var(--color-border-strong) 50%, var(--color-border-strong) 60%, transparent 60%, transparent 75%, var(--color-border-strong) 75%, var(--color-border-strong) 85%, transparent 85%)',
+          }}
+          onPointerDown={startGesture('resize')}
+          onPointerMove={moveGesture}
+          onPointerUp={endGesture}
+          onPointerCancel={endGesture}
+        />
+      </HoverTip>
     </div>,
     document.body,
   );

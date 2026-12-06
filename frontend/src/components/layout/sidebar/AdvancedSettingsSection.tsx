@@ -18,6 +18,7 @@ import { getCssColorString } from "@/utils/utils";
 import { CardSelect } from "@/components/ui/CardSelect";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SearchBar } from "@/components/ui/SearchBar";
+import { HoverTip, OptionalHoverTip } from "@/components/ui/HoverTip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TtsLanguageInput } from "@/components/ui/TtsLanguageInput";
 import { apiService } from "@/services/api";
@@ -234,37 +235,39 @@ function TokenInput({
         style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
       />
         {value && (
-          <button
-            type="button"
-            onClick={() => setShow((s) => !s)}
-            className="absolute right-1.5 text-secondary-hover hover:text-foreground transition-colors"
-            title={show ? "Hide" : "Show"}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <HoverTip label={show ? "Hide" : "Show"}>
+            <button
+              type="button"
+              onClick={() => setShow((s) => !s)}
+              className="absolute right-1.5 text-secondary-hover hover:text-foreground transition-colors"
+              aria-label={show ? "Hide" : "Show"}
             >
-              {show ? (
-                <>
-                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                  <line x1="1" y1="1" x2="23" y2="23" />
-                </>
-              ) : (
-                <>
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </>
-              )}
-            </svg>
-          </button>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                {show ? (
+                  <>
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </>
+                )}
+              </svg>
+            </button>
+          </HoverTip>
         )}
     </div>
   );
@@ -314,16 +317,17 @@ function TokenGroup({
             : <ChevronRight size={11} className="shrink-0" />}
           <span className="text-[9px] uppercase tracking-wider">{title}</span>
         </button>
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="shrink-0 hover:opacity-70 transition-opacity"
-          title={href}
-          aria-label={`Open ${title} key page`}
-        >
-          <LinkIcon size={12} strokeWidth={2} />
-        </a>
+        <HoverTip label={href}>
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0 hover:opacity-70 transition-opacity"
+            aria-label={`Open ${title} key page`}
+          >
+            <LinkIcon size={12} strokeWidth={2} />
+          </a>
+        </HoverTip>
         {isSet && (
           <Check size={12} strokeWidth={2.5} className="shrink-0 text-blue-text" aria-label="Token set" />
         )}
@@ -684,13 +688,14 @@ export function AdvancedSettingsSection({
           placeholder="Search settings..."
           className="flex-1 min-w-0"
         />
-        <button
-          onClick={onResetToDefaults}
-          className="text-[10px] transition-opacity hover:opacity-60 text-secondary-hover shrink-0"
-          title="Reset to defaults"
-        >
-          Reset
-        </button>
+        <HoverTip label="Reset to defaults">
+          <button
+            onClick={onResetToDefaults}
+            className="text-[10px] transition-opacity hover:opacity-60 text-secondary-hover shrink-0"
+          >
+            Reset
+          </button>
+        </HoverTip>
       </div>
 
       {/* Two-column layout: left nav + right content */}
@@ -807,13 +812,15 @@ export function AdvancedSettingsSection({
                   {isVisible('grid-color') && gridColorPickerValue && (
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-[10px] text-foreground">Color</label>
-                      <input
-                        type="color"
-                        value={gridColorPickerValue}
-                        onChange={(e) => onGroundGridColorChange(e.target.value)}
-                        className="w-8 h-5 cursor-pointer rounded border border-secondary-light bg-transparent"
-                        title="Grid line color"
-                      />
+                      <HoverTip label="Grid line color">
+                        <input
+                          type="color"
+                          value={gridColorPickerValue}
+                          onChange={(e) => onGroundGridColorChange(e.target.value)}
+                          className="w-8 h-5 cursor-pointer rounded border border-secondary-light bg-transparent"
+                          aria-label="Grid line color"
+                        />
+                      </HoverTip>
                     </div>
                   )}
                 </div>
@@ -1002,15 +1009,17 @@ export function AdvancedSettingsSection({
                 </CollapsibleGroup>
               )}
               {isVisible('ir-cache') && (
-                <div className="flex flex-col gap-2 py-0.5" title={IR_CACHE.SETTING_HINT}>
-                  <span className="text-[10px] whitespace-nowrap tracking-wider text-secondary-hover">{IR_CACHE.SETTING_LABEL}</span>
-                  <CardSelect
-                    compact
-                    value={irCacheBudgetMB === null ? 'auto' : String(irCacheBudgetMB)}
-                    onChange={(v) => setIRCacheBudgetMB(v === 'auto' ? null : Number(v))}
-                    options={IR_CACHE.SETTING_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-                  />
-                </div>
+                <HoverTip label={IR_CACHE.SETTING_HINT}>
+                  <div className="flex flex-col gap-2 py-0.5">
+                    <span className="text-[10px] whitespace-nowrap tracking-wider text-secondary-hover">{IR_CACHE.SETTING_LABEL}</span>
+                    <CardSelect
+                      compact
+                      value={irCacheBudgetMB === null ? 'auto' : String(irCacheBudgetMB)}
+                      onChange={(v) => setIRCacheBudgetMB(v === 'auto' ? null : Number(v))}
+                      options={IR_CACHE.SETTING_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    />
+                  </div>
+                </HoverTip>
               )}
               {isVisible('base-spl') && (
                 <RangeSlider
@@ -1141,20 +1150,21 @@ export function AdvancedSettingsSection({
                       onCancel={() => setShowDeleteConfirm(false)}
                     />
                   ) : (
-                    <button
-                      onClick={() => setShowDeleteConfirm(true)}
-                      disabled={isReadOnlyWorkspace}
-                      title={isReadOnlyWorkspace ? WORKSPACE_MESSAGES.VIEW_ONLY_DELETE_TITLE : undefined}
-                      className="py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      style={{
-                        background: 'color-mix(in srgb, var(--color-error) 15%, transparent)',
-                        color: 'var(--color-error)',
-                        border: '1px solid var(--color-error)',
-                        borderRadius: `${UI_BORDER_RADIUS.SM}px`,
-                      }}
-                    >
-                      Delete project history
-                    </button>
+                    <OptionalHoverTip label={isReadOnlyWorkspace ? WORKSPACE_MESSAGES.VIEW_ONLY_DELETE_TITLE : undefined}>
+                      <button
+                        onClick={() => setShowDeleteConfirm(true)}
+                        disabled={isReadOnlyWorkspace}
+                        className="py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        style={{
+                          background: 'color-mix(in srgb, var(--color-error) 15%, transparent)',
+                          color: 'var(--color-error)',
+                          border: '1px solid var(--color-error)',
+                          borderRadius: `${UI_BORDER_RADIUS.SM}px`,
+                        }}
+                      >
+                        Delete project history
+                      </button>
+                    </OptionalHoverTip>
                   )}
                 </div>
               )}

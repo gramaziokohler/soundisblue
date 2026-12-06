@@ -3,6 +3,7 @@
 /** Sidebar list of impulse responses grouped by receiver, with upload, per-pair assignment, hover and pinned preview. */
 
 import { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { IRPreviewContent, IRPreviewPanel } from "@/components/audio/IRPreviewPanel";
 import { bandMetricsOfIR, withBandHeadline } from "@/lib/acoustics/band-metrics";
@@ -16,6 +17,7 @@ import { decodeAudioAllChannels } from "@/lib/audio/utils/wav-multichannel";
 import { irChannelLabel, previewIRBuffer } from "@/lib/audio/utils/ir-utils";
 import { Notice } from '@/components/ui/Notice';
 import { Badge } from '@/components/ui/Badge';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ImpulseResponseMetadata, IRMetricBlocks, SourceReceiverIRMapping } from "@/types/audio";
@@ -810,9 +812,14 @@ export function ImpulseResponseUpload({
     if (!limit) return null;
     const drop = bandLimitPeakDropDb(limit, ir.sampleRate);
     return (
-      <span title={`Band-limited response: nothing above about ${formatHz(limit)}. Its peak reads about ${Math.round(drop)} dB lower than a full-band response with the same level in every band it has.`}>
-        <Badge variant="neutral" size={size} onBlueBackground={onBlueBackground}>≤ {formatHz(limit)}</Badge>
-      </span>
+      <Badge
+        variant="neutral"
+        size={size}
+        onBlueBackground={onBlueBackground}
+        title={`Band-limited response: nothing above about ${formatHz(limit)}. Its peak reads about ${Math.round(drop)} dB lower than a full-band response with the same level in every band it has.`}
+      >
+        ≤ {formatHz(limit)}
+      </Badge>
     );
   };
 
@@ -850,26 +857,27 @@ export function ImpulseResponseUpload({
         onMouseEnter={(e) => handleRowMouseEnter(e, ir, sourceId, receiverId)}
         onMouseLeave={handleRowMouseLeave}
       >
-        <div className="flex-1 min-w-0 space-y-0.5">
+        <div className="flex-1 min-w-0 flex flex-col gap-0.5">
           <div className={`text-[10px] truncate ${rowTextClass}`} style={rowTextStyle}>
             {posLabel ? (
               <span>{posLabel}</span>
             ) : (
-              <span title={tooltipNames}>{sourceName}</span>
+              <OptionalHoverTip label={tooltipNames}><span>{sourceName}</span></OptionalHoverTip>
             )}
           </div>
-          <div
-            className={`flex items-center gap-1.5 text-[10px] truncate ${rowTextClass}`}
-            style={rowTextStyle}
-            title={tooltipNames || undefined}
-          >
-            <span className={rowMutedClass} style={rowMutedStyle}>Sounds in position: </span>
-            <span className="font-medium tabular-nums">{soundCount}</span>
-            {formatBadge(ir)}
-            {isLowEnergy && (
-              <Badge variant="warning" size="xs" onBlueBackground={onBlueBackground}>Low energy</Badge>
-            )}
-          </div>
+          <OptionalHoverTip label={tooltipNames || undefined}>
+            <div
+              className={`flex items-center gap-1.5 text-[10px] truncate ${rowTextClass}`}
+              style={rowTextStyle}
+            >
+              <span className={rowMutedClass} style={rowMutedStyle}>Sounds in position: </span>
+              <span className="font-medium tabular-nums">{soundCount}</span>
+              {formatBadge(ir)}
+              {isLowEnergy && (
+                <Badge variant="warning" size="xs" onBlueBackground={onBlueBackground}>Low energy</Badge>
+              )}
+            </div>
+          </OptionalHoverTip>
         </div>
         <MiniIRWaveform
           audioBuffer={irBuffer}
@@ -882,17 +890,19 @@ export function ImpulseResponseUpload({
           pinned={pinnedIRId === ir.id && isPanelOwner}
         />
         {options?.onClear && (
-          <button
-            onClick={(e) => { e.stopPropagation(); options.onClear!(); }}
-            className={`shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 ${
-              onBlueBackground
-                ? 'on-blue-btn close'
-                : 'text-secondary-hover hover:bg-error-light hover:text-error'
-            }`}
-            title="Clear this IR assignment"
-          >
-            <Trash2 size={11} />
-          </button>
+          <HoverTip label="Clear this IR assignment">
+            <button
+              onClick={(e) => { e.stopPropagation(); options.onClear!(); }}
+              className={`shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 ${
+                onBlueBackground
+                  ? 'on-blue-btn close'
+                  : 'text-secondary-hover hover:bg-error-light hover:text-error'
+              }`}
+              aria-label="Clear this IR assignment"
+            >
+              <Trash2 size={11} />
+            </button>
+          </HoverTip>
         )}
       </div>
     );
@@ -928,9 +938,11 @@ export function ImpulseResponseUpload({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className={`text-[10px] truncate ${rowTextClass}`} style={rowTextStyle} title={fullName ?? sourceName}>
-              {sourceName}
-            </div>
+            <HoverTip label={fullName ?? sourceName} onlyWhenTruncated>
+              <div className={`text-[10px] truncate ${rowTextClass}`} style={rowTextStyle}>
+                {sourceName}
+              </div>
+            </HoverTip>
           </div>
           <span className={`text-[9px] shrink-0 ${rowMutedClass}`} style={rowMutedStyle}>No IR</span>
         </div>
@@ -1136,15 +1148,16 @@ export function ImpulseResponseUpload({
                 />
               </div>
               {canClearAll && (
-                <button
-                  onClick={handleClearAll}
-                  className={`text-[10px] shrink-0 transition-colors ${
-                    onBlueBackground ? 'on-blue-btn' : 'text-secondary-hover hover:text-error'
-                  }`}
-                  title="Clear all imported IRs"
-                >
-                  Clear all
-                </button>
+                <HoverTip label="Clear all imported IRs">
+                  <button
+                    onClick={handleClearAll}
+                    className={`text-[10px] shrink-0 transition-colors ${
+                      onBlueBackground ? 'on-blue-btn' : 'text-secondary-hover hover:text-error'
+                    }`}
+                  >
+                    Clear all
+                  </button>
+                </HoverTip>
               )}
             </div>
           )}
@@ -1210,17 +1223,19 @@ export function ImpulseResponseUpload({
                           </span>
                         </button>
                         {onGoToReceiver && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onGoToReceiver(groupId);
-                            }}
-                            className={`goto-listener-btn shrink-0 w-5 h-5 flex items-center justify-center rounded transition-all duration-200 ease-out${isActive ? ' goto-listener-btn--active' : ''}`}
-                            style={{ color: 'var(--color-receiver)' }}
-                            title="Go to Listener (first-person view)"
-                          >
-                            <GoToIcon />
-                          </button>
+                          <HoverTip label="Go to Listener (first-person view)">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onGoToReceiver(groupId);
+                              }}
+                              className={`goto-listener-btn shrink-0 w-5 h-5 flex items-center justify-center rounded transition-all duration-200 ease-out${isActive ? ' goto-listener-btn--active' : ''}`}
+                              style={{ color: 'var(--color-receiver)' }}
+                              aria-label="Go to Listener (first-person view)"
+                            >
+                              <GoToIcon />
+                            </button>
+                          </HoverTip>
                         )}
                       </div>
 
@@ -1331,7 +1346,8 @@ export function ImpulseResponseUpload({
       )}
 
       {/* Waveform Overlay (hover preview; replaced by the pinned panel while that is open) */}
-      {hoveredIRId && hoveredIRBuffer && overlayPosition && hoveredIR && !pinnedIR && (
+      {/* Portaled to the body: the card's backdrop-blur makes it the containing block of `fixed` descendants. */}
+      {hoveredIRId && hoveredIRBuffer && overlayPosition && hoveredIR && !pinnedIR && createPortal(
         <div
           className="fixed z-[9999] w-fit max-w-[90vw] rounded-lg border overflow-hidden shadow-lg"
           style={{
@@ -1361,7 +1377,8 @@ export function ImpulseResponseUpload({
             acousticParams={hoveredMetrics?.params}
             bandMetrics={hoveredMetrics?.bands}
           />
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Pinned, draggable, resizable preview panel (opened by clicking a thumbnail) */}

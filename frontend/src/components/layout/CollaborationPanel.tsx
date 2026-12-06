@@ -9,6 +9,7 @@ import { apiService, type CurrentUser, type WorkspaceMember } from "@/services/a
 import { UI_BORDER_RADIUS, WORKSPACE_MESSAGES } from "@/utils/constants";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
+import { HoverTip } from "@/components/ui/HoverTip";
 
 /**
  * Workspace collaboration panel (shared sessions).
@@ -174,26 +175,28 @@ export function CollaborationPanel() {
                 <Badge variant={isOwnerRow ? "primary" : "neutral"} size="sm">{m.role}</Badge>
                 {isOwner && !isOwnerRow && (
                   <>
-                    <button
-                      type="button"
-                      title="Give owner rights to this member"
-                      aria-label={`Transfer ownership to ${memberLabel(m)}`}
-                      className="shrink-0 flex items-center gap-0.5 text-secondary-hover hover:text-foreground transition-colors"
-                      onClick={() => setConfirm({ kind: "transfer", member: m })}
-                    >
-                      <Crown size={11} />
-                      <span>Make owner</span>
-                    </button>
-                    <button
-                      type="button"
-                      title="Remove from workspace"
-                      aria-label={`Remove ${memberLabel(m)}`}
-                      className="shrink-0 text-secondary-hover transition-colors"
-                      style={{ color: "var(--color-error)" }}
-                      onClick={() => setConfirm({ kind: "remove", member: m })}
-                    >
-                      <X size={12} />
-                    </button>
+                    <HoverTip label="Give owner rights to this member">
+                      <button
+                        type="button"
+                        aria-label={`Transfer ownership to ${memberLabel(m)}`}
+                        className="shrink-0 flex items-center gap-0.5 text-secondary-hover hover:text-foreground transition-colors"
+                        onClick={() => setConfirm({ kind: "transfer", member: m })}
+                      >
+                        <Crown size={11} />
+                        <span>Make owner</span>
+                      </button>
+                    </HoverTip>
+                    <HoverTip label="Remove from workspace">
+                      <button
+                        type="button"
+                        aria-label={`Remove ${memberLabel(m)}`}
+                        className="shrink-0 text-secondary-hover transition-colors"
+                        style={{ color: "var(--color-error)" }}
+                        onClick={() => setConfirm({ kind: "remove", member: m })}
+                      >
+                        <X size={12} />
+                      </button>
+                    </HoverTip>
                   </>
                 )}
               </div>
@@ -270,16 +273,17 @@ export function CollaborationPanel() {
                   {inv.expires_at ? ` \u00b7 expires ${new Date(inv.expires_at).toLocaleDateString()}` : " \u00b7 never expires"}
                   {inv.max_uses > 0 ? ` \u00b7 ${inv.used_count}/${inv.max_uses} used` : ""}
                 </span>
-                <button
-                  type="button"
-                  title="Revoke invite"
-                  aria-label="Revoke invite"
-                  className="shrink-0 transition-colors"
-                  style={{ color: "var(--color-error)" }}
-                  onClick={() => void revokeInvite(inv.id)}
-                >
-                  <Trash2 size={12} />
-                </button>
+                <HoverTip label="Revoke invite">
+                  <button
+                    type="button"
+                    aria-label="Revoke invite"
+                    className="shrink-0 transition-colors"
+                    style={{ color: "var(--color-error)" }}
+                    onClick={() => void revokeInvite(inv.id)}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </HoverTip>
               </div>
             ))}
         </div>

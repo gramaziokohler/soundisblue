@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { RT_METER } from '@/utils/constants';
-import { estimateRtBands, isOutsideTarget, rtAxisMax, rtHeadline, withTargetEdge } from './rt-estimate';
+import type { ImpulseResponseMetadata, SourceReceiverIRMapping } from '@/types/audio';
+import { GRID_LISTENER_CONFIG, RT_METER } from '@/utils/constants';
+import {
+  estimateRtBands, isOutsideTarget, rtAxisMax, rtHeadline, simulatedRtBands, withoutGridPoints, withTargetEdge,
+} from './rt-estimate';
 
 const BOX = { min: [0, 0, 0] as [number, number, number], max: [10, 5, 3] as [number, number, number] };
 const BANDS = RT_METER.BANDS_HZ;
@@ -53,6 +56,47 @@ describe('estimateRtBands', () => {
     expect(estimateRtBands(undefined, [material], BANDS)).toBeNull();
     expect(estimateRtBands({ min: [0, 0, 0], max: [1, 0, 1] }, [material], BANDS)).toBeNull();
     expect(estimateRtBands(BOX, [], BANDS)).toBeNull();
+  });
+});
+
+describe('simulatedRtBands', () => {
+  const t30 = (values: Array<number | null>) => ({ frequencies: [...BANDS], values: { T30: values } });
+
+  it('maps the simulated T30 to the meter bands by frequency', () => {
+    const bands = simulatedRtBands(t30([1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5]), BANDS);
+    expect(bands).toEqual(BANDS.map((hz, i) => ({ hz, seconds: [1.1, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5][i] })));
+  });
+
+  it('reads each value at its own frequency, whatever the order or range of the metric bands', () => {
+    const bands = simulatedRtBands({ frequencies: [1000, 500, 16000], values: { T30: [0.8, 0.9, 0.1] } }, BANDS);
+    expect(bands).toEqual([{ hz: 500, seconds: 0.9 }, { hz: 1000, seconds: 0.8 }]);
+  });
+
+  it('skips the bands without a T30', () => {
+    const bands = simulatedRtBands(t30([null, 1.0, null, 0.8, Number.NaN, 0.6, 0.5]), BANDS);
+    expect(bands?.map((b) => b.hz)).toEqual([250, 1000, 4000, 8000]);
+  });
+
+  it('is null without metrics or when no band has a T30', () => {
+    expect(simulatedRtBands(null, BANDS)).toBeNull();
+    expect(simulatedRtBands(undefined, BANDS)).toBeNull();
+    expect(simulatedRtBands(t30(BANDS.map(() => null)), BANDS)).toBeNull();
+    expect(simulatedRtBands({ frequencies: [], values: { T30: [] } }, BANDS)).toBeNull();
+  });
+});
+
+describe('withoutGridPoints', () => {
+  // Only the receiver ids matter here; the metadata is passed through untouched.
+  const ir = {} as ImpulseResponseMetadata;
+  it('drops the grid listener points and the sources left without a receiver', () => {
+    const mapping: SourceReceiverIRMapping = {
+      a: { r1: ir, [`${GRID_LISTENER_CONFIG.ID_PREFIX}g-0`]: ir },
+      b: { [`${GRID_LISTENER_CONFIG.ID_PREFIX}g-1`]: ir },
+    };
+    expect(withoutGridPoints(mapping)).toEqual({ a: { r1: ir } });
+  });
+  it('passes an absent mapping through', () => {
+    expect(withoutGridPoints(undefined)).toBeUndefined();
   });
 });
 

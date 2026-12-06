@@ -13,6 +13,7 @@
 
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import type { CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { UI_BORDER_RADIUS, MATERIAL_SELECT } from '@/utils/constants';
 import { buildAbsorptionHistogramSVG, buildMiniHistogramSVG } from '@/lib/audio/utils/absorption-histogram-utils';
 import { CardSelect, type CardSelectOption } from '@/components/ui/CardSelect';
@@ -277,7 +278,8 @@ export function MaterialSelect({
         />
       </div>
 
-      {showHistogram && histPos && (
+      {/* Portaled to the body: a card's backdrop-blur makes it the containing block of `fixed` descendants. */}
+      {showHistogram && histPos && createPortal(
         <div
           data-absorption-histogram=""
           className="fixed"
@@ -301,7 +303,8 @@ export function MaterialSelect({
                 }
               : {}),
           }}
-        />
+        />,
+        document.body,
       )}
     </>
   );

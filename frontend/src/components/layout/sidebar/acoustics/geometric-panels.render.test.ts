@@ -43,7 +43,7 @@ const reset = () => useAcousticPathsStore.setState({
 });
 
 const engine = (settings: Record<string, unknown>, over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(GeometricEngineSettings, {
-  settings: { simulation_mode: 'mono', ...settings } as never, onChange: () => undefined, isModified: () => false, ...over,
+  settings: { simulation_mode: 'mono', ...settings } as never, onChange: () => undefined, onChangeMany: () => undefined, isModified: () => false, ...over,
 }));
 
 describe('engine settings', () => {
@@ -55,7 +55,26 @@ describe('engine settings', () => {
     expect(mono).not.toContain('Reverb tail');
     const foa = engine({ simulation_mode: 'foa', tail: 'eyring' });
     expect(foa).toContain('Reverb tail');
-    expect(foa).toContain('Diffuse-field decay');
+    // The tail's hint opens as a hover tip (not in the static markup); the select shows the chosen tail.
+    expect(foa).toContain('Statistical, Eyring');
+  });
+
+  it('orders reverb tail, edge diffraction, then Additional settings with air absorption above the custom air group and the extra controls last', () => {
+    // 'inline' renders the group body (the collapsed link variant does not)
+    const markup = engine({ simulation_mode: 'foa', air_temperature: 25 }, {
+      additionalVariant: 'inline',
+      airAbsorption: createElement('i', null, 'AIRABS'),
+      additionalExtra: createElement('i', null, 'PARALLEL'),
+    });
+    const order = ['Reverb tail', 'Edge diffraction', 'AIRABS', 'Custom air temperature', 'Temperature', 'Relative humidity', 'Seed', 'PARALLEL']
+      .map((text) => markup.indexOf(text));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('shows the humidity only with the custom air temperature', () => {
+    expect(engine({ air_temperature: 25 }, { additionalVariant: 'inline' })).toContain('Relative humidity');
+    expect(engine({}, { additionalVariant: 'inline' })).not.toContain('Relative humidity');
   });
 
   it('marks the labels that have a help card with the doc entry', () => {

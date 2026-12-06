@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { EditableCycleChip } from '@/components/ui/EditableCycleChip';
 import { EditableTextChip } from '@/components/ui/EditableTextChip';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
@@ -312,17 +313,20 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
       />
       <input ref={fileRef} type="file" accept={SIMPLE_MODE.IMAGE_ACCEPT} className="hidden" onChange={handleImage} />
       <div className="flex items-center gap-1.5 flex-wrap">
-        <button
-          type="button"
-          className={`bubble-chip ${speechOn ? 'bubble-chip--on' : ''}`}
-          onClick={() => patch({ includeSpeech: !options.includeSpeech })}
-          aria-pressed={speechOn}
-          title={speechOn
+        <HoverTip
+          label={speechOn
             ? 'Voices and conversations when people in the scene would talk (write "no voices" to skip them)'
             : 'No voices in the scene'}
         >
-          {speechOn ? '+ Speech' : 'No speech'}
-        </button>
+          <button
+            type="button"
+            className={`bubble-chip ${speechOn ? 'bubble-chip--on' : ''}`}
+            onClick={() => patch({ includeSpeech: !options.includeSpeech })}
+            aria-pressed={speechOn}
+          >
+            {speechOn ? '+ Speech' : 'No speech'}
+          </button>
+        </HoverTip>
         <EditableTextChip
           value={speechLanguage}
           placeholder={SIMPLE_MODE.SPEECH_LANGUAGE_PLACEHOLDER}
@@ -340,31 +344,33 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
           title="Length of the generated scene"
           onChange={(s) => patch({ durationMs: s * MS_PER_SECOND })}
         />
-        <button
-          type="button"
-          className="bubble-chip"
-          onClick={() => patch({ liveliness: nextLiveliness })}
-          title={`Atmosphere: ${livelinessOption.title}. Click for ${nextLivelinessLabel}.`}
-        >
-          {livelinessOption.label}
-        </button>
-        <button
-          type="button"
-          className={`bubble-chip bubble-chip--icon ${menu ? 'bubble-chip--on' : ''}`}
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            setMenu((m) => (m ? null : { x: rect.left, y: rect.bottom + 4 }));
-          }}
-          aria-label="More options"
-          data-nested-menu=""
-          aria-haspopup="menu"
-          aria-expanded={menu !== null}
-          title="More options"
-        >
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
-          </svg>
-        </button>
+        <HoverTip label={`Atmosphere: ${livelinessOption.title}. Click for ${nextLivelinessLabel}.`}>
+          <button
+            type="button"
+            className="bubble-chip"
+            onClick={() => patch({ liveliness: nextLiveliness })}
+          >
+            {livelinessOption.label}
+          </button>
+        </HoverTip>
+        <HoverTip label="More options">
+          <button
+            type="button"
+            className={`bubble-chip bubble-chip--icon ${menu ? 'bubble-chip--on' : ''}`}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setMenu((m) => (m ? null : { x: rect.left, y: rect.bottom + 4 }));
+            }}
+            aria-label="More options"
+            data-nested-menu=""
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+          >
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
+            </svg>
+          </button>
+        </HoverTip>
         {options.image && (
           // The whole chip enlarges the image; only the × removes it.
           <span className="bubble-chip bubble-chip--on bubble-chip--split">
@@ -377,33 +383,37 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
             >
               <span className="max-w-[80px] truncate">{options.image.name}</span>
             </ImagePreviewButton>
-            <button
-              type="button"
-              className="bubble-chip__remove"
-              onClick={() => patch({ image: null })}
-              aria-label="Remove image"
-              title="Remove image"
-            >
-              ×
-            </button>
+            <HoverTip label="Remove image">
+              <button
+                type="button"
+                className="bubble-chip__remove"
+                onClick={() => patch({ image: null })}
+                aria-label="Remove image"
+              >
+                ×
+              </button>
+            </HoverTip>
           </span>
         )}
-        <button
-          type="button"
-          className="bubble-send ml-auto"
-          onClick={submit}
-          disabled={!canSend}
-          aria-label="Generate scene"
-          title={prompt.trim()
+        <HoverTip
+          label={prompt.trim()
             ? 'Generate scene (Enter)'
             : options.image
               ? 'Generate a scene from the image (Enter)'
               : 'Generate a scene from the model (Enter)'}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
+          <button
+            type="button"
+            className="bubble-send ml-auto"
+            onClick={submit}
+            disabled={!canSend}
+            aria-label="Generate scene"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </HoverTip>
       </div>
       {speechOn && <TtsLanguageStatus resolver={languageResolver} />}
       {menu && <NestedMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}

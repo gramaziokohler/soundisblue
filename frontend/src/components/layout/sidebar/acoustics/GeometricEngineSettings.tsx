@@ -1,7 +1,8 @@
 /**
  * GeometricEngineSettings — the controls of the geometric (ray) engine that go beyond image
- * sources and rays: edge diffraction, the ambisonic reverb tail, and, collapsed under
- * "Additional settings", the engine itself, ambisonic order, decay slopes, air, ray energy cut and seed.
+ * sources and rays: the ambisonic reverb tail, edge diffraction, and, collapsed under
+ * "Additional settings", the engine itself, decay slopes, air (absorption, custom temperature and
+ * humidity), ray energy cut, seed and the card's parallel processing.
  *
  * Shared by the ray-tracing card and the hybrid (wave + rays) card. What the chosen engine
  * cannot run is disabled with the reason in its tooltip, and anything the run will adjust is
@@ -17,6 +18,7 @@ import { useDocHelp } from '@/hooks/useDocHelp';
 import { useUIStore } from '@/store/uiStore';
 import { CardSelect } from '@/components/ui/CardSelect';
 import { HelpText } from '@/components/ui/HelpText';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedMark } from '@/components/ui/ModifiedMark';
 import { Notice } from '@/components/ui/Notice';
 import { RangeSlider } from '@/components/ui/RangeSlider';
@@ -46,9 +48,13 @@ interface GeometricEngineSettingsProps {
   lockEngine?: boolean;
   /** Look of the "Additional settings" header (CollapsibleGroup); default the small link, `inline` = no group. */
   additionalVariant?: 'link' | 'section' | 'inline';
-  /** Controls placed first in "Additional settings" (e.g. the hybrid card's parallel processing). */
+  /** Several fields in one update (a handler that calls `onChange` twice loses the first change: both parents spread a stale settings object). */
+  onChangeMany: (patch: Partial<EngineSettings>) => void;
+  /** The air absorption toggle, placed directly above the custom air temperature group (it belongs to the card, not to the engine settings). */
+  airAbsorption?: ReactNode;
+  /** Controls placed last in "Additional settings" (parallel processing). */
   additionalExtra?: ReactNode;
-  /** The extra controls changed since the card was generated (flags the header). */
+  /** The air absorption / extra controls changed since the card was generated (flags the header). */
   additionalExtraModified?: boolean;
   /** A ray-traced run with grid listeners: SH-moments tail only, no diffraction (GRID_HEATMAP). */
   gridRun?: boolean;
@@ -61,10 +67,12 @@ const ADDITIONAL_FIELDS: (keyof EngineSettings)[] = [
 export function GeometricEngineSettings({
   settings,
   onChange,
+  onChangeMany,
   isModified,
   disabled = false,
   lockEngine = false,
   additionalVariant = 'link',
+  airAbsorption,
   additionalExtra,
   additionalExtraModified = false,
   gridRun = false,
@@ -114,11 +122,30 @@ export function GeometricEngineSettings({
 
   return (
     <div className="card-stack">
+      {/* Ambisonic late field (compas_acoustics: FDN, or the rays' SH moments at FOA) */}
+      {showTail && (
+        <div>
+          <HoverTip label={GA_ENGINE.TAIL_HINTS[tail]}>
+            <label className="text-xxs card-label text-secondary-hover">
+              <HelpText help={help('tail')}>Reverb tail</HelpText>{isModified('tail') && <ModifiedMark />}
+            </label>
+          </HoverTip>
+          <CardSelect
+            value={gridRun ? GA_ENGINE.TAIL_MOMENTS : tail}
+            onChange={(v) => onChange('tail', v)}
+            disabled={disabled}
+            options={tailOptions}
+          />
+        </div>
+      )}
+
       {/* Edge diffraction */}
       <div>
-        <label className="text-xxs card-label text-secondary-hover" title={gridRun ? GRID_HEATMAP.LOCK_REASON : GA_ENGINE.DIFFRACTION_HINTS[diffraction]}>
-          <HelpText help={help('diffraction')}>Edge diffraction</HelpText>{isModified('diffraction') && <ModifiedMark />}
-        </label>
+        <HoverTip label={gridRun ? GRID_HEATMAP.LOCK_REASON : GA_ENGINE.DIFFRACTION_HINTS[diffraction]}>
+          <label className="text-xxs card-label text-secondary-hover">
+            <HelpText help={help('diffraction')}>Edge diffraction</HelpText>{isModified('diffraction') && <ModifiedMark />}
+          </label>
+        </HoverTip>
         <CardSelect
           value={ca && !gridRun ? diffraction : GA_ENGINE.DIFFRACTION_OFF}
           onChange={(v) => onChange('diffraction', v)}
@@ -134,21 +161,6 @@ export function GeometricEngineSettings({
         />
       </div>
 
-      {/* Ambisonic late field (compas_acoustics: FDN, or the rays' SH moments at FOA) */}
-      {showTail && (
-        <div>
-          <label className="text-xxs card-label text-secondary-hover" title={GA_ENGINE.TAIL_HINTS[tail]}>
-            <HelpText help={help('tail')}>Reverb tail</HelpText>{isModified('tail') && <ModifiedMark />}
-          </label>
-          <CardSelect
-            value={gridRun ? GA_ENGINE.TAIL_MOMENTS : tail}
-            onChange={(v) => onChange('tail', v)}
-            disabled={disabled}
-            options={tailOptions}
-          />
-        </div>
-      )}
-
       {changes.map((change) => <Notice key={change} type="warning" message={change} />)}
 
       <CollapsibleGroup
@@ -156,7 +168,6 @@ export function GeometricEngineSettings({
         variant={additionalVariant}
         modified={additionalExtraModified || ADDITIONAL_FIELDS.some(isModified)}
       >
-        {additionalExtra}
         {!lockEngine && (
           <div>
             <label className="text-xxs card-label text-secondary-hover">
@@ -172,26 +183,31 @@ export function GeometricEngineSettings({
         )}
 
         {/* Sound paths the run stores, drawn when an IR is hovered / selected */}
-        <div title={!ca ? needsCa : diffraction === GA_ENGINE.DIFFRACTION_OFF
+        <HoverTip label={!ca ? needsCa : diffraction === GA_ENGINE.DIFFRACTION_OFF
           ? 'Turn edge diffraction on first'
           : 'Hovering or selecting an IR also draws the first-order diffracted paths'}>
-          <ToggleField
-            checked={!!settings.paths_diffraction && diffraction !== GA_ENGINE.DIFFRACTION_OFF}
-            onChange={(v) => onChange('paths_diffraction', v)}
-            label="Show diffracted paths"
-            help={help('paths_diffraction')}
-            modified={isModified('paths_diffraction')}
-            disabled={disabled || !ca || diffraction === GA_ENGINE.DIFFRACTION_OFF}
-          />
-        </div>
-        <div title="Selecting a listener in the 3D view draws the image-source paths of every source to it (the active simulation's)">
-          <ToggleField
-            checked={showListenerPaths}
-            onChange={(v) => useAcousticPathsStore.getState().setShowListenerPaths(v)}
-            label="Show image-source paths"
-          />
-        </div>
-        <div title={!ca ? needsCa : "Hovering or selecting an IR draws its image-source paths up to this order (never above the run's image-source order)"}>
+          <div>
+            <ToggleField
+              checked={!!settings.paths_diffraction && diffraction !== GA_ENGINE.DIFFRACTION_OFF}
+              onChange={(v) => onChange('paths_diffraction', v)}
+              label="Show diffracted paths"
+              help={help('paths_diffraction')}
+              modified={isModified('paths_diffraction')}
+              disabled={disabled || !ca || diffraction === GA_ENGINE.DIFFRACTION_OFF}
+            />
+          </div>
+        </HoverTip>
+        <HoverTip label="Selecting a listener in the 3D view draws the image-source paths of every source to it (the active simulation's)">
+          <div>
+            <ToggleField
+              checked={showListenerPaths}
+              onChange={(v) => useAcousticPathsStore.getState().setShowListenerPaths(v)}
+              label="Show image-source paths"
+            />
+          </div>
+        </HoverTip>
+        <HoverTip label={!ca ? needsCa : "Hovering or selecting an IR draws its image-source paths up to this order (never above the run's image-source order)"}>
+          <div>
           <RangeSlider
             label="Stored path order"
             help={help('paths_max_order')}
@@ -204,7 +220,8 @@ export function GeometricEngineSettings({
             disabled={disabled || !ca}
             defaultValue={GA_ENGINE.PATHS_MAX_ORDER_DEFAULT}
           />
-        </div>
+          </div>
+        </HoverTip>
         {settings.excluded_edges && settings.excluded_edges.length > 0 && (
           <button
             type="button"
@@ -242,10 +259,14 @@ export function GeometricEngineSettings({
           </div>
         )}
 
+        {/* Air: absorption, then the custom temperature and humidity that set it */}
         <div className="card-stack--tight">
+          {airAbsorption}
           <ToggleField
             checked={customAir}
-            onChange={(on) => onChange('air_temperature', on ? Math.min(Math.max(derivedTemperature, GA_ENGINE.AIR_TEMPERATURE_MIN_C), GA_ENGINE.AIR_TEMPERATURE_MAX_C) : null)}
+            onChange={(on) => on
+              ? onChange('air_temperature', Math.min(Math.max(derivedTemperature, GA_ENGINE.AIR_TEMPERATURE_MIN_C), GA_ENGINE.AIR_TEMPERATURE_MAX_C))
+              : onChangeMany({ air_temperature: null, air_humidity: undefined })}
             label="Custom air temperature"
             help={help('air_temperature')}
             badge={customAir ? undefined : `${derivedTemperature} °C from sound speed`}
@@ -253,32 +274,34 @@ export function GeometricEngineSettings({
             disabled={disabled || !ca}
           />
           {customAir && (
-            <RangeSlider
-              label="Temperature"
-              unit="°C"
-              value={settings.air_temperature ?? GA_ENGINE.AIR_TEMPERATURE_DEFAULT_C}
-              min={GA_ENGINE.AIR_TEMPERATURE_MIN_C}
-              max={GA_ENGINE.AIR_TEMPERATURE_MAX_C}
-              step={0.5}
-              onChange={(v) => onChange('air_temperature', v)}
-              disabled={disabled || !ca}
-              defaultValue={GA_ENGINE.AIR_TEMPERATURE_DEFAULT_C}
-            />
+            <>
+              <RangeSlider
+                label="Temperature"
+                unit="°C"
+                value={settings.air_temperature ?? GA_ENGINE.AIR_TEMPERATURE_DEFAULT_C}
+                min={GA_ENGINE.AIR_TEMPERATURE_MIN_C}
+                max={GA_ENGINE.AIR_TEMPERATURE_MAX_C}
+                step={0.5}
+                onChange={(v) => onChange('air_temperature', v)}
+                disabled={disabled || !ca}
+                defaultValue={GA_ENGINE.AIR_TEMPERATURE_DEFAULT_C}
+              />
+              <RangeSlider
+                label="Relative humidity"
+                help={help('air_humidity')}
+                unit="%"
+                modified={isModified('air_humidity')}
+                value={settings.air_humidity ?? GA_ENGINE.AIR_HUMIDITY_DEFAULT}
+                min={0}
+                max={100}
+                step={1}
+                onChange={(v) => onChange('air_humidity', v)}
+                disabled={disabled || !ca}
+                defaultValue={GA_ENGINE.AIR_HUMIDITY_DEFAULT}
+                hoverText="Sets the air absorption (ISO 9613-1) together with the temperature"
+              />
+            </>
           )}
-          <RangeSlider
-            label="Relative humidity"
-            help={help('air_humidity')}
-            unit="%"
-            modified={isModified('air_humidity')}
-            value={settings.air_humidity ?? GA_ENGINE.AIR_HUMIDITY_DEFAULT}
-            min={0}
-            max={100}
-            step={1}
-            onChange={(v) => onChange('air_humidity', v)}
-            disabled={disabled || !ca}
-            defaultValue={GA_ENGINE.AIR_HUMIDITY_DEFAULT}
-            hoverText="Sets the air absorption (ISO 9613-1) together with the temperature"
-          />
         </div>
 
         <RangeSlider
@@ -309,6 +332,8 @@ export function GeometricEngineSettings({
           defaultValue={GA_ENGINE.SEED_DEFAULT}
           hoverText="Same seed, same result. Change it to see how much the ray tracing varies."
         />
+
+        {additionalExtra}
       </CollapsibleGroup>
     </div>
   );

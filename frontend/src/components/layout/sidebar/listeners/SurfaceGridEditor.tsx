@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { RangeSlider } from '@/components/ui/RangeSlider';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ObjectPickerBar } from '@/components/ui/ObjectPickerBar';
 import { OptionToggle } from '@/components/ui/OptionToggle';
 import { AreaDrawingBanner } from '@/components/ui/AreaDrawingBanner';
@@ -242,13 +243,15 @@ export function SurfaceGridEditor({
             {grid.points.length} {pointNoun}{grid.points.length !== 1 ? 's' : ''}
             {mode === 'area' ? ' in drawn area' : ''}
           </span>
-          <button
-            onClick={recreate}
-            className="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-md text-secondary-hover hover:text-foreground hover:bg-secondary-light transition-all cursor-pointer"
-            title={mode === 'area' ? 'Redraw area' : 'Recreate grid'}
-          >
-            <RefreshIcon size="0.75rem" />
-          </button>
+          <HoverTip label={mode === 'area' ? 'Redraw area' : 'Recreate grid'}>
+            <button
+              onClick={recreate}
+              className="w-6 h-6 flex-shrink-0 flex items-center justify-center rounded-md text-secondary-hover hover:text-foreground hover:bg-secondary-light transition-all cursor-pointer"
+              aria-label={mode === 'area' ? 'Redraw area' : 'Recreate grid'}
+            >
+              <RefreshIcon size="0.75rem" />
+            </button>
+          </HoverTip>
         </div>
       )}
 

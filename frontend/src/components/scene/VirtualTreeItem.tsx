@@ -19,6 +19,7 @@ import React, { CSSProperties, useMemo } from 'react';
 import { VirtualTreeItem as TreeItem, getHeaderAndSubheader, getGeometryLeafIdsFromNode } from '@/hooks/useSpeckleTree';
 import { useSpeckleStore } from '@/store';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { TreeItemAcousticControls } from '@/components/scene/TreeItemAcousticControls';
 import {
   OBJECT_EXPLORER_PANEL_ACTIONS_WIDTH_PX,
@@ -217,47 +218,51 @@ export function VirtualTreeItem({
     <>
       {!selectionPhase && !isAcousticLayerRow && !isRootNode && (
         <>
-          <button
-            className={`p-1 hover:bg-neutral-200 rounded transition-colors ${
-              isHidden ? 'text-primary' : 'text-neutral-700'
-            }`}
-            onClick={handleToggleVisibility}
-            title={isHidden ? 'Show' : 'Hide'}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-4 h-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="none"
-            >
-              <path
-                d="M12 5c-7.633 0-9.927 6.617-9.948 6.684L1.946 12l.105.316C2.073 12.383 4.367 19 12 19s9.927-6.617 9.948-6.684l.106-.316-.105-.316C21.927 11.617 19.633 5 12 5zm0 11c-2.206 0-4-1.794-4-4s1.794-4 4-4 4 1.794 4 4-1.794 4-4 4z"
-                fill="currentColor"
-              />
-              <circle cx="12" cy="12" r="2" fill="currentColor" />
-            </svg>
-          </button>
-          {!hideIsolateButton && onToggleIsolation && (
+          <HoverTip label={isHidden ? 'Show' : 'Hide'}>
             <button
               className={`p-1 hover:bg-neutral-200 rounded transition-colors ${
-                isIsolated ? 'text-primary' : 'text-neutral-600'
+                isHidden ? 'text-primary' : 'text-neutral-700'
               }`}
-              onClick={handleToggleIsolation}
-              title={isIsolated ? 'Un-isolate' : 'Isolate'}
+              onClick={handleToggleVisibility}
+              aria-label={isHidden ? 'Show' : 'Hide'}
             >
-              {isIsolated ? (
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="none">
-                  <rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" opacity="0.3" />
-                  <rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" />
-                </svg>
-              ) : (
-                <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="4" y="4" width="16" height="16" rx="2" />
-                  <rect x="8" y="8" width="8" height="8" rx="1" />
-                </svg>
-              )}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="none"
+              >
+                <path
+                  d="M12 5c-7.633 0-9.927 6.617-9.948 6.684L1.946 12l.105.316C2.073 12.383 4.367 19 12 19s9.927-6.617 9.948-6.684l.106-.316-.105-.316C21.927 11.617 19.633 5 12 5zm0 11c-2.206 0-4-1.794-4-4s1.794-4 4-4 4 1.794 4 4-1.794 4-4 4z"
+                  fill="currentColor"
+                />
+                <circle cx="12" cy="12" r="2" fill="currentColor" />
+              </svg>
             </button>
+          </HoverTip>
+          {!hideIsolateButton && onToggleIsolation && (
+            <HoverTip label={isIsolated ? 'Un-isolate' : 'Isolate'}>
+              <button
+                className={`p-1 hover:bg-neutral-200 rounded transition-colors ${
+                  isIsolated ? 'text-primary' : 'text-neutral-600'
+                }`}
+                onClick={handleToggleIsolation}
+                aria-label={isIsolated ? 'Un-isolate' : 'Isolate'}
+              >
+                {isIsolated ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="none">
+                    <rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" opacity="0.3" />
+                    <rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" />
+                  </svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <rect x="8" y="8" width="8" height="8" rx="1" />
+                  </svg>
+                )}
+              </button>
+            </HoverTip>
           )}
         </>
       )}

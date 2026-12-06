@@ -3,6 +3,7 @@
 /** Body of a grid listener card with the shared surface grid editor and saved-view controls. */
 
 import { useCallback } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { FpsLockedNotice } from './FpsLockedNotice';
 import { SurfaceGridEditor } from './SurfaceGridEditor';
 import { GRID_LISTENER_CONFIG } from '@/utils/constants';
@@ -76,17 +77,18 @@ export function GridListenerContent({
           <span className="flex-1 text-[10px] text-secondary-hover">
             {savedViews === 0 ? 'No saved orientations' : `${savedViews} saved orientation${savedViews !== 1 ? 's' : ''}`}
           </span>
-          <button
-            type="button"
-            onClick={resetOrientations}
-            disabled={savedViews === 0}
-            title="Reset every point's orientation to default"
-            className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] transition-colors hover:opacity-80 cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            style={{ borderColor: `color-mix(in srgb, ${color} 35%, transparent)`, color }}
-          >
-            <RefreshIcon size="0.625rem" />
-            Reset orientations
-          </button>
+          <HoverTip label="Reset every point's orientation to default">
+            <button
+              type="button"
+              onClick={resetOrientations}
+              disabled={savedViews === 0}
+              className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] transition-colors hover:opacity-80 cursor-pointer disabled:opacity-40 disabled:cursor-default"
+              style={{ borderColor: `color-mix(in srgb, ${color} 35%, transparent)`, color }}
+            >
+              <RefreshIcon size="0.625rem" />
+              Reset orientations
+            </button>
+          </HoverTip>
         </div>
       )}
     </div>

@@ -22,6 +22,7 @@ import {
 import { formatHz } from '@/lib/acoustics/crossover-band';
 import type { PffdtdPrecision } from '@/types/pffdtd';
 import { RangeSlider } from '@/components/ui/RangeSlider';
+import { useDocHelp } from '@/hooks/useDocHelp';
 
 interface PffdtdGridSpacingSliderProps {
   /** The solver's top frequency (Hz): the card's max frequency, or the hybrid's wave band top. */
@@ -54,6 +55,7 @@ const ceilMm = (m: number) =>
 export function PffdtdGridSpacingSlider({
   fmax, ppw, precision, onChange, disabled = false, modified = false, gpuMaxPpw = null, usedPpw = null, title,
 }: PffdtdGridSpacingSliderProps) {
+  const docHelp = useDocHelp();
   const spacingMm = (p: number) => toMm(pffdtdGridSpacing(fmax, p));
   const minMm = spacingMm(PFFDTD.PPW_MAX);
   const maxMm = spacingMm(PFFDTD.PPW_MIN);
@@ -81,6 +83,7 @@ export function PffdtdGridSpacingSlider({
   return (
     <RangeSlider
       label="Grid spacing"
+      help={docHelp('simulation.wave.ppw')}
       unit="mm"
       modified={modified}
       value={spacingMm(ppw)}

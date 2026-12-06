@@ -5,6 +5,8 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { ModifiedMark } from "@/components/ui/ModifiedMark";
+import { HelpText } from "@/components/ui/HelpText";
+import type { HoverHelp } from "@/types/help";
 
 export interface ToggleFieldProps {
   checked: boolean;
@@ -18,6 +20,8 @@ export interface ToggleFieldProps {
   onBlueBackground?: boolean;
   /** Flags the label with a "*" — value changed since the card was generated. */
   modified?: boolean;
+  /** Help card opened by hovering the label (the control's doc entry). */
+  help?: HoverHelp;
   /** Colour of the switch and the label when checked (a card section's colour); default primary. */
   color?: string;
 }
@@ -49,6 +53,7 @@ export function ToggleField({
   className = "",
   onBlueBackground = false,
   modified = false,
+  help,
   color,
 }: ToggleFieldProps) {
   const tint = checked && color ? color : undefined;
@@ -64,7 +69,7 @@ export function ToggleField({
       }}
     >
       <span className="toggle-row__content">
-        <span className="toggle-row__label" style={tint ? { color: tint } : undefined}>{label}{modified && <ModifiedMark />}</span>
+        <span className="toggle-row__label" style={tint ? { color: tint } : undefined}><HelpText help={help}>{label}</HelpText>{modified && <ModifiedMark />}</span>
         {badge != null && badge !== "" && (
           <Badge
             variant={checked ? "primary" : "neutral"}

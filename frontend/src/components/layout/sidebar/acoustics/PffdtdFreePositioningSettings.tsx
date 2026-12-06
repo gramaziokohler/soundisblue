@@ -17,8 +17,12 @@ import { ToggleField } from '@/components/ui/ToggleField';
 import { OptionToggle } from '@/components/ui/OptionToggle';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { useDirectionalSources } from '@/hooks/useDirectionalSources';
+import { useDocHelp } from '@/hooks/useDocHelp';
 
 type FreeSide = Exclude<PffdtdFreeMode, 'off'>;
+
+/** Doc entry of these controls (content/docs/wave.ts). */
+const DOC_ID = 'simulation.wave';
 
 const DIRECTIONAL_LISTENER_TITLE =
   'Free listener runs forward from each source and cannot radiate a directional source — set the sources to omnidirectional or use Free source.';
@@ -48,6 +52,7 @@ export function PffdtdFreePositioningSettings({
   // Directional sources run reciprocally (from the listeners): Free listener is unavailable.
   const { directionalCount } = useDirectionalSources();
   const listenerBlocked = directionalCount > 0;
+  const docHelp = useDocHelp();
 
   return (
     <div className="card-stack--tight">
@@ -55,6 +60,7 @@ export function PffdtdFreePositioningSettings({
         checked={enabled}
         onChange={(checked) => onChange('free_mode', checked ? (listenerBlocked ? 'source' : side) : 'off')}
         label="Free positioning"
+        help={docHelp(`${DOC_ID}.free_mode`)}
         modified={isSettingModified('free_mode')}
         disabled={disabled}
       />
@@ -78,6 +84,7 @@ export function PffdtdFreePositioningSettings({
           )}
           <RangeSlider
             label="Grid spacing"
+            help={docHelp(`${DOC_ID}.free_grid_spacing`)}
             unit="m"
             modified={isSettingModified('free_grid_spacing')}
             value={s.free_grid_spacing}

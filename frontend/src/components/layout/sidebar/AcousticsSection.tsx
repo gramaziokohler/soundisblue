@@ -32,6 +32,7 @@ import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '
 import { useAcousticPathsStore, useDirectivityStore } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
 import { useShareLinkedSimulations } from '@/hooks/useShareLinkedSimulations';
 import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
@@ -1530,17 +1531,20 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Render Helpers
   // ==========================================================================
 
+  const docHelp = useDocHelp();
   const AVAILABLE_TYPES: CardTypeOption[] = [
-    { type: 'resonance', label: CARD_TYPE_LABELS['resonance'], enabled: true },
+    { type: 'resonance', label: CARD_TYPE_LABELS['resonance'], enabled: true, help: docHelp('simulation.shoebox') },
     {
       type: 'pyroomacoustics',
       label: CARD_TYPE_LABELS['pyroomacoustics'],
+      help: docHelp('simulation.ray-tracing'),
       enabled: !isSandbox,
       disabledTooltip: 'Ray-tracing simulation needs a loaded model. Load one from the Home stage first.',
     },
     {
       type: 'pffdtd',
       label: CARD_TYPE_LABELS['pffdtd'],
+      help: docHelp('simulation.wave'),
       enabled: !isSandbox && pffdtdStatus.available,
       disabledTooltip: isSandbox
         ? 'Wave-based simulation needs a loaded model. Load one from the Home stage first.'
@@ -1549,12 +1553,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     {
       type: 'hybrid',
       label: CARD_TYPE_LABELS['hybrid'],
+      help: docHelp('simulation.hybrid'),
       enabled: !isSandbox && hybridUnavailableReason === null,
       disabledTooltip: isSandbox
         ? 'Hybrid simulation needs a loaded model. Load one from the Home stage first.'
         : hybridUnavailableReason ?? undefined,
     },
-    { type: 'import-irs', label: CARD_TYPE_LABELS['import-irs'], enabled: true },
+    { type: 'import-irs', label: CARD_TYPE_LABELS['import-irs'], enabled: true, help: docHelp('simulation.import-irs') },
   ];
 
   const header = (

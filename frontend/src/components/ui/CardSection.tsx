@@ -6,7 +6,8 @@ import { useState, useRef, useEffect, useCallback, type ReactNode, Fragment } fr
 import { useCanEdit } from '@/hooks/useCanEdit';
 import type { CardType, CardBaseConfig, CardColor } from '@/types/card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { HoverTip } from '@/components/ui/HoverTip';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
+import type { HoverHelp } from '@/types/help';
 import { getScrollParent, scrollIntoContainer } from '@/utils/scrollIntoContainer';
 import { FOCUS_SCROLL } from '@/utils/constants';
 
@@ -33,6 +34,8 @@ export interface CardTypeOption {
   label: string;
   enabled: boolean;
   disabledTooltip?: string;
+  /** Help card shown on hover of an enabled option (the type's doc entry). */
+  help?: HoverHelp;
 }
 
 export interface CardSectionProps<TItem extends CardBaseConfig> {
@@ -427,8 +430,8 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
+                    <OptionalHoverTip key={option.type} label={option.enabled && option.help ? option.label : undefined} help={option.help}>
                     <button
-                      key={option.type}
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
@@ -438,10 +441,11 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? option.label : option.disabledTooltip}
+                      title={option.enabled ? (option.help ? undefined : option.label) : option.disabledTooltip}
                     >
                       {option.label}
                     </button>
+                    </OptionalHoverTip>
                   );
                 })}
               </div>
@@ -526,8 +530,8 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
+                    <OptionalHoverTip key={option.type} label={option.enabled && option.help ? option.label : undefined} help={option.help}>
                     <button
-                      key={option.type}
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
@@ -537,10 +541,11 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? option.label : option.disabledTooltip}
+                      title={option.enabled ? (option.help ? undefined : option.label) : option.disabledTooltip}
                     >
                       {option.label}
                     </button>
+                    </OptionalHoverTip>
                   );
                 })}
               </div>

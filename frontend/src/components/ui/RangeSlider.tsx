@@ -6,6 +6,8 @@ import { useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { NumberField } from "./NumberField";
 import { ModifiedMark } from "./ModifiedMark";
+import { HelpText } from "./HelpText";
+import type { HoverHelp } from "@/types/help";
 import { decimalsFromStep, estimateFieldWidthCh } from "./numberFieldSizing";
 
 interface RangeSliderProps {
@@ -30,6 +32,8 @@ interface RangeSliderProps {
   className?: string;
   showLabels?: boolean;
   hoverText?: string;
+  /** Help card opened by hovering the label (the control's doc entry). */
+  help?: HoverHelp;
   disabled?: boolean;
   /** Fill/thumb accent color. Defaults to `var(--color-primary)`. */
   color?: string;
@@ -106,6 +110,7 @@ export function RangeSlider({
   className = "",
   showLabels = false,
   hoverText,
+  help,
   disabled = false,
   color,
   onBlueBackground = false,
@@ -218,7 +223,7 @@ export function RangeSlider({
           className="text-xxs whitespace-nowrap shrink-0"
           style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : { color: 'var(--color-secondary-hover)' }}
         >
-          {label}
+          <HelpText help={help}>{label}</HelpText>
           {modified && <ModifiedMark />}
         </span>
         <div className="flex items-center gap-1 flex-1">

@@ -141,6 +141,9 @@ export function HoverTip({ label, shortcut, note, help, children }: HoverTipProp
           ref={tipRef}
           role="tooltip"
           className={`hover-tip backdrop-blur-lg backdrop-saturate-150${help ? ' hover-tip--help' : ''}`}
+          // React events cross the portal: a click on "Read more" must not reach the trigger's own handlers
+          // (a toggle's label would flip its switch and cancel the link).
+          onClick={(e) => e.stopPropagation()}
           style={{
             width: help ? HOVER_TIP.HELP_WIDTH : undefined,
             maxWidth: HOVER_TIP.MAX_WIDTH,

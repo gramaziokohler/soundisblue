@@ -24,6 +24,7 @@ import type { PffdtdSettings } from '@/types/pffdtd';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HelpText } from '@/components/ui/HelpText';
 import { Notice } from '@/components/ui/Notice';
 import { AcousticMaterialChips } from './AcousticMaterialChips';
 import { PffdtdFreePositioningSettings } from './PffdtdFreePositioningSettings';
@@ -33,6 +34,10 @@ import { ModifiedMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 import { useAcousticRegionBounds } from '@/hooks/useAcousticRegionBounds';
 import { useDirectionalSources } from '@/hooks/useDirectionalSources';
 import { usePffdtdGpuLimit } from '@/hooks/usePffdtdGpuLimit';
+import { useDocHelp } from '@/hooks/useDocHelp';
+
+/** Doc entry of the card's controls (content/docs/wave.ts). */
+const DOC_ID = 'simulation.wave';
 
 interface PffdtdSimulationSettingsProps {
   config: PffdtdSimulationConfig;
@@ -43,6 +48,8 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
   const s = config.settings;
   const disabled = config.isRunning;
   const autoDuration = s.duration === null;
+  const docHelp = useDocHelp();
+  const help = (key: string) => docHelp(`${DOC_ID}.${key}`);
 
   const isModified = useIsFieldModified();
   const isSettingModified = (field: keyof PffdtdSettings) => isModified(`settings.${field}`);
@@ -69,7 +76,7 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
     <div className="card-stack">
       <div>
         <label className="text-xxs card-label text-secondary-hover">
-          Simulation Mode{isSettingModified('simulation_mode') && <ModifiedMark />}
+          <HelpText help={help('simulation_mode')}>Simulation Mode</HelpText>{isSettingModified('simulation_mode') && <ModifiedMark />}
         </label>
         <CardSelect
           value={s.simulation_mode}
@@ -107,6 +114,7 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
       {/* Grid: max frequency and spacing h (stored as points per wavelength at fmax) */}
       <RangeSlider
         label="Max frequency"
+        help={help('fmax')}
         unit="Hz"
         modified={isSettingModified('fmax')}
         value={s.fmax}
@@ -135,12 +143,14 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
         checked={autoDuration}
         onChange={(on) => handleSettingChange('duration', on ? null : PFFDTD.DEFAULT_DURATION)}
         label="Length from the room's decay"
+        help={help('duration')}
         modified={isSettingModified('duration')}
         disabled={disabled}
       />
       {!autoDuration && (
         <RangeSlider
           label="IR length"
+          help={help('duration')}
           unit="s"
           value={s.duration ?? PFFDTD.DEFAULT_DURATION}
           min={PFFDTD.DURATION_MIN}
@@ -163,6 +173,7 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
         checked={s.air_absorption}
         onChange={(checked) => handleSettingChange('air_absorption', checked)}
         label="Air absorption"
+        help={help('air_absorption')}
         modified={isSettingModified('air_absorption')}
         disabled={disabled}
       />

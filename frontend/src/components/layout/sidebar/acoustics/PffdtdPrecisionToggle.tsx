@@ -12,6 +12,7 @@
 import { PFFDTD } from '@/utils/constants';
 import type { PffdtdPrecision } from '@/types/pffdtd';
 import { ToggleField } from '@/components/ui/ToggleField';
+import { useDocHelp } from '@/hooks/useDocHelp';
 
 interface PffdtdPrecisionToggleProps {
   precision: PffdtdPrecision;
@@ -28,12 +29,14 @@ const PRECISION_HINT = 'Single precision stores each grid point in half the GPU 
 
 export function PffdtdPrecisionToggle({ precision, onChange, disabled, modified, color }: PffdtdPrecisionToggleProps) {
   const double = precision === 'double';
+  const docHelp = useDocHelp();
   return (
     <div title={PRECISION_HINT}>
       <ToggleField
         checked={double}
         onChange={(on) => onChange(on ? 'double' : 'single')}
         label={double ? 'Double precision' : 'Single precision'}
+        help={docHelp('simulation.wave.precision')}
         modified={modified}
         disabled={disabled}
         color={color}

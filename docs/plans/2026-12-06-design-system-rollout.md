@@ -33,7 +33,7 @@ Each step is one pull request, smallest and safest first. Tier: Flexible (stylin
 | 4 | Hover family | One component for labels, shortcut tips and help cards. | done (branch `ui/ds-hover`) |
 | 5 | Simulation widgets | MaterialList and BandEditor, ColorScale with the scale setting, the result charts, the reverberation meter. The crossover band keeps its place and takes the rising-sun marker. | done (branch `ui/ds-sim-widgets`) |
 | 6 | Identity | Final sphere artwork, favicon set, hover levitation. The wordmark keeps its current colour until the open decision (LogoLab) is settled. | done (branch `ui/ds-identity`) |
-| 7 | Docs | The doc site, one content entry per simulation type and parameter, loops, and the help cards reading from it. | todo |
+| 7 | Docs | The doc site, one content entry per simulation type and parameter, loops, and the help cards reading from it. | done (branch `ui/ds-docs`); loops and posters still to record |
 
 ## Step 1 notes (what replaced the info blue)
 

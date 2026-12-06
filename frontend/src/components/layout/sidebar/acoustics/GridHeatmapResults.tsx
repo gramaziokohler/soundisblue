@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sourcePositionLabel } from '@/utils/positionKey';
 import { CardSelect } from '@/components/ui/CardSelect';
-import { GradientLegend } from '@/components/ui/GradientLegend';
+import { ColorScale } from '@/components/ui/ColorScale';
 import { Notice } from '@/components/ui/Notice';
 import { Spinner } from '@/components/ui/Spinner';
 import { ToggleField } from '@/components/ui/ToggleField';
@@ -79,6 +79,7 @@ export function GridHeatmapResults({
   const [bounds, setBounds] = useState<{ min: number; max: number } | null>(null);
   const gridListeners = useGridListenersStore((s) => s.gridListeners);
   const setActiveGradientMap = useUIStore((s) => s.setActiveGradientMap);
+  const heatmapColorScale = useUIStore((s) => s.heatmapColorScale);
   const clearGradientMap = useUIStore((s) => s.clearGradientMap);
 
   const first = docs?.[0];
@@ -170,8 +171,14 @@ export function GridHeatmapResults({
       )}
       <ToggleField checked={shown} onChange={setShown} label="Show heatmap" onBlueBackground />
       {shownBounds && (
-        <GradientLegend
-          label={`${meta.label} (${meta.unit})`}
+        <ColorScale
+          label={meta.label}
+          unit={meta.unit}
+          band={band === GRID_HEATMAP.BROADBAND
+            ? GRID_HEATMAP.SINGLE_NUMBER_LABELS[levelParameter ? 'level' : 'other']
+            : bandLabel(first.bands[band])}
+          scale={heatmapColorScale}
+          onBlueBackground
           min={shownBounds.min}
           max={shownBounds.max}
           onMinChange={(v) => setBounds({ min: v, max: shownBounds.max })}

@@ -65,8 +65,8 @@
    * (highlight rings, the listener, modified marks, suggested slider values).
    * A fill or a mark with --color-on-accent on top; never text on a light surface. */
   --color-accent: #f5b30b;
-  --color-on-accent: #1c1d21; /* keep: rollout step 3 (slider suggestion dot) */
-  --color-accent-tint: rgba(245, 179, 11, 0.18); /* keep: rollout step 4 (highlighted row, callout) */
+  --color-on-accent: #1c1d21;
+  --color-accent-tint: rgba(245, 179, 11, 0.18);
 
   /* Warning is the accent yellow (one yellow, by design: docs/plans/2026-12-06-design-system-rollout.md) */
   --color-warning: var(--color-accent);
@@ -82,6 +82,31 @@
   --color-material-start: #67bfb4;
   --color-material-mid: #ffbf6d;
   --color-material-end: #eb5c52;
+
+  /* Data colour of heatmaps and field maps (same in both themes; read by name from utils/constants.ts COLOR_SCALES).
+   * Blue field is the default: lightness rises monotonically, the brand blue is stop 2. */
+  --data-seq-0: #04061f;
+  --data-seq-1: #001a9e;
+  --data-seq-2: #002aff;
+  --data-seq-3: #2f7bff;
+  --data-seq-4: #58c4f0;
+  --data-seq-5: #b5ecd9;
+  --data-seq-6: #fff7c2;
+  /* Rainbow: blue, cyan, green, yellow, red (a choice in the display settings) */
+  --data-rainbow-0: #0000ff;
+  --data-rainbow-1: #00ffff;
+  --data-rainbow-2: #00ff00;
+  --data-rainbow-3: #ffff00;
+  --data-rainbow-4: #ff0000;
+  /* Diverging (ColorBrewer RdBu): signed pressure always, and a choice in the display settings */
+  --data-div-neg: #2166ac;
+  --data-div-zero: #f7f7f7;
+  --data-div-pos: #b2182b;
+
+  /* Chart series (BandChart, ResponsePlot): 1 = the simulation in focus, 2 = the reference.
+   * Light series-2 is a deeper teal so bars and lines reach 3:1 on the card surface. */
+  --series-1: var(--color-primary);
+  --series-2: #2b8a7f;
 
   /* Three.js receiver (listener) cube color — the accent yellow */
   --color-receiver: var(--color-accent);
@@ -129,7 +154,7 @@
 
   /* Radius scale. xs–xl equal Tailwind's rounded-xs … rounded-xl at a 16px root. */
   --radius-xs: 2px; /* keep: rollout step 3 (meter bars, scrollbar thumb, stop square) */
-  --radius-sm: 4px; /* keep: rollout step 3 (checkbox, key cap) */
+  --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 12px;
@@ -234,6 +259,7 @@
     --color-border: rgba(255, 255, 255, 0.07);
     --color-border-strong: rgba(255, 255, 255, 0.15);
     --color-text-3: #85888f;
+    --series-2: var(--color-material-start);
     --color-blue-text: var(--color-accent);
     --color-blue-tint: rgba(78, 107, 255, 0.13);
     --color-toggle-label: #dbdbdb;
@@ -263,6 +289,7 @@ html[data-theme="dark"] {
   --color-border: rgba(255, 255, 255, 0.07);
   --color-border-strong: rgba(255, 255, 255, 0.15);
   --color-text-3: #85888f;
+  --series-2: var(--color-material-start);
   --color-blue-text: var(--color-accent);
   --color-blue-tint: rgba(78, 107, 255, 0.13);
   --color-toggle-label: #dbdbdb;
@@ -2199,6 +2226,108 @@ button.mv-row:hover:not(:disabled) {
 }
 .perf-meter-detail dt { color: var(--color-secondary-hover); }
 .perf-meter-detail dd { font-family: var(--font-mono); color: var(--foreground); text-align: right; }
+/* ── Reverberation-time meter (components/scene/RtMeterButton.tsx, RtMeterPanel.tsx) ── */
+.rt-btn__value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* The accent dot: the estimate is outside the target (a pointer, not an error). */
+.rt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-on-accent);
+}
+.rt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 10px;
+  color: var(--foreground);
+  background: var(--color-overlay-bg);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+.rt-panel__title {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+.rt-plot {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  height: 64px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.rt-plot__col { display: flex; align-items: flex-end; }
+.rt-bar {
+  position: relative;
+  width: 100%;
+  background: var(--color-primary);
+  border-radius: 2px 2px 0 0;
+  transition: height 400ms ease-out;
+  animation: rt-bar-grow 400ms ease-out;
+}
+@keyframes rt-bar-grow { from { height: 0; } }
+.rt-bar__dot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  translate: -50% 0;
+  z-index: 2;
+}
+.rt-plot__target {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--color-accent-tint);
+  border-top: 1px dashed var(--color-accent);
+  border-bottom: 1px dashed var(--color-accent);
+  transition: bottom 400ms ease-out, height 400ms ease-out;
+}
+.rt-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.rt-cols__item { display: flex; flex-direction: column; gap: 1px; }
+.rt-cols__value,
+.rt-cols__label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.rt-cols__label { color: var(--color-secondary-hover); }
+.rt-panel__target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-secondary-hover);
+}
+.rt-panel__target-label { flex: 1; }
+.rt-panel__field { width: 7ch; }
+.rt-panel__note { margin: 0; color: var(--color-secondary-hover); }
+@media (prefers-reduced-motion: reduce) {
+  .rt-bar,
+  .rt-plot__target { transition: none; animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .meter-bar__fill,
   .meter-bar__peak { transition: none; }
@@ -2948,6 +3077,179 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .select-opt:hover { background: var(--color-secondary-lighter); color: var(--foreground); }
 .select-opt.active { color: var(--color-blue-text); background: var(--color-blue-tint); }
 
+/* Material picker (components/acoustics/MaterialList.tsx) in the CardSelect popover (menuContent) */
+.select-menu--panel {
+  padding: var(--card-space-md);
+  border-radius: var(--radius-lg);
+}
+.material-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap-control);
+  font-size: 11px;
+  color: var(--foreground);
+}
+.material-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: var(--color-secondary-lighter);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-secondary-hover);
+}
+.material-list-search:focus-within { border-color: var(--color-primary); }
+.material-list-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  color: var(--foreground);
+}
+.material-list-search input::placeholder { color: var(--color-secondary-hover); }
+.material-list-chips {
+  display: flex;
+  gap: var(--card-space-xs);
+  overflow-x: auto;
+  padding-bottom: var(--card-space-xxs);
+  scrollbar-width: thin;
+}
+.material-list-chip {
+  flex: none;
+  max-width: 8rem;
+  height: var(--chip-height);
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.material-list-chip:hover { color: var(--foreground); border-color: var(--color-border-strong); }
+.material-list-chip[aria-checked='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xxs);
+  overflow-y: auto;
+}
+.material-list-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--card-space-md);
+  padding: 3px 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.material-list-row--clear {
+  display: block;
+  font-weight: 600;
+}
+.material-list-row[data-active='true'] { background: var(--color-secondary-lighter); }
+.material-list-row[aria-selected='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.material-list-mark {
+  margin-left: 6px;
+  font-size: 9px;
+  color: var(--color-secondary-hover);
+}
+.material-list-mean {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-hover);
+}
+.material-list-row[aria-selected='true'] .material-list-mean { color: inherit; }
+.material-list-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xs);
+  padding-top: var(--card-space-md);
+  border-top: 1px solid var(--color-border);
+}
+.material-list-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--card-space-md);
+  font-size: 10px;
+}
+.material-list-bands { display: grid; }
+.material-list-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--card-space-xs);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.material-list-band span { font-size: 9px; color: var(--color-secondary-hover); }
+.material-list-band b { font-size: 10px; font-weight: 400; }
+.material-list-footer {
+  padding-top: var(--card-space-xs);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Absorption band editor (components/acoustics/BandEditor.tsx) */
+.band-editor { position: relative; width: 100%; }
+.band-editor-plot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  touch-action: none;
+}
+.band-editor-grid { stroke: var(--color-border); stroke-width: 1; }
+.band-editor-axis {
+  fill: var(--color-secondary-hover);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.band-editor-line {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+.band-editor-point {
+  stroke: var(--color-surface);
+  stroke-width: 2;
+  cursor: ns-resize;
+  outline: none;
+}
+.band-editor-point:focus-visible { stroke: var(--color-primary); }
+.band-editor-point[data-disabled] { cursor: default; opacity: 0.5; }
+.band-editor-fields {
+  position: relative;
+  height: var(--control-height);
+  margin-top: var(--card-space-xs);
+}
+
 /* Inline text select — used by CardSelect when there are few options */
 .text-select {
   display: flex;
@@ -3033,21 +3335,17 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: var(--slider-color, var(--color-primary));
 }
 
-/* A suggested or limit value on a slider (RangeSlider `markers`): a yellow half-disc behind the
- * track, like a rising sun, with its label at the top right. The slider's wrapper is `isolate`, so
- * the marker's negative z-index keeps it behind the track and thumb. */
-.c-slider-marker {
+/* A suggested value: a yellow half-disc, like a rising sun, with its label at the top right. Used on
+ * range sliders (RangeSlider `markers`, below) and on the crossover band (CrossoverBand). */
+.sun-marker {
   position: absolute;
-  bottom: calc(50% + 2px);
-  z-index: -1;
   width: 14px;
   height: 7px;
   margin-left: -7px;
   border-radius: 14px 14px 0 0;
   background: var(--color-accent);
-  pointer-events: none;
 }
-.c-slider-marker__label {
+.sun-marker__label {
   position: absolute;
   left: 100%;
   bottom: 0;
@@ -3057,8 +3355,31 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   white-space: nowrap;
   color: var(--color-secondary-hover);
 }
-.card-generated .c-slider-marker__label {
+.card-generated .sun-marker__label {
   color: var(--color-on-blue-muted);
+}
+/* On a slider the half-disc sits behind the track. The slider's wrapper is `isolate`, so the
+ * negative z-index keeps it behind the track and thumb. */
+.c-slider-marker {
+  bottom: calc(50% + 2px);
+  z-index: -1;
+  pointer-events: none;
+}
+/* On the crossover band it rests on the band's top edge and is a button that moves the handle there. */
+.sun-marker--band {
+  bottom: 100%;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.sun-marker--band:disabled { cursor: default; }
+.sun-marker--band:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+/* A larger target than the small half-disc, reaching down to the band's edge. */
+.sun-marker--band::after {
+  content: '';
+  position: absolute;
+  inset: -6px -5px 0;
 }
 
 /* Footer CTA */
@@ -3654,6 +3975,63 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   background: var(--color-primary);
   color: var(--color-on-blue);
 }
+
+/* Result charts (components/acoustics/BandChart.tsx, ResponsePlot.tsx): hand-built SVG, no motion.
+   The plot ground is whatever the chart sits on; `data-tone="blue"` swaps to the on-blue set for a
+   chart inside a blue card, where series 1 is white (the primary blue would vanish) and series 2 the teal. */
+.chart-box { display: flex; flex-direction: column; min-width: 0; color: var(--color-secondary-hover); }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.chart-readout {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-readout--wrap { flex-wrap: wrap; gap: 0 8px; overflow: visible; white-space: normal; }
+.chart-readout b { font-weight: 600; color: var(--foreground); }
+.chart-legend { display: flex; flex-shrink: 0; gap: 8px; font-size: 9px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.chart-swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); }
+.chart-swatch--1 { background: var(--series-1); }
+.chart-swatch--2 { background: var(--series-2); }
+.chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }
+.chart-svg:focus-visible { outline: 1px solid var(--color-border-strong); outline-offset: 2px; }
+.chart-grid { stroke: var(--color-border); stroke-width: 1; }
+.chart-axis { stroke: var(--color-border-strong); stroke-width: 1; }
+.chart-tick { fill: var(--color-secondary-hover); font-family: var(--font-mono); font-size: 9px; font-variant-numeric: tabular-nums; }
+.chart-tick--active { fill: var(--foreground); font-weight: 600; }
+.chart-bar--1 { fill: var(--series-1); }
+.chart-bar--2 { fill: var(--series-2); }
+.chart-bar--dim { opacity: 0.35; }
+.chart-bar--weak { opacity: 0.45; }
+.chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line--thin { stroke-width: 1; }
+.chart-line--thick { stroke-width: 2; }
+.chart-line--1 { stroke: var(--series-1); }
+.chart-line--2 { stroke: var(--series-2); }
+.chart-cross { stroke: var(--foreground); stroke-width: 1; opacity: 0.5; }
+.chart-hit { fill: transparent; cursor: default; }
+.chart-hit:focus { outline: none; }
+.chart-hit:focus-visible { fill: var(--color-border); stroke: var(--color-border-strong); }
+.chart-box[data-tone="blue"] { color: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-readout b,
+.chart-box[data-tone="blue"] .chart-tick--active { color: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-grid,
+.chart-box[data-tone="blue"] .chart-axis { stroke: var(--color-on-blue-faint); }
+.chart-box[data-tone="blue"] .chart-tick { fill: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-swatch--1,
+.chart-box[data-tone="blue"] .chart-bar--1 { background: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-swatch--2,
+.chart-box[data-tone="blue"] .chart-bar--2 { background: var(--color-material-start); fill: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-line--1 { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-line--2 { stroke: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-cross { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-svg:focus-visible,
+.chart-box[data-tone="blue"] .chart-hit:focus-visible { outline-color: var(--color-on-blue-faint); stroke: var(--color-on-blue-faint); fill: var(--color-on-blue-faint); }
 
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on

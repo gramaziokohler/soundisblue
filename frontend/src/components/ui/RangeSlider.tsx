@@ -254,8 +254,8 @@ export function RangeSlider({
                 />
               )}
               {markers?.map((m, i) => (
-                <span key={`marker-${i}`} aria-hidden className="c-slider-marker" style={{ left: markerLeft(m.value) }}>
-                  <span className="c-slider-marker__label">{m.label}</span>
+                <span key={`marker-${i}`} aria-hidden className="sun-marker c-slider-marker" style={{ left: markerLeft(m.value) }}>
+                  <span className="sun-marker__label">{m.label}</span>
                 </span>
               ))}
             </div>

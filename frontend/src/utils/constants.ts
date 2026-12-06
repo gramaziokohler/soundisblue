@@ -1,6 +1,7 @@
 /** Single source of truth for frontend constants: API base URL, UI tokens, and settings for audio, scene and simulation. */
 
 import type { RenderStyle } from '@/types/speckle-scene';
+import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
 
@@ -226,9 +227,11 @@ export const CARD_SELECT_INLINE_MAX_OPTIONS = 3;
 /** Material dropdown max widths — trigger crops text; menu fits longest option up to max. */
 export const MATERIAL_SELECT = {
   OBJECT_EXPLORER_TRIGGER_MAX_PX: 180,
-  OBJECT_EXPLORER_MENU_MAX_PX: 220,
   RESONANCE_TRIGGER_MAX_PX: 128,
-  RESONANCE_MENU_MAX_PX: 220,
+  /** Width of the opened picker (MaterialList), whatever the trigger's width. */
+  MENU_WIDTH_PX: 260,
+  /** Tallest the opened picker grows before it shrinks to the room on screen. */
+  MENU_MAX_HEIGHT_PX: 400,
   /** Trigger placeholder and clear-row label when no material is assigned. */
   PLACEHOLDER_LABEL: 'Select...',
   /** Clear-row label when the target surfaces already carry a material. */
@@ -236,6 +239,36 @@ export const MATERIAL_SELECT = {
   /** Option-label suffixes for user-defined materials. */
   CUSTOM_TAG: 'mine',
   SHARED_TAG: 'shared',
+} as const;
+
+/** Material picker (components/acoustics/MaterialList.tsx). */
+export const MATERIAL_LIST = {
+  SEARCH_PLACEHOLDER: 'Search materials',
+  ALL_LABEL: 'All',
+  EMPTY_MESSAGE: 'No material matches. Clear the search or pick All.',
+  /** Scroll height of the rows (px); the list shrinks when there are fewer. */
+  LIST_MAX_HEIGHT_PX: 176,
+  /** Absorption curve in a row (px) and its inner margin. */
+  SPARK_W: 40,
+  SPARK_H: 18,
+  SPARK_PAD: 2,
+  SPARK_STROKE: 1.5,
+} as const;
+
+/** Absorption band editor (components/acoustics/BandEditor.tsx); the plot is drawn in these units. */
+export const BAND_EDITOR = {
+  VIEW_W: 420,
+  VIEW_H: 120,
+  /** Plot margins: room for the y labels on the left and the last point on the right. */
+  PAD_LEFT: 26,
+  PAD_RIGHT: 22,
+  PAD_TOP: 8,
+  PAD_BOTTOM: 18,
+  POINT_R: 5,
+  /** Gridlines and y labels at these values. */
+  GRID_VALUES: [0, 0.5, 1],
+  /** Width of the number field under each point (px). */
+  FIELD_W: 40,
 } as const;
 
 /**
@@ -251,9 +284,6 @@ export const CUSTOM_MATERIAL = {
   DEFAULT_COEFF: 0.3,
   NAME_MAX_LEN: 60,
   DESCRIPTION_MAX_LEN: 240,
-  /** Histogram preview size in the editor dialog (px). */
-  PREVIEW_W: 260,
-  PREVIEW_H: 140,
   NEW_LABEL: '+ New material…',
   MANAGE_LABEL: 'My materials',
   EDITOR_WIDTH: '30rem',
@@ -1781,6 +1811,33 @@ export const AUDIO_VISUALIZATION = {
   },
 } as const;
 
+/** Result charts (BandChart, ResponsePlot): hand-built SVG; sizes in CSS px. */
+export const CHART = {
+  /** Room around the data layer for tick labels and the unit caption */
+  PAD: { LEFT: 34, RIGHT: 6, TOP: 12, BOTTOM: 18 },
+  /** Most ticks an axis shows (the nice-tick search never exceeds it) */
+  MAX_TICKS: 5,
+  /** Height of the readout row above a plot */
+  READOUT_HEIGHT: 16,
+  /** Height of the BandChart plot */
+  BAND_PLOT_HEIGHT: 120,
+  /** Default height of the ResponsePlot plot when its parent does not fill it */
+  RESPONSE_PLOT_HEIGHT: 110,
+  /** Bars stay at least this wide so the series colour reads (design system, series-1 on dark) */
+  MIN_BAR_WIDTH: 8,
+  MAX_BAR_WIDTH: 22,
+  /** Gap between the bars of one band group */
+  BAR_GAP: 1,
+  /** Share of a band's cell the bar group may fill */
+  GROUP_FILL: 0.8,
+  /** Floor of the energy decay curve (dB re the start of the response) */
+  DECAY_FLOOR_DB: -80,
+  /** The decay axis spans at least this far (dB), and further when the data reaches lower */
+  DECAY_AXIS_DB: -60,
+  /** Keyboard crosshair step: a Shift step moves this many columns */
+  CROSSHAIR_FAST_STEP: 10,
+} as const;
+
 /** Pinned (click-to-open) impulse-response preview panel */
 export const IR_PREVIEW_PANEL = {
   /** Estimated height used to place and clamp the panel before it is measured */
@@ -1788,8 +1845,8 @@ export const IR_PREVIEW_PANEL = {
   HEADER_HEIGHT: 40,
   /** Metrics table under the graph, collapsed (title + header row + single numbers) */
   METRICS_HEIGHT: 80,
-  /** Height the metrics table gains when expanded into its 7 octave-band rows */
-  METRICS_BANDS_HEIGHT: 140,
+  /** Height the metrics table gains when expanded: its 7 octave-band rows (140) and the band chart above them (176) */
+  METRICS_BANDS_HEIGHT: 316,
   MIN_WIDTH: 240,
   MIN_HEIGHT: 150,
   /** Gap kept to the sidebar when the panel first opens */
@@ -2134,6 +2191,31 @@ export const GRID_LISTENER_CONFIG = {
   /** Id prefix of a grid listener; its points are `${id}-${index}`. */
   ID_PREFIX: 'grid-listener-',
 } as const;
+
+/**
+ * Colour scales of the heatmaps and field maps (design-system data colours): each scale's stops are CSS token
+ * names in globals.css, low to high (read at render time, colormaps.ts). Blue field is the default heatmap scale;
+ * the user picks another in the display settings; signed pressure always uses `PRESSURE_COLOR_SCALE`.
+ */
+export const COLOR_SCALES: Record<ColorScaleId, { label: string; stops: readonly string[] }> = {
+  blueField: {
+    label: 'Blue field',
+    stops: ['--data-seq-0', '--data-seq-1', '--data-seq-2', '--data-seq-3', '--data-seq-4', '--data-seq-5', '--data-seq-6'],
+  },
+  rainbow: {
+    label: 'Rainbow',
+    stops: ['--data-rainbow-0', '--data-rainbow-1', '--data-rainbow-2', '--data-rainbow-3', '--data-rainbow-4'],
+  },
+  diverging: {
+    label: 'Diverging',
+    stops: ['--data-div-neg', '--data-div-zero', '--data-div-pos'],
+  },
+};
+/** Scales in the order the display setting lists them. */
+export const COLOR_SCALE_IDS: readonly ColorScaleId[] = ['blueField', 'rainbow', 'diverging'];
+export const DEFAULT_HEATMAP_COLOR_SCALE: ColorScaleId = 'blueField';
+/** Signed pressure (the PFFDTD wave animation) is always drawn on the diverging scale, whatever the setting. */
+export const PRESSURE_COLOR_SCALE: ColorScaleId = 'diverging';
 
 /**
  * Grid listeners in a compas_acoustics ray-tracing run: the points are mapped (one EnergyMap, the
@@ -2491,6 +2573,31 @@ export const HYBRID_BAND = {
   RAY_BOUNCES: 6,
 } as const;
 
+/** Reverberation-time estimate meter of the scene bottom bar (components/scene/RtMeterButton.tsx), Acoustics view mode only. */
+export const RT_METER = {
+  /** Octave bands the estimate covers (the bands of the material coefficients). */
+  BANDS_HZ: CUSTOM_MATERIAL.CENTER_FREQS as readonly number[],
+  /** The bands whose mean is the one number of the button. */
+  HEADLINE_BANDS_HZ: [500, 1000] as readonly number[],
+  /** Target range of the headline until the user sets one (s). */
+  DEFAULT_TARGET_S: { min: 0.4, max: 1.0 },
+  TARGET_STEP_S: 0.1,
+  /** Lowest and highest value either end of the target may take (s). */
+  TARGET_RANGE_S: { min: 0.1, max: 10 },
+  /** The plot's time axis ends at a multiple of this (s). */
+  AXIS_STEP_S: 0.5,
+  DECIMALS: 2,
+  PANEL_WIDTH: 260,
+  LABEL: 'RT',
+  TIP: 'Estimated reverberation time (Eyring, from the region box and assigned materials)',
+  PANEL_TITLE: 'Reverberation time, estimate',
+  NOTE: 'Estimate before simulation. Run a simulation for measured values.',
+  OUTSIDE_WORD: 'outside the target',
+  TARGET_LABEL: 'Target',
+  TARGET_MIN_LABEL: 'Target minimum (s)',
+  TARGET_MAX_LABEL: 'Target maximum (s)',
+} as const;
+
 /** Sound paths a run stores, drawn in the 3D view for the hovered / selected IR (acousticPathsStore). */
 export const ACOUSTIC_PATHS = {
   RENDER_ORDER: 9850,
@@ -2650,7 +2757,7 @@ export const PFFDTD_VISUALS = {
   /** Padding (m) around problem markers when the camera frames them. */
   FOCUS_PADDING_M: 1.0,
   FOCUS_FIT: 1.2,
-  /** Diverging colormap LUT size. */
+  /** Colour LUT size (the SPL map and the wave animation). */
   LUT_SIZE: 256,
   /** CSS tokens resolved at render time. */
   COLOR_VARS: {

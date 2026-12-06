@@ -886,6 +886,9 @@ PYROOMACOUSTICS_CUSTOM_MATERIALS = {
         "center_freqs": [125, 250, 500, 1000, 2000, 4000, 8000],
     },
 }
+# Category shown for the app's own entries above: the database key "custom" would read as the user's
+# "Custom" (CUSTOM_MATERIAL_CATEGORY) materials in the picker, so it is renamed. Other keys are sent as they are.
+PYROOMACOUSTICS_MATERIAL_CATEGORY_LABELS = {"custom": "Reference"}
 
 # User-defined acoustic materials (routers/materials.py, services/custom_materials_service.py)
 # Stored per user_hash in SQLite; inlined as coefficient dicts into simulation

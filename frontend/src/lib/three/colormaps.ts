@@ -1,53 +1,67 @@
 /**
- * Colormaps shared by the viewer overlays.
+ * Colour scales shared by the viewer overlays and their legends.
  *
- * - Sequential: blue → cyan → green → yellow → red (`valueToRGB`), used by the
- *   grid-listener gradient map and the PFFDTD SPL map.
- * - Diverging: RdBu (blue = negative, white = 0, red = positive) as a 256-entry
- *   LUT, used by the PFFDTD pressure-wave animation.
+ * A scale is a list of stops (CSS tokens named in `COLOR_SCALES`, utils/constants.ts), low to high. The
+ * stops are resolved from the tokens at call time (`scaleStops`, browser only) and interpolated linearly:
+ * a colour per value for the grid heatmap's vertices (`interpolateStops`), a LUT for the textured field
+ * planes (`buildScaleLut`), a CSS gradient for the legends (`scaleGradientCss`).
  */
 
-/** Maps a normalised value [0,1] → RGB tuple [0,1] using blue→cyan→green→yellow→red. */
-export function valueToRGB(t: number): [number, number, number] {
-  const c = Math.max(0, Math.min(1, t));
-  if (c < 0.25) { const u = c / 0.25;        return [0,     u,     1    ]; }
-  if (c < 0.5)  { const u = (c-0.25) / 0.25; return [0,     1,     1-u  ]; }
-  if (c < 0.75) { const u = (c-0.5)  / 0.25; return [u,     1,     0    ]; }
-  /*    c <= 1 */ const u = (c-0.75) / 0.25; return [1,     1-u,   0    ];
+import { COLOR_SCALES } from '@/utils/constants';
+import { getCssColorString } from '@/utils/utils';
+import type { ColorScaleId } from '@/types/colorScale';
+
+/** A colour as [r, g, b], each 0-255. */
+export type RGB = readonly [number, number, number];
+
+const HEX_RADIX = 16;
+const HEX_PAIR = 2;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const BLACK: RGB = [0, 0, 0];
+
+/** `#rrggbb` as RGB; anything else (an unset token, server render) is black. */
+export function hexToRgb(hex: string): RGB {
+  if (!HEX_COLOR.test(hex)) return BLACK;
+  const channel = (i: number) => parseInt(hex.slice(1 + i * HEX_PAIR, 1 + (i + 1) * HEX_PAIR), HEX_RADIX);
+  return [channel(0), channel(1), channel(2)];
 }
 
-/** CSS gradient matching `valueToRGB` (colour bars). */
-export const SEQUENTIAL_CSS_GRADIENT =
-  'linear-gradient(to right, #0000ff, #00ffff, #00ff00, #ffff00, #ff0000)';
+/** The stops of a scale, read from its CSS tokens now (call at render time, never at module load or on the server). */
+export function scaleStops(id: ColorScaleId): RGB[] {
+  return COLOR_SCALES[id].stops.map((token) => hexToRgb(getCssColorString(token)));
+}
 
-/** ColorBrewer RdBu (11 classes), from negative (blue) to positive (red). */
-const RDBU_STOPS: ReadonlyArray<readonly [number, number, number]> = [
-  [5, 48, 97], [33, 102, 172], [67, 147, 195], [146, 197, 222], [209, 229, 240],
-  [247, 247, 247],
-  [253, 219, 199], [244, 165, 130], [214, 96, 77], [178, 24, 43], [103, 0, 31],
-];
+/** The colour at `t` (0-1, clamped) on evenly spaced stops, linearly interpolated; channels 0-255, not rounded. */
+export function interpolateStops(stops: readonly RGB[], t: number): RGB {
+  if (stops.length === 0) return BLACK;
+  if (stops.length === 1) return stops[0];
+  const segments = stops.length - 1;
+  const position = Math.max(0, Math.min(1, t)) * segments;
+  const k = Math.min(segments - 1, Math.floor(position));
+  const u = position - k;
+  const a = stops[k];
+  const b = stops[k + 1];
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+}
 
-/** CSS gradient matching the diverging LUT (colour bars). */
-export const DIVERGING_CSS_GRADIENT = `linear-gradient(to right, ${RDBU_STOPS
-  .map(([r, g, b]) => `rgb(${r}, ${g}, ${b})`)
-  .join(', ')})`;
-
-/**
- * Build a diverging RGB LUT of `size` entries (flat [r,g,b,…], 0–255).
- * Index 0 = −vmax, size−1 = +vmax, centre = 0 (white).
- */
-export function buildDivergingLut(size: number): Uint8Array {
+/** A LUT of `size` entries (flat [r,g,b,…], 0-255): entry 0 is the first stop, `size - 1` the last. */
+export function buildScaleLut(stops: readonly RGB[], size: number): Uint8Array {
   const lut = new Uint8Array(size * 3);
-  const segments = RDBU_STOPS.length - 1;
   for (let i = 0; i < size; i++) {
-    const t = (i / (size - 1)) * segments;
-    const k = Math.min(segments - 1, Math.floor(t));
-    const u = t - k;
-    const a = RDBU_STOPS[k];
-    const b = RDBU_STOPS[k + 1];
-    lut[i * 3] = Math.round(a[0] + (b[0] - a[0]) * u);
-    lut[i * 3 + 1] = Math.round(a[1] + (b[1] - a[1]) * u);
-    lut[i * 3 + 2] = Math.round(a[2] + (b[2] - a[2]) * u);
+    const [r, g, b] = interpolateStops(stops, size > 1 ? i / (size - 1) : 0);
+    lut[i * 3] = Math.round(r);
+    lut[i * 3 + 1] = Math.round(g);
+    lut[i * 3 + 2] = Math.round(b);
   }
   return lut;
+}
+
+/** A left-to-right CSS gradient through the given colours (any CSS colour strings), evenly spaced. */
+export function scaleCssGradient(stopColours: readonly string[]): string {
+  return `linear-gradient(to right, ${stopColours.join(', ')})`;
+}
+
+/** The legend gradient of a scale: it references the tokens, so it follows them without resolving anything. */
+export function scaleGradientCss(id: ColorScaleId): string {
+  return scaleCssGradient(COLOR_SCALES[id].stops.map((token) => `var(${token})`));
 }

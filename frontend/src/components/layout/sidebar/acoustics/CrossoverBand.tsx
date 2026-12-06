@@ -7,7 +7,8 @@
  * rays alone cover the whole band (no handle), the wave solver alone runs up to the handle and the
  * band above it is greyed out ("not simulated").
  *
- * Two vertical lines mark the recommended crossover (the room's Schroeder frequency) and the GPU
+ * The recommended crossover (the room's Schroeder frequency) is the yellow half-disc on the band's top
+ * edge; a vertical line marks the GPU
  * limit (past it the wave grid no longer fits the free GPU memory); the band past the GPU limit is
  * hatched red. An orange "used" line marks the crossover the simulation actually ran with when the
  * job had to fit it (GPU memory, a seed near a surface; HybridWaveFitNotice). Dragging near the
@@ -27,6 +28,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ChevronsLeftRight } from 'lucide-react';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { NumberField } from '@/components/ui/NumberField';
 import { HYBRID, HYBRID_BAND } from '@/utils/constants';
 import {
@@ -117,6 +119,30 @@ function MarkerLine({ position, color, label, title, labelAt, onClick }: {
         {label}
       </button>
     </div>
+  );
+}
+
+/**
+ * The recommended crossover as the rising-sun half-disc on the band's top edge, its label at the top
+ * right. A suggestion, not a limit: a button that moves the handle onto it (focusable, named with the value).
+ */
+function SunMarker({ position, hz, title, onClick }: {
+  position: number; hz: number; title?: string; onClick?: () => void;
+}) {
+  return (
+    <HoverTip label={title ?? `Recommended crossover: ${formatHz(hz)}`} note={onClick ? 'Click to move the crossover here' : undefined}>
+      <button
+        type="button"
+        disabled={!onClick}
+        onClick={onClick}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="sun-marker sun-marker--band z-10"
+        style={{ left: pct(position) }}
+        aria-label={`Recommended crossover ${formatHz(hz)}${onClick ? ', move the crossover here' : ''}`}
+      >
+        <span className="sun-marker__label" aria-hidden>rec</span>
+      </button>
+    </HoverTip>
   );
 }
 
@@ -257,7 +283,8 @@ export function CrossoverBand({
           );
         })}
       </div>
-      <div className="relative select-none">
+      {/* The top padding leaves room for the half-disc and its label above the band. */}
+      <div className="relative select-none" style={{ paddingTop: 'var(--card-gap-row)' }}>
         <div
           ref={bandRef}
           onDoubleClick={() => {
@@ -297,7 +324,7 @@ export function CrossoverBand({
           </div>
 
           {waveOn && recommendedHz !== null && (
-            <MarkerLine position={bandPosition(recommendedHz)} color="var(--color-success)" label="rec" title={recommendedTitle} labelAt="top"
+            <SunMarker position={bandPosition(recommendedHz)} hz={recommendedHz} title={recommendedTitle}
               onClick={hasHandle && !disabled ? () => onCrossoverChange(recommendedHz) : undefined} />
           )}
           {gpuPosition !== null && (

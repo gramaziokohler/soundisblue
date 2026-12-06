@@ -24,7 +24,7 @@ import type { ImpulseResponseMetadata, SourceReceiverIRMapping } from '@/types/a
 import { Notice } from '@/components/ui/Notice';
 import { Spinner } from '@/components/ui/Spinner';
 import { CardSelect } from '@/components/ui/CardSelect';
-import { NumberField } from '@/components/ui/NumberField';
+import { ColorScale } from '@/components/ui/ColorScale';
 import type { SimulationGradientMetric } from '@/store/uiStore';
 import { useUIStore } from '@/store/uiStore';
 import { useAcousticPathsStore, useGridListenersStore, usePffdtdFreeStore } from '@/store';
@@ -32,7 +32,6 @@ import { aggregateMappedPairMetrics, perReceiverMetricsOf } from '@/utils/acoust
 import { PffdtdFieldResults } from './PffdtdFieldResults';
 import { PffdtdFreePositioningResults } from './PffdtdFreePositioningResults';
 import { Badge } from '@/components/ui/Badge';
-import { GradientMapManager } from '@/lib/three/gradient-map-manager';
 import { GRID_HEATMAP, SIMULATION_POSITION_THRESHOLD } from '@/utils/constants';
 import { directivityKeySuffix, positionKeyBase } from '@/utils/positionKey';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
@@ -286,6 +285,7 @@ export function SimulationResultContent({
 
   // ── Gradient map state ──────────────────────────────────────────────────
   const setActiveGradientMap = useUIStore((s) => s.setActiveGradientMap);
+  const heatmapColorScale = useUIStore((s) => s.heatmapColorScale);
   const clearGradientMap = useUIStore((s) => s.clearGradientMap);
 
   // A ray-tracing run that mapped its grid listeners (IRs on demand): its own heatmap block, below.
@@ -495,35 +495,17 @@ export function SimulationResultContent({
 
           {/* Gradient legend */}
           {selectedMetric && legendRange && (
-            <div className="card-stack--tight">
-              <div
-                className="h-3.5 w-full rounded"
-                style={{ background: GradientMapManager.CSS_GRADIENT }}
-              />
-              <div className="flex items-end justify-between gap-1">
-                {/* Min input */}
-                <NumberField
-                  value={parseFloat(displayMin.toFixed(2))}
-                  step="any"
-                  containerStyle={{ width: '64px' }}
-                  onChange={(v) => setUserMin(v)}
-                  onBlueBackground
-                />
-
-                <span className="text-[9px] pb-0.5" style={{ color: 'var(--color-on-blue-muted)' }}>
-                  {acousticMetricMeta(selectedMetric)?.label}
-                </span>
-
-                {/* Max input */}
-                <NumberField
-                  value={parseFloat(displayMax.toFixed(2))}
-                  step="any"
-                  containerStyle={{ width: '64px' }}
-                  onChange={(v) => setUserMax(v)}
-                  onBlueBackground
-                />
-              </div>
-            </div>
+            <ColorScale
+              label={acousticMetricMeta(selectedMetric)?.label ?? selectedMetric}
+              // D50 is stored 0-1 and its bounds are raw: no % unit next to them
+              unit={selectedMetric === 'd50' ? undefined : acousticMetricMeta(selectedMetric)?.unit}
+              scale={heatmapColorScale}
+              onBlueBackground
+              min={displayMin}
+              max={displayMax}
+              onMinChange={setUserMin}
+              onMaxChange={setUserMax}
+            />
           )}
         </div>
       ) : canUseGrid ? (

@@ -1,7 +1,7 @@
 /** Hook that draws the wave-based (PFFDTD) voxel preview and animated field plane in the scene. */
 
 import { useEffect, useRef } from 'react';
-import { useAcousticMaterialStore, usePffdtdVisualsStore, useSimulationPreflightStore } from '@/store';
+import { useAcousticMaterialStore, usePffdtdVisualsStore, useSimulationPreflightStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { PffdtdVoxelOverlay } from '@/lib/three/pffdtd-voxel-overlay';
 import { PffdtdFieldPlane } from '@/lib/three/pffdtd-field-plane';
@@ -38,6 +38,8 @@ export function useSpecklePffdtdOverlays({ isViewerReady }: { isViewerReady: boo
   const frame = usePffdtdVisualsStore((s) => s.frame);
   const playing = usePffdtdVisualsStore((s) => s.playing);
   const fps = usePffdtdVisualsStore((s) => s.fps);
+  // The SPL / level map follows the user's heatmap colour scale; the pressure animation is always diverging.
+  const colorScale = useUIStore((s) => s.heatmapColorScale);
   const focusedProblemId = usePffdtdVisualsStore((s) => s.focusedProblemId);
   const focusSeq = usePffdtdVisualsStore((s) => s.focusSeq);
   const preflightPreviewId = useSimulationPreflightStore((s) => s.previewConfigId);
@@ -118,10 +120,10 @@ export function useSpecklePffdtdOverlays({ isViewerReady }: { isViewerReady: boo
         const range = spl ? applyLegendBounds(splDisplayRange(block, spl, sourceId), overlay.legend) : null;
         if (spl && range && block.volume) {
           const slice = sliceVolume(block.volume, spl, field.volumeMask, overlay.slice ?? defaultSlice(block, block.volume));
-          plane.showSpl(slice.grid, slice.values, range, slice.mask);
+          plane.showSpl(slice.grid, slice.values, range, slice.mask, colorScale);
           drawn = true;
         } else if (spl && range) {
-          plane.showSpl(planeTexelGrid(block), spl, range, field.mask);
+          plane.showSpl(planeTexelGrid(block), spl, range, field.mask, colorScale);
           drawn = true;
         }
       } else if (overlay.kind === 'field') {
@@ -136,14 +138,14 @@ export function useSpecklePffdtdOverlays({ isViewerReady }: { isViewerReady: boo
           drawn = true;
         } else if (block.animation_on_demand && block.volume && spl && range) {
           const slice = sliceVolume(block.volume, spl, field.volumeMask, { axis: 'z', position: z });
-          plane.showSpl(slice.grid, slice.values, range, slice.mask);
+          plane.showSpl(slice.grid, slice.values, range, slice.mask, colorScale);
           drawn = true;
         }
       }
     }
     if (!drawn) plane.clear();
     viewer.requestRender();
-  }, [isViewerReady, overlay, field, frame]);
+  }, [isViewerReady, overlay, field, frame, colorScale]);
 
   // Effect D — animation clock (advances `frame` at `fps`, loops).
   const animFrames = overlay?.kind === 'field' && overlay.sourceId

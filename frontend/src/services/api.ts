@@ -12,7 +12,7 @@ import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, 
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
-import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord } from '@/types/materials';
+import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
 import type {
   AnalyticalDirectivityPreview,
   DirectivityImportStatus,
@@ -1431,15 +1431,7 @@ export const apiService = {
   /**
    * Get available materials from Pyroomacoustics library
    */
-  async getPyroomacousticsMaterials(): Promise<Array<{
-    id: string;
-    name: string;
-    description?: string;
-    category?: string;
-    absorption: number;
-    coeffs?: number[];
-    center_freqs?: number[];
-  }>> {
+  async getPyroomacousticsMaterials(): Promise<MaterialApiItem[]> {
     try {
       const response = await fetchWithErrorHandling(
         // The share view colors its acoustic layer from the same database.

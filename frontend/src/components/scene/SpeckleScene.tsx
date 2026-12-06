@@ -310,6 +310,7 @@ export function SpeckleScene({
 
   // Gradient map overlay
   const activeGradientMap = useUIStore((s) => s.activeGradientMap);
+  const heatmapColorScale = useUIStore((s) => s.heatmapColorScale);
   // Active local "No-model" project (enables the Home button on the sandbox).
 
   // Viewer display toggles
@@ -1114,7 +1115,7 @@ export function SpeckleScene({
     }
 
     if (activeGradientMap) {
-      gradientMapManagerRef.current.update(activeGradientMap);
+      gradientMapManagerRef.current.update(activeGradientMap, heatmapColorScale);
     } else {
       gradientMapManagerRef.current.clear();
     }
@@ -1124,7 +1125,7 @@ export function SpeckleScene({
       gradientMapManagerRef.current?.clear();
       viewerRef.current?.requestRender();
     };
-  }, [activeGradientMap, isViewerReady]);
+  }, [activeGradientMap, heatmapColorScale, isViewerReady]);
 
   // (bounding box gumball extracted to useSpeckleBoundingBoxGumball)
 

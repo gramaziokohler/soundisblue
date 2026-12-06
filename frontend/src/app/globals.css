@@ -65,8 +65,8 @@
    * (highlight rings, the listener, modified marks, suggested slider values).
    * A fill or a mark with --color-on-accent on top; never text on a light surface. */
   --color-accent: #f5b30b;
-  --color-on-accent: #1c1d21; /* keep: rollout step 3 (slider suggestion dot) */
-  --color-accent-tint: rgba(245, 179, 11, 0.18); /* keep: rollout step 4 (highlighted row, callout) */
+  --color-on-accent: #1c1d21;
+  --color-accent-tint: rgba(245, 179, 11, 0.18);
 
   /* Warning is the accent yellow (one yellow, by design: docs/plans/2026-12-06-design-system-rollout.md) */
   --color-warning: var(--color-accent);
@@ -2226,6 +2226,108 @@ button.mv-row:hover:not(:disabled) {
 }
 .perf-meter-detail dt { color: var(--color-secondary-hover); }
 .perf-meter-detail dd { font-family: var(--font-mono); color: var(--foreground); text-align: right; }
+/* ── Reverberation-time meter (components/scene/RtMeterButton.tsx, RtMeterPanel.tsx) ── */
+.rt-btn__value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* The accent dot: the estimate is outside the target (a pointer, not an error). */
+.rt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-on-accent);
+}
+.rt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 10px;
+  color: var(--foreground);
+  background: var(--color-overlay-bg);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+.rt-panel__title {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+.rt-plot {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  height: 64px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.rt-plot__col { display: flex; align-items: flex-end; }
+.rt-bar {
+  position: relative;
+  width: 100%;
+  background: var(--color-primary);
+  border-radius: 2px 2px 0 0;
+  transition: height 400ms ease-out;
+  animation: rt-bar-grow 400ms ease-out;
+}
+@keyframes rt-bar-grow { from { height: 0; } }
+.rt-bar__dot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  translate: -50% 0;
+  z-index: 2;
+}
+.rt-plot__target {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--color-accent-tint);
+  border-top: 1px dashed var(--color-accent);
+  border-bottom: 1px dashed var(--color-accent);
+  transition: bottom 400ms ease-out, height 400ms ease-out;
+}
+.rt-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.rt-cols__item { display: flex; flex-direction: column; gap: 1px; }
+.rt-cols__value,
+.rt-cols__label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.rt-cols__label { color: var(--color-secondary-hover); }
+.rt-panel__target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-secondary-hover);
+}
+.rt-panel__target-label { flex: 1; }
+.rt-panel__field { width: 7ch; }
+.rt-panel__note { margin: 0; color: var(--color-secondary-hover); }
+@media (prefers-reduced-motion: reduce) {
+  .rt-bar,
+  .rt-plot__target { transition: none; animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .meter-bar__fill,
   .meter-bar__peak { transition: none; }
@@ -3233,21 +3335,17 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: var(--slider-color, var(--color-primary));
 }
 
-/* A suggested or limit value on a slider (RangeSlider `markers`): a yellow half-disc behind the
- * track, like a rising sun, with its label at the top right. The slider's wrapper is `isolate`, so
- * the marker's negative z-index keeps it behind the track and thumb. */
-.c-slider-marker {
+/* A suggested value: a yellow half-disc, like a rising sun, with its label at the top right. Used on
+ * range sliders (RangeSlider `markers`, below) and on the crossover band (CrossoverBand). */
+.sun-marker {
   position: absolute;
-  bottom: calc(50% + 2px);
-  z-index: -1;
   width: 14px;
   height: 7px;
   margin-left: -7px;
   border-radius: 14px 14px 0 0;
   background: var(--color-accent);
-  pointer-events: none;
 }
-.c-slider-marker__label {
+.sun-marker__label {
   position: absolute;
   left: 100%;
   bottom: 0;
@@ -3257,8 +3355,31 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   white-space: nowrap;
   color: var(--color-secondary-hover);
 }
-.card-generated .c-slider-marker__label {
+.card-generated .sun-marker__label {
   color: var(--color-on-blue-muted);
+}
+/* On a slider the half-disc sits behind the track. The slider's wrapper is `isolate`, so the
+ * negative z-index keeps it behind the track and thumb. */
+.c-slider-marker {
+  bottom: calc(50% + 2px);
+  z-index: -1;
+  pointer-events: none;
+}
+/* On the crossover band it rests on the band's top edge and is a button that moves the handle there. */
+.sun-marker--band {
+  bottom: 100%;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.sun-marker--band:disabled { cursor: default; }
+.sun-marker--band:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+/* A larger target than the small half-disc, reaching down to the band's edge. */
+.sun-marker--band::after {
+  content: '';
+  position: absolute;
+  inset: -6px -5px 0;
 }
 
 /* Footer CTA */

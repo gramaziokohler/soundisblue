@@ -2573,6 +2573,31 @@ export const HYBRID_BAND = {
   RAY_BOUNCES: 6,
 } as const;
 
+/** Reverberation-time estimate meter of the scene bottom bar (components/scene/RtMeterButton.tsx), Acoustics view mode only. */
+export const RT_METER = {
+  /** Octave bands the estimate covers (the bands of the material coefficients). */
+  BANDS_HZ: CUSTOM_MATERIAL.CENTER_FREQS as readonly number[],
+  /** The bands whose mean is the one number of the button. */
+  HEADLINE_BANDS_HZ: [500, 1000] as readonly number[],
+  /** Target range of the headline until the user sets one (s). */
+  DEFAULT_TARGET_S: { min: 0.4, max: 1.0 },
+  TARGET_STEP_S: 0.1,
+  /** Lowest and highest value either end of the target may take (s). */
+  TARGET_RANGE_S: { min: 0.1, max: 10 },
+  /** The plot's time axis ends at a multiple of this (s). */
+  AXIS_STEP_S: 0.5,
+  DECIMALS: 2,
+  PANEL_WIDTH: 260,
+  LABEL: 'RT',
+  TIP: 'Estimated reverberation time (Eyring, from the region box and assigned materials)',
+  PANEL_TITLE: 'Reverberation time, estimate',
+  NOTE: 'Estimate before simulation. Run a simulation for measured values.',
+  OUTSIDE_WORD: 'outside the target',
+  TARGET_LABEL: 'Target',
+  TARGET_MIN_LABEL: 'Target minimum (s)',
+  TARGET_MAX_LABEL: 'Target maximum (s)',
+} as const;
+
 /** Sound paths a run stores, drawn in the 3D view for the hovered / selected IR (acousticPathsStore). */
 export const ACOUSTIC_PATHS = {
   RENDER_ORDER: 9850,

@@ -10,6 +10,7 @@ import { NotificationCenter } from '@/components/ui/NotificationCenter';
 import { UndoRedoToolbar } from '@/components/ui/UndoRedoToolbar';
 import { SceneShortcutsButton } from '@/components/scene/SceneShortcutsButton';
 import { PerformanceMeterButton } from '@/components/scene/performance/PerformanceMeterButton';
+import { RtMeterButton } from '@/components/scene/RtMeterButton';
 import { LowOutputHintPopover } from '@/components/scene/LowOutputHintPopover';
 import { SceneVolumeButton } from '@/components/scene/SceneVolumeButton';
 import { SceneRenderStyleButton } from '@/components/scene/SceneRenderStyleButton';
@@ -460,6 +461,8 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             icon={<CircleHelp size={ICON} strokeWidth={2} aria-hidden="true" />}
           />
         )}
+        {/* Reads stores only, so the read-only share view shows it too. */}
+        <RtMeterButton />
         {canEdit && (
         <>
         <PerformanceMeterButton />

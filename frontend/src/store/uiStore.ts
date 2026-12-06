@@ -31,12 +31,14 @@ import {
   DEFAULT_HEATMAP_COLOR_SCALE,
   LEGACY_GROUND_GRID_COLOR_HEX,
   SIMPLE_MODE,
+  RT_METER,
   SIMULATION_MESH_SETTINGS_DEFAULTS,
   STORAGE_KEYS,
 } from '@/utils/constants';
 import type { UIMode } from '@/types/sceneWorkflow';
 import type { SpeckleUploadProgress } from '@/types/speckle-models';
 import type { SimulationMeshSettings } from '@/types/simulationPreflight';
+import type { RtTarget } from '@/types/acoustics';
 
 /** One-shot request for the expert left sidebar to jump to a wizard step/card. */
 interface SidebarNavCommand {
@@ -224,6 +226,9 @@ export interface UIStoreState {
   /** Expanded meter panel; stays open until closed with its own button (persisted). */
   performancePanelOpen: boolean;
   setPerformancePanelOpen: (open: boolean) => void;
+  /** Range the bottom-bar reverberation meter treats as on target (s). A view preference, persisted, not scene data. */
+  rtTarget: RtTarget;
+  setRtTarget: (target: RtTarget) => void;
   /** Decoded-IR cache budget in MB; null = Auto (sized from device RAM). Persisted. */
   irCacheBudgetMB: number | null;
   setIRCacheBudgetMB: (mb: number | null) => void;
@@ -561,6 +566,8 @@ export const useUIStore = create<UIStoreState>()(
       performancePanelOpen: false,
       setPerformancePanelOpen: (open) =>
         set({ performancePanelOpen: open }, false, 'ui/setPerformancePanelOpen'),
+      rtTarget: { ...RT_METER.DEFAULT_TARGET_S },
+      setRtTarget: (target) => set({ rtTarget: target }, false, 'ui/setRtTarget'),
       irCacheBudgetMB: null,
       setIRCacheBudgetMB: (mb) =>
         set({ irCacheBudgetMB: mb }, false, 'ui/setIRCacheBudgetMB'),

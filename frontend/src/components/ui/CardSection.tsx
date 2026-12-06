@@ -6,6 +6,7 @@ import { useState, useRef, useEffect, useCallback, type ReactNode, Fragment } fr
 import { useCanEdit } from '@/hooks/useCanEdit';
 import type { CardType, CardBaseConfig, CardColor } from '@/types/card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { getScrollParent, scrollIntoContainer } from '@/utils/scrollIntoContainer';
 import { FOCUS_SCROLL } from '@/utils/constants';
 
@@ -408,15 +409,16 @@ export function CardSection<TItem extends CardBaseConfig>({
 
           {!readOnly && (
           <div className="relative flex-shrink-0" ref={typeSelectorRef}>
-            <button
-              onClick={handleToggleTypeSelector}
-              title={addButtonTitle}
-              aria-label={addButtonTitle}
-              className={`flex items-center justify-center w-[var(--chip-height)] h-[var(--chip-height)] rounded-md transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
-              style={{ color: 'var(--color-on-blue)' }}
-            >
-              <span className="text-sm leading-none">+</span>
-            </button>
+            <HoverTip label={addButtonTitle}>
+              <button
+                onClick={handleToggleTypeSelector}
+                aria-label={addButtonTitle}
+                className={`flex items-center justify-center w-[var(--chip-height)] h-[var(--chip-height)] rounded-md transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
+                style={{ color: 'var(--color-on-blue)' }}
+              >
+                <span className="text-sm leading-none">+</span>
+              </button>
+            </HoverTip>
 
             {showTypeSelector && (
               <div ref={typeDropdownRef} className="absolute right-0 top-full mt-1 z-[100] min-w-[160px] rounded-lg shadow-lg bg-background border border-secondary-light overflow-hidden">
@@ -505,16 +507,17 @@ export function CardSection<TItem extends CardBaseConfig>({
 
           {!readOnly && (
           <div className="relative" ref={typeSelectorRef}>
-            <button
-              onClick={handleToggleTypeSelector}
-              title={addButtonTitle}
-              aria-label={addButtonTitle}
-              className={`w-full rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1.5 py-6 opacity-70 hover:opacity-100 transition-all duration-150 cursor-pointer active:scale-95 ${showTypeSelector ? 'scale-95 opacity-100' : ''}`}
-              style={{ borderColor: 'var(--card-color)', backgroundColor: 'var(--color-secondary-light)' }}
-            >
-              <span className="text-2xl leading-none" style={{ color: 'var(--card-color)' }}>+</span>
-              <span className="text-xs font-medium text-foreground">{addCardLabel}</span>
-            </button>
+            <HoverTip label={addButtonTitle}>
+              <button
+                onClick={handleToggleTypeSelector}
+                aria-label={addButtonTitle}
+                className={`w-full rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1.5 py-6 opacity-70 hover:opacity-100 transition-all duration-150 cursor-pointer active:scale-95 ${showTypeSelector ? 'scale-95 opacity-100' : ''}`}
+                style={{ borderColor: 'var(--card-color)', backgroundColor: 'var(--color-secondary-light)' }}
+              >
+                <span className="text-2xl leading-none" style={{ color: 'var(--card-color)' }}>+</span>
+                <span className="text-xs font-medium text-foreground">{addCardLabel}</span>
+              </button>
+            </HoverTip>
 
             {showTypeSelector && (
               <div ref={typeDropdownRef} className="absolute left-0 right-0 top-full mt-1 z-[100] rounded-lg shadow-lg bg-background border border-secondary-light overflow-hidden">

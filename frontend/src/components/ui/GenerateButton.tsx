@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Play, Sparkles } from 'lucide-react';
-import { OptionalShortcutTooltip, ariaKeyShortcuts } from '@/components/ui/ShortcutTooltip';
+import { HoverTip, ariaKeyShortcuts } from '@/components/ui/HoverTip';
 import { IconButton } from '@/components/ui/IconButton';
 import { ProgressLanes } from '@/components/ui/ProgressLanes';
 import type { ProgressLane } from '@/types';
@@ -68,7 +68,7 @@ export interface GenerateButtonProps {
   doneLabel?: string;
   /** Click handler for the done-state continue action */
   onDoneAction?: () => void;
-  /** Keyboard shortcut for the idle action — shown in a ShortcutTooltip instead of the native title. */
+  /** Keyboard shortcut for the idle action — shown as keycaps in the hover tip. */
   shortcut?: ShortcutId;
   /** Parallel parts of the run; with two or more, clicking the status line (chevron after its text) shows one row each */
   lanes?: ProgressLane[] | null;
@@ -126,7 +126,6 @@ export function GenerateButton({
       <button
         className="btn-primary"
         onClick={onDoneAction}
-        title={doneLabel}
         aria-label={doneLabel}
         onMouseEnter={() => setDoneHovered(true)}
         onMouseLeave={() => setDoneHovered(false)}
@@ -161,16 +160,17 @@ export function GenerateButton({
         >
           <div className="run-btn__fill" style={{ width: `${clamped}%` }} />
           {hasLanes ? (
-            <button
-              type="button"
-              className={`run-btn__label${lanesOpen ? ' open' : ''}`}
-              onClick={() => setLanesOpen((open) => !open)}
-              aria-expanded={lanesOpen}
-              title={lanesOpen ? 'Hide parallel parts' : `Show the ${lanes.length} parallel parts`}
-            >
-              <span>{text}</span>
-              <ChevronDown size={12} className="lanes-chevron" aria-hidden />
-            </button>
+            <HoverTip label={lanesOpen ? 'Hide parallel parts' : `Show the ${lanes.length} parallel parts`}>
+              <button
+                type="button"
+                className={`run-btn__label${lanesOpen ? ' open' : ''}`}
+                onClick={() => setLanesOpen((open) => !open)}
+                aria-expanded={lanesOpen}
+              >
+                <span>{text}</span>
+                <ChevronDown size={12} className="lanes-chevron" aria-hidden />
+              </button>
+            </HoverTip>
           ) : (
             <div className="run-btn__label">
               <span>{text}</span>
@@ -185,14 +185,14 @@ export function GenerateButton({
 
   // idle
   if (!onGenerate) return null;
+  const idleName = disabled ? (disabledReason || label) : label;
   const idleButton = (
     <button
       className="btn-primary"
       onClick={handleIdleClick}
       aria-disabled={disabled}
       disabled={disabled}
-      title={shortcut ? undefined : (disabled ? (disabledReason || label) : label)}
-      aria-label={disabled ? (disabledReason || label) : label}
+      aria-label={idleName}
       aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
     >
       <span>{label}</span>
@@ -218,7 +218,7 @@ export function GenerateButton({
           {disabledReason || 'Not available'}
         </div>
       )}
-      <OptionalShortcutTooltip shortcut={shortcut} label={label}>{idleButton}</OptionalShortcutTooltip>
+      <HoverTip label={shortcut ? label : idleName} shortcut={shortcut}>{idleButton}</HoverTip>
     </div>
   );
 }

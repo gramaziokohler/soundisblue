@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { SIMPLE_MODE } from "@/utils/constants";
 
 export interface DeleteConfirmButtonProps {
@@ -128,18 +129,19 @@ export function DeleteConfirmButton({
         </div>,
         document.body,
       )}
-      <button
-        ref={buttonRef}
-        type="button"
-        className={`delete-confirm__btn${onBlueBackground ? " delete-confirm__btn--on-blue" : ""}${open ? " delete-confirm__btn--open" : ""}`}
-        onClick={() => setOpen((o) => !o)}
-        disabled={!!disabledReason}
-        title={disabledReason ?? title}
-        aria-label={title}
-        aria-expanded={open}
-      >
-        <Trash2 size={12} strokeWidth={2.2} aria-hidden="true" />
-      </button>
+      <HoverTip label={disabledReason ?? title}>
+        <button
+          ref={buttonRef}
+          type="button"
+          className={`delete-confirm__btn${onBlueBackground ? " delete-confirm__btn--on-blue" : ""}${open ? " delete-confirm__btn--open" : ""}`}
+          onClick={() => setOpen((o) => !o)}
+          disabled={!!disabledReason}
+          aria-label={title}
+          aria-expanded={open}
+        >
+          <Trash2 size={12} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+      </HoverTip>
     </div>
   );
 }

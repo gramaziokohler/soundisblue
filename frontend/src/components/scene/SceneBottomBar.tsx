@@ -3,7 +3,7 @@
 /** Bottom bar of the scene with playback transport, time readout, volume, render style and utility buttons. */
 
 import { BarButton } from '@/components/ui/BarButton';
-import { ShortcutTooltip } from '@/components/ui/ShortcutTooltip';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon, RefreshIcon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { NotificationCenter } from '@/components/ui/NotificationCenter';
@@ -182,14 +182,15 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         ) : (
           <BugReportButton variant="floating" />
         )}
-        <button
-          type="button"
-          className="scene-bottom-bar__brand"
-          onClick={() => { window.location.href = window.location.origin; }}
-          title="Home"
-        >
-          {APP_BRAND}
-        </button>
+        <HoverTip label="Home">
+          <button
+            type="button"
+            className="scene-bottom-bar__brand"
+            onClick={() => { window.location.href = window.location.origin; }}
+          >
+            {APP_BRAND}
+          </button>
+        </HoverTip>
         <BetaBadge />
         <div className="scene-bottom-bar__sep" />
         <UndoRedoToolbar />
@@ -260,7 +261,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                 onOpenTimeline={onToggleTimeline}
               />
             )}
-            <ShortcutTooltip shortcut="PLAY_PAUSE" label={isPlaying ? 'Pause' : 'Play the scene'}>
+            <HoverTip shortcut="PLAY_PAUSE" label={isPlaying ? 'Pause' : 'Play the scene'}>
               <button
                 id={SCENE_BOTTOM_BAR.PLAY_BUTTON_ID}
                 type="button"
@@ -284,7 +285,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                   </svg>
                 )}
               </button>
-            </ShortcutTooltip>
+            </HoverTip>
             <BarButton
               onClick={onStop}
               title="Stop"

@@ -3,6 +3,7 @@
 /** Compact tri-state checkbox (checked, unchecked, indeterminate) rendered as an accessible button. */
 
 import { Check, Minus } from "lucide-react";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 export interface CheckboxProps {
   /** Whether the checkbox is fully checked. */
@@ -50,35 +51,36 @@ export function Checkbox({
   const active = checked || indeterminate;
 
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={indeterminate ? "mixed" : checked}
-      aria-label={label ?? title}
-      title={title}
-      disabled={disabled}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (disabled) return;
-        onChange?.(!checked);
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
-      className={`shrink-0 inline-flex items-center justify-center rounded-sm border transition-colors ${className}`}
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        backgroundColor: active ? accentColor : "transparent",
-        borderColor: active ? accentColor : "var(--color-border-strong)",
-        color: "var(--color-on-blue)",
-        opacity: disabled ? 0.5 : 1,
-        cursor: disabled ? "not-allowed" : "pointer",
-      }}
-    >
-      {indeterminate ? (
-        <Minus size={size - 5} strokeWidth={3} />
-      ) : checked ? (
-        <Check size={size - 4} strokeWidth={3} />
-      ) : null}
-    </button>
+    <OptionalHoverTip label={title}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={indeterminate ? "mixed" : checked}
+        aria-label={label ?? title}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (disabled) return;
+          onChange?.(!checked);
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        className={`shrink-0 inline-flex items-center justify-center rounded-sm border transition-colors ${className}`}
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          backgroundColor: active ? accentColor : "transparent",
+          borderColor: active ? accentColor : "var(--color-border-strong)",
+          color: "var(--color-on-blue)",
+          opacity: disabled ? 0.5 : 1,
+          cursor: disabled ? "not-allowed" : "pointer",
+        }}
+      >
+        {indeterminate ? (
+          <Minus size={size - 5} strokeWidth={3} />
+        ) : checked ? (
+          <Check size={size - 4} strokeWidth={3} />
+        ) : null}
+      </button>
+    </OptionalHoverTip>
   );
 }

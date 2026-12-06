@@ -16,6 +16,7 @@ import type {
 } from '@/types/analysis';
 import type { SoundGenerationConfig } from '@/types';
 import { useAudioControlsStore } from '@/store';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedFieldsProvider } from '@/components/ui/ModifiedMark';
 import { formatScenarioPeople } from '@/utils/scenarioSpeech';
 import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
@@ -157,15 +158,16 @@ export function SettingsSummary({
           )}
         </button>
         {onRevert && (
-          <button
-            type="button"
-            onClick={onRevert}
-            className="settings-revert-btn"
-            title="Revert to the settings used for the last generation"
-            aria-label="Revert settings"
-          >
-            <RotateCcw size={11} />
-          </button>
+          <HoverTip label="Revert to the settings used for the last generation">
+            <button
+              type="button"
+              onClick={onRevert}
+              className="settings-revert-btn"
+              aria-label="Revert settings"
+            >
+              <RotateCcw size={11} />
+            </button>
+          </HoverTip>
         )}
       </div>
       {hasEditor && (
@@ -194,15 +196,16 @@ export function SettingsSummary({
                   ) : row.expandable && isLong ? (
                     <>
                       {isRowExpanded ? row.value : row.value.slice(0, truncateAt)}
-                      <button
-                        onClick={() => toggleRow(row.label)}
-                        className="transition-colors px-0.5 cursor-pointer"
-                        style={{ color: colors.muted }}
-                        title={isRowExpanded ? 'Collapse' : 'Show full value'}
-                        aria-label={`${isRowExpanded ? 'Collapse' : 'Show full'} ${row.label}`}
-                      >
-                        …
-                      </button>
+                      <HoverTip label={isRowExpanded ? 'Collapse' : 'Show full value'}>
+                        <button
+                          onClick={() => toggleRow(row.label)}
+                          className="transition-colors px-0.5 cursor-pointer"
+                          style={{ color: colors.muted }}
+                          aria-label={`${isRowExpanded ? 'Collapse' : 'Show full'} ${row.label}`}
+                        >
+                          …
+                        </button>
+                      </HoverTip>
                     </>
                   ) : (
                     row.value

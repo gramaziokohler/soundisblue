@@ -15,7 +15,7 @@ import { SettingsSummary, getSettingsTitle, getSettingsRows, getEditableSettings
 import { InfoPopover } from '@/components/ui/InfoPopover';
 import { DeleteConfirmButton } from '@/components/ui/DeleteConfirmButton';
 import { IconButton } from '@/components/ui/IconButton';
-import { OptionalShortcutTooltip, ariaKeyShortcuts } from '@/components/ui/ShortcutTooltip';
+import { HoverTip, ariaKeyShortcuts } from '@/components/ui/HoverTip';
 import { isModEnter, isTypingTarget } from '@/lib/shortcuts/keyboard-utils';
 import { CardContextMenu } from '@/components/ui/CardContextMenu';
 import { useRevealOnExpand } from '@/hooks/useRevealOnExpand';
@@ -719,7 +719,7 @@ export interface CardButtonProps {
   active?: boolean;
   /** Recolors the icon for legibility on a solid-blue generated card. */
   onBlueBackground?: boolean;
-  /** Keyboard shortcut — replaces the native title with a ShortcutTooltip. */
+  /** Keyboard shortcut, shown as keycaps after the title in the hover tip. */
   shortcut?: ShortcutId;
 }
 
@@ -737,7 +737,6 @@ export function CardButton({ icon, title, onClick, disabled = false, variant = '
       className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${
         onBlueBackground ? `on-blue-btn ${variant === 'close' ? 'close' : ''}` : active ? '' : variantClasses[variant]
       } ${active ? 'power-btn--on' : ''} ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
-      title={shortcut ? undefined : title}
       aria-label={title}
       aria-pressed={active || undefined}
       aria-keyshortcuts={ariaKeyShortcuts(shortcut)}
@@ -745,7 +744,7 @@ export function CardButton({ icon, title, onClick, disabled = false, variant = '
       {icon}
     </button>
   );
-  return <OptionalShortcutTooltip shortcut={shortcut} label={title}>{button}</OptionalShortcutTooltip>;
+  return <HoverTip label={title} shortcut={shortcut}>{button}</HoverTip>;
 }
 
 // ============================================================================

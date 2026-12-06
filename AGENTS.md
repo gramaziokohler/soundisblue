@@ -137,6 +137,13 @@ check is green, which is the user's cue to merge. (user's rule, 2026-12-04) A fi
 committed, pushed and opened as a draft PR without asking once its gates pass; only "publish" (merge) waits for
 the user's word. (user's rule, 2026-12-05)
 
+Stacked PRs (one PR based on another's branch) are published bottom-up: point the next PR at `master` first
+(`gh pr edit <n> --base master`), push to its branch so CI runs, and merge the one below without
+`--delete-branch`, because deleting a base branch closes every PR stacked on it (seen on PR 49, 2026-12-06).
+Delete a merged branch only when its commits stay reachable: GitHub keeps them on the merged PR
+(`refs/pull/<n>/head`), so check the PR lists them; never delete a branch whose commits exist nowhere else.
+(user's rule, 2026-12-06)
+
 **Plans and decisions:** multi-session work keeps a plan in `docs/plans/<date>-<slug>.md` (`status: active`,
 listed at session start); decisions with alternatives get an ADR in `docs/decisions/`; reports go to
 `docs/reports/` with a fresh Validation appendix. Code map: `docs/agents/MAP.md` (regenerate with

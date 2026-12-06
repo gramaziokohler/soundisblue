@@ -79,31 +79,23 @@ export function RtMeterPanel({ bands, source, cardName, target, onTargetChange }
 
       <div className="rt-panel__target">
         <span className="rt-panel__target-label">{RT_METER.TARGET_LABEL}</span>
-        <span className="rt-panel__field">
-          <NumberField
-            value={target.min}
-            onCommit={commit('min')}
-            step={RT_METER.TARGET_STEP_S}
-            min={RT_METER.TARGET_RANGE_S.min}
-            max={target.max - RT_METER.TARGET_STEP_S}
-            aria-label={RT_METER.TARGET_MIN_LABEL}
-            size="fill" // exception: the 7ch `.rt-panel__field` parent owns the width
-            containerStyle={{ width: '100%' }}
-          />
-        </span>
+        <NumberField
+          value={target.min}
+          onCommit={commit('min')}
+          step={RT_METER.TARGET_STEP_S}
+          min={RT_METER.TARGET_RANGE_S.min}
+          max={target.max - RT_METER.TARGET_STEP_S}
+          aria-label={RT_METER.TARGET_MIN_LABEL}
+        />
         <span aria-hidden="true">to</span>
-        <span className="rt-panel__field">
-          <NumberField
-            value={target.max}
-            onCommit={commit('max')}
-            step={RT_METER.TARGET_STEP_S}
-            min={target.min + RT_METER.TARGET_STEP_S}
-            max={RT_METER.TARGET_RANGE_S.max}
-            aria-label={RT_METER.TARGET_MAX_LABEL}
-            size="fill" // exception: the 7ch `.rt-panel__field` parent owns the width
-            containerStyle={{ width: '100%' }}
-          />
-        </span>
+        <NumberField
+          value={target.max}
+          onCommit={commit('max')}
+          step={RT_METER.TARGET_STEP_S}
+          min={target.min + RT_METER.TARGET_STEP_S}
+          max={RT_METER.TARGET_RANGE_S.max}
+          aria-label={RT_METER.TARGET_MAX_LABEL}
+        />
         <span>s</span>
       </div>
 

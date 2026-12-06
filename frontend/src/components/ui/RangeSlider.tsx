@@ -9,7 +9,7 @@ import { ModifiedMark } from "./ModifiedMark";
 import { HelpText } from "./HelpText";
 import { HoverTip, OptionalHoverTip } from "./HoverTip";
 import type { HoverHelp } from "@/types/help";
-import { decimalsFromStep, estimateFieldWidthCh } from "./numberFieldSizing";
+import { decimalsFromStep } from "./numberFieldSizing";
 
 interface RangeSliderProps {
   label: string;
@@ -159,7 +159,6 @@ export function RangeSlider({
   // card (an inline style would beat it); `onBlueBackground` covers blue surfaces outside such a card.
   const mutedTextClass = onBlueBackground ? "text-on-blue-muted" : "text-secondary-hover";
 
-  const fieldWidthCh = estimateFieldWidthCh(min, max, resolvedPrecision);
   const fillPercent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
   const sliderStyle = {
     // --section-accent: a card section's colour (e.g. the selected part of the hybrid card)
@@ -177,9 +176,7 @@ export function RangeSlider({
           onCommit={handleFieldCommit}
           disabled={disabled}
           onBlueBackground={onBlueBackground}
-          size="fit" // exception: the value box of a slider row hugs its digits
-          containerStyle={{ width: `${fieldWidthCh}ch` }}
-          className="!text-xs"
+          stableRange={{ min, max }} // exception: the box keeps its width while the slider drags the value
         />
         {unit && (
           <span
@@ -340,9 +337,6 @@ function EditableMaxLabel({ label, max, precision, onCommit, onBlueBackground }:
       precision={precision}
       autoFocus
       onBlueBackground={onBlueBackground}
-      size="fit" // exception: replaces the max label in place, so it hugs its digits
-      containerStyle={{ width: `${estimateFieldWidthCh(0, max * 10, precision)}ch` }}
-      className="!text-xs"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           cancelledRef.current = true;

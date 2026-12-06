@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NumberField } from "./NumberField";
 import { OptionalHoverTip } from "./HoverTip";
-import { decimalsFromStep, estimateFieldWidthCh } from "./numberFieldSizing";
+import { decimalsFromStep } from "./numberFieldSizing";
 
 interface VerticalVolumeSliderProps {
   value: number;
@@ -145,8 +145,6 @@ export function VerticalVolumeSlider({
     ? (isAtMin ? 'var(--color-on-blue-muted)' : 'var(--color-on-blue)')
     : (isAtMin ? 'var(--color-secondary-hover)' : 'var(--color-primary)');
 
-  const fieldWidthCh = estimateFieldWidthCh(min, max, resolvedPrecision, 0.5);
-
   return (
     <OptionalHoverTip label={hoverText}>
     <div
@@ -160,9 +158,7 @@ export function VerticalVolumeSlider({
           onChange={handleFieldChange}
           onCommit={handleFieldCommit}
           onBlueBackground={onBlueBackground}
-          size="fit" // exception: the value box above a 24 px volume bar hugs its digits
-          containerStyle={{ width: `${fieldWidthCh}ch` }}
-          className="!text-xs !px-0.5"
+          stableRange={{ min, max }} // exception: the box keeps its width while the bar drags the value
         />
         {unit && (
           <span

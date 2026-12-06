@@ -6,8 +6,10 @@
  * Monospace numeric field styled to match the card design system (`.text-input`
  * in the Reference). Centered, mono font, dark field background with a subtle
  * border that highlights on focus. Composes the shared `.xyz-input` look so any
- * x/y/z position widget or numeric input reads consistently. Every field has the same width
- * (`--number-field-width`) unless the caller names an exception with `size`.
+ * x/y/z position widget or numeric input reads consistently. Every field is as wide as the text it
+ * shows (`estimateNumberFieldWidth`), the look of a sound card's x / y / z fields. Two named exceptions:
+ * `stableRange` (a slider's value box must not change width while dragging) and a caller-set
+ * `containerStyle.width` (a box laid over a plot).
  *
  * - Values are **truncated to 2 decimals** on display (live text while editing).
  * - An optional `prefix` renders the axis letter (X / Y / Z) inside the field.
@@ -24,9 +26,10 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, InputHTMLAttributes } from "react";
 import { HoverTip } from "@/components/ui/HoverTip";
+import { estimateNumberFieldWidth, widestNumberText } from "@/components/ui/numberFieldSizing";
 
 export interface NumberFieldProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
   /** Current numeric value; `null` renders empty (placeholder). */
   value: number | null;
   /** Live callback with the parsed number. Not fired on NaN input. */
@@ -39,16 +42,13 @@ export interface NumberFieldProps
   precision?: number;
   /** Keyboard handler forwarded to the input (Enter still commits). */
   onKeyDown?: InputHTMLAttributes<HTMLInputElement>["onKeyDown"];
-  /** Inline style for the wrapper span. `width` and `flex` apply only with `size="fit"`. */
+  /** Inline style for the wrapper span; a `width` here replaces the content width (exception: a box laid over a plot). */
   containerStyle?: CSSProperties;
   /**
-   * Width of the field.
-   * - `standard` (default): the one app-wide size, `--number-field-width` (a sound card's x / y / z field).
-   * - `fit`: exception, the caller sizes it through `containerStyle.width`, for a value box that must hug its
-   *   digits (slider value, in-place editor replacing a label, field laid over a plot or a table column).
-   * - `fill`: exception, 100 % of the parent (a field whose parent already owns the width).
+   * Exception: size the box for the widest value between `min` and `max` (or the text, if longer), so it
+   * keeps its width while a slider drags the value.
    */
-  size?: "standard" | "fit" | "fill";
+  stableRange?: { min: number; max: number };
   /** When true, recolors the field for legibility on a solid-blue generated card. */
   onBlueBackground?: boolean;
 }
@@ -64,7 +64,7 @@ export function NumberField({
   onKeyDown,
   className = "",
   containerStyle,
-  size = "standard",
+  stableRange,
   onBlueBackground = false,
   title,
   ...rest
@@ -103,12 +103,16 @@ export function NumberField({
     onCommit?.(parsed);
   };
 
+  const shownText = displayValue || (placeholder ?? "");
+  // A stable box still grows for a longer draft, so what the user types is never cut off.
+  const rangeText = stableRange ? widestNumberText(stableRange.min, stableRange.max, precision) : "";
+  const sizingText = rangeText.length > shownText.length ? rangeText : shownText;
+
   // `title` is shown as the hover tip (never as the native tooltip) and names the input for assistive tech.
   const field = (
     <span
-      className={`number-field number-field--${size} relative inline-block align-middle`}
-      // Only `fit` takes its width from the caller; the other sizes come from the stylesheet.
-      style={{ minWidth: 0, ...containerStyle, ...(size === "fit" ? {} : { width: undefined, flex: undefined }) }}
+      className="number-field relative inline-block align-middle"
+      style={{ minWidth: 0, width: estimateNumberFieldWidth(sizingText, Boolean(prefix)), ...containerStyle }}
     >
       <input
         type="number"

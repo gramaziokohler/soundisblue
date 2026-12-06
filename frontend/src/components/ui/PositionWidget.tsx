@@ -32,8 +32,8 @@ export interface PositionWidgetProps {
   /**
    * `stacked` (default): label above the fields.
    * `inline`: label beside the fields (one 24 px line). The root carries `position-widget-row`, so a parent
-   * grid can align the labels of several rows. In both layouts the fields keep the standard number-field
-   * width, left-aligned; leftover row width stays empty.
+   * grid (`.shoebox-geometry`) can align the labels of several rows: it must be the root's direct parent.
+   * In both layouts each field is as wide as its digits, left-aligned; leftover row width stays empty.
    */
   layout?: "stacked" | "inline";
 }
@@ -67,13 +67,14 @@ export function PositionWidget({
   // Classes, not inline colours: `.card-generated` remaps text-secondary-hover to the on-blue muted tone.
   const labelColor = onBlueBackground ? "text-on-blue-muted" : "text-secondary-hover";
   return (
-    <OptionalHoverTip label={disabled ? disabledTitle : undefined}>
     <div
       className={inline ? "position-widget-row card-field--row min-w-0" : "flex flex-col"}
     >
       <span className={`text-xxs ${labelColor} ${inline ? "shrink-0 whitespace-nowrap" : "card-label"}`}>
         {label}
       </span>
+      {/* The tip's wrapper is `display: contents`: keep it inside the root, which a parent grid selects by child combinator. */}
+      <OptionalHoverTip label={disabled ? disabledTitle : undefined}>
       <div className="position-widget min-w-0">
       {axisLabels.map((axis, axisIdx) => {
         const val = position?.[axisIdx] ?? 0;
@@ -101,7 +102,7 @@ export function PositionWidget({
         );
       })}
       </div>
+      </OptionalHoverTip>
     </div>
-    </OptionalHoverTip>
   );
 }

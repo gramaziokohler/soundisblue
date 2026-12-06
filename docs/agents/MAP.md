@@ -574,7 +574,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `VariantsBar.tsx` — VariantsBar Component Reusable letter-square selector bar (A/B/C …) for sound card variants.
 - `VerticalVolumeSlider.tsx` — Vertical slider with an editable value field and optional caption, used for volume and level controls.
 - `WorkspaceJoinDialog.tsx` — Dialog shown after accepting a model invite that lets the user open the shared soundscape or their own.
-- `numberFieldSizing.ts` — Sizing helpers for the `size="fit"` exceptions of `NumberField` (slider value boxes, the object explorer's scattering column, the colour-sc…
+- `numberFieldSizing.ts` — Sizing helpers for `NumberField`: every number field is as wide as its content (the look of a sound card's x / y / z fields), computed once…
 
 ## frontend/src/hooks
 

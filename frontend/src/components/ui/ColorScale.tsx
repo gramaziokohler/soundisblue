@@ -3,7 +3,6 @@
 /** Colour bar of a heatmap or field map with its metric, unit and band and its (editable) min and max bounds. */
 
 import { NumberField } from '@/components/ui/NumberField';
-import { estimateFieldWidthCh } from '@/components/ui/numberFieldSizing';
 import { scaleGradientCss } from '@/lib/three/colormaps';
 import type { ColorScaleId } from '@/types/colorScale';
 
@@ -47,9 +46,7 @@ export function ColorScale({
   scale,
   onBlueBackground = false,
 }: ColorScaleProps) {
-  // both bounds as wide as the wider one, digits in the mono font: the sound card's position fields' look
-  const shownDecimals = decimals ?? DEFAULT_DECIMALS;
-  const widthCh = estimateFieldWidthCh(min, max, shownDecimals, 1);
+  const range = { min, max };
   const muted = { color: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)' };
   return (
     <div className="card-stack--tight">
@@ -58,7 +55,7 @@ export function ColorScale({
         <Bound
           value={min}
           decimals={decimals}
-          widthCh={widthCh}
+          range={range}
           onChange={onMinChange}
           label="Colour-bar minimum"
           onBlueBackground={onBlueBackground}
@@ -71,7 +68,7 @@ export function ColorScale({
         <Bound
           value={max}
           decimals={decimals}
-          widthCh={widthCh}
+          range={range}
           onChange={onMaxChange}
           label="Colour-bar maximum"
           onBlueBackground={onBlueBackground}
@@ -83,10 +80,10 @@ export function ColorScale({
 }
 
 /** One bound: a mono NumberField as PositionWidget's fields when editable, else mono text. */
-function Bound({ value, decimals, widthCh, onChange, label, onBlueBackground, muted }: {
+function Bound({ value, decimals, range, onChange, label, onBlueBackground, muted }: {
   value: number;
   decimals: number | undefined;
-  widthCh: number;
+  range: { min: number; max: number };
   onChange: ((value: number) => void) | undefined;
   label: string;
   onBlueBackground: boolean;
@@ -107,9 +104,8 @@ function Bound({ value, decimals, widthCh, onChange, label, onBlueBackground, mu
       step={10 ** -shown}
       precision={shown}
       onBlueBackground={onBlueBackground}
-      size="fit" // exception: a bound sits at the end of the colour bar and hugs its digits
-      containerStyle={{ width: `${widthCh}ch`, fontVariantNumeric: 'tabular-nums' }}
-      className="!text-xs"
+      stableRange={range} // exception: both bounds as wide as the wider one, so the bar does not move while typing
+      containerStyle={{ fontVariantNumeric: 'tabular-nums' }}
       aria-label={label}
       onChange={onChange}
     />

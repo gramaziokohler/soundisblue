@@ -152,7 +152,6 @@
 
   /* One height per kind of control */
   --control-height: 24px; /* select, number field, search, option toggle */
-  --number-field-width: 3.75rem; /* 60 px: every number field (axis gutter + "-12.34" in 12 px mono) */
   --action-height: 28px;
   --chip-height: 20px; /* chips, badges, tags; icon buttons */
 
@@ -2372,7 +2371,6 @@ button.mv-row:hover:not(:disabled) {
   color: var(--color-secondary-hover);
 }
 .rt-panel__target-label { flex: 1; }
-.rt-panel__field { width: 7ch; }
 .rt-panel__note { margin: 0; color: var(--color-secondary-hover); }
 @media (prefers-reduced-motion: reduce) {
   .rt-bar,
@@ -2996,12 +2994,10 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 
 /* x/y/z numeric widget */
 .position-widget { display: flex; gap: 2px; align-items: flex-end; }
-/* Number field wrapper (components/ui/NumberField.tsx): one width for every field, 12 px mono (the `ch`
-   units of a `fit` field resolve against this font). `fit` has no width here: the caller sets it. */
+/* Number field wrapper (components/ui/NumberField.tsx): 12 px mono, the font the field's content width is
+   measured in (`ch` in numberFieldSizing.ts). The width is set inline, from the text shown. */
 .number-field { font-family: var(--font-mono); font-size: 0.75rem; }
 .number-field .xyz-input { font-size: inherit; }
-.number-field--standard { width: var(--number-field-width); }
-.number-field--fill { width: 100%; }
 .xyz-input {
   display: block;
   width: 100%;
@@ -3304,7 +3300,8 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .card-generated .shoebox-disclosure__toggle svg { color: var(--color-on-blue-muted); }
 .card-generated .shoebox-disclosure__toggle:hover .shoebox-disclosure__summary { color: var(--color-on-blue); }
 .card-generated .shoebox-disclosure__toggle:focus-visible { outline-color: var(--color-on-blue); }
-/* Position / Size: inline PositionWidget rows whose labels share one column. */
+/* Position / Size: inline PositionWidget rows whose labels share one column. Each `.position-widget-row` must be a
+   direct child (a wrapper element between them, e.g. a HoverTip, turns the row into one grid cell). */
 .shoebox-geometry {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

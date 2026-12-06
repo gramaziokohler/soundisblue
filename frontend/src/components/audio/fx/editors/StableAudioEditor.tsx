@@ -27,9 +27,6 @@ import { Badge } from '@/components/ui/Badge';
 import { NumberField } from '@/components/ui/NumberField';
 import { FxParamSlider } from './FxParamSlider';
 
-/** Width of the seed field in characters: room for a 32-bit seed (10 digits) plus its padding. */
-const SEED_FIELD_CH = 12;
-
 interface StableAudioEditorProps {
   soundId: string;
   instanceId: string;
@@ -199,8 +196,6 @@ export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, o
               precision={0}
               aria-label="Seed"
               onChange={(seed) => set({ seed }, true)}
-              size="fit" // exception: a seed is a long integer id, wider than a coordinate
-              containerStyle={{ width: `${SEED_FIELD_CH}ch` }}
             />
           </div>
         </div>

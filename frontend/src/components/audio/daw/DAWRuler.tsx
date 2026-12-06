@@ -296,9 +296,6 @@ export function DAWRuler({
                 autoFocus
                 onCommit={(v) => { if (v && v > 0) onDurationChange(v * 1000); onStopEditDuration(); }}
                 onKeyDown={(e) => { if (e.key === 'Escape') onStopEditDuration(); }}
-                size="fit" // exception: replaces the duration label in place
-                containerStyle={{ width: '44px' }}
-                className="!text-xs"
               />
               {overrun && (
                 <HoverTip label={overrunTitle}>

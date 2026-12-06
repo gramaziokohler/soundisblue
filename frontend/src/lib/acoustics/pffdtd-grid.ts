@@ -91,16 +91,16 @@ export function gpuLimitZone(
   min: number,
   max: number,
   side: 'above' | 'below',
-): { markers: Array<{ value: number; label: string; tone: 'error' }>; shadedRange?: { from: number; to: number } } {
+): { markers: Array<{ value: number; label: string; tone: 'limit' }>; shadedRange?: { from: number; to: number } } {
   if (limit === null || Number.isNaN(limit)) return { markers: [] };
   if (side === 'above') {
     if (limit >= max) return { markers: [] };
     const at = Math.max(limit, min);
-    return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }], shadedRange: { from: at, to: max } };
+    return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'limit' }], shadedRange: { from: at, to: max } };
   }
   if (limit <= min) return { markers: [] };
   const at = Math.min(limit, max);
-  return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'error' }], shadedRange: { from: min, to: at } };
+  return { markers: [{ value: at, label: PFFDTD.GPU_MAX_MARKER_LABEL, tone: 'limit' }], shadedRange: { from: min, to: at } };
 }
 
 const gbText = (bytes: number) => `${(bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1)} GB`;

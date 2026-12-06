@@ -2,6 +2,8 @@
 
 /** Group of toggle chips inside a card, in multi-select or single-select mode, with a blue-card variant. */
 
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
+
 export interface CardChipGroupProps {
   /** Chip labels (also used as values). */
   options: readonly string[];
@@ -71,19 +73,19 @@ export function CardChipGroup({
       {options.map((option) => {
         const isOn = selected.includes(option);
         return (
-          <button
-            key={option}
-            type="button"
-            role={mode === 'single' ? 'radio' : 'checkbox'}
-            aria-checked={isOn}
-            title={titles?.[option]}
-            className="px-1.5 py-0.5 text-[10px] leading-tight rounded border transition-colors disabled:opacity-50"
-            style={chipStyle(isOn, onBlueBackground)}
-            onClick={() => toggle(option)}
-            disabled={disabled}
-          >
-            {option}
-          </button>
+          <OptionalHoverTip key={option} label={titles?.[option]}>
+            <button
+              type="button"
+              role={mode === 'single' ? 'radio' : 'checkbox'}
+              aria-checked={isOn}
+              className="h-[var(--chip-height)] px-1.5 text-[10px] leading-none rounded-full border transition-colors disabled:opacity-50"
+              style={chipStyle(isOn, onBlueBackground)}
+              onClick={() => toggle(option)}
+              disabled={disabled}
+            >
+              {option}
+            </button>
+          </OptionalHoverTip>
         );
       })}
     </div>

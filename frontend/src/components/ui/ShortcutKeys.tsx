@@ -14,7 +14,7 @@ interface ShortcutKeysProps {
 
 /**
  * Renders a key combo as keycap chips (`.kbd`). Shared by the shortcuts
- * popover and ShortcutTooltip.
+ * popover and HoverTip.
  */
 export function ShortcutKeys({ keys, altKeys }: ShortcutKeysProps) {
   const isMac = useIsMac();

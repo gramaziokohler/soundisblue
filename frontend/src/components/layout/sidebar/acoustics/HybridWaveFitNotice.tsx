@@ -19,6 +19,7 @@
 
 import { useState, type CSSProperties } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatHz } from '@/lib/acoustics/crossover-band';
 import type { HybridWaveAdjustment, HybridWaveOption } from '@/types/acoustics';
@@ -63,6 +64,7 @@ export function HybridWaveFitNotice({ adjustment, running, onChoose }: HybridWav
             const recommended = option.key === adjustment.recommended;
             return (
               <div key={option.key} className="relative" role="listitem">
+              <OptionalHoverTip label={canPick ? `${running ? 'Restart' : 'Re-run'} the simulation with these parameters` : undefined}>
               <button
                 type="button"
                 disabled={!canPick}
@@ -72,7 +74,6 @@ export function HybridWaveFitNotice({ adjustment, running, onChoose }: HybridWav
                   borderColor: applied ? 'var(--color-warning)' : 'var(--color-border-strong)',
                   backgroundColor: confirming?.key === option.key ? 'var(--color-secondary-lighter)' : 'transparent',
                 }}
-                title={canPick ? `${running ? 'Restart' : 'Re-run'} the simulation with these parameters` : undefined}
               >
                 <span className="flex flex-wrap items-center gap-1">
                   <span className="text-xs font-semibold leading-4">{OPTION_TITLE[option.key]}</span>
@@ -82,6 +83,7 @@ export function HybridWaveFitNotice({ adjustment, running, onChoose }: HybridWav
                 <span className="text-xxs leading-4">{option.label}</span>
                 <span className="text-xxs leading-4 text-secondary-hover">{option.detail}</span>
               </button>
+              </OptionalHoverTip>
               {recommended && (
                 <Badge variant="success" onClick={() => setDismissed(true)} className="absolute right-2 top-1">
                   OK

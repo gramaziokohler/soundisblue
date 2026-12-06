@@ -25,16 +25,20 @@ import {
   DEFAULT_LISTENER_ORIENTATION,
 } from '@/utils/constants';
 import { applyColorTheme, type ColorThemePreference } from '@/utils/color-theme';
+import type { ColorScaleId } from '@/types/colorScale';
 import {
   DEFAULT_ACCENT_COLOR_HEX,
+  DEFAULT_HEATMAP_COLOR_SCALE,
   LEGACY_GROUND_GRID_COLOR_HEX,
   SIMPLE_MODE,
+  RT_METER,
   SIMULATION_MESH_SETTINGS_DEFAULTS,
   STORAGE_KEYS,
 } from '@/utils/constants';
 import type { UIMode } from '@/types/sceneWorkflow';
 import type { SpeckleUploadProgress } from '@/types/speckle-models';
 import type { SimulationMeshSettings } from '@/types/simulationPreflight';
+import type { RtTarget } from '@/types/acoustics';
 
 /** One-shot request for the expert left sidebar to jump to a wizard step/card. */
 interface SidebarNavCommand {
@@ -222,6 +226,9 @@ export interface UIStoreState {
   /** Expanded meter panel; stays open until closed with its own button (persisted). */
   performancePanelOpen: boolean;
   setPerformancePanelOpen: (open: boolean) => void;
+  /** Range the bottom-bar reverberation meter treats as on target (s). A view preference, persisted, not scene data. */
+  rtTarget: RtTarget;
+  setRtTarget: (target: RtTarget) => void;
   /** Decoded-IR cache budget in MB; null = Auto (sized from device RAM). Persisted. */
   irCacheBudgetMB: number | null;
   setIRCacheBudgetMB: (mb: number | null) => void;
@@ -292,6 +299,10 @@ export interface UIStoreState {
   colorTheme: ColorThemePreference;
   setColorTheme: (theme: ColorThemePreference) => void;
 
+  // ── Heatmap colour scale (survives refresh): the grid heatmap and the PFFDTD SPL / level maps
+  heatmapColorScale: ColorScaleId;
+  setHeatmapColorScale: (scale: ColorScaleId) => void;
+
   // ── Floating panel positions & sizes (survive refresh) ──────────────────────
   objectExplorerPanel: { x: number; y: number; width: number; height: number } | null;
   setObjectExplorerPanel: (state: { x: number; y: number; width: number; height: number } | null) => void;
@@ -299,8 +310,8 @@ export interface UIStoreState {
    *  with `channels` channels only. */
   irPreviewPanel: { x: number; y: number; width?: number; height?: number; channels?: number } | null;
   setIrPreviewPanel: (layout: { x: number; y: number; width?: number; height?: number; channels?: number } | null) => void;
-  irPreviewMode: 'impulse' | 'frequency';
-  setIrPreviewMode: (mode: 'impulse' | 'frequency') => void;
+  irPreviewMode: 'impulse' | 'decay' | 'frequency';
+  setIrPreviewMode: (mode: 'impulse' | 'decay' | 'frequency') => void;
   /** IR previews show the metrics table expanded into its per-band rows. */
   irPreviewBandsExpanded: boolean;
   setIrPreviewBandsExpanded: (expanded: boolean) => void;
@@ -555,6 +566,8 @@ export const useUIStore = create<UIStoreState>()(
       performancePanelOpen: false,
       setPerformancePanelOpen: (open) =>
         set({ performancePanelOpen: open }, false, 'ui/setPerformancePanelOpen'),
+      rtTarget: { ...RT_METER.DEFAULT_TARGET_S },
+      setRtTarget: (target) => set({ rtTarget: target }, false, 'ui/setRtTarget'),
       irCacheBudgetMB: null,
       setIRCacheBudgetMB: (mb) =>
         set({ irCacheBudgetMB: mb }, false, 'ui/setIRCacheBudgetMB'),
@@ -647,6 +660,10 @@ export const useUIStore = create<UIStoreState>()(
         applyColorTheme(theme);
         set({ colorTheme: theme }, false, 'ui/setColorTheme');
       },
+
+      // ── Heatmap colour scale ───────────────────────────────────────────────
+      heatmapColorScale: DEFAULT_HEATMAP_COLOR_SCALE,
+      setHeatmapColorScale: (scale) => set({ heatmapColorScale: scale }, false, 'ui/setHeatmapColorScale'),
 
       // ── Floating panel positions & sizes ───────────────────────────────────
       objectExplorerPanel: null,

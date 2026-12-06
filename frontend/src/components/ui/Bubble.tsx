@@ -6,6 +6,7 @@ import { type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { Power } from "lucide-react";
 import { SIMPLE_MODE } from "@/utils/constants";
 import { useCanEdit } from "@/hooks/useCanEdit";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 type BubbleStatus = "idle" | "queued" | "running" | "error";
 /** Accent family: primary (scenes, simulations) or listener (the listener card color). */
@@ -147,17 +148,18 @@ export function Bubble({
         onClick={onLabelClick}
       >
         {onTogglePower && (
-          <button
-            type="button"
-            className={`bubble-power${selected ? " power-btn--on" : ""}`}
-            style={{ width: SIMPLE_MODE.FLYOUT_POWER_SIZE, height: SIMPLE_MODE.FLYOUT_POWER_SIZE }}
-            onClick={(e) => { e.stopPropagation(); onTogglePower(); }}
-            title={powerTitle}
-            aria-label={powerTitle ?? `Power ${label}`}
-            aria-pressed={selected}
-          >
-            <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
-          </button>
+          <OptionalHoverTip label={powerTitle}>
+            <button
+              type="button"
+              className={`bubble-power${selected ? " power-btn--on" : ""}`}
+              style={{ width: SIMPLE_MODE.FLYOUT_POWER_SIZE, height: SIMPLE_MODE.FLYOUT_POWER_SIZE }}
+              onClick={(e) => { e.stopPropagation(); onTogglePower(); }}
+              aria-label={powerTitle ?? `Power ${label}`}
+              aria-pressed={selected}
+            >
+              <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          </OptionalHoverTip>
         )}
         <span className="bubble-label__text">
           <span className="bubble-label__title">{label}</span>

@@ -16,6 +16,7 @@ import type {
 } from '@/types/analysis';
 import type { SoundGenerationConfig } from '@/types';
 import { useAudioControlsStore } from '@/store';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedFieldsProvider } from '@/components/ui/ModifiedMark';
 import { formatScenarioPeople } from '@/utils/scenarioSpeech';
 import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
@@ -27,7 +28,7 @@ import { formatGridSpacing } from '@/lib/acoustics/pffdtd-grid';
  * A collapsible settings section rendered on generated cards (via Card). It
  * shows either:
  * - `children` — the card's editable settings UI (same editors as the pending
- *   state) inside a bordered "card inside a card" styled like a pending card,
+ *   state) directly on the card (no box of their own: card, then control),
  *   with an optional `footer` (Revert / Regenerate). Labels of fields listed in
  *   `modifiedFields` show a "*" (see ModifiedMark). Kept mounted while
  *   collapsed so editors with live side effects (e.g. material assignment)
@@ -87,7 +88,7 @@ interface SettingsSummaryProps {
   rows: SettingsRow[];
   /** Editable settings UI — replaces the read-only rows when provided. */
   children?: ReactNode;
-  /** Actions pinned at the bottom of the editable settings box (e.g. Regenerate). */
+  /** Actions pinned at the bottom of the editable settings (e.g. Regenerate). */
   footer?: ReactNode;
   /** Field keys edited since generation — their labels get a "*". */
   modifiedFields?: ReadonlySet<string>;
@@ -157,20 +158,21 @@ export function SettingsSummary({
           )}
         </button>
         {onRevert && (
-          <button
-            type="button"
-            onClick={onRevert}
-            className="settings-revert-btn"
-            title="Revert to the settings used for the last generation"
-            aria-label="Revert settings"
-          >
-            <RotateCcw size={11} />
-          </button>
+          <HoverTip label="Revert to the settings used for the last generation">
+            <button
+              type="button"
+              onClick={onRevert}
+              className="settings-revert-btn"
+              aria-label="Revert settings"
+            >
+              <RotateCcw size={11} />
+            </button>
+          </HoverTip>
         )}
       </div>
       {hasEditor && (
         <div
-          className="card-collapse-body card-settings-inset card-stack"
+          className="card-collapse-body card-stack"
           style={!isExpanded ? { display: 'none' } : undefined}
         >
           <ModifiedFieldsProvider fields={modifiedFields}>
@@ -194,15 +196,16 @@ export function SettingsSummary({
                   ) : row.expandable && isLong ? (
                     <>
                       {isRowExpanded ? row.value : row.value.slice(0, truncateAt)}
-                      <button
-                        onClick={() => toggleRow(row.label)}
-                        className="transition-colors px-0.5 cursor-pointer"
-                        style={{ color: colors.muted }}
-                        title={isRowExpanded ? 'Collapse' : 'Show full value'}
-                        aria-label={`${isRowExpanded ? 'Collapse' : 'Show full'} ${row.label}`}
-                      >
-                        …
-                      </button>
+                      <HoverTip label={isRowExpanded ? 'Collapse' : 'Show full value'}>
+                        <button
+                          onClick={() => toggleRow(row.label)}
+                          className="transition-colors px-0.5 cursor-pointer"
+                          style={{ color: colors.muted }}
+                          aria-label={`${isRowExpanded ? 'Collapse' : 'Show full'} ${row.label}`}
+                        >
+                          …
+                        </button>
+                      </HoverTip>
                     </>
                   ) : (
                     row.value

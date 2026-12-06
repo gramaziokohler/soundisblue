@@ -23,6 +23,7 @@ import { useSimulationPreflightStore } from '@/store';
 import { Badge } from '@/components/ui/Badge';
 import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ToggleField } from '@/components/ui/ToggleField';
@@ -61,10 +62,12 @@ function verdictTitle(verdict: Verdict, errors: number, warnings: number): strin
 /** A small figure tile: label over value. */
 function Figure({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
-    <div className="min-w-0 flex-1 rounded px-1.5 py-1" style={{ backgroundColor: 'var(--color-secondary-lighter)' }} title={title}>
-      <div className="truncate text-xxs text-secondary-hover">{label}</div>
-      <div className="truncate text-xs font-semibold">{value}</div>
-    </div>
+    <OptionalHoverTip label={title}>
+      <div className="min-w-0 flex-1 rounded px-1.5 py-1" style={{ backgroundColor: 'var(--color-secondary-lighter)' }}>
+        <div className="truncate text-xxs text-secondary-hover">{label}</div>
+        <div className="truncate text-xs font-semibold">{value}</div>
+      </div>
+    </OptionalHoverTip>
   );
 }
 
@@ -231,15 +234,16 @@ export function HybridCheckPanel({
       {voxelPreview && <PffdtdVoxelPreviewPanel configId={configId} {...voxelPreview} />}
 
       {onStart && (
-        <button
-          type="button"
-          onClick={onStart}
-          disabled={startDisabled || isRunning}
-          title={startDisabled ? startDisabledReason : isRunning ? 'Wait for the geometry check to finish' : undefined}
-          className="btn-primary"
-        >
-          Start simulation
-        </button>
+        <OptionalHoverTip label={startDisabled ? startDisabledReason : isRunning ? 'Wait for the geometry check to finish' : undefined}>
+          <button
+            type="button"
+            onClick={onStart}
+            disabled={startDisabled || isRunning}
+            className="btn-primary"
+          >
+            Start simulation
+          </button>
+        </OptionalHoverTip>
       )}
     </div>
   );

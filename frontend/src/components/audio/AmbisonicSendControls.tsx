@@ -21,6 +21,7 @@
  * ```
  */
 import { CardSelect } from "@/components/ui/CardSelect";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { Notice } from "@/components/ui/Notice";
 import { ToggleField } from "@/components/ui/ToggleField";
 import { ShowDeviceNamesButton } from "@/components/audio/OutputDeviceSelector";
@@ -91,9 +92,11 @@ export function AmbisonicSendControls() {
         badge="AmbiX"
       />
 
-      <span className="text-[10px] text-secondary-hover" title="Detected from your operating system">
-        {`Output · ${TRANSPORT_LABELS[transport]}`}
-      </span>
+      <HoverTip label="Detected from your operating system">
+        <span className="text-[10px] text-secondary-hover">
+          {`Output · ${TRANSPORT_LABELS[transport]}`}
+        </span>
+      </HoverTip>
 
       <span className="text-[10px] text-secondary-hover">Send order</span>
       <CardSelect

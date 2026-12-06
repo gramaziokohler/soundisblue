@@ -136,6 +136,9 @@ describe('geometric engine settings', () => {
     });
     // an order is only sent for HOA; a null temperature means "from the sound speed"
     expect(engineFormFields({ simulation_mode: 'foa', ambisonic_order: 3, air_temperature: null })).toEqual({});
+    // humidity is part of the custom air group: without a custom temperature it is not sent
+    expect(engineFormFields({ simulation_mode: 'mono', air_humidity: 80 })).toEqual({});
+    expect(engineFormFields({ simulation_mode: 'mono', air_temperature: null, air_humidity: 80 })).toEqual({});
   });
 
   it('keeps only the engine fields when saving', () => {

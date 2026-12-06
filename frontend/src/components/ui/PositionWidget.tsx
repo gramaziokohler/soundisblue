@@ -3,7 +3,7 @@
 /** Row of three number fields that edit an x, y, z world position. */
 
 import { NumberField } from "@/components/ui/NumberField";
-import { estimatePrefixedNumberFieldWidth } from "@/components/ui/numberFieldSizing";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 /** Matches NumberField's own default display precision. */
 const POSITION_PRECISION = 2;
@@ -29,6 +29,13 @@ export interface PositionWidgetProps {
   step?: number;
   /** Display decimals (default 2). */
   precision?: number;
+  /**
+   * `stacked` (default): label above the fields.
+   * `inline`: label beside the fields (one 24 px line). The root carries `position-widget-row`, so a parent
+   * grid (`.shoebox-geometry`) can align the labels of several rows: it must be the root's direct parent.
+   * In both layouts each field is as wide as its digits, left-aligned; leftover row width stays empty.
+   */
+  layout?: "stacked" | "inline";
 }
 
 /**
@@ -41,6 +48,7 @@ export interface PositionWidgetProps {
  *   position={sound.position}
  *   onUpdatePosition={(pos) => onUpdatePosition(sound.id, pos)}
  * />
+ * <PositionWidget layout="inline" label="Size" axisLabels={['W', 'D', 'H']} position={size} onUpdatePosition={setSize} />
  * ```
  */
 export function PositionWidget({
@@ -53,19 +61,21 @@ export function PositionWidget({
   axisLabels = POSITION_AXES,
   step = POSITION_STEP,
   precision = POSITION_PRECISION,
+  layout = "stacked",
 }: PositionWidgetProps) {
+  const inline = layout === "inline";
+  // Classes, not inline colours: `.card-generated` remaps text-secondary-hover to the on-blue muted tone.
+  const labelColor = onBlueBackground ? "text-on-blue-muted" : "text-secondary-hover";
   return (
     <div
-      className="flex flex-col"
-      title={disabled ? disabledTitle : undefined}
+      className={inline ? "position-widget-row card-field--row min-w-0" : "flex flex-col"}
     >
-      <span
-        className={`text-[10px] mb-1 ${onBlueBackground ? "" : "text-secondary-hover"}`}
-        style={onBlueBackground ? { color: "var(--color-on-blue-muted)" } : undefined}
-      >
+      <span className={`text-xxs ${labelColor} ${inline ? "shrink-0 whitespace-nowrap" : "card-label"}`}>
         {label}
       </span>
-      <div className="position-widget">
+      {/* The tip's wrapper is `display: contents`: keep it inside the root, which a parent grid selects by child combinator. */}
+      <OptionalHoverTip label={disabled ? disabledTitle : undefined}>
+      <div className="position-widget min-w-0">
       {axisLabels.map((axis, axisIdx) => {
         const val = position?.[axisIdx] ?? 0;
         return (
@@ -77,14 +87,8 @@ export function PositionWidget({
             disabled={disabled}
             onBlueBackground={onBlueBackground}
             precision={precision}
-            containerStyle={{
-              width: estimatePrefixedNumberFieldWidth(val, precision),
-              opacity: disabled ? 0.4 : 1,
-              // `ch` on the wrapper must match the mono input font so width tracks digits.
-              fontFamily: "var(--font-mono)",
-              fontSize: "0.75rem",
-            }}
-            className="!text-xs !py-0.5"
+            aria-label={`${label} ${axis}`}
+            containerStyle={{ opacity: disabled ? 0.4 : 1 }}
             onChange={(n) => {
               const newPos: [number, number, number] = [
                 position?.[0] ?? 0,
@@ -98,6 +102,7 @@ export function PositionWidget({
         );
       })}
       </div>
+      </OptionalHoverTip>
     </div>
   );
 }

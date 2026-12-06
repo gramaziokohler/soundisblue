@@ -9,6 +9,7 @@ import { useSpeckleStore, useUIStore, runWithoutUndo, rebaseUndoHistory } from '
 import { getRootNodesForModel } from '@/hooks/useSpeckleTree';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { ContextMenu } from '@/components/ui/ContextMenu';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Notice } from '@/components/ui/Notice';
 import { MODEL_ANALYSIS_ENTITY_WARNING } from '@/utils/constants';
 import { filterVisibleAnalysisEntities, isAnalysisGeometry } from '@/utils/analysisEntities';
@@ -389,16 +390,18 @@ function Thumbnail({ src, onRemove }: { src: string; onRemove: () => void }) {
     >
       <img src={src} alt="capture" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       {hovered && (
-        <button
-          onClick={onRemove}
-          className="absolute top-0 right-0 flex items-center justify-center rounded-bl"
-          style={{
-            width: 16, height: 16, fontSize: 10, lineHeight: 1,
-            backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff',
-            cursor: 'pointer', border: 'none', padding: 0,
-          }}
-          title="Remove"
-        >×</button>
+        <HoverTip label="Remove">
+          <button
+            onClick={onRemove}
+            className="absolute top-0 right-0 flex items-center justify-center rounded-bl"
+            style={{
+              width: 16, height: 16, fontSize: 10, lineHeight: 1,
+              backgroundColor: 'var(--color-overlay-bg)', color: 'var(--foreground)',
+              cursor: 'pointer', border: 'none', padding: 0,
+            }}
+            aria-label="Remove"
+          >×</button>
+        </HoverTip>
       )}
     </div>
   );

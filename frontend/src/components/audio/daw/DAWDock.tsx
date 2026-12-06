@@ -13,6 +13,7 @@ import { DAWClipVariationSection } from './DAWClipVariationSection';
 import { buildClipMenuItems, buildTrackMenuBody, buildTrackMenuItems, type DawMenuEntity, type TrackMenuActions, type TrackMenuModel } from './daw-menus';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { Icon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { DAWPlayheadCursor } from './DAWPlayheadCursor';
 import { useTransportTimeStore } from '@/store';
 import { IntervalSettingsPanel } from './IntervalSettingsPanel';
@@ -1120,49 +1121,51 @@ export function DAWDock({
           the same offset the sidebars use (no carved border behind it), centred
           horizontally. Clicking it collapses the timeline back to the mini
           transport. */}
-      <button
-        onClick={onClose}
-        aria-label="Reduce timeline"
-        title="Reduce timeline"
-        style={{
-          position: 'absolute',
-          left: '50%',
-          top: `${-(UI_SIDEBAR_TOGGLE.DIAMETER / 2 - UI_SIDEBAR_TOGGLE.MARGIN / 2)}px`,
-          transform: 'translate(-50%, -50%)',
-          width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`,
-          height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`,
-          zIndex: 40,
-        }}
-        className="sidebar-toggle-handle sidebar-toggle-handle--expanded backdrop-blur-lg backdrop-saturate-150"
-      >
-        <svg width="12" height="7" viewBox="0 0 12 7" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M1 1l5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
+      <HoverTip label="Reduce timeline">
+        <button
+          onClick={onClose}
+          aria-label="Reduce timeline"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: `${-(UI_SIDEBAR_TOGGLE.DIAMETER / 2 - UI_SIDEBAR_TOGGLE.MARGIN / 2)}px`,
+            transform: 'translate(-50%, -50%)',
+            width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`,
+            height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`,
+            zIndex: 40,
+          }}
+          className="sidebar-toggle-handle sidebar-toggle-handle--expanded backdrop-blur-lg backdrop-saturate-150"
+        >
+          <svg width="12" height="7" viewBox="0 0 12 7" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M1 1l5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </HoverTip>
 
       {/* Top-edge resize grip — same hover-blue mechanism as the sidebars:
           an invisible full-width hit strip whose inner line highlights with
           the primary color while hovering / dragging. Reserves no space. */}
-      <div
-        onPointerDown={handleResizePointerDown}
-        onPointerEnter={() => setIsResizeHovered(true)}
-        onPointerLeave={() => setIsResizeHovered(false)}
-        title="Drag to resize"
-        style={{
-          position: 'absolute', top: 0, left: 0, right: 0,
-          height: `${UI_SIDEBAR_RESIZE.HANDLE_HIT_AREA}px`,
-          cursor: 'ns-resize', zIndex: 36,
-        }}
-      >
+      <HoverTip label="Drag to resize">
         <div
+          onPointerDown={handleResizePointerDown}
+          onPointerEnter={() => setIsResizeHovered(true)}
+          onPointerLeave={() => setIsResizeHovered(false)}
           style={{
-            position: 'absolute', top: 1, left: 0, right: 0,
-            height: `${UI_SIDEBAR_RESIZE.HANDLE_WIDTH}px`,
-            backgroundColor: (isResizeHovered || isResizeActive) ? 'var(--color-primary)' : 'transparent',
-            transition: 'background-color 150ms ease',
+            position: 'absolute', top: 0, left: 0, right: 0,
+            height: `${UI_SIDEBAR_RESIZE.HANDLE_HIT_AREA}px`,
+            cursor: 'ns-resize', zIndex: 36,
           }}
-        />
-      </div>
+        >
+          <div
+            style={{
+              position: 'absolute', top: 1, left: 0, right: 0,
+              height: `${UI_SIDEBAR_RESIZE.HANDLE_WIDTH}px`,
+              backgroundColor: (isResizeHovered || isResizeActive) ? 'var(--color-primary)' : 'transparent',
+              transition: 'background-color 150ms ease',
+            }}
+          />
+        </div>
+      </HoverTip>
 
       {/* Interval settings popover — bottom-left corner touches the opening
           track's kebab top-right corner; fixed (like the clip menu) so it floats
@@ -1224,18 +1227,19 @@ export function DAWDock({
             <p className="bar-hint__title">{DAW_FPS_ZOOM_HINT.TITLE}</p>
             <p className="bar-hint__message">{DAW_FPS_ZOOM_HINT.MESSAGE}</p>
           </div>
-          <button
-            type="button"
-            className="bar-hint__close"
-            onClick={() => setFpsHintAnchor(null)}
-            title={DAW_FPS_ZOOM_HINT.CLOSE_LABEL}
-            aria-label={DAW_FPS_ZOOM_HINT.CLOSE_LABEL}
-          >
-            <Icon size="12px">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </Icon>
-          </button>
+          <HoverTip label={DAW_FPS_ZOOM_HINT.CLOSE_LABEL}>
+            <button
+              type="button"
+              className="bar-hint__close"
+              onClick={() => setFpsHintAnchor(null)}
+              aria-label={DAW_FPS_ZOOM_HINT.CLOSE_LABEL}
+            >
+              <Icon size="12px">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </Icon>
+            </button>
+          </HoverTip>
         </div>
       )}
     </div>

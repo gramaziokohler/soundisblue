@@ -3,6 +3,7 @@
 /** Off, Subtle and Strong chips on a sound card setting how much each occurrence varies in pitch and level. */
 
 import { CardChipGroup } from '@/components/ui/CardChipGroup';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { useAudioControlsStore } from '@/store';
 import { isVariedCategory } from '@/lib/audio/utils/clip-variation';
 import { CLIP_VARIATION } from '@/utils/constants';
@@ -34,13 +35,14 @@ export function SoundVariationChips({ trackId, category, onBlueBackground = fals
 
   return (
     <div className="flex flex-col gap-1 min-w-0">
-      <span
-        className={`text-[10px] ${onBlueBackground ? '' : 'text-secondary-hover'}`}
-        style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : undefined}
-        title="How much each occurrence of this sound varies in pitch and level"
-      >
-        Variation
-      </span>
+      <HoverTip label="How much each occurrence of this sound varies in pitch and level">
+        <span
+          className={`text-[10px] ${onBlueBackground ? '' : 'text-secondary-hover'}`}
+          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : undefined}
+        >
+          Variation
+        </span>
+      </HoverTip>
       <CardChipGroup
         options={LABELS}
         selected={[current.label]}

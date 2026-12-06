@@ -4,6 +4,7 @@
 
 import { pauseStore, commitStore } from '@/store';
 import { CardChipGroup } from '@/components/ui/CardChipGroup';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModifiedMark } from '@/components/ui/ModifiedMark';
 import { TTS_STYLE } from '@/utils/constants';
 import { activeStylePresetLabels, applyStylePresetLabels } from '@/utils/ttsStyle';
@@ -34,12 +35,11 @@ export function TtsStyleField({ value, onChange, modified = false }: TtsStyleFie
 
   return (
     <div className="card-field">
-      <label
-        className="text-xs text-foreground/70"
-        title="How every line is spoken. Whisper / soft play quieter and shout / angry louder when the scene is orchestrated."
-      >
-        Style{modified && <ModifiedMark />}:
-      </label>
+      <HoverTip label="How every line is spoken. Whisper / soft play quieter and shout / angry louder when the scene is orchestrated.">
+        <label className="text-xs text-foreground/70">
+          Style{modified && <ModifiedMark />}:
+        </label>
+      </HoverTip>
       <input
         type="text"
         value={value ?? ''}

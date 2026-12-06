@@ -1,15 +1,15 @@
 /**
  * ResonanceAudioMaterialUI Component
  *
- * Material assignment UI for Resonance Audio (ShoeBox acoustics).
- * Allows assigning materials to the 6 faces of the room with cascading inheritance.
+ * Material assignment UI for Resonance Audio (ShoeBox acoustics): one row with the all-faces picker,
+ * opening onto the six faces as opposite pairs (Floor / Ceiling, Left / Right, Front / Back).
  */
 
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { MaterialSelect, type MaterialOption } from '@/components/ui/MaterialSelect';
+import { ShoeboxDisclosure } from '@/components/acoustics/ShoeboxDisclosure';
 import { RESONANCE_AUDIO } from '@/utils/constants';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import type { ResonanceRoomMaterial } from '@/types/audio';
@@ -17,6 +17,8 @@ import type { ResonanceRoomMaterial } from '@/types/audio';
 interface ResonanceAudioMaterialUIProps {
   materials: ResonanceRoomMaterial;
   onUpdateMaterials: (materials: ResonanceRoomMaterial) => void;
+  /** Read-only: the pickers show the assignment but never open (share view). */
+  disabled?: boolean;
 }
 
 type RoomFace = 'left' | 'right' | 'front' | 'back' | 'down' | 'up';
@@ -31,6 +33,12 @@ const FACE_LABELS: Record<RoomFace, string> = {
 };
 
 const FACE_ORDER: RoomFace[] = ['left', 'right', 'front', 'back', 'down', 'up'];
+
+/** Grid order: opposite faces side by side, one pair per row (floor first, the face most often treated). */
+const FACE_GRID_ORDER: RoomFace[] = ['down', 'up', 'left', 'right', 'front', 'back'];
+
+/** Faces per grid row: the right column opens its picker to the left. */
+const FACES_PER_ROW = 2;
 
 const MATERIAL_LABELS: Record<string, string> = {
   transparent: 'Open (No Reflection)',
@@ -72,9 +80,8 @@ function buildResonanceMaterialOptions(): MaterialOption[] {
 export function ResonanceAudioMaterialUI({
   materials,
   onUpdateMaterials,
+  disabled = false,
 }: ResonanceAudioMaterialUIProps) {
-  const [expandedAll, setExpandedAll] = useState(true);
-
   const sortedMaterials = useMemo(() => buildResonanceMaterialOptions(), []);
 
   const materialColors = useMemo(() => {
@@ -85,11 +92,15 @@ export function ResonanceAudioMaterialUI({
     return colors;
   }, [sortedMaterials]);
 
-  const allFacesMaterial = useMemo(() => {
-    const firstMaterial = materials.left;
-    const allSame = FACE_ORDER.every((face) => materials[face] === firstMaterial);
-    return allSame ? firstMaterial : null;
-  }, [materials]);
+  const distinctCount = useMemo(
+    () => new Set(FACE_ORDER.map((face) => materials[face])).size,
+    [materials],
+  );
+  const allFacesMaterial = distinctCount === 1 ? materials.left : null;
+  const isAllFacesMixed = allFacesMaterial === null;
+
+  // The common case (one material everywhere) stays closed; a room already set per face opens on its faces.
+  const [facesOpen, setFacesOpen] = useState(isAllFacesMixed);
 
   const handleAllFacesChange = (value: string) => {
     if (!value) return;
@@ -111,63 +122,43 @@ export function ResonanceAudioMaterialUI({
     });
   };
 
-  const isAllFacesMixed = allFacesMaterial === null;
-
   return (
-    <div className="flex flex-col w-full min-w-0 text-xs overflow-hidden">
-      <div className="flex items-center gap-1 w-full min-w-0">
-        <button
-          onClick={() => setExpandedAll(!expandedAll)}
-          className="flex items-center justify-center h-4 w-4 shrink-0 text-secondary-hover hover:text-foreground"
-          title={expandedAll ? 'Collapse surfaces' : 'Expand surfaces'}
-        >
-          <ChevronRight
-            size={12}
-            className={`shrink-0 transition-transform duration-150 ${expandedAll ? 'rotate-90' : ''}`}
-          />
-        </button>
-        <span className="font-medium text-foreground shrink-0 whitespace-nowrap">Materials</span>
-        <div className="ml-auto shrink-0">
+    <ShoeboxDisclosure
+      label="Materials"
+      summary={isAllFacesMixed ? `${distinctCount} materials` : 'all faces'}
+      open={facesOpen}
+      onOpenChange={setFacesOpen}
+      bodyClassName="shoebox-faces"
+      actions={
+        <MaterialSelect
+          value={allFacesMaterial ?? ''}
+          onChange={handleAllFacesChange}
+          materials={sortedMaterials}
+          materialColors={materialColors}
+          placeholder={isAllFacesMixed ? '(mixed)' : undefined}
+          isMixed={isAllFacesMixed}
+          variant="resonance"
+          allowClear={false}
+          disabled={disabled}
+        />
+      }
+    >
+      {FACE_GRID_ORDER.map((face, i) => (
+        <div key={face} className="card-field min-w-0" role="group" aria-label={FACE_LABELS[face]}>
+          <span aria-hidden className="text-xxs text-secondary-hover whitespace-nowrap">{FACE_LABELS[face]}</span>
           <MaterialSelect
-            value={allFacesMaterial ?? ''}
-            onChange={handleAllFacesChange}
+            value={materials[face]}
+            onChange={(v) => handleFaceChange(face, v)}
             materials={sortedMaterials}
             materialColors={materialColors}
-            placeholder={isAllFacesMixed ? '(mixed)' : undefined}
-            isMixed={isAllFacesMixed}
             variant="resonance"
             allowClear={false}
+            fitContent={false}
+            alignRight={i % FACES_PER_ROW === FACES_PER_ROW - 1}
+            disabled={disabled}
           />
         </div>
-      </div>
-
-      {expandedAll && (
-        <div className="card-collapse-body card-stack--tight w-full min-w-0">
-          {FACE_ORDER.map((face) => {
-            const faceLabel = FACE_LABELS[face];
-            const faceMaterial = materials[face];
-
-            return (
-              <div
-                key={face}
-                className="flex items-center gap-1 w-full min-w-0 pl-5"
-              >
-                <span className="shrink-0 w-12 text-xxs text-secondary-hover whitespace-nowrap">{faceLabel}</span>
-                <div className="ml-auto shrink-0">
-                  <MaterialSelect
-                    value={faceMaterial}
-                    onChange={(v) => handleFaceChange(face, v)}
-                    materials={sortedMaterials}
-                    materialColors={materialColors}
-                    variant="resonance"
-                    allowClear={false}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+      ))}
+    </ShoeboxDisclosure>
   );
 }

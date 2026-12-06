@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Link2 } from 'lucide-react';
 import { useAnalysisStore } from '@/store';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useIsMac } from '@/hooks/useIsMac';
 import { hasModKey } from '@/lib/shortcuts/keyboard-utils';
@@ -59,21 +60,22 @@ export function SceneFootnote({ usageIndex, footnote }: SceneFootnoteProps) {
     return footnote ? <div className="whitespace-pre-wrap break-words"><FootnoteText text={footnote} /></div> : null;
   }
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={`cursor-text whitespace-pre-wrap break-words text-left hover:text-foreground ${footnote ? '' : 'italic opacity-70'}`}
-      onClick={() => setIsEditing(true)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          setIsEditing(true);
-        }
-      }}
-      title="Click to edit"
-    >
-      {footnote ? <FootnoteText text={footnote} /> : SIMPLE_MODE.SCENE_FOOTNOTE_PLACEHOLDER}
-    </div>
+    <HoverTip label="Click to edit">
+      <div
+        role="button"
+        tabIndex={0}
+        className={`cursor-text whitespace-pre-wrap break-words text-left hover:text-foreground ${footnote ? '' : 'italic opacity-70'}`}
+        onClick={() => setIsEditing(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsEditing(true);
+          }
+        }}
+      >
+        {footnote ? <FootnoteText text={footnote} /> : SIMPLE_MODE.SCENE_FOOTNOTE_PLACEHOLDER}
+      </div>
+    </HoverTip>
   );
 }
 
@@ -83,17 +85,17 @@ export function FootnoteText({ text }: { text: string }) {
   return (
     <>
       {parseNoteLinks(text).map((seg, i) => (seg.kind === 'link' ? (
-        <a
-          key={i}
-          href={seg.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={seg.href}
-          className="text-blue-text underline underline-offset-2 hover:opacity-80"
-          onClick={stop}
-        >
-          {seg.text}
-        </a>
+        <HoverTip key={i} label={seg.href}>
+          <a
+            href={seg.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-text underline underline-offset-2 hover:opacity-80"
+            onClick={stop}
+          >
+            {seg.text}
+          </a>
+        </HoverTip>
       ) : <span key={i}>{seg.text}</span>))}
     </>
   );
@@ -225,32 +227,34 @@ function FootnoteEditor({ initialValue, onSave, onCancel }: FootnoteEditorProps)
           className="bubble-panel__title-input text-xxs text-foreground resize-none overflow-hidden"
           aria-label="Scene footnote"
         />
-        <button
-          type="button"
-          className="bubble-panel__icon-btn shrink-0"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={openLink}
-          disabled={!hasSelection && !linkRange}
-          title={`${SIMPLE_MODE.SCENE_FOOTNOTE_LINK_TITLE} (${shortcut})`}
-          aria-label={SIMPLE_MODE.SCENE_FOOTNOTE_LINK_TITLE}
-        >
-          <Link2 size={12} />
-        </button>
+        <HoverTip label={SIMPLE_MODE.SCENE_FOOTNOTE_LINK_TITLE} note={shortcut}>
+          <button
+            type="button"
+            className="bubble-panel__icon-btn shrink-0"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={openLink}
+            disabled={!hasSelection && !linkRange}
+            aria-label={SIMPLE_MODE.SCENE_FOOTNOTE_LINK_TITLE}
+          >
+            <Link2 size={12} />
+          </button>
+        </HoverTip>
       </div>
       {linkRange && (
         <div className="flex items-center gap-1">
-          <input
-            type="url"
-            value={url}
-            autoFocus
-            onChange={(e) => { setUrl(e.target.value); setUrlInvalid(false); }}
-            onKeyDown={handleUrlKeyDown}
-            placeholder={SIMPLE_MODE.SCENE_FOOTNOTE_LINK_PLACEHOLDER}
-            className="bubble-panel__title-input text-xxs text-foreground"
-            aria-label="Link address"
-            aria-invalid={urlInvalid}
-            title={urlInvalid ? SIMPLE_MODE.SCENE_FOOTNOTE_LINK_INVALID : undefined}
-          />
+          <OptionalHoverTip label={urlInvalid ? SIMPLE_MODE.SCENE_FOOTNOTE_LINK_INVALID : undefined}>
+            <input
+              type="url"
+              value={url}
+              autoFocus
+              onChange={(e) => { setUrl(e.target.value); setUrlInvalid(false); }}
+              onKeyDown={handleUrlKeyDown}
+              placeholder={SIMPLE_MODE.SCENE_FOOTNOTE_LINK_PLACEHOLDER}
+              className="bubble-panel__title-input text-xxs text-foreground"
+              aria-label="Link address"
+              aria-invalid={urlInvalid}
+            />
+          </OptionalHoverTip>
           <button
             type="button"
             className="shrink-0 rounded px-1.5 py-0.5 text-xxs bg-primary text-on-blue hover:bg-primary-hover"

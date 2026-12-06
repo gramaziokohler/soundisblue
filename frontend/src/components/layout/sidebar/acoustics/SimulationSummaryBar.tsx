@@ -174,7 +174,7 @@ function SummaryChip({ count, label, onClick }: SummaryChipProps) {
         aria-label={fullLabel}
         className={`flex items-center rounded-full font-medium leading-none cursor-pointer ${fillClass} ${
           expanded
-            ? 'absolute left-0 top-1/2 z-20 h-auto w-max -translate-y-1/2 px-2 py-0.5 text-[10.5px]'
+            ? 'absolute left-0 top-1/2 z-20 h-auto w-max -translate-y-1/2 px-2 py-0.5 text-[10px]'
             : 'h-full w-full justify-center text-[7px]'
         }`}
       >

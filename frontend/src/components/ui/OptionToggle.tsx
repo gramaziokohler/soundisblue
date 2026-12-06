@@ -2,11 +2,14 @@
 
 /** Generic row of mutually exclusive option buttons with primary or warning tint. */
 
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
+
 export type OptionTone = 'primary' | 'warning';
 
 interface OptionToggleItem<T extends string> {
   value: T;
   label: string;
+  /** Hover tip for this option (e.g. why it is disabled). */
   title?: string;
   /** Active tint — 'warning' is used for viewer-drawing options. Defaults to 'primary'. */
   tone?: OptionTone;
@@ -64,17 +67,17 @@ export function OptionToggle<T extends string>({ options, value, onChange }: Opt
   return (
     <div className="flex gap-1.5">
       {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          onClick={() => !option.disabled && onChange(option.value)}
-          disabled={option.disabled}
-          className="flex-1 px-2 py-1.5 text-xs rounded transition-colors"
-          style={optionStyle(value === option.value, option.tone ?? 'primary', !!option.disabled)}
-          title={option.title}
-        >
-          {option.label}
-        </button>
+        <OptionalHoverTip key={option.value} label={option.title}>
+          <button
+            type="button"
+            onClick={() => !option.disabled && onChange(option.value)}
+            disabled={option.disabled}
+            className="flex-1 min-h-[var(--control-height)] px-2 py-[3px] text-[11px] leading-4 rounded-md whitespace-nowrap transition-colors"
+            style={optionStyle(value === option.value, option.tone ?? 'primary', !!option.disabled)}
+          >
+            {option.label}
+          </button>
+        </OptionalHoverTip>
       ))}
     </div>
   );

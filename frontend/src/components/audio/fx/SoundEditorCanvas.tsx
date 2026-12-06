@@ -17,6 +17,7 @@ import { getCssColorString } from '@/utils/utils';
 import { AUDIO_SAMPLE_RATE } from '@/utils/constants';
 import type { FxRegion } from '@/lib/audio/fx/fx-types';
 import { Spinner } from '@/components/ui/Spinner';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { OutputMeter } from './OutputMeter';
 
 type RegionVariant = 'keep' | 'inpaint';
@@ -375,73 +376,81 @@ export function SoundEditorCanvas({
           </div>
           {/* Resize strip lives below the box so it never overlaps WaveSurfer's
               own horizontal scrollbar (used to pan when zoomed). */}
-          <div
-            onPointerDown={onResizeDown}
-            onPointerMove={onResizeMove}
-            onPointerUp={onResizeUp}
-            title="Drag to resize"
-            style={{ height: 7, cursor: 'ns-resize' }}
-          >
+          <HoverTip label="Drag to resize">
             <div
-              style={{
-                width: 24,
-                height: 3,
-                margin: '0 auto',
-                marginTop: 2,
-                borderRadius: 2,
-                background: 'var(--color-secondary-hover)',
-                opacity: 0.6,
-              }}
-            />
-          </div>
+              onPointerDown={onResizeDown}
+              onPointerMove={onResizeMove}
+              onPointerUp={onResizeUp}
+              style={{ height: 7, cursor: 'ns-resize' }}
+            >
+              <div
+                style={{
+                  width: 24,
+                  height: 3,
+                  margin: '0 auto',
+                  marginTop: 2,
+                  borderRadius: 2,
+                  background: 'var(--color-secondary-hover)',
+                  opacity: 0.6,
+                }}
+              />
+            </div>
+          </HoverTip>
         </div>
         <OutputMeter height={waveHeight} getLevels={getLevels} />
       </div>
 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={zoomOut}
-            disabled={!ready}
-            title="Zoom out"
-            className="p-1 text-secondary-hover hover:text-foreground disabled:opacity-40"
-          >
-            <ZoomOut size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={zoomIn}
-            disabled={!ready}
-            title="Zoom in"
-            className="p-1 text-secondary-hover hover:text-foreground disabled:opacity-40"
-          >
-            <ZoomIn size={13} />
-          </button>
+          <HoverTip label="Zoom out">
+            <button
+              type="button"
+              onClick={zoomOut}
+              disabled={!ready}
+              aria-label="Zoom out"
+              className="p-1 text-secondary-hover hover:text-foreground disabled:opacity-40"
+            >
+              <ZoomOut size={13} />
+            </button>
+          </HoverTip>
+          <HoverTip label="Zoom in">
+            <button
+              type="button"
+              onClick={zoomIn}
+              disabled={!ready}
+              aria-label="Zoom in"
+              className="p-1 text-secondary-hover hover:text-foreground disabled:opacity-40"
+            >
+              <ZoomIn size={13} />
+            </button>
+          </HoverTip>
           {zoomed && (
             <>
-              <button
-                type="button"
-                onClick={() => setZoom(0)}
-                title="Reset zoom"
-                className="p-1 text-secondary-hover hover:text-foreground"
-              >
-                <Maximize2 size={13} />
-              </button>
+              <HoverTip label="Reset zoom">
+                <button
+                  type="button"
+                  onClick={() => setZoom(0)}
+                  aria-label="Reset zoom"
+                  className="p-1 text-secondary-hover hover:text-foreground"
+                >
+                  <Maximize2 size={13} />
+                </button>
+              </HoverTip>
               <span className="text-[10px] tabular-nums text-secondary-hover">
                 {zoomPercent}%
               </span>
             </>
           )}
           {regions.length > 0 && (
-            <button
-              type="button"
-              onClick={clearRegions}
-              title="Clear regions"
-              className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-secondary-hover hover:text-foreground"
-            >
-              <X size={11} /> Clear regions
-            </button>
+            <HoverTip label="Clear regions">
+              <button
+                type="button"
+                onClick={clearRegions}
+                className="ml-1 inline-flex items-center gap-0.5 text-[10px] text-secondary-hover hover:text-foreground"
+              >
+                <X size={11} /> Clear regions
+              </button>
+            </HoverTip>
           )}
         </div>
 
@@ -454,13 +463,15 @@ export function SoundEditorCanvas({
           >
             Waveform
           </button>
-          <span
-            role="switch"
-            aria-checked={spectrogram}
-            title={spectrogram ? 'Show waveform' : 'Show spectrogram'}
-            className={`toggle-switch ${spectrogram ? 'checked' : ''}`}
-            onClick={() => setSpectrogram((v) => !v)}
-          />
+          <HoverTip label={spectrogram ? 'Show waveform' : 'Show spectrogram'}>
+            <span
+              role="switch"
+              aria-checked={spectrogram}
+              aria-label={spectrogram ? 'Show waveform' : 'Show spectrogram'}
+              className={`toggle-switch ${spectrogram ? 'checked' : ''}`}
+              onClick={() => setSpectrogram((v) => !v)}
+            />
+          </HoverTip>
           <button
             type="button"
             onClick={() => setSpectrogram(true)}

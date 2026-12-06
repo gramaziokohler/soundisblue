@@ -39,7 +39,9 @@ import {
   PYROOMACOUSTICS_DEFAULT_PARALLEL,
   PFFDTD,
   RESONANCE_AUDIO,
+  BAND_CHART,
 } from '@/utils/constants';
+import { pruneComparisons, toggleComparisonId } from '@/lib/acoustics/band-comparison';
 import { UNDO_HISTORY_LIMIT, undoEquality, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
 import { notifyError } from './errorsStore';
 import { useUIStore } from './uiStore';
@@ -173,6 +175,13 @@ export interface AcousticsSimulationStoreState {
    * Never persisted.
    */
   restoreNonce: number;
+  /**
+   * Cards each completed card's band chart is compared with: card id → ids of the other cards (at most
+   * `BAND_CHART.MAX_COMPARED`). Not undoable, not persisted, not saved with the soundscape.
+   */
+  comparisonByConfig: Record<string, string[]>;
+  /** Card whose metrics table should open its band chart: set by a new comparison, cleared by the table's host. */
+  comparisonOpenRequest: string | null;
 
   /**
    * `resonanceBounds` overrides the new ShoeBox room's initial AABB (default:
@@ -193,6 +202,9 @@ export interface AcousticsSimulationStoreState {
   resetResonanceRoom: (id: string, bounds: ResonanceRoomBounds) => void;
   fillNullResonanceBounds: (bounds: ResonanceRoomBounds) => void;
   toggleResonanceBoxHidden: (id: string) => void;
+  /** Adds `otherId` to the cards `configId`'s band chart compares with, or removes it; a full selection takes no more. */
+  toggleComparison: (configId: string, otherId: string) => void;
+  consumeComparisonOpenRequest: () => void;
   restoreSimulationState: (
     savedConfigs: SimulationConfig[],
     savedActiveIndex: number | null,
@@ -212,6 +224,8 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
         activeResonanceIds: [],
         hiddenResonanceBoxIds: [],
         restoreNonce: 0,
+        comparisonByConfig: {},
+        comparisonOpenRequest: null,
 
         handleAddConfig: (mode, resonanceBounds) => {
           const { simulationConfigs, simulationCounter } = get();
@@ -417,7 +431,7 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
         },
 
         handleRemoveConfig: (index) => {
-          const { simulationConfigs, activeSimulationIndex, expandedTabIndex, activeResonanceIds, hiddenResonanceBoxIds } = get();
+          const { simulationConfigs, activeSimulationIndex, expandedTabIndex, activeResonanceIds, hiddenResonanceBoxIds, comparisonByConfig } = get();
           const removedId = simulationConfigs[index]?.id;
           const nextConfigs = simulationConfigs.filter((_, i) => i !== index);
 
@@ -442,6 +456,7 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
               hiddenResonanceBoxIds: removedId
                 ? hiddenResonanceBoxIds.filter((id) => id !== removedId)
                 : hiddenResonanceBoxIds,
+              comparisonByConfig: pruneComparisons(comparisonByConfig, nextConfigs),
             },
             false,
             'acousticsSim/removeConfig',
@@ -467,7 +482,10 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
                 }
                 return updated as SimulationConfig;
               });
-              return { simulationConfigs: next };
+              // A card that leaves the completed state (re-run, error) drops out of every comparison.
+              return 'state' in updates
+                ? { simulationConfigs: next, comparisonByConfig: pruneComparisons(s.comparisonByConfig, next) }
+                : { simulationConfigs: next };
             },
             false,
             'acousticsSim/updateConfig',
@@ -575,6 +593,25 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
             'acousticsSim/toggleResonanceBoxHidden',
           ),
 
+        toggleComparison: (configId, otherId) =>
+          set(
+            (s) => {
+              if (configId === otherId) return s;
+              const current = s.comparisonByConfig[configId] ?? [];
+              const next = toggleComparisonId(current, otherId, BAND_CHART.MAX_COMPARED);
+              if (next.length === current.length && next.every((id, i) => id === current[i])) return s;
+              const comparisonByConfig = { ...s.comparisonByConfig };
+              if (next.length > 0) comparisonByConfig[configId] = next; else delete comparisonByConfig[configId];
+              // Choosing a card opens the chart that shows it; dropping one does not.
+              return { comparisonByConfig, comparisonOpenRequest: next.includes(otherId) ? configId : s.comparisonOpenRequest };
+            },
+            false,
+            'acousticsSim/toggleComparison',
+          ),
+
+        consumeComparisonOpenRequest: () =>
+          set((s) => (s.comparisonOpenRequest === null ? s : { comparisonOpenRequest: null }), false, 'acousticsSim/consumeComparisonOpenRequest'),
+
         handleUpdateSimulationName: (index, name) =>
           set(
             (s) => ({
@@ -605,6 +642,8 @@ export const useAcousticsSimulationStore = create<AcousticsSimulationStoreState>
               activeSimulationIndex: null,
               activeResonanceIds: [],
               hiddenResonanceBoxIds: [],
+              comparisonByConfig: {},
+              comparisonOpenRequest: null,
               expandedTabIndex: null,
               simulationCounter: Math.max(s.simulationCounter, savedConfigs.length + 1),
               restoreNonce: s.restoreNonce + 1,

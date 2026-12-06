@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128">
+  <title>Sound is blue</title>
+  <!-- Same geometry as components/ui/Logo.tsx. A standalone file cannot read CSS tokens:
+       the sphere colour must match the color-primary token in globals.css. The shadow is a
+       mid-grey that reads on light and dark tab bars. (No double hyphen may appear in an XML comment.) -->
+  <ellipse cx="50" cy="92" rx="24" ry="3.6" fill="#808080" opacity="0.35"/>
+  <circle cx="50" cy="44" r="34" fill="#002aff"/>
+</svg>

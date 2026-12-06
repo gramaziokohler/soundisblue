@@ -6,7 +6,10 @@
  * Monospace numeric field styled to match the card design system (`.text-input`
  * in the Reference). Centered, mono font, dark field background with a subtle
  * border that highlights on focus. Composes the shared `.xyz-input` look so any
- * x/y/z position widget or numeric input reads consistently.
+ * x/y/z position widget or numeric input reads consistently. Every field is as wide as the text it
+ * shows (`estimateNumberFieldWidth`), the look of a sound card's x / y / z fields. Two named exceptions:
+ * `stableRange` (a slider's value box must not change width while dragging) and a caller-set
+ * `containerStyle.width` (a box laid over a plot).
  *
  * - Values are **truncated to 2 decimals** on display (live text while editing).
  * - An optional `prefix` renders the axis letter (X / Y / Z) inside the field.
@@ -22,6 +25,8 @@
  */
 import { useEffect, useState } from "react";
 import type { CSSProperties, InputHTMLAttributes } from "react";
+import { HoverTip } from "@/components/ui/HoverTip";
+import { estimateNumberFieldWidth, widestNumberText } from "@/components/ui/numberFieldSizing";
 
 export interface NumberFieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
@@ -37,8 +42,13 @@ export interface NumberFieldProps
   precision?: number;
   /** Keyboard handler forwarded to the input (Enter still commits). */
   onKeyDown?: InputHTMLAttributes<HTMLInputElement>["onKeyDown"];
-  /** Inline style for the wrapper span (sizing / flex-grow in a row). */
+  /** Inline style for the wrapper span; a `width` here replaces the content width (exception: a box laid over a plot). */
   containerStyle?: CSSProperties;
+  /**
+   * Exception: size the box for the widest value between `min` and `max` (or the text, if longer), so it
+   * keeps its width while a slider drags the value.
+   */
+  stableRange?: { min: number; max: number };
   /** When true, recolors the field for legibility on a solid-blue generated card. */
   onBlueBackground?: boolean;
 }
@@ -54,7 +64,9 @@ export function NumberField({
   onKeyDown,
   className = "",
   containerStyle,
+  stableRange,
   onBlueBackground = false,
+  title,
   ...rest
 }: NumberFieldProps) {
   // Draft holds the raw text while the user is typing. `null` = not editing.
@@ -91,13 +103,20 @@ export function NumberField({
     onCommit?.(parsed);
   };
 
-  return (
+  const shownText = displayValue || (placeholder ?? "");
+  // A stable box still grows for a longer draft, so what the user types is never cut off.
+  const rangeText = stableRange ? widestNumberText(stableRange.min, stableRange.max, precision) : "";
+  const sizingText = rangeText.length > shownText.length ? rangeText : shownText;
+
+  // `title` is shown as the hover tip (never as the native tooltip) and names the input for assistive tech.
+  const field = (
     <span
-      className="relative inline-block align-middle"
-      style={{ minWidth: 0, ...containerStyle }}
+      className="number-field relative inline-block align-middle"
+      style={{ minWidth: 0, width: estimateNumberFieldWidth(sizingText, Boolean(prefix)), ...containerStyle }}
     >
       <input
         type="number"
+        aria-label={title}
         inputMode="decimal"
         value={displayValue}
         disabled={disabled}
@@ -124,12 +143,12 @@ export function NumberField({
       {prefix && (
         <span
           aria-hidden
-          className={`pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 pr-1 text-[9px] font-medium uppercase select-none ${onBlueBackground ? "" : "text-text-3"}`}
-          style={onBlueBackground ? { color: 'var(--color-on-blue-muted)' } : undefined}
+          className={`pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 pr-1 text-[9px] font-medium uppercase select-none ${onBlueBackground ? "text-on-blue-muted" : "text-text-3"}`}
         >
           {prefix}
         </span>
       )}
     </span>
   );
+  return title ? <HoverTip label={title}>{field}</HoverTip> : field;
 }

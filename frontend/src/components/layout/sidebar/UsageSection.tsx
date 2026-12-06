@@ -20,6 +20,7 @@ import { CARD_TYPE_LABELS } from '@/types/card';
 import type { CardType, CustomMenuItem } from '@/types/card';
 import { CardSection } from '@/components/ui/CardSection';
 import { Card } from '@/components/ui/Card';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { TextContextContent } from '@/components/layout/sidebar/analysis/TextContextContent';
 import { ScenarioContent } from '@/components/layout/sidebar/analysis/ScenarioContent';
 import { ScenarioAfterView, getScenarioPipelineStatus } from '@/components/layout/sidebar/analysis/ScenarioContent';
@@ -73,30 +74,31 @@ function RegenerateButton({
 }) {
   const [hovered, setHovered] = useState(false);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={title}
-      className="flex items-center justify-center transition-colors"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        width: '34px',
-        flexShrink: 0,
-        border: 'none',
-        borderRadius: '6px',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.5 : 1,
-        backgroundColor: hovered
-          ? 'color-mix(in srgb, var(--color-primary) 12%, var(--color-on-blue))'
-          : 'var(--color-on-blue)',
-        color: 'var(--color-primary)',
-      }}
-    >
-      <RefreshCw size={13} />
-    </button>
+    <HoverTip label={title}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={title}
+        className="flex items-center justify-center transition-colors"
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        style={{
+          width: '34px',
+          flexShrink: 0,
+          border: 'none',
+          borderRadius: '6px',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? 0.5 : 1,
+          backgroundColor: hovered
+            ? 'color-mix(in srgb, var(--color-primary) 12%, var(--color-on-blue))'
+            : 'var(--color-on-blue)',
+          color: 'var(--color-primary)',
+        }}
+      >
+        <RefreshCw size={13} />
+      </button>
+    </HoverTip>
   );
 }
 

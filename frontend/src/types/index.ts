@@ -335,6 +335,8 @@ export type {
 // Send sound scenes to another model
 export * from './share';
 export * from './sceneEdit';
+export * from './help';
+export * from './docs';
 
 // Import and re-export diagnostics types
 import type {

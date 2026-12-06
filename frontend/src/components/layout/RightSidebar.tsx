@@ -7,6 +7,7 @@ import { UI_RIGHT_SIDEBAR, UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE, SCENE_BOTTOM_BA
 import { readCssPx, clampToViewportWidth } from '@/utils/scale';
 import { buildSidebarEdgeNotchClipPath } from '@/utils/sidebarEdgeNotch';
 import { useRightSidebarStore } from '@/store';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { useSidebarResize } from '@/hooks/useSidebarResize';
 import { useVerticalResize } from '@/hooks/useVerticalResize';
 import { useViewportScale } from '@/hooks/useViewportScale';
@@ -248,20 +249,23 @@ export function RightSidebar({
           transition: 'right 300ms ease-in-out',
         }}
       >
-        <button
-          onClick={() => isExpanded ? requestCollapse() : requestExpand()}
-          title={isExpanded ? 'Collapse panel' : 'Acoustics'}
-          style={{ width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`, height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px` }}
-          className={`sidebar-toggle-handle backdrop-blur-lg backdrop-saturate-150 ${!isExpanded ? 'sidebar-toggle-handle--bounce' : 'sidebar-toggle-handle--expanded'}`}
-        >
-          <svg width={UI_SIDEBAR_TOGGLE.ICON_WIDTH} height={UI_SIDEBAR_TOGGLE.ICON_HEIGHT} viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-            {isExpanded ? (
-              <path d="M3 3L8 8L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            ) : (
-              <path d="M7 3L2 8L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            )}
-          </svg>
-        </button>
+        {/* Collapsed: the "Acoustics" label beside the handle names it, so no tip then. */}
+        <OptionalHoverTip label={isExpanded ? 'Collapse panel' : undefined}>
+          <button
+            onClick={() => isExpanded ? requestCollapse() : requestExpand()}
+            aria-label={isExpanded ? 'Collapse panel' : 'Acoustics'}
+            style={{ width: `${UI_SIDEBAR_TOGGLE.DIAMETER}px`, height: `${UI_SIDEBAR_TOGGLE.DIAMETER}px` }}
+            className={`sidebar-toggle-handle backdrop-blur-lg backdrop-saturate-150 ${!isExpanded ? 'sidebar-toggle-handle--bounce' : 'sidebar-toggle-handle--expanded'}`}
+          >
+            <svg width={UI_SIDEBAR_TOGGLE.ICON_WIDTH} height={UI_SIDEBAR_TOGGLE.ICON_HEIGHT} viewBox="0 0 10 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+              {isExpanded ? (
+                <path d="M3 3L8 8L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              ) : (
+                <path d="M7 3L2 8L7 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              )}
+            </svg>
+          </button>
+        </OptionalHoverTip>
         {!isExpanded && (
           <span
             style={{ right: `calc(100% + ${UI_SIDEBAR_TOGGLE.LABEL_OFFSET}px)`, top: '50%', transform: 'translateY(-50%)' }}

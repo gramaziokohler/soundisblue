@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useModelVersionStore, useAcousticsSimulationStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
 import { MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
@@ -130,7 +131,9 @@ export function ModelVersionMenu({
     >
       <div className="flex items-center gap-2" style={{ padding: '9px 11px' }}>
         <div className="min-w-0 flex-1">
-          <p className="font-medium truncate" title={name}>{name}</p>
+          <HoverTip label={name} onlyWhenTruncated>
+            <p className="font-medium truncate">{name}</p>
+          </HoverTip>
           <p className="mv-hint truncate">
             {kind === 'model'
               ? [info.modelName && info.modelName !== name ? `Speckle model: ${info.modelName}` : null, `${versions.length} version${versions.length === 1 ? '' : 's'}`]

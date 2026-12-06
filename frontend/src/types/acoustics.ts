@@ -216,6 +216,12 @@ export interface PffdtdSimulationConfig extends BaseSimulationConfig, CardExecut
  */
 export type HybridParts = 'both' | 'wave' | 'rays';
 
+/** Range of reverberation times (s) the room should stay in: a view preference of the bottom-bar meter, not scene data. */
+export interface RtTarget {
+  min: number;
+  max: number;
+}
+
 /** Settings of the hybrid (wave below the crossover, rays above) card. */
 export interface HybridSettings extends GeometricEngineSettings {
   /** Parts the run simulates; absent = both. */

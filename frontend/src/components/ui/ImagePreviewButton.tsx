@@ -3,6 +3,7 @@
 /** Clickable image thumbnail that opens the full image in a modal window. */
 
 import { useState, type ReactNode } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { IMAGE_PREVIEW, UI_BORDER_RADIUS } from '@/utils/constants';
 
@@ -41,34 +42,35 @@ export function ImagePreviewButton({ src, name, size, square, children, classNam
 
   return (
     <>
-      <button
-        type="button"
-        className={className ?? 'inline-flex shrink-0 cursor-zoom-in'}
-        onClick={(e) => {
-          // Keep the click from reaching chips / rows that react to it.
-          e.stopPropagation();
-          setOpen(true);
-        }}
-        title={`${label} — click to enlarge`}
-        aria-label={`Enlarge ${label}`}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={src}
-          alt=""
-          onError={() => setFailedSrc(src)}
-          height={size}
-          width={square ? size : undefined}
-          style={{
-            height: size,
-            width: square ? size : 'auto',
-            maxWidth: square ? size : size * 2,
-            objectFit: 'cover',
-            borderRadius: UI_BORDER_RADIUS.SM,
+      <HoverTip label={`${label} — click to enlarge`}>
+        <button
+          type="button"
+          className={className ?? 'inline-flex shrink-0 cursor-zoom-in'}
+          onClick={(e) => {
+            // Keep the click from reaching chips / rows that react to it.
+            e.stopPropagation();
+            setOpen(true);
           }}
-        />
-        {children}
-      </button>
+          aria-label={`Enlarge ${label}`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={src}
+            alt=""
+            onError={() => setFailedSrc(src)}
+            height={size}
+            width={square ? size : undefined}
+            style={{
+              height: size,
+              width: square ? size : 'auto',
+              maxWidth: square ? size : size * 2,
+              objectFit: 'cover',
+              borderRadius: UI_BORDER_RADIUS.SM,
+            }}
+          />
+          {children}
+        </button>
+      </HoverTip>
       {open && (
         <ModalShell title={label} onClose={() => setOpen(false)} width={IMAGE_PREVIEW.MODAL_WIDTH}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

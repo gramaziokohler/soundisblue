@@ -54,7 +54,7 @@ export function CollapsibleGroup({
           className="flex w-full cursor-pointer items-center gap-1.5 text-left text-xxs text-secondary-hover transition-colors hover:text-foreground"
         >
           <span className="whitespace-nowrap">{label}{modified && <ModifiedMark />}</span>
-          <span className="h-px flex-1" style={{ backgroundColor: 'var(--color-secondary-light)' }} />
+          <span className="collapsible-rule h-px flex-1" />
           <Chevron size={11} className="shrink-0" />
         </button>
       ) : (

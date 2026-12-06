@@ -29,6 +29,7 @@
 
 import { RefreshCw } from 'lucide-react';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 interface VariantsBarItem {
   /** Stable React key for the square. */
@@ -100,42 +101,43 @@ export function VariantsBar({
       {items.map((item, idx) => {
         const isSelected = idx === selectedIndex;
         return (
-          <button
-            key={item.key}
-            onClick={() => onSelect?.(idx)}
-            title={item.title ?? letterFor(idx)}
-            className={`tag relative group flex-shrink-0 ${isSelected ? 'on' : ''}`}
-          >
-            {letterFor(idx)}
-            {items.length > 1 && onDelete && (
-              <span
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(idx);
-                }}
-                title="Delete variant"
-                className="absolute -top-1 -right-1 w-3 h-3 text-[8px] rounded-full bg-error text-white hidden group-hover:flex items-center justify-center leading-none"
-              >
-                ×
-              </span>
-            )}
-          </button>
+          <HoverTip key={item.key} label={item.title ?? letterFor(idx)}>
+            <button
+              onClick={() => onSelect?.(idx)}
+              className={`tag relative group flex-shrink-0 ${isSelected ? 'on' : ''}`}
+            >
+              {letterFor(idx)}
+              {items.length > 1 && onDelete && (
+                <HoverTip label="Delete variant">
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(idx);
+                    }}
+                    className="absolute -top-1 -right-1 w-3 h-3 text-[8px] rounded-full bg-error text-white hidden group-hover:flex items-center justify-center leading-none"
+                  >
+                    ×
+                  </span>
+                </HoverTip>
+              )}
+            </button>
+          </HoverTip>
         );
       })}
 
       {isRegenerating && pendingIndex !== undefined && (
-        <button
-          key="pending"
-          onClick={() => onSelect?.(pendingIndex)}
-          title={letterFor(pendingIndex)}
-          className={`tag relative flex-shrink-0 flex items-center justify-center ${pendingIndex === selectedIndex ? 'on' : ''}`}
-        >
-          {pendingIndex === selectedIndex ? (
-            <SpinnerIcon />
-          ) : (
-            <span className="text-[8px]">{letterFor(pendingIndex)}</span>
-          )}
-        </button>
+        <HoverTip key="pending" label={letterFor(pendingIndex)}>
+          <button
+            onClick={() => onSelect?.(pendingIndex)}
+            className={`tag relative flex-shrink-0 flex items-center justify-center ${pendingIndex === selectedIndex ? 'on' : ''}`}
+          >
+            {pendingIndex === selectedIndex ? (
+              <SpinnerIcon />
+            ) : (
+              <span className="text-[8px]">{letterFor(pendingIndex)}</span>
+            )}
+          </button>
+        </HoverTip>
       )}
 
       {onAdd && (
@@ -149,18 +151,19 @@ export function VariantsBar({
 
       {/* Regenerate the active variant in place — same prompt, new render. */}
       {onRegenerateVariant && (
-        <button
-          type="button"
-          onClick={onRegenerateVariant}
-          disabled={isRegeneratingVariant}
-          title="Regenerate this variant"
-          aria-label="Regenerate this variant"
-          className={`tag add relative flex-shrink-0 ml-auto flex items-center justify-center ${
-            isRegeneratingVariant ? 'opacity-60 cursor-wait' : ''
-          }`}
-        >
-          <RefreshCw size={12} className={isRegeneratingVariant ? 'animate-spin' : ''} />
-        </button>
+        <HoverTip label="Regenerate this variant">
+          <button
+            type="button"
+            onClick={onRegenerateVariant}
+            disabled={isRegeneratingVariant}
+            aria-label="Regenerate this variant"
+            className={`tag add relative flex-shrink-0 ml-auto flex items-center justify-center ${
+              isRegeneratingVariant ? 'opacity-60 cursor-wait' : ''
+            }`}
+          >
+            <RefreshCw size={12} className={isRegeneratingVariant ? 'animate-spin' : ''} />
+          </button>
+        </HoverTip>
       )}
     </div>
   );

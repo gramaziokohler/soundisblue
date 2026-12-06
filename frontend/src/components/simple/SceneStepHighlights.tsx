@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAnalysisStore, useSceneHighlightStore, useSpeckleStore } from '@/store';
 import { getAnalysisGroupColor } from '@/utils/utils';
+import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import {
   ScenarioTextRenderer,
   formatTimestampRange,
@@ -92,18 +93,19 @@ export function AnalysisGroupsControls({ contextIndex }: AnalysisGroupsControlsP
             const ids = Object.keys(obj.object_ids ?? {});
             return (
               <li key={i}>
-                <button
-                  type="button"
-                  className="bubble-step__list-row w-full"
-                  onMouseEnter={() => ids.length > 0 && setFocusedGroup({ contextIndex, groupIndex: i })}
-                  onMouseLeave={() => setFocusedGroup(null)}
-                  onClick={() => ids.length > 0 && useSpeckleStore.getState().zoomToObjectById(ids)}
-                  title={obj.description || (ids.length > 0 ? `Zoom to ${ids.length} objects` : undefined)}
-                >
-                  <span className="bubble-step__swatch" style={{ backgroundColor: getAnalysisGroupColor(i) }} />
-                  <span className="truncate flex-1 min-w-0" style={{ color: 'var(--foreground)' }}>{obj.name}</span>
-                  {obj.quantity > 1 && <span className="shrink-0">×{obj.quantity}</span>}
-                </button>
+                <OptionalHoverTip label={obj.description || (ids.length > 0 ? `Zoom to ${ids.length} objects` : undefined)}>
+                  <button
+                    type="button"
+                    className="bubble-step__list-row w-full"
+                    onMouseEnter={() => ids.length > 0 && setFocusedGroup({ contextIndex, groupIndex: i })}
+                    onMouseLeave={() => setFocusedGroup(null)}
+                    onClick={() => ids.length > 0 && useSpeckleStore.getState().zoomToObjectById(ids)}
+                  >
+                    <span className="bubble-step__swatch" style={{ backgroundColor: getAnalysisGroupColor(i) }} />
+                    <span className="truncate flex-1 min-w-0" style={{ color: 'var(--foreground)' }}>{obj.name}</span>
+                    {obj.quantity > 1 && <span className="shrink-0">×{obj.quantity}</span>}
+                  </button>
+                </OptionalHoverTip>
               </li>
             );
           })}

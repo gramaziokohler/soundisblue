@@ -3,6 +3,7 @@
 /** Chip that cycles through preset numeric values on click and accepts an exact value after a double click. */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { SIMPLE_MODE } from '@/utils/constants';
 
 /** First option above `current`, wrapping to the first one (works for custom values off the list). */
@@ -86,34 +87,37 @@ export function EditableCycleChip({ value, options, min, max, format, unit, titl
 
   if (draft !== null) {
     return (
-      <span className="bubble-chip bubble-chip--on" title={title}>
-        <input
-          type="number"
-          className="bubble-chip__input"
-          value={draft}
-          min={min}
-          max={max}
-          autoFocus
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={handleKeyDown}
-          aria-label={title}
-        />
-        {unit && <span>{unit}</span>}
-      </span>
+      <HoverTip label={title}>
+        <span className="bubble-chip bubble-chip--on">
+          <input
+            type="number"
+            className="bubble-chip__input"
+            value={draft}
+            min={min}
+            max={max}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={handleKeyDown}
+            aria-label={title}
+          />
+          {unit && <span>{unit}</span>}
+        </span>
+      </HoverTip>
     );
   }
 
   return (
-    <button
-      type="button"
-      className="bubble-chip"
-      onClick={handleClick}
-      onDoubleClick={handleDoubleClick}
-      title={`${title} — double-click to enter an exact value`}
-    >
-      {format(value)}
-    </button>
+    <HoverTip label={`${title} — double-click to enter an exact value`}>
+      <button
+        type="button"
+        className="bubble-chip"
+        onClick={handleClick}
+        onDoubleClick={handleDoubleClick}
+      >
+        {format(value)}
+      </button>
+    </HoverTip>
   );
 }

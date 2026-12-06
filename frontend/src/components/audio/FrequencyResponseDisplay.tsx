@@ -7,6 +7,7 @@ import { computeFrequencyResponse, formatFrequency } from '@/lib/audio/utils/fre
 import { getChannelNames } from '@/lib/audio/utils/waveform-utils';
 import { useResolvedColorTheme } from '@/hooks/useResolvedColorTheme';
 import { AUDIO_VISUALIZATION } from '@/utils/constants';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { getDefaultWaveformHeight } from '@/components/audio/AudioWaveformDisplay';
 import { useElementSize } from '@/hooks/useElementSize';
 import { useWaveformInteraction } from '@/hooks/useWaveformInteraction';
@@ -186,19 +187,20 @@ export function FrequencyResponseDisplay({ audioBuffer, amplitudeScale, fill = f
         style={{ cursor: isDragging ? 'grabbing' : viewport.zoom > 1 ? 'grab' : 'default' }}
       />
       {viewport.zoom > 1 && (
-        <button
-          type="button"
-          onClick={resetViewport}
-          className="absolute top-1 right-1 z-10 px-1.5 py-0.5 rounded text-[10px] transition-colors"
-          style={{
-            backgroundColor: 'var(--color-overlay-bg)',
-            color: 'var(--color-foreground)',
-            border: '1px solid var(--color-border-strong)',
-          }}
-          title="Reset zoom (or double-click)"
-        >
-          Reset
-        </button>
+        <HoverTip label="Reset zoom (or double-click)">
+          <button
+            type="button"
+            onClick={resetViewport}
+            className="absolute top-1 right-1 z-10 px-1.5 py-0.5 rounded text-[10px] transition-colors"
+            style={{
+              backgroundColor: 'var(--color-overlay-bg)',
+              color: 'var(--color-foreground)',
+              border: '1px solid var(--color-border-strong)',
+            }}
+          >
+            Reset
+          </button>
+        </HoverTip>
       )}
       {note}
     </div>

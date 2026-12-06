@@ -2,9 +2,11 @@
 
 /** Panel a Simple-mode bubble expands into, with an editable title, power toggle, reduce and confirmed remove. */
 
-import { useEffect, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { Power } from "lucide-react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
+import { Minus, Power } from "lucide-react";
 import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
+import { IconButton } from "@/components/ui/IconButton";
 import { useNameEditing } from "@/utils/useNameEditing";
 import { SIMPLE_MODE } from "@/utils/constants";
 import { useCanEdit } from "@/hooks/useCanEdit";
@@ -12,7 +14,7 @@ import { useCanEdit } from "@/hooks/useCanEdit";
 export interface BubblePanelProps {
   /** Header title; omit for a header-less panel (the content brings its own). */
   title?: ReactNode;
-  /** Full title shown as a native tooltip when the header title is trimmed or overflows. */
+  /** Full title shown as a hover tip when the header title is trimmed or overflows. */
   titleTooltip?: string;
   /** Makes a string `title` editable inline (double-click it; Enter saves, Esc cancels). */
   onRename?: (name: string) => void;
@@ -112,13 +114,9 @@ export function BubblePanel({
     if (canRename) startEdit();
     onRenameRequestHandled?.();
   }, [renameRequested, canRename, startEdit, onRenameRequestHandled]);
-  // Tooltip only when something is hidden: a shortened title or a CSS ellipsis.
-  const showFullTitle = (e: MouseEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    const text = titleTooltip ?? el.textContent ?? "";
-    const trimmed = titleTooltip !== undefined && typeof title === "string" && titleTooltip !== title;
-    el.title = trimmed || el.scrollWidth > el.clientWidth ? text : "";
-  };
+  // Tip only when something is hidden: a shortened title (always) or a CSS ellipsis (only while cut).
+  const titleTipText = titleTooltip ?? (typeof title === "string" ? title : undefined);
+  const titleIsTrimmed = titleTooltip !== undefined && typeof title === "string" && titleTooltip !== title;
   return (
     <section
       id={id}
@@ -129,17 +127,18 @@ export function BubblePanel({
       {hasHeader && (
         <header className="bubble-panel__header">
           {onTogglePower && (
-            <button
-              type="button"
-              className={`bubble-power${powered ? " power-btn--on" : ""}`}
-              style={{ width: SIMPLE_MODE.FLYOUT_POWER_SIZE, height: SIMPLE_MODE.FLYOUT_POWER_SIZE }}
-              onClick={onTogglePower}
-              title={powerTitle}
-              aria-label={powerTitle ?? "Power"}
-              aria-pressed={powered}
-            >
-              <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
-            </button>
+            <OptionalHoverTip label={powerTitle}>
+              <button
+                type="button"
+                className={`bubble-power${powered ? " power-btn--on" : ""}`}
+                style={{ width: SIMPLE_MODE.FLYOUT_POWER_SIZE, height: SIMPLE_MODE.FLYOUT_POWER_SIZE }}
+                onClick={onTogglePower}
+                aria-label={powerTitle ?? "Power"}
+                aria-pressed={powered}
+              >
+                <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            </OptionalHoverTip>
           )}
           <div className="min-w-0 flex-1">
             {canRename && isEditing ? (
@@ -151,24 +150,21 @@ export function BubblePanel({
               />
             ) : (
               title !== undefined && (
-                <div
-                  className="bubble-panel__title truncate"
-                  onMouseEnter={showFullTitle}
-                  onDoubleClick={canRename ? startEdit : undefined}
-                >
-                  {title}
-                </div>
+                <OptionalHoverTip label={titleTipText} onlyWhenTruncated={!titleIsTrimmed}>
+                  <div
+                    className="bubble-panel__title truncate"
+                    onDoubleClick={canRename ? startEdit : undefined}
+                  >
+                    {title}
+                  </div>
+                </OptionalHoverTip>
               )
             )}
             {subtitle && <div className="bubble-panel__subtitle truncate">{subtitle}</div>}
           </div>
           {actions}
           {onReduce && (
-            <button type="button" className="bubble-panel__icon-btn" onClick={onReduce} title="Reduce" aria-label="Reduce">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M3 8h10" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
-              </svg>
-            </button>
+            <IconButton icon={<Minus />} label="Reduce" onClick={onReduce} />
           )}
         </header>
       )}

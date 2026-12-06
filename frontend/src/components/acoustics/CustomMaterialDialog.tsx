@@ -6,8 +6,8 @@
  * Create / edit a user-defined acoustic material: name, optional description,
  * an optional "Start from" template (copies any material's spectrum, resampled
  * to the 7 octave bands), and either one flat absorption value or one
- * coefficient per band. A live histogram, the mean absorption and the viewer
- * colour preview the result. Enter saves, Escape cancels.
+ * coefficient per band (dragged on the BandEditor graph or typed). The mean
+ * absorption and the viewer colour preview the result. Enter saves, Escape cancels.
  *
  * Rendered by CustomMaterialDialogsHost from `customMaterialStore.dialog`.
  */
@@ -18,8 +18,8 @@ import { ModalShell } from '@/components/ui/ModalShell';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { MaterialSelect } from '@/components/ui/MaterialSelect';
-import { buildAbsorptionHistogramSVG } from '@/lib/audio/utils/absorption-histogram-utils';
-import { bandLabel, isFlat, meanAbsorption, resampleToCustomBands } from '@/lib/acoustics/custom-materials';
+import { BandEditor } from '@/components/acoustics/BandEditor';
+import { isFlat, meanAbsorption, resampleToCustomBands } from '@/lib/acoustics/custom-materials';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { CUSTOM_MATERIAL, FORM_FIELD_CLASS, UI_BORDER_RADIUS } from '@/utils/constants';
 
@@ -85,7 +85,6 @@ export function CustomMaterialDialog({ materialId, templateId, onSaved }: Custom
   );
   const canSave = trimmedName.length > 0 && !saving;
   const mean = meanAbsorption(coeffs);
-  const histogramSvg = useMemo(() => buildAbsorptionHistogramSVG(coeffs, [...BANDS]), [coeffs]);
 
   const applyTemplate = (id: string) => {
     setTemplateValue(id);
@@ -96,9 +95,6 @@ export function CustomMaterialDialog({ materialId, templateId, onSaved }: Custom
     setFlat(isFlat(next));
     if (!trimmedName) setName(`${template.name} (copy)`.slice(0, CUSTOM_MATERIAL.NAME_MAX_LEN));
   };
-
-  const setBand = (index: number, value: number) =>
-    setCoeffs((prev) => prev.map((c, i) => (i === index ? value : c)));
 
   const toggleFlat = (on: boolean) => {
     setFlat(on);
@@ -176,67 +172,40 @@ export function CustomMaterialDialog({ materialId, templateId, onSaved }: Custom
               materialColors={templateColors}
               placeholder="Existing material…"
               allowClear={false}
-              showSearch
               variant="explorer"
             />
           </div>
         )}
 
-        <div className="flex gap-3 items-start">
-          <div
-            className="shrink-0"
-            style={{
-              width: CUSTOM_MATERIAL.PREVIEW_W,
-              height: CUSTOM_MATERIAL.PREVIEW_H,
-              borderRadius: `${UI_BORDER_RADIUS.SM}px`,
-              overflow: 'hidden',
-              border: '1px solid var(--color-secondary-light)',
-            }}
-            aria-label="Absorption by frequency band"
-            dangerouslySetInnerHTML={{ __html: histogramSvg }}
-          />
-          <div className="flex flex-col gap-1 text-xs">
-            <span className="text-xxs card-label text-secondary-hover">Mean absorption</span>
-            <span className="flex items-center gap-1.5 font-semibold text-foreground">
-              <span
-                className="inline-block w-2.5 h-2.5 rounded-full"
-                style={{ backgroundColor: getMaterialColorByAbsorption(mean) }}
-                aria-hidden
-              />
-              {(mean * 100).toFixed(0)}%
-            </span>
-            <span className="text-[10px] text-secondary-hover leading-snug">
-              0 = fully reflective, 1 = fully absorptive. The colour is how surfaces appear in the viewer.
-            </span>
-          </div>
+        <div className="flex flex-col gap-1 text-xs">
+          <span className="text-xxs card-label text-secondary-hover">Mean absorption</span>
+          <span className="flex items-center gap-1.5 font-semibold text-foreground">
+            <span
+              className="inline-block w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: getMaterialColorByAbsorption(mean) }}
+              aria-hidden
+            />
+            {(mean * 100).toFixed(0)}%
+          </span>
+          <span className="text-[10px] text-secondary-hover leading-snug">
+            0 = fully reflective, 1 = fully absorptive. The colour is how surfaces appear in the viewer.
+          </span>
         </div>
 
         <ToggleField checked={flat} onChange={toggleFlat} label="Same absorption at all frequencies" />
 
-        <div className="flex flex-col gap-1.5">
-          {flat ? (
-            <RangeSlider
-              label="Absorption"
-              value={coeffs[0]}
-              min={CUSTOM_MATERIAL.COEFF_MIN}
-              max={CUSTOM_MATERIAL.COEFF_MAX}
-              step={CUSTOM_MATERIAL.COEFF_STEP}
-              onChange={(v) => setCoeffs(BANDS.map(() => v))}
-            />
-          ) : (
-            BANDS.map((freq, i) => (
-              <RangeSlider
-                key={freq}
-                label={bandLabel(freq)}
-                value={coeffs[i]}
-                min={CUSTOM_MATERIAL.COEFF_MIN}
-                max={CUSTOM_MATERIAL.COEFF_MAX}
-                step={CUSTOM_MATERIAL.COEFF_STEP}
-                onChange={(v) => setBand(i, v)}
-              />
-            ))
-          )}
-        </div>
+        {flat ? (
+          <RangeSlider
+            label="Absorption"
+            value={coeffs[0]}
+            min={CUSTOM_MATERIAL.COEFF_MIN}
+            max={CUSTOM_MATERIAL.COEFF_MAX}
+            step={CUSTOM_MATERIAL.COEFF_STEP}
+            onChange={(v) => setCoeffs(BANDS.map(() => v))}
+          />
+        ) : (
+          <BandEditor bands={BANDS} values={coeffs} onChange={setCoeffs} />
+        )}
 
         {error && (
           <p className="text-[10px] font-medium" style={{ color: 'var(--color-error)' }}>{error}</p>

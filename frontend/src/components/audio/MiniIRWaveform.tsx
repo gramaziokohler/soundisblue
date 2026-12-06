@@ -7,6 +7,7 @@ import { AlertTriangle } from 'lucide-react';
 import { extractWaveformData } from '@/lib/audio/utils/waveform-utils';
 import { useResolvedColorTheme } from '@/hooks/useResolvedColorTheme';
 import { Spinner } from '@/components/ui/Spinner';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { AMBISONIC, AUDIO_VISUALIZATION } from '@/utils/constants';
 
 interface MiniIRWaveformProps {
@@ -129,19 +130,39 @@ export function MiniIRWaveform({
   const borderClass = lowEnergy ? ' border-2' : '';
   const clickClass = onClick ? ' cursor-pointer' : '';
   const pinnedRingColor = onBlueBackground ? 'var(--color-on-blue)' : 'var(--color-primary)';
-  const clickProps = onClick
-    ? { onClick, title: error ?? 'Click to pin a draggable preview' }
-    : {};
+  const clickProps = onClick ? { onClick } : {};
+  const pinTip = onClick ? (error ?? 'Click to pin a draggable preview') : undefined;
 
   if (!audioBuffer) {
     if (error && !loading) {
       return (
+        <HoverTip label={error}>
+          <div
+            className={`shrink-0 rounded border bg-transparent${clickClass} ${className}`}
+            {...clickProps}
+            role="img"
+            aria-label={error}
+            style={{
+              width: WIDTH,
+              height: MONO_HEIGHT,
+              ...borderStyle,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--color-warning)',
+            }}
+          >
+            <AlertTriangle size={12} />
+          </div>
+        </HoverTip>
+      );
+    }
+
+    return (
+      <OptionalHoverTip label={pinTip}>
         <div
-          className={`shrink-0 rounded border bg-transparent${clickClass} ${className}`}
+          className={`shrink-0 rounded border bg-transparent${borderClass}${clickClass} ${className}`}
           {...clickProps}
-          title={error}
-          role="img"
-          aria-label={error}
           style={{
             width: WIDTH,
             height: MONO_HEIGHT,
@@ -149,49 +170,33 @@ export function MiniIRWaveform({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'var(--color-warning)',
           }}
         >
-          <AlertTriangle size={12} />
+          {loading && (
+            <span
+              style={{
+                display: 'flex',
+                color: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
+              }}
+            >
+              <Spinner size={12} />
+            </span>
+          )}
         </div>
-      );
-    }
-
-    return (
-      <div
-        className={`shrink-0 rounded border bg-transparent${borderClass}${clickClass} ${className}`}
-        {...clickProps}
-        style={{
-          width: WIDTH,
-          height: MONO_HEIGHT,
-          ...borderStyle,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {loading && (
-          <span
-            style={{
-              display: 'flex',
-              color: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
-            }}
-          >
-            <Spinner size={12} />
-          </span>
-        )}
-      </div>
+      </OptionalHoverTip>
     );
   }
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={`shrink-0 rounded border bg-transparent${borderClass}${clickClass} ${className}`}
-      style={pinned ? { ...borderStyle, boxShadow: `0 0 0 1px ${pinnedRingColor}` } : borderStyle}
-      {...clickProps}
-      width={WIDTH}
-      height={height}
-    />
+    <OptionalHoverTip label={pinTip}>
+      <canvas
+        ref={canvasRef}
+        className={`shrink-0 rounded border bg-transparent${borderClass}${clickClass} ${className}`}
+        style={pinned ? { ...borderStyle, boxShadow: `0 0 0 1px ${pinnedRingColor}` } : borderStyle}
+        {...clickProps}
+        width={WIDTH}
+        height={height}
+      />
+    </OptionalHoverTip>
   );
 }

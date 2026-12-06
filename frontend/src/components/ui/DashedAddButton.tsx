@@ -3,6 +3,7 @@
 /** Dashed "+" add button with an optional label, shared by card UIs. */
 
 import type { CSSProperties, ReactNode } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 export interface DashedAddButtonProps {
   onClick: () => void;
@@ -50,21 +51,22 @@ export function DashedAddButton({
     : 'rounded border border-dashed border-primary bg-transparent text-primary dark:border-on-blue dark:bg-primary dark:text-on-blue enabled:hover:bg-primary-hover';
 
   const button = (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      className={`${buttonClassName} flex items-center justify-center transition-colors ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'} ${className ?? ''}`}
-      style={{
-        width,
-        height,
-        lineHeight: 1,
-        ...style,
-      }}
-      aria-label={title}
-    >
-      <span style={{ fontSize: iconSize, lineHeight: 1 }}>{icon}</span>
-    </button>
+    <HoverTip label={title}>
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`${buttonClassName} flex items-center justify-center transition-colors ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'} ${className ?? ''}`}
+        style={{
+          width,
+          height,
+          lineHeight: 1,
+          ...style,
+        }}
+        aria-label={title}
+      >
+        <span style={{ fontSize: iconSize, lineHeight: 1 }}>{icon}</span>
+      </button>
+    </HoverTip>
   );
 
   if (!label) {

@@ -22,6 +22,7 @@ import {
 import { formatHz } from '@/lib/acoustics/crossover-band';
 import type { PffdtdPrecision } from '@/types/pffdtd';
 import { RangeSlider } from '@/components/ui/RangeSlider';
+import { useDocHelp } from '@/hooks/useDocHelp';
 
 interface PffdtdGridSpacingSliderProps {
   /** The solver's top frequency (Hz): the card's max frequency, or the hybrid's wave band top. */
@@ -54,6 +55,7 @@ const ceilMm = (m: number) =>
 export function PffdtdGridSpacingSlider({
   fmax, ppw, precision, onChange, disabled = false, modified = false, gpuMaxPpw = null, usedPpw = null, title,
 }: PffdtdGridSpacingSliderProps) {
+  const docHelp = useDocHelp();
   const spacingMm = (p: number) => toMm(pffdtdGridSpacing(fmax, p));
   const minMm = spacingMm(PFFDTD.PPW_MAX);
   const maxMm = spacingMm(PFFDTD.PPW_MIN);
@@ -69,18 +71,19 @@ export function PffdtdGridSpacingSlider({
   const gpuLimitMm = gpuMaxPpw === null ? null
     : gpuMaxPpw > 0 ? ceilMm(pffdtdGridSpacing(fmax, gpuMaxPpw)) : Infinity;
   const gpu = gpuLimitZone(gpuLimitMm, minMm, maxMm, 'below');
-  const markers: Array<{ value: number; label: string; tone: 'primary' | 'warning' | 'error' }> = [
-    { value: recommendedMm, label: 'recommended', tone: 'primary' },
+  const markers: Array<{ value: number; label: string }> = [
+    { value: recommendedMm, label: 'rec' },
     ...gpu.markers,
   ];
   if (usedPpw !== null) {
     const used = Math.min(Math.max(usedPpw, PFFDTD.PPW_MIN), PFFDTD.PPW_MAX);
-    markers.push({ value: spacingMm(used), label: `used ${spacingMm(used).toFixed(0)}`, tone: 'warning' });
+    markers.push({ value: spacingMm(used), label: `used ${spacingMm(used).toFixed(0)}` });
   }
 
   return (
     <RangeSlider
       label="Grid spacing"
+      help={docHelp('simulation.wave.ppw')}
       unit="mm"
       modified={modified}
       value={spacingMm(ppw)}
@@ -92,8 +95,10 @@ export function PffdtdGridSpacingSlider({
       defaultValue={recommendedMm}
       markers={markers}
       shadedRange={gpu.shadedRange}
+      // First line is the bold title; the colon-free description follows (a "cells: …" colon would split the title wrongly).
       sliderTitle={[
-        `Approximate size of the solver's cells: a run may refine it slightly so that walls fall on cell faces. `
+        'Approximate cell size',
+        `A run may refine it slightly so that walls fall on cell faces. `
           + `Recommended: ${recommendedMm.toFixed(1)} mm at ${formatHz(fmax)} `
           + `(${recommendedPpw} points per wavelength): enough for decay times, clarity, levels and listening. `
           + `Finer costs 16× the time per halving. Comparing waveforms sample by sample needs about `

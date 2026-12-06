@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { Check, X } from 'lucide-react';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { summarizeDiagnostics } from '@/lib/diagnostics/collectBugReportContext';
 import { BUG_REPORT, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import type { UseBugReportResult } from '@/hooks/useBugReport';
@@ -87,9 +88,11 @@ export function BugReportPanel({ state, methods, style }: BugReportPanelProps) {
     >
       <div className="bug-report__header">
         <span className="bug-report__title">Report a problem</span>
-        <button type="button" className="bar-btn" onClick={() => methods.setOpen(false)} aria-label="Close" title="Close">
-          <X size={SCENE_BOTTOM_BAR.ICON_SIZE} />
-        </button>
+        <HoverTip label="Close">
+          <button type="button" className="bar-btn" onClick={() => methods.setOpen(false)} aria-label="Close">
+            <X size={SCENE_BOTTOM_BAR.ICON_SIZE} />
+          </button>
+        </HoverTip>
       </div>
 
       {state.status === 'sent' ? (

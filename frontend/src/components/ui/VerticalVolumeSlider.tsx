@@ -4,7 +4,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { NumberField } from "./NumberField";
-import { decimalsFromStep, estimateFieldWidthCh } from "./numberFieldSizing";
+import { OptionalHoverTip } from "./HoverTip";
+import { decimalsFromStep } from "./numberFieldSizing";
 
 interface VerticalVolumeSliderProps {
   value: number;
@@ -144,12 +145,10 @@ export function VerticalVolumeSlider({
     ? (isAtMin ? 'var(--color-on-blue-muted)' : 'var(--color-on-blue)')
     : (isAtMin ? 'var(--color-secondary-hover)' : 'var(--color-primary)');
 
-  const fieldWidthCh = estimateFieldWidthCh(min, max, resolvedPrecision, 0.5);
-
   return (
+    <OptionalHoverTip label={hoverText}>
     <div
       className={`flex flex-col items-center ${fillHeight ? 'h-full min-w-0' : ''} ${className}`}
-      title={hoverText}
     >
       {/* Editable value field — minimal width, unit compact below (not next to it) */}
       <div className="flex flex-col items-center mb-1">
@@ -159,8 +158,7 @@ export function VerticalVolumeSlider({
           onChange={handleFieldChange}
           onCommit={handleFieldCommit}
           onBlueBackground={onBlueBackground}
-          containerStyle={{ width: `${fieldWidthCh}ch` }}
-          className="!text-xs !py-0.5 !px-0.5"
+          stableRange={{ min, max }} // exception: the box keeps its width while the bar drags the value
         />
         {unit && (
           <span
@@ -206,33 +204,34 @@ export function VerticalVolumeSlider({
         </div>
 
         {/* Actual input slider (rotated vertical) */}
-        <input
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          onChange={handleChange}
-          onMouseDown={() => onDragStart?.()}
-          onTouchStart={() => onDragStart?.()}
-          onMouseUp={handleChangeCommitted}
-          onTouchEnd={handleChangeCommitted}
-          onDoubleClick={handleDoubleClick}
-          className="vertical-slider cursor-pointer absolute"
-          title={defaultValue !== undefined ? `Double-click to reset (${defaultValue.toFixed(resolvedPrecision)}${unit ? ` ${unit}` : ''})` : undefined}
-          style={{
-            width: `${trackLength}px`,
-            height: '24px',
-            transform: 'rotate(-90deg)',
-            transformOrigin: 'center center',
-            appearance: 'none',
-            WebkitAppearance: 'none',
-            background: 'transparent',
-            outline: 'none',
-            margin: 0,
-            padding: 0
-          }}
-        />
+        <OptionalHoverTip label={defaultValue !== undefined ? `Double-click to reset (${defaultValue.toFixed(resolvedPrecision)}${unit ? ` ${unit}` : ''})` : undefined}>
+          <input
+            type="range"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={handleChange}
+            onMouseDown={() => onDragStart?.()}
+            onTouchStart={() => onDragStart?.()}
+            onMouseUp={handleChangeCommitted}
+            onTouchEnd={handleChangeCommitted}
+            onDoubleClick={handleDoubleClick}
+            className="vertical-slider cursor-pointer absolute"
+            style={{
+              width: `${trackLength}px`,
+              height: '24px',
+              transform: 'rotate(-90deg)',
+              transformOrigin: 'center center',
+              appearance: 'none',
+              WebkitAppearance: 'none',
+              background: 'transparent',
+              outline: 'none',
+              margin: 0,
+              padding: 0
+            }}
+          />
+        </OptionalHoverTip>
 
         {/* Slider thumb styling (11px blue thumb with surface ring) */}
         <style jsx>{`
@@ -307,5 +306,6 @@ export function VerticalVolumeSlider({
         </span>
       )}
     </div>
+    </OptionalHoverTip>
   );
 }

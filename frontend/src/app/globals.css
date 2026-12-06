@@ -31,10 +31,8 @@
   --color-surface: #f6f5ee;
   --color-surface-2: #fafaf6;
 
-  /* Reduced (collapsed) generated card — a recessed surface that reads as
-   * neither the pending surface nor the solid-blue active generated card. */
-  --color-reduced-surface: #002aff8d;
-  --color-reduced-border: #ffffffc8;
+  /* Reduced (collapsed) generated card — the blue at 72 % (64 % dark), named --blue-glass: clearly blue, clearly "on". */
+  --color-reduced-surface: #002affb8;
 
   --color-field-hover: #e8e7dd;
   --color-border: rgba(0, 0, 0, 0.08);
@@ -67,8 +65,8 @@
    * (highlight rings, the listener, modified marks, suggested slider values).
    * A fill or a mark with --color-on-accent on top; never text on a light surface. */
   --color-accent: #f5b30b;
-  --color-on-accent: #1c1d21; /* keep: rollout step 3 (slider suggestion dot) */
-  --color-accent-tint: rgba(245, 179, 11, 0.18); /* keep: rollout step 4 (highlighted row, callout) */
+  --color-on-accent: #1c1d21;
+  --color-accent-tint: rgba(245, 179, 11, 0.18);
 
   /* Warning is the accent yellow (one yellow, by design: docs/plans/2026-12-06-design-system-rollout.md) */
   --color-warning: var(--color-accent);
@@ -76,14 +74,42 @@
   --color-warning-light: #fef3c7;
 
   /* The blue frosted by alpha only, over a backdrop blur — the hue never shifts. */
-  --blue-glass-strong: #002affd9; /* keep: rollout step 2 (generated card) */
-  --blue-glass: var(--color-reduced-surface); /* keep: rollout step 2 (collapsed / hovered card) */
-  --blue-glass-soft: var(--color-blue-tint); /* keep: rollout step 2 (selection that is not a result) */
+  --blue-glass-strong: #002affd9;
+  --blue-glass: var(--color-reduced-surface);
+  --blue-glass-soft: var(--color-blue-tint); /* selection that is not a result (explorer rows) */
 
   /* Acoustic material gradient */
   --color-material-start: #67bfb4;
   --color-material-mid: #ffbf6d;
   --color-material-end: #eb5c52;
+
+  /* Data colour of heatmaps and field maps (same in both themes; read by name from utils/constants.ts COLOR_SCALES).
+   * Blue field is the default: lightness rises monotonically, the brand blue is stop 2. */
+  --data-seq-0: #04061f;
+  --data-seq-1: #001a9e;
+  --data-seq-2: #002aff;
+  --data-seq-3: #2f7bff;
+  --data-seq-4: #58c4f0;
+  --data-seq-5: #b5ecd9;
+  --data-seq-6: #fff7c2;
+  /* Rainbow: blue, cyan, green, yellow, red (a choice in the display settings) */
+  --data-rainbow-0: #0000ff;
+  --data-rainbow-1: #00ffff;
+  --data-rainbow-2: #00ff00;
+  --data-rainbow-3: #ffff00;
+  --data-rainbow-4: #ff0000;
+  /* Diverging (ColorBrewer RdBu): signed pressure always, and a choice in the display settings */
+  --data-div-neg: #2166ac;
+  --data-div-zero: #f7f7f7;
+  --data-div-pos: #b2182b;
+
+  /* Chart series (BandChart, ResponsePlot): 1 = the simulation in focus, 2 = the reference.
+   * Light series-2 is a deeper teal so bars and lines reach 3:1 on the card surface. */
+  --series-1: var(--color-primary);
+  --series-2: #2b8a7f;
+  /* Series 3 and 4 (cards compared in the band chart) also carry a texture, so colour is not the only cue. */
+  --series-3: var(--color-warning-hover);
+  --series-4: var(--color-material-end);
 
   /* Three.js receiver (listener) cube color — the accent yellow */
   --color-receiver: var(--color-accent);
@@ -125,17 +151,17 @@
   --scene-bottom-bar-height: 40px;
 
   /* One height per kind of control */
-  --control-height: 24px; /* keep: rollout step 3 (select, number field, option toggle) */
-  --action-height: 28px; /* keep: rollout step 3 (the one action button of a card) */
-  --chip-height: 20px; /* keep: rollout step 3 (chips, badges, tags, icon buttons) */
+  --control-height: 24px; /* select, number field, search, option toggle */
+  --action-height: 28px;
+  --chip-height: 20px; /* chips, badges, tags; icon buttons */
 
   /* Radius scale. xs–xl equal Tailwind's rounded-xs … rounded-xl at a 16px root. */
   --radius-xs: 2px; /* keep: rollout step 3 (meter bars, scrollbar thumb, stop square) */
-  --radius-sm: 4px; /* keep: rollout step 3 (checkbox, key cap) */
-  --radius-md: 6px; /* keep: rollout step 3 (buttons, fields, selects, tags) */
-  --radius-lg: 8px; /* keep: rollout step 4 (notices, tooltips) */
-  --radius-xl: 12px; /* keep: rollout step 2 (cards, settings insets, floating panels) */
-  --radius-full: 999px; /* keep: rollout step 3 (chips, badges, toggle, slider track) */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 999px; /* chips, badges, toggle, slider track */
 
   --sidebar-min-width: 180px;
   --sidebar-default-width: 280px;
@@ -184,7 +210,6 @@
   --color-surface: var(--color-surface);
   --color-surface-2: var(--color-surface-2);
   --color-reduced-surface: var(--color-reduced-surface);
-  --color-reduced-border: var(--color-reduced-border);
   --color-field-hover: var(--color-field-hover);
   --color-border: var(--color-border);
   --color-border-strong: var(--color-border-strong);
@@ -232,12 +257,13 @@
     --color-secondary-lighter: #0f1012;
     --color-surface: #16171a;
     --color-surface-2: #1c1e22;
-    --color-reduced-surface: #002aff75;
-    --color-reduced-border: rgba(4, 4, 5, 0.22);
+    --color-reduced-surface: #002affa3;
     --color-field-hover: #131418;
     --color-border: rgba(255, 255, 255, 0.07);
     --color-border-strong: rgba(255, 255, 255, 0.15);
     --color-text-3: #85888f;
+    --series-2: var(--color-material-start);
+    --series-3: var(--color-accent);
     --color-blue-text: var(--color-accent);
     --color-blue-tint: rgba(78, 107, 255, 0.13);
     --color-toggle-label: #dbdbdb;
@@ -262,12 +288,13 @@ html[data-theme="dark"] {
   --color-secondary-lighter: #0f1012;
   --color-surface: #16171a;
   --color-surface-2: #1c1e22;
-  --color-reduced-surface: #002aff75;
-  --color-reduced-border: rgba(4, 4, 5, 0.22);
+  --color-reduced-surface: #002affa3;
   --color-field-hover: #131418;
   --color-border: rgba(255, 255, 255, 0.07);
   --color-border-strong: rgba(255, 255, 255, 0.15);
   --color-text-3: #85888f;
+  --series-2: var(--color-material-start);
+  --series-3: var(--color-accent);
   --color-blue-text: var(--color-accent);
   --color-blue-tint: rgba(78, 107, 255, 0.13);
   --color-toggle-label: #dbdbdb;
@@ -359,12 +386,26 @@ input[type="radio"]:focus {
   border: none;
 }
 
-/* Remove focus ring from all input elements */
+/* Remove focus ring from all input elements: text fields show a primary border instead */
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: none;
   box-shadow: none;
+}
+
+/* Keyboard focus ring for the controls that have no border to highlight: range sliders and native
+ * checkboxes / radios. Mouse focus keeps the outline removed above. */
+input[type="range"]:focus-visible,
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.card-generated input[type="range"]:focus-visible,
+.card-generated input[type="checkbox"]:focus-visible,
+.card-generated input[type="radio"]:focus-visible {
+  outline-color: var(--color-on-blue);
 }
 
 /* Speckle Viewer Canvas Styling */
@@ -900,9 +941,9 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  width: var(--chip-height);
+  height: var(--chip-height);
+  border-radius: var(--radius-md);
   color: var(--color-secondary-hover);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -1487,24 +1528,56 @@ canvas {
   display: flex;
   align-items: center;
   height: 28px;
-  padding: 0 6px 0 2px;
+  padding: 0 6px;
   font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
   line-height: 1;
-  color: var(--color-primary);
+  color: var(--color-primary); /* wordmark colour: open decision in the design system (LogoLab); unchanged until settled */
   white-space: nowrap;
   cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-.scene-bottom-bar__brand:hover {
-  opacity: 0.75;
 }
 /* Share view: the wordmark is not a link. */
-.scene-bottom-bar__brand--static,
-.scene-bottom-bar__brand--static:hover {
+.scene-bottom-bar__brand--static {
   cursor: default;
-  opacity: 1;
+}
+/* Logo mark (components/ui/Logo.tsx): flat sphere above a soft shadow; levitates on hover or focus of a `.logo-host` ancestor. */
+.logo {
+  display: block;
+  flex-shrink: 0;
+  color: var(--foreground);
+}
+.logo--blue {
+  color: color-mix(in srgb, var(--color-primary) 25%, var(--color-scene-dark-bg));
+}
+.logo__shadow {
+  fill: currentColor;
+  opacity: 0.16;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.logo__sphere {
+  fill: var(--color-primary);
+  transition: transform 0.2s ease;
+}
+.logo--blue .logo__sphere {
+  fill: var(--color-on-blue);
+}
+.logo-host:hover .logo__sphere,
+.logo-host:focus-visible .logo__sphere {
+  transform: translateY(-7px);
+}
+.logo-host:hover .logo__shadow,
+.logo-host:focus-visible .logo__shadow {
+  transform: scale(0.72);
+  opacity: 0.09;
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo__shadow,
+  .logo__sphere {
+    transition: none;
+  }
 }
 /* "beta" superscript on the wordmark (components/scene/BetaBadge.tsx). */
 .bar-beta {
@@ -1514,10 +1587,13 @@ canvas {
   margin-left: -7px;
 }
 .bar-beta__tag {
-  transform: translateY(-6px);
-  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  transform: translateY(-3px);
+  padding: 0 4px;
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -1529,28 +1605,6 @@ canvas {
 .bar-beta__tag:focus-visible {
   background: var(--color-primary-lighter);
   outline: none;
-}
-.bar-beta__note {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 10px);
-  z-index: 10050;
-  display: none;
-  flex-direction: column;
-  gap: 3px;
-  width: 240px;
-  padding: 6px 8px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  box-shadow: var(--shadow-lg);
-  color: var(--foreground);
-  pointer-events: none;
-  animation: shortcut-tooltip-in 0.12s ease-out;
-}
-.bar-beta:hover .bar-beta__note,
-.bar-beta:focus-within .bar-beta__note {
-  display: flex;
 }
 .bar-btn {
   position: relative;
@@ -1790,7 +1844,7 @@ canvas {
   color: var(--color-secondary-hover);
 }
 .mv-hint {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--color-secondary-hover);
   opacity: 0.85;
 }
@@ -1877,11 +1931,11 @@ button.mv-row:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 600;
   line-height: 14px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   white-space: nowrap;
   cursor: help;
   background: var(--color-warning);
@@ -1935,16 +1989,6 @@ button.mv-row:hover:not(:disabled) {
 .mv-status-dot--changed { background: var(--color-warning); }
 .mv-status-dot--added { background: var(--color-success); }
 .mv-status-dot--removed { background: var(--color-error); }
-.mv-field {
-  width: 64px;
-  height: 24px;
-  padding: 0 6px;
-  font-size: 11px;
-  border-radius: 5px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-secondary-lighter);
-  color: var(--foreground);
-}
 .bar-shortcut-row {
   display: flex;
   align-items: center;
@@ -1962,7 +2006,7 @@ button.mv-row:hover:not(:disabled) {
   font-size: 10px;
   color: var(--color-secondary-hover);
 }
-/* Key chip group — shortcuts popover + ShortcutTooltip (components/ui/ShortcutKeys.tsx) */
+/* Key chip group — shortcuts popover + HoverTip (components/ui/ShortcutKeys.tsx) */
 .kbd-group {
   display: inline-flex;
   align-items: center;
@@ -1991,40 +2035,101 @@ button.mv-row:hover:not(:disabled) {
   border-radius: 4px;
   white-space: nowrap;
 }
-/* Hover tooltip with action name + key chips (components/ui/ShortcutTooltip.tsx) */
-.shortcut-tooltip {
+/* Hover family (components/ui/HoverTip.tsx): label, label + keycaps, help card. The blur is the Tailwind
+   backdrop-blur utility on the element (Tailwind 4 strips backdrop-filter from custom CSS). */
+.hover-tip {
   position: fixed;
-  z-index: 10050;
+  /* Above every portaled surface (modals 99990, select menus 99999, histograms 100000, DAW menus 999999). */
+  z-index: 1000001;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 6px 8px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
-  box-shadow: var(--shadow-lg);
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  background: var(--color-overlay-bg);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   color: var(--foreground);
+  font-size: 10px;
+  line-height: 14px;
   pointer-events: none;
-  animation: shortcut-tooltip-in 0.12s ease-out;
+  animation: hover-tip-in 0.12s ease both;
 }
-@keyframes shortcut-tooltip-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+@keyframes hover-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
 }
-.shortcut-tooltip__row {
+@media (prefers-reduced-motion: reduce) {
+  .hover-tip { animation: none; }
+}
+.hover-tip .kbd {
+  height: 16px;
+  min-width: 16px;
+  font-size: 9px;
+}
+.hover-tip__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
-.shortcut-tooltip__label {
-  font-size: 11px;
-  font-weight: 500;
+/* pre-line: a label or note built from several lines (a list of cards) keeps its line breaks. */
+.hover-tip__label {
+  font-weight: 600;
+  white-space: pre-line;
 }
-.shortcut-tooltip__hint {
-  font-size: 10px;
-  line-height: 1.35;
+.hover-tip__hint {
   color: var(--color-secondary-hover);
+  white-space: pre-line;
+}
+/* Normal-weight sentence of a tip, alone or after its bold lead-in (HoverTip splitTipLabel). */
+.hover-tip__text {
+  font-weight: 400;
+  white-space: pre-line;
+}
+/* Help card: the pointer can move onto it (it holds a link), so it takes pointer events. */
+.hover-tip--help {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.hover-tip__media {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--color-secondary-lighter);
+  border-bottom: 1px solid var(--color-border);
+}
+.hover-tip__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 8px;
+}
+.hover-tip__title {
+  font-size: 11px;
+  font-weight: 600;
+}
+.hover-tip__summary {
+  margin: 0;
+  color: var(--color-secondary-hover);
+}
+.hover-tip__more {
+  margin-top: 4px;
+  align-self: flex-start;
+  color: var(--color-blue-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.hover-tip__more:hover {
+  text-decoration: underline;
+}
+/* Label text that opens a help card (components/ui/HelpText.tsx): the dotted underline says help exists. */
+.help-label {
+  text-decoration: underline dotted 1px;
+  text-underline-offset: 3px;
 }
 .bar-popover__title {
   font-size: 9px;
@@ -2164,6 +2269,113 @@ button.mv-row:hover:not(:disabled) {
 }
 .perf-meter-detail dt { color: var(--color-secondary-hover); }
 .perf-meter-detail dd { font-family: var(--font-mono); color: var(--foreground); text-align: right; }
+/* ── Reverberation-time meter (components/scene/RtMeterButton.tsx, RtMeterPanel.tsx) ── */
+/* The button always reads "RT 1.57 s" on one line: it never wraps and never gives up width. */
+.rt-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rt-btn__value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* The accent dot of a panel bar whose band is outside the target (a pointer, not an error). */
+.rt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-on-accent);
+}
+.rt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 10px;
+  color: var(--foreground);
+  background: var(--color-overlay-bg);
+  border: 1px solid var(--color-overlay-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+.rt-panel__title {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+.rt-plot {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  height: 64px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+.rt-plot__col { display: flex; align-items: flex-end; }
+.rt-bar {
+  position: relative;
+  width: 100%;
+  background: var(--color-primary);
+  border-radius: 2px 2px 0 0;
+  transition: height 400ms ease-out;
+  animation: rt-bar-grow 400ms ease-out;
+}
+@keyframes rt-bar-grow { from { height: 0; } }
+.rt-bar__dot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  translate: -50% 0;
+  z-index: 2;
+}
+.rt-plot__target {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--color-accent-tint);
+  border-top: 1px dashed var(--color-accent);
+  border-bottom: 1px dashed var(--color-accent);
+  transition: bottom 400ms ease-out, height 400ms ease-out;
+}
+.rt-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.rt-cols__item { display: flex; flex-direction: column; gap: 1px; }
+.rt-cols__value,
+.rt-cols__label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.rt-cols__label { color: var(--color-secondary-hover); }
+.rt-panel__target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-secondary-hover);
+}
+.rt-panel__target-label { flex: 1; }
+.rt-panel__note { margin: 0; color: var(--color-secondary-hover); }
+@media (prefers-reduced-motion: reduce) {
+  .rt-bar,
+  .rt-plot__target { transition: none; animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .meter-bar__fill,
   .meter-bar__peak { transition: none; }
@@ -2743,17 +2955,6 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 
 /* Expanded body of a collapsible/disclosure group. */
 .card-collapse-body { margin-top: var(--card-gap-collapse); }
-/* Editable settings inside a generated card's settings section (SettingsSummary
-   with children): a "card inside a card" that looks exactly like a pending
-   card — surface fill, border, page text. The .card-generated on-blue overrides
-   below stop at this box (`:not(.card-settings-inset *)`). */
-.card-settings-inset {
-  background: var(--color-surface);
-  color: var(--foreground);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: var(--card-inset);
-}
 /* Small reload icon right of a generated card's "Change … settings" title —
    reverts the edited settings; warning-coloured like the "*" marks. */
 .settings-revert-btn {
@@ -2793,16 +2994,22 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 
 /* x/y/z numeric widget */
 .position-widget { display: flex; gap: 2px; align-items: flex-end; }
+/* Number field wrapper (components/ui/NumberField.tsx): 12 px mono, the font the field's content width is
+   measured in (`ch` in numberFieldSizing.ts). The width is set inline, from the text shown. */
+.number-field { font-family: var(--font-mono); font-size: 0.75rem; }
+.number-field .xyz-input { font-size: inherit; }
 .xyz-input {
   display: block;
   width: 100%;
+  min-height: var(--control-height);
+  box-sizing: border-box;
   text-align: center;
-  padding: 7px 4px;
+  padding: 4px;
   font-family: var(--font-mono);
   font-size: 10px;
   background: var(--color-secondary-lighter);
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--foreground);
   -moz-appearance: textfield;
   appearance: textfield;
@@ -2833,10 +3040,12 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   align-items: center;
   justify-content: space-between;
   width: 100%;
+  min-height: var(--control-height);
+  box-sizing: border-box;
   background: var(--color-secondary-lighter);
   border: 1px solid var(--color-border);
-  border-radius: 6px;
-  padding: 7px 9px;
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
   cursor: pointer;
   font-size: 11px;
   color: var(--foreground);
@@ -2878,19 +3087,14 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: var(--color-blue-tint);
 }
 
-/* Material selects — same surface trigger inside generated (blue) cards */
+/* Material selects — the surface trigger; on a generated (blue) card the
+   .card-generated .select-trigger recessed field below wins (later, same specificity). */
 .material-select .select-trigger {
   background: var(--color-secondary-lighter);
   border-color: var(--color-border);
   color: var(--foreground);
 }
-.card-generated .material-select .select-trigger:not(.card-settings-inset *) {
-  background: var(--color-secondary-lighter);
-  border-color: var(--color-border);
-  color: var(--foreground);
-}
-.material-select .select-trigger svg,
-.card-generated .material-select .select-trigger svg:not(.card-settings-inset *) {
+.material-select .select-trigger svg {
   color: var(--color-text-3);
 }
 .select-menu {
@@ -2924,6 +3128,232 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 }
 .select-opt:hover { background: var(--color-secondary-lighter); color: var(--foreground); }
 .select-opt.active { color: var(--color-blue-text); background: var(--color-blue-tint); }
+
+/* Material picker (components/acoustics/MaterialList.tsx) in the CardSelect popover (menuContent) */
+.select-menu--panel {
+  padding: var(--card-space-md);
+  border-radius: var(--radius-lg);
+}
+.material-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap-control);
+  font-size: 11px;
+  color: var(--foreground);
+}
+.material-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: var(--color-secondary-lighter);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-secondary-hover);
+}
+.material-list-search:focus-within { border-color: var(--color-primary); }
+.material-list-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  color: var(--foreground);
+}
+.material-list-search input::placeholder { color: var(--color-secondary-hover); }
+.material-list-chips {
+  display: flex;
+  gap: var(--card-space-xs);
+  overflow-x: auto;
+  padding-bottom: var(--card-space-xxs);
+  scrollbar-width: thin;
+}
+.material-list-chip {
+  flex: none;
+  max-width: 8rem;
+  /* Never squeezed by the rows in the height-capped picker (an overflow box may shrink to its scrollbar). */
+  flex: none;
+  height: var(--chip-height);
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.material-list-chip:hover { color: var(--foreground); border-color: var(--color-border-strong); }
+.material-list-chip[aria-checked='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xxs);
+  overflow-y: auto;
+}
+.material-list-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--card-space-md);
+  padding: 3px 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.material-list-row--clear {
+  display: block;
+  font-weight: 600;
+}
+.material-list-row[data-active='true'] { background: var(--color-secondary-lighter); }
+.material-list-row[aria-selected='true'] {
+  color: var(--color-blue-text);
+  background: var(--color-blue-tint);
+  border-color: var(--color-primary);
+}
+.material-list-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.material-list-mark {
+  margin-left: 6px;
+  font-size: 9px;
+  color: var(--color-secondary-hover);
+}
+.material-list-mean {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-hover);
+}
+.material-list-row[aria-selected='true'] .material-list-mean { color: inherit; }
+.material-list-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-space-xs);
+  padding-top: var(--card-space-md);
+  border-top: 1px solid var(--color-border);
+}
+.material-list-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--card-space-md);
+  font-size: 10px;
+}
+.material-list-bands { display: grid; }
+.material-list-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--card-space-xs);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.material-list-band span { font-size: 9px; color: var(--color-secondary-hover); }
+.material-list-band b { font-size: 10px; font-weight: 400; }
+.material-list-footer {
+  padding-top: var(--card-space-xs);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Shoebox card (components/acoustics/ShoeboxDisclosure.tsx): each group is one 24 px row
+   (chevron, label, summary, actions) that opens its body on the 4 px rhythm. */
+.shoebox-disclosure__head {
+  display: flex;
+  align-items: center;
+  gap: var(--card-gap-label);
+  min-width: 0;
+  min-height: var(--control-height);
+}
+.shoebox-disclosure__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--card-gap-label);
+  min-width: 0;
+  min-height: var(--chip-height);
+  text-align: left;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.shoebox-disclosure__toggle svg { flex-shrink: 0; color: var(--color-text-3); transition: transform 0.15s; }
+.shoebox-disclosure__toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+.shoebox-disclosure__toggle:hover .shoebox-disclosure__summary { color: var(--foreground); }
+.shoebox-disclosure__toggle:focus-visible { outline: 1px solid var(--color-primary); outline-offset: 1px; }
+.shoebox-disclosure__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--card-space-xxs);
+  flex-shrink: 0;
+  min-width: 0;
+}
+.card-generated .shoebox-disclosure__toggle svg { color: var(--color-on-blue-muted); }
+.card-generated .shoebox-disclosure__toggle:hover .shoebox-disclosure__summary { color: var(--color-on-blue); }
+.card-generated .shoebox-disclosure__toggle:focus-visible { outline-color: var(--color-on-blue); }
+/* Position / Size: inline PositionWidget rows whose labels share one column. Each `.position-widget-row` must be a
+   direct child (a wrapper element between them, e.g. a HoverTip, turns the row into one grid cell). */
+.shoebox-geometry {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--card-gap-row) var(--card-gap-label);
+}
+.shoebox-geometry > .position-widget-row { display: contents; }
+/* Six faces as opposite pairs, two per row; each picker fills its column. */
+.shoebox-faces {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--card-gap-row) var(--card-gap-label);
+}
+.shoebox-faces .material-select .select { flex: 1; min-width: 0; }
+
+/* Absorption band editor (components/acoustics/BandEditor.tsx) */
+.band-editor { position: relative; width: 100%; }
+.band-editor-plot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  touch-action: none;
+}
+.band-editor-grid { stroke: var(--color-border); stroke-width: 1; }
+.band-editor-axis {
+  fill: var(--color-secondary-hover);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+.band-editor-line {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+.band-editor-point {
+  stroke: var(--color-surface);
+  stroke-width: 2;
+  cursor: ns-resize;
+  outline: none;
+}
+.band-editor-point:focus-visible { stroke: var(--color-primary); }
+.band-editor-point[data-disabled] { cursor: default; opacity: 0.5; }
+.band-editor-fields {
+  position: relative;
+  height: var(--control-height);
+  margin-top: var(--card-space-xs);
+}
 
 /* Inline text select — used by CardSelect when there are few options */
 .text-select {
@@ -2961,7 +3391,7 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   border-radius: 5px;
 }
 
-/* Range slider — filled track (matches the vertical fader look) + 13px thumb.
+/* Range slider — filled track (matches the vertical fader look) + a --slider-thumb-size thumb.
  * Fill color/percentage are driven per-instance via the --slider-color /
  * --slider-fill custom properties set inline by RangeSlider.tsx. Firefox fills
  * the track natively via ::-moz-range-progress, so --slider-fill is only
@@ -2971,8 +3401,7 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   appearance: none;
   width: 100%;
   height: 5px;
-  border-radius: 999px;
-  outline: none;
+  border-radius: var(--radius-full);
   margin: 0;
   background: linear-gradient(
     to right,
@@ -3002,13 +3431,69 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 }
 .c-slider::-moz-range-track {
   height: 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--color-secondary-light);
 }
 .c-slider::-moz-range-progress {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--slider-color, var(--color-primary));
+}
+
+/* A suggested value: a yellow half-disc, like a rising sun, with its label at the top right. Used on
+ * range sliders (RangeSlider `markers`, below) and on the crossover band (CrossoverBand). */
+.sun-marker {
+  position: absolute;
+  width: 8px;
+  height: 4px;
+  margin-left: -4px;
+  border-radius: 8px 8px 0 0;
+  background: var(--color-accent);
+}
+/* A hard limit (GPU memory), not a suggestion: an error-tone tick instead of the yellow half-disc. */
+.sun-marker--limit {
+  width: 2px;
+  height: 6px;
+  margin-left: -1px;
+  border-radius: 0;
+  background: var(--color-error);
+}
+.sun-marker__label {
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  margin-left: 2px;
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--color-secondary-hover);
+}
+.card-generated .sun-marker__label {
+  color: var(--color-on-blue-muted);
+}
+/* On a slider the half-disc sits behind the track. The slider's wrapper is `isolate`, so the
+ * negative z-index keeps it behind the track and thumb. */
+.c-slider-marker {
+  bottom: calc(50% + 2px);
+  z-index: -1;
+  pointer-events: none;
+}
+/* On the crossover band it rests on the band's top edge and is a button that moves the handle there. */
+.sun-marker--band {
+  bottom: 100%;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.sun-marker--band:disabled { cursor: default; }
+.sun-marker--band:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+/* A larger target than the small half-disc, reaching down to the band's edge (24 × 13 px, as before the
+ * half-disc went from 14 × 7 to 8 × 4). */
+.sun-marker--band::after {
+  content: '';
+  position: absolute;
+  inset: -9px -8px 0;
 }
 
 /* Footer CTA */
@@ -3017,8 +3502,10 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: var(--color-primary);
   color: var(--color-on-blue);
   border: none;
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  padding: 6px 12px;
+  min-height: var(--action-height);
+  box-sizing: border-box;
   font-size: 12px;
   font-weight: 600;
   font-family: var(--font-sans);
@@ -3039,8 +3526,10 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: transparent;
   color: var(--color-primary);
   border: 1px solid var(--color-primary);
-  border-radius: 6px;
-  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  padding: 6px 12px;
+  min-height: var(--action-height);
+  box-sizing: border-box;
   font-size: 12px;
   font-weight: 600;
   font-family: var(--font-sans);
@@ -3055,53 +3544,68 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary svg { width: 9px; height: 9px; }
 
-/* Generating state */
-.gen-status {
-  font-size: 11.5px;
-  color: var(--color-primary);
-  margin-bottom: var(--card-space-md);
+/* Run button while a run is in progress (GenerateButton, status "generating"): it is its own
+   progress bar. The fill grows from the left, the label shows the status, and the stop icon
+   button sits inside on the right. On a generated (blue) card the track and fill switch to the
+   on-blue tokens. With parallel parts the label is a button that toggles them. */
+.run-btn {
+  position: relative;
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: var(--card-space-xs);
+  width: 100%;
+  min-height: var(--action-height);
+  box-sizing: border-box;
+  padding-right: var(--card-space-xs);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-primary-light);
+  color: var(--color-on-blue);
+  font-size: 11px;
+  font-weight: 500;
 }
-.gen-status .stop {
-  width: 10px;
-  height: 10px;
+.run-btn__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
   background: var(--color-primary);
-  border-radius: 2px;
-  cursor: pointer;
-  flex-shrink: 0;
-  margin-top: 4px;
-  border: none;
-  padding: 0;
+  transition: width 0.3s ease-out;
 }
-
-.gen-status .stop:hover {
-  transform: scale(1.3); /* Makes it 30% larger */
-  background: var(--color-blue-text);
+.run-btn__label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--card-space-xs);
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--card-space-md);
+  text-align: left;
+}
+.run-btn__label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.run-btn__label { align-self: stretch; border: none; background: none; font: inherit; color: inherit; cursor: pointer; }
+.run-btn .lanes-chevron { flex-shrink: 0; transition: transform 0.15s; }
+.run-btn__label.open .lanes-chevron { transform: rotate(180deg); }
+.run-btn .icon-btn { position: relative; }
+.run-btn .icon-btn--on-blue:hover,
+.run-btn .icon-btn--on-blue:focus-visible { background: var(--color-on-blue-faint); }
+.card-generated .run-btn {
+  background: var(--color-blue-chip-bg);
+  border-color: var(--color-on-blue-faint);
+}
+.card-generated .run-btn__fill { background: var(--color-on-blue-faint); }
+@media (prefers-reduced-motion: reduce) {
+  .run-btn__fill, .run-btn .lanes-chevron, .progress-fill { transition: none; }
 }
 
 .progress-track { height: 3px; background: var(--color-border-strong); border-radius: 2px; overflow: hidden; }
 .progress-fill { height: 100%; background: var(--color-primary); border-radius: 2px; transition: width 0.3s; }
-
-/* Status line text + its stop square. With parallel parts the whole line is a button that toggles
-   them, its chevron right after the text. */
-.gen-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gen-status-actions { display: flex; align-items: flex-start; flex-shrink: 0; padding-left: 6px; }
-.gen-status .gen-status-toggle {
-  display: flex; align-items: flex-start; gap: 4px; flex: 1; min-width: 0;
-  padding: 0; border: none; background: none; font: inherit; color: inherit;
-  text-align: left; cursor: pointer;
-}
-.gen-status .lanes-chevron { flex-shrink: 0; margin-top: 2px; transition: transform 0.15s; }
-.gen-status .gen-status-toggle.open .lanes-chevron { transform: rotate(180deg); }
-.gen-status .gen-status-toggle:hover .lanes-chevron { color: var(--color-blue-text); }
 
 /* One row per parallel part of a run (ProgressLanes), under the progress bar */
 .progress-lanes {
   display: flex; flex-direction: column; gap: var(--card-space-sm);
   margin-top: var(--card-space-md); padding-top: var(--card-space-sm);
   border-top: 1px solid var(--color-border);
-  font-size: 10.5px; color: var(--color-secondary-hover);
+  font-size: 10px; color: var(--color-secondary-hover);
 }
 .progress-lane-row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
 .progress-lane-label { flex-shrink: 0; }
@@ -3114,13 +3618,14 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
    stack (Card renders the bar in the card-stack container), not by the row. */
 .tag-row { display: flex; gap: 6px; }
 .tag {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: var(--chip-height);
+  height: var(--chip-height);
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   font-family: var(--font-mono);
   cursor: pointer;
@@ -3170,6 +3675,54 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   background: var(--power-on-bg);
   color: var(--power-on-fg);
 }
+
+/* Icon button (components/ui/IconButton.tsx): reduce, close, stop and other small actions.
+   Always rendered at rest (no layout shift), dimmed until hovered or focused. */
+.icon-btn {
+  width: var(--chip-height);
+  height: var(--chip-height);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  color: var(--color-secondary-hover);
+  opacity: 0.55;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s, opacity 0.12s;
+}
+.icon-btn svg { width: 12px; height: 12px; stroke-width: 2.5; }
+.icon-btn:hover:not(:disabled),
+.icon-btn:focus-visible {
+  opacity: 1;
+  background: var(--color-secondary-light);
+  color: var(--foreground);
+}
+.icon-btn--danger:hover:not(:disabled),
+.icon-btn--danger:focus-visible {
+  background: var(--color-error-light);
+  color: var(--color-error-hover);
+}
+.icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.icon-btn--on-blue { color: var(--color-on-blue); opacity: 0.7; }
+.icon-btn--on-blue:hover:not(:disabled),
+.icon-btn--on-blue:focus-visible {
+  background: var(--color-blue-chip-bg);
+  color: var(--color-on-blue);
+}
+/* Inline "Remove?" confirmation that replaces the close icon button for a moment. */
+.icon-btn-confirm {
+  height: var(--chip-height);
+  padding: 0 var(--card-space-md);
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--color-error);
+  color: var(--color-on-blue);
+  cursor: pointer;
+}
+.icon-btn-confirm:hover { background: var(--color-error-hover); }
 
 /* Go-to-listener target icon on simulation result cards */
 .goto-listener-btn:hover {
@@ -3276,197 +3829,211 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 }
 .toggle-switch.checked::after { left: calc(100% - 12px); }
 
-/* Generated (blue) card — page-surface tokens would read as dark-mode leftovers
- * on the primary fill, so chrome and type switch to on-blue. */
+/* Card frame: the shape every state shares (pending, generated, reduced). */
+.card-frame { border-radius: var(--radius-xl); }
+/* Muted card ("dimmed" prop): clearly off, greyed out; the title stays legible in both themes. */
+.card-dimmed { filter: grayscale(0.85) opacity(0.6); }
+
+/* Generated (blue) card — the one blue frosted by alpha only (--blue-glass-strong); the blur
+ * comes from the Tailwind backdrop-blur utilities on the card (raw backdrop-filter in custom
+ * CSS is stripped by Tailwind v4). Page-surface tokens would read as dark-mode leftovers on
+ * the primary fill, so chrome and type switch to on-blue. A reduced (collapsed) card is the
+ * same card on --blue-glass. */
 .card-generated {
+  background: var(--blue-glass-strong);
+  border-color: var(--color-on-blue-faint);
   color: var(--color-on-blue);
 }
-.card-generated .text-foreground:not(.card-settings-inset *) {
+.card-generated.card-reduced { background: var(--blue-glass); }
+/* Emphasis on the blue card is the accent yellow in both themes (dark already does this); every
+ * `text-blue-text` and `var(--color-blue-text)` inside the card resolves it at the use site. */
+.card-generated { --color-blue-text: var(--color-accent); }
+.card-generated .text-foreground {
   color: var(--color-on-blue);
 }
-.card-generated .text-secondary-hover:not(.card-settings-inset *),
-.card-generated .text-text-3:not(.card-settings-inset *),
-.card-generated .text-neutral-400:not(.card-settings-inset *),
-.card-generated .text-neutral-500:not(.card-settings-inset *),
-.card-generated .text-neutral-300:not(.card-settings-inset *) {
+.card-generated .text-secondary-hover,
+.card-generated .text-text-3,
+.card-generated .text-neutral-400,
+.card-generated .text-neutral-500,
+.card-generated .text-neutral-300 {
   color: var(--color-on-blue-muted);
 }
-.card-generated .xyz-input:not(.card-settings-inset *) {
+/* Hover greys that are class-only (Tailwind hover: utilities): lighten on blue instead of going grey/dark. */
+.card-generated .hover\:bg-secondary-light:hover {
+  background-color: var(--color-blue-chip-bg);
+}
+.card-generated .hover\:text-foreground:hover {
+  color: var(--color-on-blue);
+}
+.collapsible-rule { background-color: var(--color-secondary-light); }
+.card-generated .collapsible-rule { background-color: var(--color-on-blue-faint); }
+.card-generated .xyz-input {
   background: var(--color-blue-chip-bg);
   border-color: var(--color-on-blue-faint);
   color: var(--color-on-blue);
 }
-.card-generated .xyz-input:focus:not(.card-settings-inset *) {
+.card-generated .xyz-input:focus {
   border-color: var(--color-on-blue);
   background: var(--color-blue-chip-bg);
 }
-.card-generated .select-trigger:not(.card-settings-inset *) {
+.card-generated .select-trigger {
   background: var(--color-blue-chip-bg);
   border-color: var(--color-on-blue-faint);
   color: var(--color-on-blue);
 }
-.card-generated .text-select-opt:not(.card-settings-inset *) {
+.card-generated .text-select-opt {
   color: var(--color-on-blue);
 }
-.card-generated .text-select-opt:hover:not(:disabled):not(.active):not(.card-settings-inset *),
-.card-generated .text-select-opt.active:not(.card-settings-inset *) {
+.card-generated .text-select-opt:hover:not(:disabled):not(.active),
+.card-generated .text-select-opt.active {
   color: var(--color-on-blue);
 }
-.card-generated .text-select-opt.active:not(.card-settings-inset *) {
+.card-generated .text-select-opt.active {
   border-color: var(--color-on-blue);
 }
-.card-generated .select-trigger svg:not(.card-settings-inset *) {
+.card-generated .select-trigger svg {
   color: var(--color-on-blue-muted);
 }
-.card-generated .c-slider:not(.card-settings-inset *) {
+.card-generated .c-slider {
   background: linear-gradient(
     to right,
     var(--color-on-blue) var(--slider-fill, 0%),
     var(--color-blue-chip-bg) var(--slider-fill, 0%)
   );
 }
-.card-generated .c-slider:not(.card-settings-inset *)::-webkit-slider-thumb {
+.card-generated .c-slider::-webkit-slider-thumb {
   background: var(--color-on-blue);
   border-color: transparent;
   box-shadow: 0 0 0 1px var(--color-on-blue-faint);
 }
-.card-generated .c-slider:not(.card-settings-inset *)::-moz-range-thumb {
+.card-generated .c-slider::-moz-range-thumb {
   background: var(--color-on-blue);
   border-color: transparent;
   box-shadow: 0 0 0 1px var(--color-on-blue-faint);
 }
-.card-generated .c-slider:not(.card-settings-inset *)::-moz-range-track {
+.card-generated .c-slider::-moz-range-track {
   background: var(--color-blue-chip-bg);
 }
-.card-generated .c-slider:not(.card-settings-inset *)::-moz-range-progress {
+.card-generated .c-slider::-moz-range-progress {
   background: var(--color-on-blue);
 }
-.card-generated .tag:not(.card-settings-inset *) {
+.card-generated .tag {
   background: var(--color-blue-chip-bg);
   color: var(--color-on-blue-muted);
   border-color: var(--color-on-blue-faint);
 }
-.card-generated .tag.on:not(.card-settings-inset *) {
+.card-generated .tag.on {
   background: var(--color-blue-chip-bg);
   color: var(--color-on-blue);
   border-color: var(--color-on-blue);
 }
-.card-generated .tag.add:not(.card-settings-inset *) {
+.card-generated .tag.add {
   background: transparent;
   border-color: var(--color-on-blue-muted);
   color: var(--color-on-blue);
 }
-.card-generated .tag.add:hover:not(.card-settings-inset *) {
+.card-generated .tag.add:hover {
   background: var(--color-blue-chip-bg);
   border-color: var(--color-on-blue);
   color: var(--color-on-blue);
 }
-.card-generated .btn-primary:not(.card-settings-inset *) {
+.card-generated .btn-primary {
   background: var(--color-on-blue);
   color: var(--color-primary);
 }
-.card-generated .btn-primary:hover:not(.card-settings-inset *) {
+.card-generated .btn-primary:hover {
   background: color-mix(in srgb, var(--color-primary) 12%, var(--color-on-blue));
 }
-.card-generated .ck:not(.card-settings-inset *) {
+.card-generated .ck {
   border-color: var(--color-on-blue-faint);
   background: var(--color-blue-chip-bg);
 }
-.card-generated .ck.checked:not(.card-settings-inset *) {
-  background: var(--color-on-blue);
-  border-color: var(--color-on-blue);
-  color: var(--color-primary);
+.card-generated .ck.checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
 }
-.card-generated .ck-row > span:last-child:not(.card-settings-inset *) {
+.card-generated .ck-row > span:last-child {
   color: var(--color-on-blue-muted);
 }
-.card-generated .ck-row.checked > span:last-child:not(.card-settings-inset *) {
+.card-generated .ck-row.checked > span:last-child {
   color: var(--color-on-blue);
 }
-.card-generated .toggle-row__label:not(.card-settings-inset *) {
-  color: var(--color-on-blue-muted);
-}
-.card-generated .toggle-row.checked .toggle-row__label:not(.card-settings-inset *) {
+.card-generated .toggle-row__label {
   color: var(--color-on-blue);
 }
-.card-generated .toggle-switch:not(.card-settings-inset *) {
-  border-color: var(--color-on-blue-faint);
+.card-generated .toggle-row.checked .toggle-row__label {
+  color: var(--color-on-blue);
+}
+.card-generated .toggle-switch {
+  border-color: var(--color-on-blue-muted);
   background: var(--color-blue-chip-bg);
 }
-.card-generated .toggle-switch.checked:not(.card-settings-inset *) {
-  background: var(--color-on-blue);
-  border-color: var(--color-on-blue);
+.card-generated .toggle-switch.checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
-.card-generated .toggle-switch:not(.card-settings-inset *)::after {
-  background: var(--color-primary);
+.card-generated .toggle-switch::after {
+  background: var(--color-on-blue-muted);
   box-shadow: none;
 }
-.card-generated .toggle-switch.checked:not(.card-settings-inset *)::after {
-  background: var(--color-primary);
+.card-generated .toggle-switch.checked::after {
+  background: var(--color-on-accent);
 }
 /* FX chip sits on the solid-blue generated card where the default primary
  * variant text (#002aff) is unreadable — keep it on-blue. Hover lightens the
  * recessed chip; enabled flips it to a solid white fill (white works on the
  * blue card in both light and dark mode). */
-.card-generated .fx-badge:not(.card-settings-inset *) {
+.card-generated .fx-badge {
   background: var(--color-blue-chip-bg);
   border-color: var(--color-on-blue-faint);
   color: var(--color-on-blue-muted);
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.card-generated .fx-badge:hover:not(.card-settings-inset *) {
+.card-generated .fx-badge:hover {
   background: color-mix(in srgb, var(--color-on-blue) 20%, transparent);
   border-color: var(--color-on-blue);
   color: var(--color-on-blue);
 }
-.card-generated .fx-badge--enabled:not(.card-settings-inset *) {
+.card-generated .fx-badge--enabled {
   background: var(--color-on-blue);
   border-color: var(--color-on-blue);
   color: var(--color-primary);
 }
-.card-generated .fx-badge--enabled:hover:not(.card-settings-inset *) {
+.card-generated .fx-badge--enabled:hover {
   background: color-mix(in srgb, var(--color-primary) 14%, var(--color-on-blue));
   border-color: var(--color-on-blue);
   color: var(--color-primary);
 }
-.card-generated .gen-status:not(.card-settings-inset *) {
-  color: var(--color-on-blue-muted);
-}
-.card-generated .gen-status .stop:not(.card-settings-inset *) {
-  background: var(--color-on-blue);
-}
-.card-generated .progress-lanes:not(.card-settings-inset *) {
+.card-generated .progress-lanes {
   color: var(--color-on-blue-muted);
   border-top-color: var(--color-on-blue-faint);
 }
-.card-generated .gen-status .stop:hover:not(.card-settings-inset *) {
-  background: var(--color-on-blue-muted);
-}
-.card-generated .progress-track:not(.card-settings-inset *) {
+.card-generated .progress-track {
   background: var(--color-on-blue-faint);
 }
-.card-generated .progress-fill:not(.card-settings-inset *) {
+.card-generated .progress-fill {
   background: var(--color-on-blue);
 }
-.card-generated .ws-play:not(.card-settings-inset *) {
+.card-generated .ws-play {
   background: var(--color-on-blue) !important;
   color: var(--color-primary) !important;
   border-color: transparent !important;
 }
-.card-generated .ws-stop:not(.card-settings-inset *) {
+.card-generated .ws-stop {
   background: var(--color-blue-chip-bg) !important;
   color: var(--color-on-blue-muted) !important;
   border-color: var(--color-on-blue-faint) !important;
 }
-.card-generated .ws-stop.ws-stop--live:not(.card-settings-inset *) {
+.card-generated .ws-stop.ws-stop--live {
   background: var(--color-on-blue) !important;
   color: var(--color-error) !important;
 }
-.card-generated .info-trigger:not(.card-settings-inset *) {
+.card-generated .info-trigger {
   color: var(--color-on-blue-muted);
   border-color: var(--color-on-blue-faint);
 }
-.card-generated .info-trigger:hover:not(.card-settings-inset *) {
+.card-generated .info-trigger:hover {
   color: var(--color-on-blue);
   background: var(--color-blue-chip-bg);
 }
@@ -3537,6 +4104,69 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   color: var(--color-on-blue);
 }
 
+/* Result charts (components/acoustics/BandChart.tsx, ResponsePlot.tsx): hand-built SVG, no motion.
+   The plot ground is whatever the chart sits on; `data-tone="blue"` swaps to the on-blue set for a
+   chart inside a blue card, where series 1 is white (the primary blue would vanish) and series 2 the teal. */
+.chart-box { display: flex; flex-direction: column; min-width: 0; color: var(--color-secondary-hover); }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.chart-readout {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-readout b { font-weight: 600; color: var(--foreground); }
+.chart-legend { display: flex; flex-shrink: 0; gap: 8px; font-size: 9px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.chart-swatch { width: 8px; height: 8px; border-radius: var(--radius-xs); }
+.chart-swatch--1 { background: var(--series-1); }
+.chart-swatch--2 { background: var(--series-2); }
+.chart-swatch--3 { background: repeating-linear-gradient(45deg, var(--series-3) 0 2px, var(--color-surface-2) 2px 4px); }
+.chart-swatch--4 { background: radial-gradient(circle, var(--color-surface-2) 1px, var(--series-4) 1.5px); }
+.chart-legend--row { flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }
+.chart-svg:focus-visible { outline: 1px solid var(--color-border-strong); outline-offset: 2px; }
+.chart-grid { stroke: var(--color-border); stroke-width: 1; }
+.chart-axis { stroke: var(--color-border-strong); stroke-width: 1; }
+.chart-tick { fill: var(--color-secondary-hover); font-family: var(--font-mono); font-size: 9px; font-variant-numeric: tabular-nums; }
+.chart-bar--1 { fill: var(--series-1); }
+.chart-bar--2 { fill: var(--series-2); }
+.chart-bar--3 { fill: var(--series-3); }
+.chart-bar--4 { fill: var(--series-4); }
+.chart-texture { fill: var(--color-surface-2); }
+.chart-bar--weak { opacity: 0.45; }
+.chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line--thin { stroke-width: 1; }
+.chart-line--thick { stroke-width: 2; }
+.chart-line--1 { stroke: var(--series-1); }
+.chart-line--2 { stroke: var(--series-2); }
+.chart-cross { stroke: var(--foreground); stroke-width: 1; opacity: 0.5; }
+.chart-box[data-tone="blue"] { color: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-readout b { color: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-grid,
+.chart-box[data-tone="blue"] .chart-axis { stroke: var(--color-on-blue-faint); }
+.chart-box[data-tone="blue"] .chart-tick { fill: var(--color-on-blue-muted); }
+.chart-box[data-tone="blue"] .chart-swatch--1,
+.chart-box[data-tone="blue"] .chart-bar--1 { background: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-swatch--2,
+.chart-box[data-tone="blue"] .chart-bar--2 { background: var(--color-material-start); fill: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-swatch--3 { background: repeating-linear-gradient(45deg, var(--color-accent) 0 2px, var(--color-primary) 2px 4px); }
+.chart-box[data-tone="blue"] .chart-swatch--4 { background: radial-gradient(circle, var(--color-primary) 1px, var(--series-4) 1.5px); }
+.chart-box[data-tone="blue"] .chart-bar--3 { fill: var(--color-accent); }
+.chart-box[data-tone="blue"] .chart-texture { fill: var(--color-primary); }
+.chart-box[data-tone="blue"] .chart-line--1 { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-line--2 { stroke: var(--color-material-start); }
+.chart-box[data-tone="blue"] .chart-cross { stroke: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-svg:focus-visible { outline-color: var(--color-on-blue-faint); }
+
+/* Sound category dot: the category hue (SOUND_CATEGORIES in utils/constants.ts) on the sound card's category
+   Badge and on the DAW track head; the colour is set inline from soundCategoryColor(). */
+.category-dot { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
+
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on
    pending cards, the blue generated shell, and both themes. Long messages
@@ -3549,7 +4179,6 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   min-width: 0;
   padding: 6px 6px 6px 8px;
   border: 1px solid color-mix(in srgb, var(--notice-color) 45%, transparent);
-  border-left: 3px solid var(--notice-color);
   border-radius: 8px;
   background: color-mix(in srgb, var(--notice-color) 12%, var(--color-surface-2));
   color: var(--foreground);
@@ -3564,4 +4193,217 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+/* ── Doc site (app/docs, components/docs): a 600 px measure, the doc type styles of the design system ── */
+.doc-page {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+}
+.doc-header {
+  display: flex;
+  align-items: center;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 16px 16px 0;
+}
+.doc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.doc-article {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 16px 16px 64px;
+}
+.doc-h1 {
+  margin: 2px 0 4px;
+  font-size: 26px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.doc-h2 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.doc-body {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 21px;
+}
+.doc-small {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+}
+.doc-lead {
+  color: var(--color-secondary-hover);
+}
+.doc-crumb {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+}
+.doc-crumb a {
+  color: inherit;
+  text-decoration: none;
+}
+.doc-crumb a:hover {
+  text-decoration: underline;
+}
+.doc-fig {
+  margin: 0 0 8px;
+}
+.doc-fig__frame {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-secondary-lighter);
+  aspect-ratio: 16 / 9;
+}
+.doc-fig--small {
+  margin: 0;
+}
+.doc-fig--small .doc-fig__frame {
+  border-radius: var(--radius-lg);
+}
+.doc-fig__media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.doc-fig__caption {
+  margin-top: 4px;
+  color: var(--color-secondary-hover);
+}
+.doc-use {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 12px;
+  line-height: 17px;
+}
+.doc-use > div {
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  background: var(--color-blue-tint);
+}
+.doc-use > div + div {
+  background: var(--color-secondary-lighter);
+}
+.doc-use__label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-secondary-hover);
+}
+.doc-param {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border);
+  scroll-margin-top: 16px;
+}
+.doc-param--media {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.doc-param__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.doc-param__key {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+}
+.doc-param__text {
+  color: var(--color-secondary-hover);
+}
+.doc-param__text + .doc-param__text {
+  margin-top: 4px;
+}
+.doc-param:target,
+.doc-table tr:target td {
+  background: var(--color-accent-tint);
+}
+.doc-details {
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 12px;
+}
+.doc-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.doc-table {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 17px;
+}
+.doc-table td {
+  padding: 3px 8px 3px 0;
+  border-top: 1px solid var(--color-border);
+  vertical-align: top;
+}
+.doc-table td:first-child,
+.doc-table td:nth-child(2) {
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.doc-table__text {
+  color: var(--color-secondary-hover);
+}
+.doc-table__text b {
+  color: var(--foreground);
+}
+.doc-index {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-index li {
+  border-top: 1px solid var(--color-border);
+}
+.doc-index__link {
+  display: block;
+  padding: 8px 0;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.doc-index__title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.doc-index__summary {
+  display: block;
+  color: var(--color-secondary-hover);
+}
+.doc-index__link:hover .doc-index__title {
+  color: var(--color-blue-text);
+}
+@media (max-width: 480px) {
+  .doc-use {
+    grid-template-columns: 1fr;
+  }
 }

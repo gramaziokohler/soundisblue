@@ -42,6 +42,7 @@ from config.constants import PYROOMACOUSTICS_DEFAULT_MAX_ORDER
 from config.constants import PYROOMACOUSTICS_DEFAULT_PARALLEL
 from config.constants import PYROOMACOUSTICS_DEFAULT_RAY_TRACING
 from config.constants import PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE
+from config.constants import PYROOMACOUSTICS_MATERIAL_CATEGORY_LABELS
 from config.constants import PYROOMACOUSTICS_MAX_ORDER_MAX
 from config.constants import PYROOMACOUSTICS_MAX_ORDER_MIN
 from config.constants import PYROOMACOUSTICS_RAY_TRACING_N_RAYS
@@ -141,6 +142,7 @@ async def get_materials():
             {
                 "id": material_id,
                 "name": material_id.replace("_", " ").title(),
+                "category": PYROOMACOUSTICS_MATERIAL_CATEGORY_LABELS.get(category, category),
                 "description": props.get("description", ""),
                 "coeffs": props.get("coeffs", []),
                 "center_freqs": props.get("center_freqs", [125, 250, 500, 1000, 2000, 4000, 8000]),
@@ -149,7 +151,7 @@ async def get_materials():
                     if props.get("coeffs") else PYROOMACOUSTICS_DEFAULT_ABSORPTION
                 ),
             }
-            for category_materials in materials_db.values()
+            for category, category_materials in materials_db.items()
             for material_id, props in category_materials.items()
         ]
         return materials

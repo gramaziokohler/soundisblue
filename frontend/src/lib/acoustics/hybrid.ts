@@ -109,18 +109,36 @@ export interface EyringRoomEstimate {
 }
 
 export function estimateSchroederEyring(
-  bounds: { min: [number, number, number]; max: [number, number, number] } | null | undefined,
+  bounds: RoomBox | null | undefined,
   meanAbsorption: number,
 ): EyringRoomEstimate | null {
-  if (!bounds) return null;
-  const [dx, dy, dz] = [0, 1, 2].map((i) => bounds.max[i] - bounds.min[i]);
-  const volume = dx * dy * dz;
-  const surface = 2 * (dx * dy + dy * dz + dz * dx);
-  if (!(volume > 0) || !(surface > 0)) return null;
-  const alpha = clamp(meanAbsorption, HYBRID.ESTIMATE_ABSORPTION_MIN, HYBRID.ESTIMATE_ABSORPTION_MAX);
-  const rt60 = (HYBRID.SABINE_CONSTANT * volume) / (-surface * Math.log(1 - alpha));
+  const room = boxVolumeSurface(bounds);
+  if (!room) return null;
+  const { volume } = room;
+  const rt60 = eyringRt60(room, meanAbsorption);
   const schroederHz = schroederFrequency(rt60, volume);
   return schroederHz === null ? null : { schroederHz, rt60, volume };
+}
+
+/** Axis-aligned box of a room (the acoustic region's bounds), corner to corner. */
+export interface RoomBox {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+/** Volume (m3) and surface (m2) of a box; null when it is missing or degenerate. */
+export function boxVolumeSurface(box: RoomBox | null | undefined): { volume: number; surface: number } | null {
+  if (!box) return null;
+  const [dx, dy, dz] = [0, 1, 2].map((i) => box.max[i] - box.min[i]);
+  const volume = dx * dy * dz;
+  const surface = 2 * (dx * dy + dy * dz + dz * dx);
+  return volume > 0 && surface > 0 ? { volume, surface } : null;
+}
+
+/** Eyring reverberation time (s) of a room with a mean absorption, kept inside the range the estimate trusts. */
+export function eyringRt60(room: { volume: number; surface: number }, meanAbsorption: number): number {
+  const alpha = clamp(meanAbsorption, HYBRID.ESTIMATE_ABSORPTION_MIN, HYBRID.ESTIMATE_ABSORPTION_MAX);
+  return (HYBRID.SABINE_CONSTANT * room.volume) / (-room.surface * Math.log(1 - alpha));
 }
 
 /**

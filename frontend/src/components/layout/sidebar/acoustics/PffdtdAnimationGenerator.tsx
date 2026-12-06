@@ -13,6 +13,7 @@
 
 import { useState } from 'react';
 import { usePffdtdAnimationStore, usePffdtdVisualsStore } from '@/store';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Spinner } from '@/components/ui/Spinner';
@@ -98,14 +99,15 @@ export function PffdtdAnimationGenerator({
               ? `Animated at z = ${block.z.toFixed(2)} m`
               : 'Preview: strength G at this height'}
           </span>
-          <button
-            type="button"
-            className={BUTTON_CLASS}
-            onClick={() => void generateAnimation(simulationId, z, animationMs)}
-            title="One short GPU run per source on the simulated voxel grid"
-          >
-            {matches ? 'Regenerate' : 'Generate animation'}
-          </button>
+          <HoverTip label="One short GPU run per source on the simulated voxel grid">
+            <button
+              type="button"
+              className={BUTTON_CLASS}
+              onClick={() => void generateAnimation(simulationId, z, animationMs)}
+            >
+              {matches ? 'Regenerate' : 'Generate animation'}
+            </button>
+          </HoverTip>
         </div>
       )}
       {job?.status === 'error' && job.error && (

@@ -3,13 +3,14 @@
 /** Bottom bar of the scene with playback transport, time readout, volume, render style and utility buttons. */
 
 import { BarButton } from '@/components/ui/BarButton';
-import { ShortcutTooltip } from '@/components/ui/ShortcutTooltip';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon, RefreshIcon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
 import { NotificationCenter } from '@/components/ui/NotificationCenter';
 import { UndoRedoToolbar } from '@/components/ui/UndoRedoToolbar';
 import { SceneShortcutsButton } from '@/components/scene/SceneShortcutsButton';
 import { PerformanceMeterButton } from '@/components/scene/performance/PerformanceMeterButton';
+import { RtMeterButton } from '@/components/scene/RtMeterButton';
 import { LowOutputHintPopover } from '@/components/scene/LowOutputHintPopover';
 import { SceneVolumeButton } from '@/components/scene/SceneVolumeButton';
 import { SceneRenderStyleButton } from '@/components/scene/SceneRenderStyleButton';
@@ -161,16 +162,20 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         {!canEdit ? (
           // Share view: the wordmark only — the app home is behind a login.
           <>
-            <span className="scene-bottom-bar__brand scene-bottom-bar__brand--static">{APP_BRAND}</span>
-            <BetaBadge />
-            <span className="bar-headphones-hint" role="note" title={SHARE_VIEW.HEADPHONES_HINT_TITLE}>
-              <span className="bar-headphones-hint__icon" aria-hidden="true">
-                <Headphones size={ICON} strokeWidth={2.25} />
-                <span className="bar-headphones-hint__note">♪</span>
-                <span className="bar-headphones-hint__note bar-headphones-hint__note--late">♫</span>
-              </span>
-              {SHARE_VIEW.HEADPHONES_HINT}
+            <span className="scene-bottom-bar__brand scene-bottom-bar__brand--static">
+              {APP_BRAND}
             </span>
+            <BetaBadge />
+            <HoverTip label={SHARE_VIEW.HEADPHONES_HINT_TITLE}>
+              <span className="bar-headphones-hint" role="note">
+                <span className="bar-headphones-hint__icon" aria-hidden="true">
+                  <Headphones size={ICON} strokeWidth={2.25} />
+                  <span className="bar-headphones-hint__note">♪</span>
+                  <span className="bar-headphones-hint__note bar-headphones-hint__note--late">♫</span>
+                </span>
+                {SHARE_VIEW.HEADPHONES_HINT}
+              </span>
+            </HoverTip>
           </>
         ) : (
         <>
@@ -182,14 +187,15 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         ) : (
           <BugReportButton variant="floating" />
         )}
-        <button
-          type="button"
-          className="scene-bottom-bar__brand"
-          onClick={() => { window.location.href = window.location.origin; }}
-          title="Home"
-        >
-          {APP_BRAND}
-        </button>
+        <HoverTip label="Home">
+          <button
+            type="button"
+            className="scene-bottom-bar__brand"
+            onClick={() => { window.location.href = window.location.origin; }}
+          >
+            {APP_BRAND}
+          </button>
+        </HoverTip>
         <BetaBadge />
         <div className="scene-bottom-bar__sep" />
         <UndoRedoToolbar />
@@ -260,7 +266,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                 onOpenTimeline={onToggleTimeline}
               />
             )}
-            <ShortcutTooltip shortcut="PLAY_PAUSE" label={isPlaying ? 'Pause' : 'Play the scene'}>
+            <HoverTip shortcut="PLAY_PAUSE" label={isPlaying ? 'Pause' : 'Play the scene'}>
               <button
                 id={SCENE_BOTTOM_BAR.PLAY_BUTTON_ID}
                 type="button"
@@ -284,7 +290,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                   </svg>
                 )}
               </button>
-            </ShortcutTooltip>
+            </HoverTip>
             <BarButton
               onClick={onStop}
               title="Stop"
@@ -314,18 +320,19 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             {(sceneLoadProgress || isApplyingIRs) && (() => {
               const progress = sceneLoadProgress ?? irSwapProgress;
               return (
-                <span
-                  className="bar-busy"
-                  role="status"
-                  title={sceneLoadProgress ? SCENE_BOTTOM_BAR.LOADING_SOUNDS_TITLE : SCENE_BOTTOM_BAR.APPLYING_IRS_TITLE}
-                  style={{ position: 'absolute', left: '100%', top: 0, bottom: 0, paddingLeft: SCENE_BOTTOM_BAR.GROUP_GAP }}
-                >
-                  <Spinner size={12} />
-                  {sceneLoadProgress ? SCENE_BOTTOM_BAR.LOADING_SOUNDS_LABEL : SCENE_BOTTOM_BAR.APPLYING_IRS_LABEL}
-                  {progress && progress.total > 0 && (
-                    <span className="tabular-nums">{` ${progress.loaded}/${progress.total}`}</span>
-                  )}
-                </span>
+                <HoverTip label={sceneLoadProgress ? SCENE_BOTTOM_BAR.LOADING_SOUNDS_TITLE : SCENE_BOTTOM_BAR.APPLYING_IRS_TITLE}>
+                  <span
+                    className="bar-busy"
+                    role="status"
+                    style={{ position: 'absolute', left: '100%', top: 0, bottom: 0, paddingLeft: SCENE_BOTTOM_BAR.GROUP_GAP }}
+                  >
+                    <Spinner size={12} />
+                    {sceneLoadProgress ? SCENE_BOTTOM_BAR.LOADING_SOUNDS_LABEL : SCENE_BOTTOM_BAR.APPLYING_IRS_LABEL}
+                    {progress && progress.total > 0 && (
+                      <span className="tabular-nums">{` ${progress.loaded}/${progress.total}`}</span>
+                    )}
+                  </span>
+                </HoverTip>
               );
             })()}
           </>
@@ -336,23 +343,25 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
       <div className="scene-bottom-bar__group" style={{ justifySelf: 'end' }}>
         {/* Level-of-detail toggle lives in Settings → Display; mirrored here only in Detailed mode. */}
         {isExpert && canEdit && (
-          <div className="bar-mode-toggle" role="group" aria-label="User interface level of detail" title="User interface level of detail">
-            {(['simple', 'expert'] as const).map((mode) => {
-              const selected = (mode === 'expert') === isExpert;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  className="bar-mode-toggle__btn"
-                  data-active={selected}
-                  aria-pressed={selected}
-                  onClick={() => { if (!selected) switchUIMode(mode); }}
-                >
-                  {mode === 'simple' ? 'Simple' : 'Detailed'}
-                </button>
-              );
-            })}
-          </div>
+          <HoverTip label="User interface level of detail">
+            <div className="bar-mode-toggle" role="group" aria-label="User interface level of detail">
+              {(['simple', 'expert'] as const).map((mode) => {
+                const selected = (mode === 'expert') === isExpert;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="bar-mode-toggle__btn"
+                    data-active={selected}
+                    aria-pressed={selected}
+                    onClick={() => { if (!selected) switchUIMode(mode); }}
+                  >
+                    {mode === 'simple' ? 'Simple' : 'Detailed'}
+                  </button>
+                );
+              })}
+            </div>
+          </HoverTip>
         )}
         {isViewerReady && (
           <>
@@ -459,6 +468,8 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             icon={<CircleHelp size={ICON} strokeWidth={2} aria-hidden="true" />}
           />
         )}
+        {/* Stores plus the activated card's run results, fetched through the public share URL in the share view. */}
+        <RtMeterButton />
         {canEdit && (
         <>
         <PerformanceMeterButton />

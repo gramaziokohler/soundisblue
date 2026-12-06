@@ -10,7 +10,7 @@ import { dbfsToLinear } from '@/utils/utils';
 import { useUIStore } from '@/store';
 import { subscribeColorTheme } from '@/utils/color-theme';
 import { Spinner } from '@/components/ui/Spinner';
-import { OptionalShortcutTooltip } from '@/components/ui/ShortcutTooltip';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import {
   createSilhouetteRenderFunction,
   resolveCssVar,
@@ -510,8 +510,8 @@ export function WaveSurferPlayer({
         onMouseLeave={() => setIsHovered(false)}
       >
         {/* Overlay for pointer interactions */}
+        <OptionalHoverTip label={waveformTooltip}>
         <div
-          title={waveformTooltip}
           style={{
             position: 'relative',
             cursor,
@@ -605,37 +605,39 @@ export function WaveSurferPlayer({
             </div>
           )}
         </div>
+        </OptionalHoverTip>
 
         {/* Resize handle — bottom edge */}
-        <div
-          onPointerDown={handleResizePointerDown}
-          onPointerMove={handleResizePointerMove}
-          onPointerUp={handleResizePointerUp}
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            right: 0,
-            height: '6px',
-            cursor: 'ns-resize',
-            zIndex: 10,
-          }}
-          title="Drag to resize waveform"
-        >
+        <HoverTip label="Drag to resize waveform">
           <div
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={handleResizePointerUp}
             style={{
               position: 'absolute',
-              bottom: 1,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: '24px',
-              height: '3px',
-              borderRadius: '2px',
-              backgroundColor: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
-              opacity: 0.6,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: '6px',
+              cursor: 'ns-resize',
+              zIndex: 10,
             }}
-          />
-        </div>
+          >
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 1,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                width: '24px',
+                height: '3px',
+                borderRadius: '2px',
+                backgroundColor: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)',
+                opacity: 0.6,
+              }}
+            />
+          </div>
+        </HoverTip>
       </div>
 
       {/* Time display and controls */}
@@ -649,7 +651,7 @@ export function WaveSurferPlayer({
 
         <div className="flex items-center gap-2">
           {/* Play/Pause button */}
-          <OptionalShortcutTooltip shortcut={showShortcuts ? 'PLAY_PAUSE' : undefined} label={isPlaying ? 'Pause' : 'Play'}>
+          <HoverTip shortcut={showShortcuts ? 'PLAY_PAUSE' : undefined} label={isPlaying ? 'Pause' : 'Play'}>
             <button
               onClick={onPlayPause}
               disabled={!isReady}
@@ -660,7 +662,6 @@ export function WaveSurferPlayer({
                 opacity: isReady ? 1 : 0.5,
                 border: 'none',
               }}
-              title={showShortcuts ? undefined : (isPlaying ? 'Pause' : 'Play')}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isPlaying ? (
@@ -674,10 +675,10 @@ export function WaveSurferPlayer({
                 </svg>
               )}
             </button>
-          </OptionalShortcutTooltip>
+          </HoverTip>
 
           {/* Stop button */}
-          <OptionalShortcutTooltip shortcut={showShortcuts ? 'STOP' : undefined} label="Stop">
+          <HoverTip shortcut={showShortcuts ? 'STOP' : undefined} label="Stop">
             <button
               onClick={handleStop}
               disabled={!isReady || !isPlaying}
@@ -688,14 +689,13 @@ export function WaveSurferPlayer({
                 opacity: isReady ? 1 : 0.5,
                 border: '1px solid var(--color-border-strong)',
               }}
-              title={showShortcuts ? undefined : 'Stop'}
               aria-label="Stop"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
                 <rect x="6" y="6" width="12" height="12" rx="1" />
               </svg>
             </button>
-          </OptionalShortcutTooltip>
+          </HoverTip>
         </div>
       </div>
     </div>

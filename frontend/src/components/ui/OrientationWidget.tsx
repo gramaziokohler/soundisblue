@@ -4,6 +4,7 @@
 
 import { useCallback } from 'react';
 import { RefreshIcon } from '@/components/ui/Icon';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { PositionWidget } from '@/components/ui/PositionWidget';
 import { LISTENER_ORIENTATION } from '@/utils/constants';
 
@@ -79,16 +80,18 @@ export function OrientationWidget({
         onBlueBackground={onBlueBackground}
       />
       {onReset && isNonDefaultOrientation(value) && (
-        <button
-          type="button"
-          onClick={onReset}
-          disabled={disabled}
-          title="Reset orientation to default"
-          className="w-5 h-5 mb-0.5 flex items-center justify-center rounded border text-[10px] transition-colors hover:opacity-80 shrink-0"
-          style={{ borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`, color: accentColor }}
-        >
-          <RefreshIcon size="0.625rem" />
-        </button>
+        <HoverTip label="Reset orientation to default">
+          <button
+            type="button"
+            onClick={onReset}
+            disabled={disabled}
+            aria-label="Reset orientation to default"
+            className="w-5 h-5 mb-0.5 flex items-center justify-center rounded border text-[10px] transition-colors hover:opacity-80 shrink-0"
+            style={{ borderColor: `color-mix(in srgb, ${accentColor} 35%, transparent)`, color: accentColor }}
+          >
+            <RefreshIcon size="0.625rem" />
+          </button>
+        </HoverTip>
       )}
     </div>
   );

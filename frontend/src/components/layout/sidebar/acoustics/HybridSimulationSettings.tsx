@@ -26,6 +26,8 @@ import { useAcousticRegionBounds } from '@/hooks/useAcousticRegionBounds';
 import { useHybridRoomEstimate } from '@/hooks/useHybridRoomEstimate';
 import { usePffdtdGpuLimit } from '@/hooks/usePffdtdGpuLimit';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HelpText } from '@/components/ui/HelpText';
+import { useDocHelp } from '@/hooks/useDocHelp';
 import { ModifiedMark, useIsFieldModified } from '@/components/ui/ModifiedMark';
 import { Notice } from '@/components/ui/Notice';
 import { pffdtdGridSpacing } from '@/lib/acoustics/pffdtd-grid';
@@ -60,6 +62,9 @@ const PART_COLOR: Record<HybridPart, string> = {
 export function HybridSimulationSettings({ config, onUpdateConfig }: HybridSimulationSettingsProps) {
   const s = config.settings;
   const disabled = false;
+  // Generated card: solid blue, so a toggle's blue section tint would vanish (same rule as ResonanceAudioControls).
+  const onBlue = config.state === 'completed';
+  const docHelp = useDocHelp();
   const parts = hybridParts(s);
   const joined = parts === 'both';
   const isModified = useIsFieldModified();
@@ -140,7 +145,7 @@ export function HybridSimulationSettings({ config, onUpdateConfig }: HybridSimul
     <div ref={rootRef} className="card-stack">
       <div>
         <label className="text-xxs card-label text-secondary-hover">
-          Simulation Mode{isSettingModified('simulation_mode') && <ModifiedMark />}
+          <HelpText help={docHelp('simulation.hybrid.simulation_mode')}>Simulation Mode</HelpText>{isSettingModified('simulation_mode') && <ModifiedMark />}
         </label>
         <CardSelect value={s.simulation_mode} onChange={(v) => set('simulation_mode', v)} options={OUTPUT_OPTIONS} />
       </div>
@@ -208,9 +213,16 @@ export function HybridSimulationSettings({ config, onUpdateConfig }: HybridSimul
             usedPpw={used?.ppw ?? null}
             usedPrecision={used?.precision ?? null}
             usedTitle={usedTitle}
+            onBlue={onBlue}
           />
         ) : (
-          <RaysPartSettings settings={s} set={set} isModified={isSettingModified} disabled={disabled} />
+          <RaysPartSettings
+            settings={s}
+            set={set}
+            setMany={(patch) => onUpdateConfig({ settings: { ...s, ...patch } })}
+            isModified={isSettingModified}
+            disabled={disabled}
+          />
         )}
       </div>
     </div>

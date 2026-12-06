@@ -3,6 +3,7 @@
 /** Status panel under the TTS language field showing the resolved voices or an offer to create a custom voice. */
 
 import { useEffect, useState } from 'react';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { Notice } from '@/components/ui/Notice';
 import { Spinner } from '@/components/ui/Spinner';
 import type { UseTtsLanguageResolverReturn } from '@/hooks/useTtsLanguageResolver';
@@ -137,14 +138,15 @@ export function TtsLanguageStatus({ resolver }: TtsLanguageStatusProps) {
             Create custom voice…
           </button>
         )}
-        <button
-          type="button"
-          className={SECONDARY_BUTTON_CLASS}
-          onClick={dismiss}
-          title="Keep the standard voices; the dialogue is still written in this language"
-        >
-          Use standard voices
-        </button>
+        <HoverTip label="Keep the standard voices; the dialogue is still written in this language">
+          <button
+            type="button"
+            className={SECONDARY_BUTTON_CLASS}
+            onClick={dismiss}
+          >
+            Use standard voices
+          </button>
+        </HoverTip>
       </div>
     </div>
   );

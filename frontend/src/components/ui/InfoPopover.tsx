@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom';
 import { clampToViewport } from '@/utils/scale';
 import { CARD_INFO_POPOVER } from '@/utils/constants';
+import { HoverTip } from '@/components/ui/HoverTip';
 
 export interface InfoPopoverProps {
   /** Popover title (e.g. the card display name). */
@@ -165,15 +166,16 @@ export function InfoPopover({
             ) : (
               <span />
             )}
-            <button
-              onClick={close}
-              aria-label="Close"
-              title="Close"
-              className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded-full text-secondary-hover hover:text-error hover:bg-error-light transition-colors cursor-pointer leading-none"
-              style={{ fontSize: '12px' }}
-            >
-              ×
-            </button>
+            <HoverTip label="Close">
+              <button
+                onClick={close}
+                aria-label="Close"
+                className="flex-shrink-0 w-4 h-4 flex items-center justify-center rounded-full text-secondary-hover hover:text-error hover:bg-error-light transition-colors cursor-pointer leading-none"
+                style={{ fontSize: '12px' }}
+              >
+                ×
+              </button>
+            </HoverTip>
           </div>
           <div style={{ color: 'var(--color-secondary-hover)' }}>
             {children ?? text}
@@ -185,11 +187,11 @@ export function InfoPopover({
 
   return (
     <span ref={wrapperRef} className={className}>
+      <HoverTip label={label}>
       <button
         ref={triggerRef}
         onClick={handleToggle}
         aria-label={label}
-        title={label}
         aria-expanded={open}
         aria-haspopup="dialog"
         className={
@@ -226,6 +228,7 @@ export function InfoPopover({
           </svg>
         )}
       </button>
+      </HoverTip>
       {panel}
     </span>
   );

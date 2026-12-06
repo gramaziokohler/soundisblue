@@ -16,13 +16,12 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { Pause, Play } from 'lucide-react';
-import { usePffdtdVisualsStore } from '@/store';
+import { usePffdtdVisualsStore, useUIStore } from '@/store';
 import { CardSelect } from '@/components/ui/CardSelect';
+import { HoverTip } from '@/components/ui/HoverTip';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { Notice } from '@/components/ui/Notice';
-import { NumberField } from '@/components/ui/NumberField';
-import { estimateFieldWidthCh } from '@/components/ui/numberFieldSizing';
-import { DIVERGING_CSS_GRADIENT, SEQUENTIAL_CSS_GRADIENT } from '@/lib/three/colormaps';
+import { ColorScale } from '@/components/ui/ColorScale';
 import { applyLegendBounds, splDisplayRange } from '@/lib/acoustics/pffdtd-field';
 import {
   animationHeight,
@@ -32,7 +31,7 @@ import {
   volumeAxisRange,
 } from '@/lib/acoustics/pffdtd-volume';
 import { PffdtdAnimationGenerator } from './PffdtdAnimationGenerator';
-import { PFFDTD_VISUALS } from '@/utils/constants';
+import { PFFDTD_VISUALS, PRESSURE_COLOR_SCALE } from '@/utils/constants';
 import { PFFDTD_ALL_SOURCES, type PffdtdSliceAxis } from '@/types/pffdtd';
 
 interface PffdtdFieldResultsProps {
@@ -53,35 +52,6 @@ const SLICE_AXIS_OPTIONS: Array<{ value: PffdtdSliceAxis; label: string }> = [
 const SLICE_POSITION_LABEL: Record<PffdtdSliceAxis, string> = { z: 'Height', x: 'x', y: 'y' };
 
 const LEGEND_FIELD_PRECISION = 1;
-const LEGEND_FIELD_WIDTH_CH = estimateFieldWidthCh(-100, 200, LEGEND_FIELD_PRECISION);
-
-/** Editable colour-bar bound: the same field as a RangeSlider's value (NumberField + unit). */
-function LegendBoundField({ label, value, onChange, onBlueBackground }: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-  onBlueBackground: boolean;
-}) {
-  return (
-    <span className="inline-flex items-baseline gap-1 shrink-0" title={`${label} (dB)`}>
-      <NumberField
-        value={value}
-        precision={LEGEND_FIELD_PRECISION}
-        onChange={onChange}
-        onBlueBackground={onBlueBackground}
-        containerStyle={{ width: `${LEGEND_FIELD_WIDTH_CH}ch` }}
-        className="!text-xs !py-0.5"
-        aria-label={label}
-      />
-      <span
-        className="text-[10px] whitespace-nowrap"
-        style={{ color: onBlueBackground ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)' }}
-      >
-        dB
-      </span>
-    </span>
-  );
-}
 
 export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames, onBlueBackground = false }: PffdtdFieldResultsProps) {
   const field = usePffdtdVisualsStore((s) => s.fields[simulationId]);
@@ -89,6 +59,7 @@ export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames,
   const playing = usePffdtdVisualsStore((s) => s.playing);
   const frame = usePffdtdVisualsStore((s) => s.frame);
   const fps = usePffdtdVisualsStore((s) => s.fps);
+  const heatmapColorScale = useUIStore((s) => s.heatmapColorScale);
   const { setOverlay, selectFieldView, setFieldSlice, setFieldLegend, setPlaying, setFrame, setFps, loadField, loadSourceData } = usePffdtdVisualsStore.getState();
 
   const block = field?.block ?? null;
@@ -258,59 +229,48 @@ export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames,
 
       {choice !== 'none' && (
         <div className="card-stack--tight">
-          <div
-            className="h-3.5 w-full rounded"
-            style={{ background: barKind === 'spl' ? SEQUENTIAL_CSS_GRADIENT : DIVERGING_CSS_GRADIENT }}
-          />
-          <div className="flex items-end justify-between gap-1 text-[9px]" style={mutedStyle}>
-            {barKind === 'spl' ? (
-              <>
-                {range ? (
-                  <LegendBoundField
-                    label="Colour-bar minimum"
-                    value={range.min}
-                    onChange={(min) => setFieldLegend(configId, { min, max: range.max })}
-                    onBlueBackground={onBlueBackground}
-                  />
-                ) : <span>–</span>}
-                <span className="self-end pb-0.5">
-                  G re {block.reference.replace(/^G re /, '')}
-                  {legendEdited && (
-                    <button
-                      type="button"
-                      onClick={() => setFieldLegend(configId, null)}
-                      className="ml-1 cursor-pointer underline"
-                      title="Back to the map's own min / max"
-                    >
-                      reset
-                    </button>
-                  )}
-                </span>
-                {range ? (
-                  <LegendBoundField
-                    label="Colour-bar maximum"
-                    value={range.max}
-                    onChange={(max) => setFieldLegend(configId, { min: range.min, max })}
-                    onBlueBackground={onBlueBackground}
-                  />
-                ) : <span>–</span>}
-              </>
-            ) : (
-              <>
-                <span>−{anim?.vmax.toPrecision(2) ?? ''}</span>
-                <span>pressure (relative)</span>
-                <span>+{anim?.vmax.toPrecision(2) ?? ''}</span>
-              </>
-            )}
-          </div>
+          {barKind === 'spl' && range && (
+            <ColorScale
+              label={`G re ${block.reference.replace(/^G re /, '')}`}
+              unit="dB"
+              band={`${block.band_hz[0].toFixed(0)}–${block.band_hz[1].toFixed(0)} Hz`}
+              scale={heatmapColorScale}
+              min={range.min}
+              max={range.max}
+              decimals={LEGEND_FIELD_PRECISION}
+              onMinChange={(min) => setFieldLegend(configId, { min, max: range.max })}
+              onMaxChange={(max) => setFieldLegend(configId, { min: range.min, max })}
+              onBlueBackground={onBlueBackground}
+            />
+          )}
+          {barKind === 'field' && anim && (
+            <ColorScale
+              label="pressure (relative)"
+              band={`${block.band_hz[0].toFixed(0)}–${block.band_hz[1].toFixed(0)} Hz`}
+              scale={PRESSURE_COLOR_SCALE}
+              min={-anim.vmax}
+              max={anim.vmax}
+              onBlueBackground={onBlueBackground}
+            />
+          )}
           <span className="text-[9px]" style={mutedStyle}>
             {slice
               ? `Slice ${slice.axis} = ${slice.position.toFixed(2)} m`
               : barKind === 'spl' && choice === 'field'
                 ? `Strength G at z = ${animZ.toFixed(2)} m (preview)`
                 : `Plane z = ${block.z.toFixed(2)} m`}
-            {' '}· band {block.band_hz[0].toFixed(0)}–{block.band_hz[1].toFixed(0)} Hz
             {loading ? ' · loading…' : ''}
+            {barKind === 'spl' && legendEdited && (
+              <HoverTip label="Back to the map's own min / max">
+                <button
+                  type="button"
+                  onClick={() => setFieldLegend(configId, null)}
+                  className="ml-1 cursor-pointer underline"
+                >
+                  reset bounds
+                </button>
+              </HoverTip>
+            )}
           </span>
         </div>
       )}
@@ -318,16 +278,17 @@ export function PffdtdFieldResults({ configId, simulationId, sourceDisplayNames,
       {anim && (
         <div className="card-stack--tight">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setPlaying(!playing)}
-              className="flex h-6 w-6 flex-none cursor-pointer items-center justify-center rounded-full border transition-colors"
-              style={{ borderColor: 'currentColor', ...mutedStyle }}
-              title={playing ? 'Pause' : 'Play'}
-              aria-label={playing ? 'Pause animation' : 'Play animation'}
-            >
-              {playing ? <Pause size={11} /> : <Play size={11} />}
-            </button>
+            <HoverTip label={playing ? 'Pause' : 'Play'}>
+              <button
+                type="button"
+                onClick={() => setPlaying(!playing)}
+                className="flex h-6 w-6 flex-none cursor-pointer items-center justify-center rounded-full border transition-colors"
+                style={{ borderColor: 'currentColor', ...mutedStyle }}
+                aria-label={playing ? 'Pause animation' : 'Play animation'}
+              >
+                {playing ? <Pause size={11} /> : <Play size={11} />}
+              </button>
+            </HoverTip>
             <span className="flex-1 text-[10px] tabular-nums" style={mutedStyle}>
               t = {(anim.times_ms[frameIndex] ?? 0).toFixed(1)} ms
             </span>

@@ -3,6 +3,7 @@
 /** Small bordered metadata chip with neutral and semantic variants, optionally clickable. */
 
 import type { ReactNode } from "react";
+import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 /**
  * Badge Component
@@ -35,8 +36,10 @@ export interface BadgeProps {
   inline?: boolean;
   /** Native tooltip text. */
   title?: string;
-  /** Adds a recessed dark backing so the badge reads on a solid-blue generated card. */
+  /** Adds a recessed dark backing and on-blue colours so the badge reads on a solid-blue generated card. */
   onBlueBackground?: boolean;
+  /** Colour of a leading dot (e.g. a sound category's hue); the chip keeps its variant text and border. */
+  dotColor?: string;
 }
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
@@ -48,9 +51,19 @@ const VARIANT_CLASSES: Record<BadgeVariant, string> = {
   neutral: "border-border-strong text-secondary-hover",
 };
 
+/** Variants on the blue generated card: accent or white text and borders (blue/grey borders vanish on blue). */
+const ON_BLUE_VARIANT_CLASSES: Record<BadgeVariant, string> = {
+  info: "border-accent text-accent",
+  success: "border-success text-on-blue",
+  warning: "border-accent text-accent",
+  error: "border-error text-on-blue",
+  primary: "border-on-blue text-on-blue",
+  neutral: "border-on-blue-faint text-on-blue-muted",
+};
+
 const SIZE_CLASSES = {
-  xs: "text-[9.5px] px-1.5 py-[2px] rounded-full",
-  sm: "text-[10.5px] px-2 py-0.5 rounded-full",
+  xs: "text-[9px] px-1.5 h-[var(--chip-height)] rounded-full",
+  sm: "text-[10px] px-2 h-[var(--chip-height)] rounded-full",
 };
 
 export function Badge({
@@ -62,15 +75,18 @@ export function Badge({
   inline = false,
   title,
   onBlueBackground = false,
+  dotColor,
 }: BadgeProps) {
   return (
-    <span
-      onClick={onClick}
-      title={title}
-      style={onBlueBackground ? { backgroundColor: 'var(--color-blue-chip-bg)' } : undefined}
-      className={`font-medium flex-shrink-0 whitespace-nowrap ${inline ? "inline" : "inline-flex items-center"} border ${SIZE_CLASSES[size]} ${VARIANT_CLASSES[variant]} ${onClick ? "cursor-pointer transition-colors" : ""} ${className}`}
-    >
-      {children}
-    </span>
+    <OptionalHoverTip label={title}>
+      <span
+        onClick={onClick}
+        style={onBlueBackground ? { backgroundColor: 'var(--color-blue-chip-bg)' } : undefined}
+        className={`font-medium flex-shrink-0 whitespace-nowrap ${inline ? "inline" : "inline-flex items-center"} border ${SIZE_CLASSES[size]} ${(onBlueBackground ? ON_BLUE_VARIANT_CLASSES : VARIANT_CLASSES)[variant]} ${onClick ? "cursor-pointer transition-colors" : ""} ${className}`}
+      >
+        {dotColor && <i aria-hidden="true" className="category-dot mr-1" style={{ backgroundColor: dotColor }} />}
+        {children}
+      </span>
+    </OptionalHoverTip>
   );
 }

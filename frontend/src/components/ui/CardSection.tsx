@@ -6,6 +6,8 @@ import { useState, useRef, useEffect, useCallback, type ReactNode, Fragment } fr
 import { useCanEdit } from '@/hooks/useCanEdit';
 import type { CardType, CardBaseConfig, CardColor } from '@/types/card';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
+import type { HoverHelp } from '@/types/help';
 import { getScrollParent, scrollIntoContainer } from '@/utils/scrollIntoContainer';
 import { FOCUS_SCROLL } from '@/utils/constants';
 
@@ -32,6 +34,8 @@ export interface CardTypeOption {
   label: string;
   enabled: boolean;
   disabledTooltip?: string;
+  /** Help card shown on hover of an enabled option (the type's doc entry). */
+  help?: HoverHelp;
 }
 
 export interface CardSectionProps<TItem extends CardBaseConfig> {
@@ -408,15 +412,16 @@ export function CardSection<TItem extends CardBaseConfig>({
 
           {!readOnly && (
           <div className="relative flex-shrink-0" ref={typeSelectorRef}>
-            <button
-              onClick={handleToggleTypeSelector}
-              title={addButtonTitle}
-              aria-label={addButtonTitle}
-              className={`flex items-center justify-center w-6 h-6 rounded-full transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
-              style={{ color: 'var(--color-on-blue)' }}
-            >
-              <span className="text-sm leading-none">+</span>
-            </button>
+            <HoverTip label={addButtonTitle}>
+              <button
+                onClick={handleToggleTypeSelector}
+                aria-label={addButtonTitle}
+                className={`flex items-center justify-center w-[var(--chip-height)] h-[var(--chip-height)] rounded-md transition-colors duration-150 ease-out cursor-pointer active:scale-95 hover:bg-[var(--card-color-hover)] ${showTypeSelector ? 'bg-[var(--card-color-hover)]' : 'bg-[var(--card-color)]'}`}
+                style={{ color: 'var(--color-on-blue)' }}
+              >
+                <span className="text-sm leading-none">+</span>
+              </button>
+            </HoverTip>
 
             {showTypeSelector && (
               <div ref={typeDropdownRef} className="absolute right-0 top-full mt-1 z-[100] min-w-[160px] rounded-lg shadow-lg bg-background border border-secondary-light overflow-hidden">
@@ -425,8 +430,8 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
+                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      key={option.type}
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
@@ -436,10 +441,10 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? option.label : option.disabledTooltip}
                     >
                       {option.label}
                     </button>
+                    </OptionalHoverTip>
                   );
                 })}
               </div>
@@ -505,16 +510,17 @@ export function CardSection<TItem extends CardBaseConfig>({
 
           {!readOnly && (
           <div className="relative" ref={typeSelectorRef}>
-            <button
-              onClick={handleToggleTypeSelector}
-              title={addButtonTitle}
-              aria-label={addButtonTitle}
-              className={`w-full rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1.5 py-6 opacity-70 hover:opacity-100 transition-all duration-150 cursor-pointer active:scale-95 ${showTypeSelector ? 'scale-95 opacity-100' : ''}`}
-              style={{ borderColor: 'var(--card-color)', backgroundColor: 'var(--color-secondary-light)' }}
-            >
-              <span className="text-2xl leading-none" style={{ color: 'var(--card-color)' }}>+</span>
-              <span className="text-xs font-medium text-foreground">{addCardLabel}</span>
-            </button>
+            <HoverTip label={addButtonTitle}>
+              <button
+                onClick={handleToggleTypeSelector}
+                aria-label={addButtonTitle}
+                className={`w-full rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1.5 py-6 opacity-70 hover:opacity-100 transition-all duration-150 cursor-pointer active:scale-95 ${showTypeSelector ? 'scale-95 opacity-100' : ''}`}
+                style={{ borderColor: 'var(--card-color)', backgroundColor: 'var(--color-secondary-light)' }}
+              >
+                <span className="text-2xl leading-none" style={{ color: 'var(--card-color)' }}>+</span>
+                <span className="text-xs font-medium text-foreground">{addCardLabel}</span>
+              </button>
+            </HoverTip>
 
             {showTypeSelector && (
               <div ref={typeDropdownRef} className="absolute left-0 right-0 top-full mt-1 z-[100] rounded-lg shadow-lg bg-background border border-secondary-light overflow-hidden">
@@ -523,8 +529,8 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
+                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      key={option.type}
                       onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
@@ -534,10 +540,10 @@ export function CardSection<TItem extends CardBaseConfig>({
                       }`}
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
-                      title={option.enabled ? option.label : option.disabledTooltip}
                     >
                       {option.label}
                     </button>
+                    </OptionalHoverTip>
                   );
                 })}
               </div>

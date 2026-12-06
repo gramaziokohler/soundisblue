@@ -457,6 +457,11 @@ export const NOTIFICATIONS = {
 /** App wordmark (bottom-bar home button; the share view's static brand). */
 export const APP_BRAND = 'Sound is blue';
 
+/** App logo mark (components/ui/Logo.tsx). */
+export const LOGO = {
+  DEFAULT_SIZE: 16, // px: fits the 40px bottom bar beside the 14px wordmark
+} as const;
+
 /** Browser storage keys read outside their owning store (one definition per key). */
 export const STORAGE_KEYS = {
   /** uiStore's Zustand persist entry (localStorage). */

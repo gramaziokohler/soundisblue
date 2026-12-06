@@ -1524,23 +1524,56 @@ canvas {
   align-items: center;
   height: 28px;
   padding: 0 6px 0 2px;
+  gap: 5px;
   font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
   line-height: 1;
-  color: var(--color-primary);
+  color: var(--color-primary); /* wordmark colour: open decision in the design system (LogoLab); unchanged until settled */
   white-space: nowrap;
   cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-.scene-bottom-bar__brand:hover {
-  opacity: 0.75;
 }
 /* Share view: the wordmark is not a link. */
-.scene-bottom-bar__brand--static,
-.scene-bottom-bar__brand--static:hover {
+.scene-bottom-bar__brand--static {
   cursor: default;
-  opacity: 1;
+}
+/* Logo mark (components/ui/Logo.tsx): flat sphere above a soft shadow; levitates on hover or focus of a `.logo-host` ancestor. */
+.logo {
+  display: block;
+  flex-shrink: 0;
+  color: var(--foreground);
+}
+.logo--blue {
+  color: color-mix(in srgb, var(--color-primary) 25%, var(--color-scene-dark-bg));
+}
+.logo__shadow {
+  fill: currentColor;
+  opacity: 0.16;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+.logo__sphere {
+  fill: var(--color-primary);
+  transition: transform 0.2s ease;
+}
+.logo--blue .logo__sphere {
+  fill: var(--color-on-blue);
+}
+.logo-host:hover .logo__sphere,
+.logo-host:focus-visible .logo__sphere {
+  transform: translateY(-7px);
+}
+.logo-host:hover .logo__shadow,
+.logo-host:focus-visible .logo__shadow {
+  transform: scale(0.72);
+  opacity: 0.09;
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo__shadow,
+  .logo__sphere {
+    transition: none;
+  }
 }
 /* "beta" superscript on the wordmark (components/scene/BetaBadge.tsx). */
 .bar-beta {

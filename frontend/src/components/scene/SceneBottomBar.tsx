@@ -17,6 +17,7 @@ import { SceneRenderStyleButton } from '@/components/scene/SceneRenderStyleButto
 import { BugReportButton } from '@/components/scene/BugReportButton';
 import { ModelPill } from '@/components/scene/model-version/ModelPill';
 import { BetaBadge } from '@/components/scene/BetaBadge';
+import { Logo } from '@/components/ui/Logo';
 import { useSceneWorkflowStore, useUIStore, useWorkspaceStore, useTransportTimeStore, useShareViewStore, selectTransportWholeSeconds, selectHasSaveTarget, selectIsReadOnlyWorkspace, selectHasNewerSave } from '@/store';
 import { useHomeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { CircleHelp, Headphones } from 'lucide-react';
@@ -162,7 +163,10 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         {!canEdit ? (
           // Share view: the wordmark only — the app home is behind a login.
           <>
-            <span className="scene-bottom-bar__brand scene-bottom-bar__brand--static">{APP_BRAND}</span>
+            <span className="scene-bottom-bar__brand scene-bottom-bar__brand--static">
+              <Logo />
+              {APP_BRAND}
+            </span>
             <BetaBadge />
             <span className="bar-headphones-hint" role="note" title={SHARE_VIEW.HEADPHONES_HINT_TITLE}>
               <span className="bar-headphones-hint__icon" aria-hidden="true">
@@ -186,9 +190,10 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         <HoverTip label="Home">
           <button
             type="button"
-            className="scene-bottom-bar__brand"
+            className="scene-bottom-bar__brand logo-host"
             onClick={() => { window.location.href = window.location.origin; }}
           >
+            <Logo />
             {APP_BRAND}
           </button>
         </HoverTip>

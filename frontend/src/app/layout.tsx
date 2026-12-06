@@ -32,7 +32,13 @@ export const metadata: Metadata = {
   title: "Sound is blue",
   description: "Populate your architectural model with contextualized sound events",
   icons: {
-    icon: '/assets/soundisblue_icon_white.png',
+    // Public assets only: the share view is anonymous and /favicon.ico is behind Access.
+    icon: [
+      { url: '/assets/logo.svg', type: 'image/svg+xml' },
+      { url: '/assets/logo-32.png', type: 'image/png', sizes: '32x32' },
+      { url: '/assets/logo-512.png', type: 'image/png', sizes: '512x512' },
+    ],
+    apple: [{ url: '/assets/logo-180.png', sizes: '180x180' }],
   },
 };
 

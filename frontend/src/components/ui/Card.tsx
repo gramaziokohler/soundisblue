@@ -3,6 +3,7 @@
 /** Generic collapsible card shell for sound and analysis cards, with editable name, actions, status and generate button. */
 
 import { useCallback, useRef, useState, useEffect, type ReactNode } from 'react';
+import { Minus, X } from 'lucide-react';
 import type { CardProps, CardBaseConfig } from '@/types/card';
 import { CARD_TYPE_LABELS, CARD_TYPE_DESCRIPTIONS } from '@/types/card';
 import { useNameEditing } from '@/utils/useNameEditing';
@@ -13,12 +14,12 @@ import { Notice } from '@/components/ui/Notice';
 import { SettingsSummary, getSettingsTitle, getSettingsRows, getEditableSettingsTitle } from '@/components/ui/SettingsSummary';
 import { InfoPopover } from '@/components/ui/InfoPopover';
 import { DeleteConfirmButton } from '@/components/ui/DeleteConfirmButton';
+import { IconButton } from '@/components/ui/IconButton';
 import { OptionalShortcutTooltip, ariaKeyShortcuts } from '@/components/ui/ShortcutTooltip';
 import { isModEnter, isTypingTarget } from '@/lib/shortcuts/keyboard-utils';
-import type { ShortcutId } from '@/utils/constants';
 import { CardContextMenu } from '@/components/ui/CardContextMenu';
 import { useRevealOnExpand } from '@/hooks/useRevealOnExpand';
-import { CARD_REVEAL } from '@/utils/constants';
+import { CARD_REVEAL, CARD_REMOVE_CONFIRM_MS, type ShortcutId } from '@/utils/constants';
 
 /**
  * Card Component
@@ -216,29 +217,30 @@ function CardView<TConfig extends CardBaseConfig>({
     accentColor: `var(--color-${color})`,
   } as React.CSSProperties;
 
-  // Whole shell turns solid blue once a result exists — signals "generated"
-  // without needing the separate accent strip. An error (e.g. a failed
-  // regenerate) keeps the blue shell; the red border + Notice bar flag it.
+  // The shell turns blue (frosted, --blue-glass-strong) once a result exists —
+  // signals "generated". A reduced (collapsed) generated card is the same card
+  // on the lighter --blue-glass. An error (e.g. a failed regenerate) keeps the
+  // blue shell; the red border + Notice flag it.
   const isGenerated = hasResult;
-  // A generated card that is reduced (collapsed) drops the solid blue for a
-  // recessed surface — visibly neither the active generated card nor a pending
-  // surface card.
   const isReduced = isGenerated && !isExpanded;
-  const isGeneratedActive = isGenerated && !isReduced;
+  // Everything drawn on the blue (expanded or reduced) uses the on-blue palette.
+  const onBlue = isGenerated;
   // Floating (Simple-mode) card: reduce always visible in the header, remove
   // moves to a confirmed trash button at the bottom right.
   const isFloating = !!onReduce;
 
   // Build Tailwind class names
   const cardClassName = [
-    'relative border rounded-xl transition-all duration-200',
-    isGeneratedActive ? 'card-generated' : isReduced ? 'bg-reduced-surface' : 'bg-surface',
-    error ? 'border-error' : isReduced ? 'border-reduced-border' : 'border-border',
+    'relative border card-frame transition-all duration-200',
+    onBlue
+      ? `card-generated backdrop-blur-lg backdrop-saturate-150${isReduced ? ' card-reduced' : ''}`
+      : 'bg-surface border-border',
+    error ? 'border-error' : '',
   ].filter(Boolean).join(' ');
 
   const titleClassName = [
     `flex-1 text-left text-xs font-sans font-medium transition-opacity group`,
-    isGeneratedActive ? 'text-on-blue' : 'text-foreground',
+    onBlue ? 'text-on-blue' : 'text-foreground',
   ].filter(Boolean).join(' ');
 
   // Tracks the expansion state captured at the first click of a potential double-click sequence,
@@ -282,8 +284,22 @@ function CardView<TConfig extends CardBaseConfig>({
     }
   }, [index, isExpanded, onToggleExpand, onDoubleClickCard]);
 
+  // The close button asks once ("Remove?") before removing; the question drops after a moment.
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  useEffect(() => {
+    if (!confirmingRemove) return;
+    const timer = window.setTimeout(() => setConfirmingRemove(false), CARD_REMOVE_CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirmingRemove]);
+
   const handleRemoveClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    setConfirmingRemove(true);
+  }, []);
+
+  const handleConfirmRemove = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    setConfirmingRemove(false);
     onRemove(index);
   }, [index, onRemove]);
 
@@ -385,7 +401,7 @@ function CardView<TConfig extends CardBaseConfig>({
   const showFooterRemove = isFloating && canRemove;
   // `empty:hidden`: a note component that renders nothing takes no row (nor the shell's gap).
   const footerNoteEl = (
-    <div className={`text-xxs min-w-0 truncate empty:hidden ${isGeneratedActive ? 'text-on-blue-muted' : 'text-text-3'}`}>
+    <div className={`text-xxs min-w-0 truncate empty:hidden ${onBlue ? 'text-on-blue-muted' : 'text-text-3'}`}>
       {footerNote}
     </div>
   );
@@ -399,26 +415,10 @@ function CardView<TConfig extends CardBaseConfig>({
       onKeyDown={handleCardKeyDown}
       style={{
         ...cardColorStyle,
-        ...(isGeneratedActive ? { backgroundColor: 'color-mix(in srgb, var(--color-primary) 72%, var(--color-surface))' } : {}),
         ...(error ? { borderColor: `var(--color-error)` } : {}),
         ...(dimmed ? { filter: 'brightness(0.55)' } : {}),
       }}
     >
-      {/* Accent strip — thin colored bar on the card's left edge. Once generated,
-          the whole shell is solid blue and the strip would blend into itself,
-          so it's now reserved for the error state only. */}
-      {error && (
-        <div
-          aria-hidden
-          className="absolute left-0 top-0 bottom-0 w-[3px]"
-          style={{
-            backgroundColor: error ? 'var(--color-error)' : 'var(--card-color)',
-            borderTopLeftRadius: '12px',
-            borderBottomLeftRadius: '12px',
-          }}
-        />
-      )}
-
       {/* Uniform inset from the card border on all sides (--card-inset) — keeps
           spacing consistent across pending/generated states and regardless of
           content. Column gap (--card-gap-header) spaces header / body / footer. */}
@@ -448,7 +448,7 @@ function CardView<TConfig extends CardBaseConfig>({
               title={isPoweredOn ? powerTitles.on : powerTitles.off}
               onClick={(e) => { e.stopPropagation(); onTogglePower(); }}
               active={isPoweredOn}
-              onBlueBackground={isGeneratedActive}
+              onBlueBackground={onBlue}
             />
           </div>
         )}
@@ -461,13 +461,13 @@ function CardView<TConfig extends CardBaseConfig>({
               {...inputProps}
               onClick={e => e.stopPropagation()}
               className={`flex-1 text-xs font-medium px-2 py-1 rounded-lg border outline-none focus:ring-1 ${
-                isGeneratedActive ? 'xyz-input on-blue' : 'bg-background text-foreground'
+                onBlue ? 'xyz-input on-blue' : 'bg-background text-foreground'
               }`}
               style={{
-                ...(isGeneratedActive ? {} : { borderColor: 'var(--card-color)' }),
+                ...(onBlue ? {} : { borderColor: 'var(--card-color)' }),
                 userSelect: 'text',
                 // @ts-expect-error -- CSS custom property for focus ring
-                '--tw-ring-color': isGeneratedActive ? 'var(--color-on-blue)' : 'var(--card-color)',
+                '--tw-ring-color': onBlue ? 'var(--color-on-blue)' : 'var(--card-color)',
               }}
             />
           ) : (
@@ -488,14 +488,8 @@ function CardView<TConfig extends CardBaseConfig>({
               </div>
               {!isExpanded && collapsedInfo && (
                 <div
-                  className={`text-xxs card-title-info ${isGeneratedActive ? '' : 'text-primary'}`}
-                  style={
-                    isGeneratedActive
-                      ? { color: 'var(--color-on-blue)' }
-                      : isReduced
-                        ? { color: 'var(--color-blue-text)' }
-                        : undefined
-                  }
+                  className={`text-xxs card-title-info ${onBlue ? '' : 'text-primary'}`}
+                  style={onBlue ? { color: 'var(--color-on-blue)' } : undefined}
                 >
                   {collapsedInfo}
                 </div>
@@ -509,33 +503,47 @@ function CardView<TConfig extends CardBaseConfig>({
           )}
         </div>
 
-        {/* Action buttons — collapse out of flow until title-bar hover/focus so the
-            title can use the full bar; when they appear the title truncates to fit.
-            self-start keeps them aligned with the title row (higher) instead of
-            centered against a taller title+info block. */}
-        <div className={`flex items-center gap-1 flex-shrink-0 self-start ${isFloating ? '' : 'w-0 overflow-hidden opacity-0 pointer-events-none group-hover:w-auto group-hover:opacity-100 group-hover:pointer-events-auto focus-within:w-auto focus-within:opacity-100 focus-within:pointer-events-auto'}`}>
+        {/* Action buttons — always rendered (dimmed at rest) so the title never shifts
+            on hover. self-start keeps them aligned with the title row (higher) instead
+            of centered against a taller title+info block. */}
+        <div className="flex items-center gap-1 flex-shrink-0 self-start">
           {/* Reduce button — floating (Simple-mode) cards fold back into their bubble */}
           {onReduce && (
-            <CardButton
-              icon={<ReduceIcon />}
-              title="Reduce"
+            <IconButton
+              icon={<Minus />}
+              label="Reduce"
               onClick={(e) => { e.stopPropagation(); onReduce(); }}
-              variant="default"
-              onBlueBackground={isGeneratedActive}
+              onBlue={onBlue}
             />
           )}
 
-          {/* Close button (floating cards use the bottom-right trash instead) */}
-          {canRemove && !isFloating && (
-            <CardButton
-              icon={<CloseIcon />}
-              title={closeButtonTitle}
+          {/* Close button (floating cards use the bottom-right trash instead): asks once before removing */}
+          {canRemove && !isFloating && (confirmingRemove ? (
+            <button
+              type="button"
+              autoFocus
+              className="icon-btn-confirm"
+              aria-label={`${closeButtonTitle}?`}
+              onClick={handleConfirmRemove}
+              onBlur={() => setConfirmingRemove(false)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return;
+                e.stopPropagation();
+                setConfirmingRemove(false);
+              }}
+            >
+              Remove?
+            </button>
+          ) : (
+            <IconButton
+              icon={<X />}
+              label={closeButtonTitle}
               onClick={handleRemoveClick}
               shortcut={isExpanded ? closeButtonShortcut : undefined}
-              variant="close"
-              onBlueBackground={isGeneratedActive}
+              danger
+              onBlue={onBlue}
             />
-          )}
+          ))}
         </div>
       </div>
 
@@ -556,7 +564,7 @@ function CardView<TConfig extends CardBaseConfig>({
 
             {/* Variants bar — letter-square selector (pre-gen speech lines / post-gen audio variants) */}
             {showVariantsBar && variants && (
-              <VariantsBar {...variants} onBlueBackground={isGeneratedActive} />
+              <VariantsBar {...variants} onBlueBackground={onBlue} />
             )}
 
             {/* Error display - shown before content but keeps configuration visible */}
@@ -616,12 +624,7 @@ function CardView<TConfig extends CardBaseConfig>({
         (isExpanded && generateStatus === 'idle' && !!onRun) ||
         (isExpanded && generateStatus === 'done' && !!doneActionLabel && !!onDoneAction)) && (
         <div
-          className={`border-border${showFooterExtras ? ' flex items-stretch gap-1.5 overflow-visible' : ''}`}
-          style={isGeneratedActive && generateStatus === 'done' ? {
-            backgroundColor: 'rgba(0, 0, 0, 0.15)',
-            borderBottomLeftRadius: '10px',
-            borderBottomRightRadius: '10px',
-          } : undefined}
+          className={showFooterExtras ? 'flex items-stretch gap-1.5 overflow-visible' : undefined}
         >
           {showFooterPrefix ? footerPrefix : null}
           <div className={showFooterExtras ? 'min-w-0 flex-1' : undefined}>
@@ -654,7 +657,7 @@ function CardView<TConfig extends CardBaseConfig>({
             {showVersion && (
               <div className="flex items-center gap-1 min-w-0">
                 <div
-                  className={`text-xxs min-w-0 truncate ${isGeneratedActive ? 'text-on-blue-muted' : 'text-text-3'}`}
+                  className={`text-xxs min-w-0 truncate ${onBlue ? 'text-on-blue-muted' : 'text-text-3'}`}
                   title={versionTitle}
                 >
                   {versionTitle}
@@ -678,7 +681,7 @@ function CardView<TConfig extends CardBaseConfig>({
                 title={closeButtonTitle}
                 message={removeConfirmMessage ?? `${closeButtonTitle}?`}
                 onConfirm={() => onRemove(index)}
-                onBlueBackground={isGeneratedActive}
+                onBlueBackground={onBlue}
               />
             </div>
           )}
@@ -694,7 +697,7 @@ function CardView<TConfig extends CardBaseConfig>({
           y={contextMenu.y}
           items={customButtons ?? []}
           onRename={isEditingName ? undefined : startEdit}
-          onBlueBackground={isGeneratedActive}
+          onBlueBackground={onBlue}
           onClose={() => setContextMenu(null)}
         />
       )}
@@ -754,14 +757,6 @@ function PowerIcon() {
     <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
       <path d="M12 2v10" />
       <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
-    </svg>
-  );
-}
-
-function ReduceIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeWidth={2.5} d="M5 12h14" />
     </svg>
   );
 }

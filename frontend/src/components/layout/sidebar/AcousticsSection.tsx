@@ -2286,7 +2286,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     ) : null;
     const hybridCompletedBody = isHybrid && isCompleted ? (
       hybridView === 'setup' || hybridView === 'check' ? (
-        <div className="card-settings-inset">{simulationSetup}</div>
+        <>{simulationSetup}</>
       ) : (
         <>
           {simulationSetup}

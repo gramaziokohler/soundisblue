@@ -227,7 +227,7 @@ One job on the PFFDTD queue (`JOB_TYPE_PFFDTD`, payload `variant: "hybrid"`,
     editable); the Run tab spins, and when the generation signature differs from the one the run
     started with, Run offers a re-run (cancel + run).
   - **Results**: on-blue step bar, no settings section or Regenerate; Setup / Check open on the
-    completed card (inside `.card-settings-inset`). When the settings changed, the Setup tab has a
+    completed card (directly on the blue, in recessed fields). When the settings changed, the Setup tab has a
     reset (the generation revert patch) and Results a "Re-run simulation" with a confirmation:
     run now (Run) or check the geometry first (Check).
   - The Object Explorer drops the scattering column when the rays are off (`materialColumnsType`).

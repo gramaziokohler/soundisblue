@@ -4,8 +4,9 @@
  *
  * Runs a voxelisation-only job (no solve) for the card's geometry and grid settings. While it runs
  * the button is greyed out (Cancel sits by the progress bar); once it is done the button shows / hides
- * the boundary nodes in 3D, and a finished preview shows itself once (not when the same card's mesh
- * preview is on: the two 3D previews exclude each other). When the inputs change the result is
+ * the boundary nodes in 3D, and a preview that finishes while this panel is mounted shows itself once
+ * (not when it finishes with the card collapsed or on another step: the store only flags it when a
+ * panel is registered; not when the same card's mesh preview is on: the two 3D previews exclude each other). When the inputs change the result is
  * "outdated" and the button re-runs it. The results (grid size, boundary nodes per material, grid
  * problems such as seeds too close to a surface, unreachable listeners, leaks, materials lost to thin
  * geometry) sit in a collapsible section; clicking a located problem frames the camera on it.
@@ -78,6 +79,9 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
   // A finished preview shows its voxels once (the flag is consumed, so a re-render or a reopened card
   // does not force them back on), unless this card's mesh preview is on: the user chose that view.
   const autoShow = entry?.status === 'done' && entry.autoShow;
+  const registerVoxelPanel = usePffdtdVisualsStore((s) => s.registerVoxelPanel);
+  // Tell the store a panel for this card is mounted: only then does a finishing job flag autoShow.
+  useEffect(() => registerVoxelPanel(configId), [registerVoxelPanel, configId]);
   useEffect(() => {
     if (!autoShow) return;
     const visuals = usePffdtdVisualsStore.getState();

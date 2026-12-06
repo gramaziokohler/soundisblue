@@ -12,7 +12,7 @@
  */
 
 import type { IRAcousticParameters, IRBandMetrics, IRMetricBlocks, SourceReceiverIRMapping } from '@/types/audio';
-import type { AcousticParameters } from '@/utils/acousticMetrics';
+import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
 import { isLowEnergyIR } from '@/utils/irEnergy';
 
 const BAND_METRIC_FREQUENCIES = [125, 250, 500, 1000, 2000, 4000, 8000] as const;
@@ -177,6 +177,37 @@ export function withBandHeadline(
   }
   if (Object.keys(headlineBands).length > 0) out.headlineBands = headlineBands;
   return out;
+}
+
+/**
+ * The warning on a single number, or undefined. The backend's `t30Reliable` / `edtReliable` flags
+ * describe the ISO mean of the 500 Hz and 1 kHz bands, so a number that `withBandHeadline` replaced
+ * by a band mean (`headlineBands[key]`) does not carry them; its T30 is judged from the averaged
+ * bands' own `unreliableT30` flags instead. The "ISM-only estimate" warning applies either way.
+ */
+export function metricWarning(
+  params: AcousticParameters,
+  key: AcousticParameterKey,
+  bands?: BandMetrics | null,
+): string | undefined {
+  const warnings: string[] = [];
+  const bandMean = key === 'sti' ? undefined : params.headlineBands?.[key];
+  if (key === 't30' && params.t30 !== null) {
+    if (params.t30IsEstimate) {
+      warnings.push('T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail');
+    }
+    if (bandMean) {
+      const [lo, hi] = bandMean;
+      const shortDecay = !!bands && bands.frequencies.some((hz, i) => hz >= lo && hz <= hi && bands.unreliableT30[i]);
+      if (shortDecay) warnings.push('T30 is unreliable: the decay is too short in a calculated band');
+    } else if (params.t30Reliable === false) {
+      warnings.push('T30 is unreliable: the decay is too short or bent at 500 Hz – 1 kHz');
+    }
+  }
+  if (key === 'edt' && params.edt !== null && !bandMean && params.edtReliable === false) {
+    warnings.push('EDT is unreliable: the decay is too short at 500 Hz – 1 kHz');
+  }
+  return warnings.length > 0 ? warnings.join(' · ') : undefined;
 }
 
 export function formatBandFrequency(hz: number): string {

@@ -1780,7 +1780,7 @@ export const apiService = {
     if (params.pffdtd) {
       formData.append('fmax', String(params.pffdtd.fmax));
       formData.append('ppw', String(params.pffdtd.ppw));
-      // null: from the room's decay (the check then sizes its runtime estimate with the backend default)
+      // null: from the room's decay (the check resolves the same length as the run, pffdtd_job.run_duration)
       if (params.pffdtd.duration !== null) formData.append('duration', String(params.pffdtd.duration));
       formData.append('precision', params.pffdtd.precision);
     }

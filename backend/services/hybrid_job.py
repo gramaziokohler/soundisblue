@@ -101,6 +101,30 @@ def predicted_rt60(geometry) -> Optional[float]:
         return None
 
 
+def longest_rt60(geometry, up_to_hz: Optional[float] = None) -> Optional[float]:
+    """Longest Eyring reverberation time of the room over its octave bands (62.5 Hz - 8 kHz), or None: what a
+    response must outlast for every band to decay. ``up_to_hz`` keeps the bands centred at or below it (a wave
+    run alone simulates nothing above its top frequency); below the lowest band, that band."""
+    try:
+        from compas_acoustics.room.diffuse import predicted_rt
+        from compas_acoustics.room.geometry import SYNTHESIS_BANDS
+
+        rt = np.asarray(predicted_rt(geometry, model="eyring", warn=False), dtype=float)
+        bands = [i for i, f in enumerate(SYNTHESIS_BANDS) if up_to_hz is None or f <= up_to_hz] or [0]
+        values = rt[bands]
+        values = values[np.isfinite(values) & (values > 0)]
+        return float(values.max()) if values.size else None
+    except Exception as exc:  # noqa: BLE001
+        print(f"[hybrid] Eyring prediction unavailable: {exc}")
+        return None
+
+
+def decay_rt60(room, parts: str, crossover_hz: float, fallback: Optional[float]) -> Optional[float]:
+    """The decay the wave run's automatic length follows: the room's longest band (``longest_rt60``), counted up
+    to the crossover only when the wave part runs alone; ``fallback`` (the planning T60) without a prediction."""
+    return longest_rt60(room, crossover_hz if parts == HYBRID_PARTS_WAVE else None) or fallback
+
+
 def min_seed_surface_distance(mesh, seed_meta: list, pairs_data: list) -> Optional[float]:
     """Smallest distance (m) from a source or listener to a surface of the prepared mesh, or None."""
     from services.simulation_preflight_service import (
@@ -141,7 +165,8 @@ def fit_wave_part(mesh, parts: str, plan: CrossoverPlan, ppw: float, precision: 
 
 
 def wave_duration(requested: Optional[float], rt60: Optional[float]) -> float:
-    """Length of the wave run: the user's, else long enough for the low band to decay (a multiple of T60)."""
+    """Length of the wave run: the user's, else long enough for the slowest band to decay (a multiple of its
+    T60, ``decay_rt60``)."""
     if requested:
         return float(np.clip(requested, PFFDTD_DURATION_MIN, PFFDTD_DURATION_MAX))
     base = HYBRID_WAVE_DURATION_T60_FACTOR * rt60 if rt60 else 1.0
@@ -331,7 +356,7 @@ def run_hybrid_from_geometry(
         rt60, volume, rt60_source = plan_room(room_rt60, room_volume, room, room_estimate_source)
         plan = plan_crossover(crossover_mode, rt60, volume, manual_hz=crossover_hz, factor=crossover_factor,
                               wave_fmax_cap=wave_fmax_cap)
-        run_duration = wave_duration(duration, rt60)
+        run_duration = wave_duration(duration, decay_rt60(room, parts, plan.crossover_hz, rt60))
 
         # The wave part as set may not run (GPU memory, a seed near a surface): run a fitted set instead
         # and report both options live (progress partial) and in the results (utils/hybrid_wave_fit.py)

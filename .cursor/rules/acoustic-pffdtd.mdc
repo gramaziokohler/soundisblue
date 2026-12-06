@@ -74,9 +74,12 @@ Rules:
   0.05 s, band levels within 0.15 dB, 191 s instead of 702 s GPU. The hybrid card falls back to a
   points-per-wavelength slider until its wave fmax is known.
 - **IR length:** `duration: null` on either card is "Length from the room's decay" (the default for
-  new cards; the API omits the field). `pffdtd_job.run_duration` then uses the hybrid's rule on the
-  prepared mesh (`hybrid_job.wave_duration(None, predicted_rt60(...))`: 1.2 x Eyring T60, 0.3-5 s).
-  A saved number is kept and shows the "IR length" slider.
+  new cards; the API omits the field). `pffdtd_job.run_duration(duration, mesh, fmax)` then takes
+  1.2 x the longest Eyring T60 of the prepared mesh over the octave bands up to fmax
+  (`hybrid_job.longest_rt60` / `wave_duration`, 0.3-5 s); the hybrid counts every band unless its
+  wave part runs alone, then the bands up to the crossover (`hybrid_job.decay_rt60`). The geometry
+  check resolves the same length for its runtime estimate (`pffdtd_context_settings`). A saved
+  number is kept and shows the "IR length" slider.
 - Wave-based cards' geometry check runs with engine `pffdtd` (grid, memory, runtime, clearance)
   and the card's fmax / ppw / duration / precision.
 - **Grid alignment:** cell faces start at the bbox minimum (CartGrid 3.5-cell offset); `plan_grid`
@@ -195,8 +198,9 @@ Rules:
   into `runVoxelised` and unlocks "Preview voxels" (a CPU job, alongside the GPU solve).
 - **Voxel preview UI** (`PffdtdVoxelPreviewPanel`, same on both cards): greyed "Voxelising..." while
   the job runs, then a "Show voxels / Hide voxels" toggle ("Re-preview" when the settings changed);
-  results in a collapsible section. A finished preview shows itself once (`pffdtdVisualsStore`
-  `autoShow` / `consumeAutoShow`), except while the card's mesh preview is on. The hybrid Check step
+  results in a collapsible section. A preview that finishes while its panel is mounted shows
+  itself once (`pffdtdVisualsStore` `registerVoxelPanel` / `autoShow` / `consumeAutoShow`), except
+  while the card's mesh preview is on; one that finishes with the card collapsed does not. The hybrid Check step
   ends with this panel for its wave grid (`hybridVoxelGrid`); `AcousticsSection` starts the preview
   together with the geometry check: both are `queue:cpu-light` jobs, so they run in parallel when
   two slots are free.

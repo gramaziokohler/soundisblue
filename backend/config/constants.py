@@ -1192,9 +1192,9 @@ PFFDTD_DEFAULT_FMAX = 500.0          # Hz
 PFFDTD_FMAX_MIN = 100.0
 PFFDTD_FMAX_MAX = 4000.0
 # Default 12: the grid's sound-speed error at fmax is about 1.1 / PPW^2 (0.8 %), enough for decay, clarity,
-# band levels and auralisation. Checked on a 632 m3 room at fmax 1 kHz (2026-12-05): against PPW 20, T30 /
-# EDT within 0.06 s, C80 within 0.3 dB, band levels within 0.15 dB, at 0.3x the GPU time. The cards show it
-# as a grid spacing (frontend PFFDTD.RECOMMENDED_PPW).
+# band levels and auralisation. Checked on a 632 m3 room at fmax 1 kHz (2026-12-05): against PPW 20, T30
+# within 0.05 s, EDT within 0.07 s, C80 within 0.5 dB, band levels within 0.15 dB, at 0.3x the GPU time.
+# The cards show it as a grid spacing (frontend PFFDTD.RECOMMENDED_PPW).
 PFFDTD_DEFAULT_PPW = 12.0
 PFFDTD_PPW_MIN = 6.0
 PFFDTD_PPW_MAX = 80.0

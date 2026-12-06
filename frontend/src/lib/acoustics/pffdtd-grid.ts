@@ -13,9 +13,12 @@ export function pffdtdGridSpacing(fmax: number, ppw: number): number {
   return PFFDTD.SPEED_OF_SOUND / (fmax * ppw);
 }
 
-/** "28.6 mm (12 points per wavelength)": a card's grid as its settings summaries show it. */
+/**
+ * "about 28.6 mm (12 points per wavelength)": a card's grid as its settings summaries show it.
+ * "about": the backend may refine the spacing to align walls (plan_grid).
+ */
 export function formatGridSpacing(fmax: number, ppw: number): string {
-  return `${(pffdtdGridSpacing(fmax, ppw) * 1000).toFixed(1)} mm (${Math.round(ppw * 10) / 10} points per wavelength)`;
+  return `about ${(pffdtdGridSpacing(fmax, ppw) * 1000).toFixed(1)} mm (${Math.round(ppw * 10) / 10} points per wavelength)`;
 }
 
 /** Points per wavelength at `fmax` of a grid of spacing `h` (metres), kept inside the solver's range. */

@@ -50,10 +50,16 @@ export function PffdtdGridSpacingSlider({
   const minMm = spacingMm(PFFDTD.PPW_MAX);
   const maxMm = spacingMm(PFFDTD.PPW_MIN);
   const recommendedPpw = pffdtdRecommendedPpw(fmax, precision);
+  const recommendedMm = spacingMm(recommendedPpw);
+  // The recommended tick stores the recommended PPW itself, not the one of its rounded spacing.
+  const ppwForMm = (mm: number) =>
+    Math.abs(mm - recommendedMm) < PFFDTD.SPACING_STEP_MM / 2 ? recommendedPpw : pffdtdPpwForSpacing(fmax, mm / MM_PER_M);
+  const recommendedTooFineForSingle = precision === 'single'
+    && pffdtdGridSpacing(fmax, recommendedPpw) < PFFDTD.SINGLE_MIN_SPACING_M;
   const error = pffdtdDispersionErrorPercent(ppw);
 
   const markers: Array<{ value: number; label: string; tone: 'primary' | 'warning' | 'error' }> = [
-    { value: spacingMm(recommendedPpw), label: 'recommended', tone: 'primary' },
+    { value: recommendedMm, label: 'recommended', tone: 'primary' },
   ];
   if (gpuMaxPpw !== null && Number.isFinite(gpuMaxPpw) && gpuMaxPpw < PFFDTD.PPW_MAX) {
     // finer than this does not fit; a limit coarser than the range is pinned to its coarse end
@@ -74,15 +80,19 @@ export function PffdtdGridSpacingSlider({
         min={minMm}
         max={maxMm}
         step={PFFDTD.SPACING_STEP_MM}
-        onChange={(mm) => onChange(pffdtdPpwForSpacing(fmax, mm / MM_PER_M))}
+        onChange={(mm) => onChange(ppwForMm(mm))}
         disabled={disabled}
-        defaultValue={spacingMm(recommendedPpw)}
+        defaultValue={recommendedMm}
         markers={markers}
         sliderTitle={[
-          `Size of the solver's cells. Recommended: ${spacingMm(recommendedPpw).toFixed(1)} mm at ${formatHz(fmax)} `
+          `Approximate size of the solver's cells: a run may refine it slightly so that walls fall on cell faces. `
+            + `Recommended: ${recommendedMm.toFixed(1)} mm at ${formatHz(fmax)} `
             + `(${recommendedPpw} points per wavelength): enough for decay times, clarity, levels and listening. `
             + `Finer costs 16× the time per halving. Comparing waveforms sample by sample needs about `
             + `${spacingMm(PFFDTD.PHASE_ACCURATE_PPW).toFixed(1)} mm (${PFFDTD.PHASE_ACCURATE_PPW} points per wavelength).`,
+          recommendedTooFineForSingle
+            ? `At ${formatHz(fmax)} the recommended spacing is finer than ${(PFFDTD.SINGLE_MIN_SPACING_M * MM_PER_M).toFixed(0)} mm: use double precision.`
+            : undefined,
           title,
         ].filter(Boolean).join('\n')}
       />

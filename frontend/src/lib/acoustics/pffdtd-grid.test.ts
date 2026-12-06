@@ -68,6 +68,6 @@ describe('grid spacing <-> points per wavelength', () => {
   });
 
   it('formats a card grid for the settings summaries', () => {
-    expect(formatGridSpacing(1000, 12)).toBe('28.6 mm (12 points per wavelength)');
+    expect(formatGridSpacing(1000, 12)).toBe('about 28.6 mm (12 points per wavelength)');
   });
 });

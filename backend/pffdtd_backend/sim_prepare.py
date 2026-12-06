@@ -163,17 +163,19 @@ def undifferentiating_sos(sos: np.ndarray, Ts: float) -> np.ndarray:
 
     With a differentiated source the engine's field is d/dt of the pressure, so anything it
     accumulates on the grid (strength G) must integrate first, like the receivers' ``_undiff``.
-    The integrator's pole at z = 1 is cancelled against a high-pass section's double zero there
-    ((1 - z^-1)^2 (1 + z^-1) / (1 - z^-1) = 1 - z^-2), so no drifting state is left; without such
-    a section the plain integrator is appended.
+    The integrator's pole at z = 1 is cancelled against a zero there of one section (the low-cut):
+    b0 + b1 z^-1 + b2 z^-2 = (1 - z^-1)(b0 + c z^-1) with c = -b2, so the section becomes
+    Ts/2 (1 + z^-1)(b0 + c z^-1) and no drifting state is left. A cascade without such a zero
+    would leave a pure integrator and is refused.
     """
     out = np.array(sos, dtype=np.float64, copy=True)
     for row in out:
-        b0 = row[0]
-        if b0 != 0.0 and np.allclose(row[:3] / b0, [1.0, -2.0, 1.0], atol=1e-9):
-            row[:3] = b0 * Ts / 2 * np.array([1.0, 0.0, -1.0])
+        b0, b1, b2 = row[:3]
+        if abs(b0 + b1 + b2) <= 1e-9 * (abs(b0) + abs(b1) + abs(b2)) and (b0, b1, b2) != (0.0, 0.0, 0.0):
+            c = -b2
+            row[:3] = Ts / 2 * np.array([b0, b0 + c, c])
             return out
-    return np.vstack([out, [Ts / 2, Ts / 2, 0.0, 1.0, -1.0, 0.0]])
+    raise ValueError("acc_sos needs a zero at DC (a low-cut) to run with a differentiated source")
 
 
 def _write_extra(prep: PreparedSim) -> None:

@@ -163,7 +163,7 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
       />
       {recommendedDuration !== null && s.duration < recommendedDuration - PFFDTD.DURATION_STEP / 2 && (
         <span className="text-xxs text-warning">
-          Shorter than the room&apos;s estimated decay ({estimate?.rt60.toFixed(1)} s): the tail is cut and T30 may be unreliable.
+          Shorter than the room&apos;s estimated decay ({estimate?.rt60.toFixed(1)} s, a rough estimate): the tail may be cut and T30 unreliable.
         </span>
       )}
 

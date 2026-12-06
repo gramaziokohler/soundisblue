@@ -177,6 +177,7 @@ export function RangeSlider({
           onCommit={handleFieldCommit}
           disabled={disabled}
           onBlueBackground={onBlueBackground}
+          size="fit" // exception: the value box of a slider row hugs its digits
           containerStyle={{ width: `${fieldWidthCh}ch` }}
           className="!text-xs"
         />
@@ -339,6 +340,7 @@ function EditableMaxLabel({ label, max, precision, onCommit, onBlueBackground }:
       precision={precision}
       autoFocus
       onBlueBackground={onBlueBackground}
+      size="fit" // exception: replaces the max label in place, so it hugs its digits
       containerStyle={{ width: `${estimateFieldWidthCh(0, max * 10, precision)}ch` }}
       className="!text-xs"
       onKeyDown={(e) => {

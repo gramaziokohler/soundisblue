@@ -130,7 +130,8 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
   const activeBands = active ? materialBands(activeCoeffs, active.center_freqs) : [];
 
   return (
-    <div className="material-list">
+    // min-h-0 / flex-auto: in the capped popover the rows area is the part that shrinks and scrolls; search, chips, detail and footer stay.
+    <div className="material-list min-h-0 flex-auto">
       <label className="material-list-search">
         <Search size={12} aria-hidden="true" />
         <input
@@ -175,8 +176,7 @@ export function MaterialList({ materials, value, onChange, onClose, clearLabel, 
         id={`${uid}-list`}
         role="listbox"
         aria-label="Materials"
-        className="material-list-rows"
-        style={{ maxHeight: MATERIAL_LIST.LIST_MAX_HEIGHT_PX }}
+        className="material-list-rows min-h-0 flex-auto"
       >
         {hasClear && (
           <div

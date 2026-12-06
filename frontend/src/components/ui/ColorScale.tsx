@@ -107,7 +107,8 @@ function Bound({ value, decimals, widthCh, onChange, label, onBlueBackground, mu
       step={10 ** -shown}
       precision={shown}
       onBlueBackground={onBlueBackground}
-      containerStyle={{ width: `${widthCh}ch`, fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+      size="fit" // exception: a bound sits at the end of the colour bar and hugs its digits
+      containerStyle={{ width: `${widthCh}ch`, fontVariantNumeric: 'tabular-nums' }}
       className="!text-xs"
       aria-label={label}
       onChange={onChange}

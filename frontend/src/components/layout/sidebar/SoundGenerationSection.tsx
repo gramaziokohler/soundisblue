@@ -38,6 +38,7 @@ import {
   GOOGLE_SOUND_LIBRARY_SERVICE_VERSION,
   SOUND_CATEGORIES,
   normalizeSoundCategory,
+  soundCategoryColor,
   soundCategoryTooltip,
   type SoundCategoryKey,
 } from "@/utils/constants";
@@ -1023,7 +1024,8 @@ export function SoundGenerationSection({
     const categoryKey = normalizeSoundCategory(config.category);
     const categoryBadge = config.category ? (
       <Badge
-        variant={categoryKey ? SOUND_CATEGORIES[categoryKey].variant : 'neutral'}
+        variant="neutral"
+        dotColor={categoryKey ? soundCategoryColor(categoryKey, isGenerated) : undefined}
         onBlueBackground={isGenerated}
         title={soundCategoryTooltip(categoryKey)}
       >

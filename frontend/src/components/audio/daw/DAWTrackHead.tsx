@@ -6,7 +6,7 @@ import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, memo } from 'react';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { HoverTip } from '@/components/ui/HoverTip';
-import { DAW, DEFAULT_DBFS, SOUND_CATEGORIES, soundCategoryTooltip } from '@/utils/constants';
+import { DAW, DEFAULT_DBFS, soundCategoryColor, soundCategoryTooltip } from '@/utils/constants';
 import type { TimelineSound } from '@/types/audio';
 
 /** Where the dock opens the track menu (kebab click or right-click on the head). */
@@ -104,8 +104,8 @@ function DAWTrackHeadImpl({
   }, [canEdit, onOpenMenu, hintAnchor]);
 
   const showSubLabel = trackHeight >= DAW.TRACK_HEIGHT_SUBLABEL_MIN;
-  // Same colour as the sound card's category badge; neutral when uncategorized.
-  const categoryColor = sound.soundGroup ? SOUND_CATEGORIES[sound.soundGroup].color : 'var(--color-secondary-hover)';
+  // Same hue as the dot of the sound card's category badge (the dock is a normal surface); grey when uncategorized.
+  const categoryColor = soundCategoryColor(sound.soundGroup);
 
   return (
     <div
@@ -147,12 +147,7 @@ function DAWTrackHeadImpl({
       {/* Row 1: badge, name, kebab */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--card-space-xs)' }}>
         <HoverTip label={soundCategoryTooltip(sound.soundGroup)}>
-          <span
-            style={{
-              display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%',
-              backgroundColor: categoryColor, flexShrink: 0, cursor: 'help',
-            }}
-          />
+          <span className="category-dot" style={{ backgroundColor: categoryColor, cursor: 'help' }} />
         </HoverTip>
         <HoverTip label={displayName} onlyWhenTruncated>
           <span

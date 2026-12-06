@@ -1,8 +1,8 @@
 'use client';
 
-/** Grouped bar chart of one room-acoustic parameter across octave bands for one or several simulations, with a hover and keyboard readout. */
+/** Grouped bar chart of one room-acoustic parameter across octave bands for one or several simulations, readable without pointing at it. */
 
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { CardChipGroup } from '@/components/ui/CardChipGroup';
 import { IconButton } from '@/components/ui/IconButton';
@@ -18,7 +18,7 @@ interface BandChartParameter {
   key: BandMetricKey;
   label: string;
   unit: string;
-  /** Decimals of a value in the readout. */
+  /** Decimals of a value in the accessible description. */
   digits: number;
   /** Hover text of the chooser chip. */
   title?: string;
@@ -35,14 +35,12 @@ export interface BandChartProps {
   series: BandChartSeries[];
   /** Gives the legend entry of a series that has an `id` a remove button. */
   onRemoveSeries?: (id: string) => void;
-  /** Bands whose value is not trustworthy: drawn faded, with `weakNote` in the readout. */
+  /** Bands whose value is not trustworthy: drawn faded (the caller explains the fading). */
   weakBands?: boolean[];
-  weakNote?: string;
   /** `blue` for a chart on a blue card (on-blue colours). */
   tone?: 'blue' | 'surface';
 }
 
-const formatValue = (value: number, digits: number) => value.toFixed(digits);
 const unitSuffix = (unit: string) => (unit === '' || unit === '%' ? unit : ` ${unit}`);
 
 /**
@@ -50,9 +48,9 @@ const unitSuffix = (unit: string) => (unit === '' || unit === '%' ? unit : ` ${u
  *
  * One parameter (T30, EDT, C50 ...) per octave band as grouped bars: series 1 is the simulation in
  * focus, the others the cards it is compared with (series 3 and 4 carry a stripe and a dot texture, so
- * colour is not the only cue). The readout above the plot gives the hovered or focused band's values
- * (and, with two series, their difference); Left / Right / Home / End move between bands. The exact
- * values stay in the metrics table.
+ * colour is not the only cue). The chart reads statically: the y-axis carries the values and the unit
+ * caption, the x-axis the bands. The exact values are in the metrics table, and the plot's accessible
+ * name lists them.
  *
  * Usage:
  * ```tsx
@@ -68,21 +66,15 @@ export function BandChart({
   series,
   onRemoveSeries,
   weakBands,
-  weakNote,
   tone = 'surface',
 }: BandChartProps) {
   const textureId = useId().replace(/:/g, '');
   const plotRef = useRef<HTMLDivElement>(null);
-  const hitRefs = useRef<Array<SVGRectElement | null>>([]);
   const { width } = useElementSize(plotRef);
-  const [hover, setHover] = useState<number | null>(null);
-  const [focused, setFocused] = useState<number | null>(null);
-  const [roving, setRoving] = useState(0);
 
   const meta = parameters.find((p) => p.key === parameter) ?? parameters[0];
   const { label, unit, digits } = meta;
   const suffix = unitSuffix(unit);
-  const shown = hover ?? focused;
 
   const finite = series.flatMap((s) => s.values).filter((v): v is number => v !== null && Number.isFinite(v));
   const axis = niceTicks(Math.min(0, ...finite), Math.max(0, ...finite));
@@ -96,23 +88,12 @@ export function BandChart({
 
   const bars = width > 0 ? groupedBars({ values: series.map((s) => s.values), x0: left, x1: right, yOf, baseline: yOf(0) }) : [];
 
-  const bandText = (band: number) => {
-    const values = series.map((s) => s.values[band] ?? null);
-    const parts = values.map((v) => (v === null ? '–' : `${formatValue(v, digits)}${suffix}`));
-    const [a, b] = values;
-    // The difference reads only between two series; with more, the values stand side by side.
-    const diff = values.length === 2 && a !== null && b !== null ? b - a : null;
-    return { parts, diff };
-  };
-
-  const readout = shown === null ? null : bandText(shown);
-
-  const onKeyDown = (band: number) => (e: KeyboardEvent<SVGRectElement>) => {
-    const target = e.key === 'ArrowRight' ? band + 1 : e.key === 'ArrowLeft' ? band - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? bands.length - 1 : null;
-    if (target === null) return;
-    e.preventDefault();
-    hitRefs.current[Math.min(bands.length - 1, Math.max(0, target))]?.focus();
-  };
+  const valuesText = series
+    .map((s) => `${s.name}: ${bands.map((hz, band) => {
+      const v = s.values[band] ?? null;
+      return `${formatBandFrequency(hz)} Hz ${v === null ? '–' : `${v.toFixed(digits)}${suffix}`}`;
+    }).join(', ')}`)
+    .join('. ');
 
   return (
     <div className="chart-box card-stack" data-tone={tone}>
@@ -128,20 +109,6 @@ export function BandChart({
           if (picked) onParameterChange(picked.key);
         }}
       />
-      <div className="chart-head" style={{ minHeight: CHART.READOUT_HEIGHT }}>
-        <div className="chart-readout chart-readout--wrap">
-          {shown === null || readout === null ? (
-            <span>{label}{unit ? ` [${unit}]` : ''} per band · point at a band to read it</span>
-          ) : (
-            <>
-              <span>{formatBandFrequency(bands[shown])} Hz</span>
-              {readout.parts.map((text, i) => <b key={series[i].name + i}>{text}</b>)}
-              {readout.diff !== null && <span>Δ {readout.diff > 0 ? '+' : ''}{formatValue(readout.diff, digits)}{suffix}</span>}
-              {weakBands?.[shown] && weakNote && <span>{weakNote}</span>}
-            </>
-          )}
-        </div>
-      </div>
       {series.length > 1 && (
         <div className="chart-legend chart-legend--row">
           {series.map((s, i) => (
@@ -165,9 +132,8 @@ export function BandChart({
             className="chart-svg"
             width={width}
             height={height}
-            role="group"
-            aria-label={`${label}${unit ? ` in ${unit}` : ''} per octave band${series.length > 1 ? `: ${series.map((s) => s.name).join(' and ')}` : ''}`}
-            onPointerLeave={() => setHover(null)}
+            role="img"
+            aria-label={`${label}${unit ? ` in ${unit}` : ''} per octave band. ${valuesText}`}
           >
             <text className="chart-tick" x={0} y={CHART.PAD.TOP - 4}>{label}{unit ? ` [${unit}]` : ''}</text>
             {axis.ticks.map((tick) => (
@@ -190,10 +156,7 @@ export function BandChart({
               // Series 3 and 4 get a texture on top of their colour (series 1 and 2 stay solid).
               const texture = bar.series === 2 ? 'stripes' : bar.series === 3 ? 'dots' : null;
               return (
-                <g
-                  key={`${bar.band}-${bar.series}`}
-                  className={`${shown !== null && shown !== bar.band ? 'chart-bar--dim' : ''}${weakBands?.[bar.band] ? ' chart-bar--weak' : ''}`}
-                >
+                <g key={`${bar.band}-${bar.series}`} className={weakBands?.[bar.band] ? 'chart-bar--weak' : undefined}>
                   <rect className={`chart-bar--${bar.series + 1}`} x={bar.x} y={bar.y} width={bar.width} height={bar.height} rx={1} />
                   {texture && (
                     <rect x={bar.x} y={bar.y} width={bar.width} height={bar.height} rx={1} fill={`url(#${textureId}-${texture})`} />
@@ -205,32 +168,13 @@ export function BandChart({
             {bands.map((hz, band) => (
               <text
                 key={hz}
-                className={`chart-tick${shown === band ? ' chart-tick--active' : ''}`}
+                className="chart-tick"
                 x={left + cell * (band + 0.5)}
                 y={height - 5}
                 textAnchor="middle"
               >
                 {formatBandFrequency(hz)}
               </text>
-            ))}
-            {bands.map((hz, band) => (
-              <rect
-                key={hz}
-                ref={(el) => { hitRefs.current[band] = el; }}
-                className="chart-hit"
-                x={left + cell * band}
-                y={top}
-                width={cell}
-                height={height - top}
-                tabIndex={band === roving ? 0 : -1}
-                role="img"
-                aria-label={`${formatBandFrequency(hz)} Hz: ${bandText(band).parts.join(', ')}${weakBands?.[band] && weakNote ? `. ${weakNote}` : ''}`}
-                onPointerEnter={() => setHover(band)}
-                onPointerDown={() => setHover(band)}
-                onFocus={() => { setFocused(band); setRoving(band); }}
-                onBlur={() => setFocused(null)}
-                onKeyDown={onKeyDown(band)}
-              />
             ))}
           </svg>
         )}

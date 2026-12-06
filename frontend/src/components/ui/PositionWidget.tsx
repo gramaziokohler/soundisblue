@@ -4,7 +4,6 @@
 
 import { NumberField } from "@/components/ui/NumberField";
 import { OptionalHoverTip } from "@/components/ui/HoverTip";
-import { estimatePrefixedNumberFieldWidth } from "@/components/ui/numberFieldSizing";
 
 /** Matches NumberField's own default display precision. */
 const POSITION_PRECISION = 2;
@@ -31,9 +30,10 @@ export interface PositionWidgetProps {
   /** Display decimals (default 2). */
   precision?: number;
   /**
-   * `stacked` (default): label above the fields, each field as wide as its digits.
-   * `inline`: label beside the fields, which share the row width (one 24 px line). The root carries
-   * `position-widget-row`, so a parent grid can align the labels of several rows.
+   * `stacked` (default): label above the fields.
+   * `inline`: label beside the fields (one 24 px line). The root carries `position-widget-row`, so a parent
+   * grid can align the labels of several rows. In both layouts the fields keep the standard number-field
+   * width, left-aligned; leftover row width stays empty.
    */
   layout?: "stacked" | "inline";
 }
@@ -74,7 +74,7 @@ export function PositionWidget({
       <span className={`text-xxs ${labelColor} ${inline ? "shrink-0 whitespace-nowrap" : "card-label"}`}>
         {label}
       </span>
-      <div className={inline ? "position-widget min-w-0 flex-1" : "position-widget"}>
+      <div className="position-widget min-w-0">
       {axisLabels.map((axis, axisIdx) => {
         const val = position?.[axisIdx] ?? 0;
         return (
@@ -87,15 +87,7 @@ export function PositionWidget({
             onBlueBackground={onBlueBackground}
             precision={precision}
             aria-label={`${label} ${axis}`}
-            containerStyle={{
-              // Inline rows share the width equally; stacked fields hug their digits.
-              ...(inline ? { flex: "1 1 0" } : { width: estimatePrefixedNumberFieldWidth(val, precision) }),
-              opacity: disabled ? 0.4 : 1,
-              // `ch` on the wrapper must match the mono input font so width tracks digits.
-              fontFamily: "var(--font-mono)",
-              fontSize: "0.75rem",
-            }}
-            className="!text-xs"
+            containerStyle={{ opacity: disabled ? 0.4 : 1 }}
             onChange={(n) => {
               const newPos: [number, number, number] = [
                 position?.[0] ?? 0,

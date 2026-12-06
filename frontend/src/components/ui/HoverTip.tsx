@@ -7,11 +7,16 @@ import { createPortal } from 'react-dom';
 import { ShortcutKeys } from '@/components/ui/ShortcutKeys';
 import { toAriaKeyShortcuts } from '@/utils/platform';
 import { computeTipPosition, type TipPosition } from '@/utils/hoverTipPlacement';
+import { splitTipLabel } from '@/utils/hoverTipText';
 import { HOVER_TIP, KEYBOARD_SHORTCUTS, type ShortcutDef, type ShortcutId } from '@/utils/constants';
 import type { HoverHelp } from '@/types';
 
 interface HoverTipProps {
-  /** Level 1: the action name (also the accessible name of icon-only triggers, set by the caller). */
+  /**
+   * Level 1: the action name (also the accessible name of icon-only triggers, set by the caller). Without a
+   * `note`, a sentence is split by `splitTipLabel`: "Lead-in: rest" shows the lead-in bold, a long text with
+   * no lead-in shows in normal weight, a short label stays bold.
+   */
   label: string;
   /** Level 2: keycaps after the label (Ctrl on Windows, the Mac glyphs on macOS). */
   shortcut?: ShortcutId;
@@ -149,6 +154,9 @@ export function HoverTip({ label, shortcut, note, help, onlyWhenTruncated = fals
   };
 
   const secondary = note ?? def?.hint;
+  // An explicit note keeps the label whole (it is a name); otherwise a sentence is split so only its lead-in is bold.
+  const { title, body } = useMemo(() => (note === undefined ? splitTipLabel(label) : { title: label, body: '' }), [label, note]);
+  const inlineBody = Boolean(title && body && title.endsWith(':'));
 
   return (
     <span
@@ -183,9 +191,18 @@ export function HoverTip({ label, shortcut, note, help, onlyWhenTruncated = fals
           ) : (
             <>
               <div className="hover-tip__row">
-                <span className="hover-tip__label">{label}</span>
+                {inlineBody ? (
+                  <span className="hover-tip__text">
+                    <span className="hover-tip__label">{title}</span>{' '}{body}
+                  </span>
+                ) : title ? (
+                  <span className="hover-tip__label">{title}</span>
+                ) : (
+                  <span className="hover-tip__text">{body}</span>
+                )}
                 {def && <ShortcutKeys keys={def.keys} altKeys={def.altKeys} />}
               </div>
+              {title && body && !inlineBody && <div className="hover-tip__hint">{body}</div>}
               {secondary && <div className="hover-tip__hint">{secondary}</div>}
             </>
           )}

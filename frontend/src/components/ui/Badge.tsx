@@ -38,6 +38,8 @@ export interface BadgeProps {
   title?: string;
   /** Adds a recessed dark backing and on-blue colours so the badge reads on a solid-blue generated card. */
   onBlueBackground?: boolean;
+  /** Colour of a leading dot (e.g. a sound category's hue); the chip keeps its variant text and border. */
+  dotColor?: string;
 }
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
@@ -73,6 +75,7 @@ export function Badge({
   inline = false,
   title,
   onBlueBackground = false,
+  dotColor,
 }: BadgeProps) {
   return (
     <OptionalHoverTip label={title}>
@@ -81,6 +84,7 @@ export function Badge({
         style={onBlueBackground ? { backgroundColor: 'var(--color-blue-chip-bg)' } : undefined}
         className={`font-medium flex-shrink-0 whitespace-nowrap ${inline ? "inline" : "inline-flex items-center"} border ${SIZE_CLASSES[size]} ${(onBlueBackground ? ON_BLUE_VARIANT_CLASSES : VARIANT_CLASSES)[variant]} ${onClick ? "cursor-pointer transition-colors" : ""} ${className}`}
       >
+        {dotColor && <i aria-hidden="true" className="category-dot mr-1" style={{ backgroundColor: dotColor }} />}
         {children}
       </span>
     </OptionalHoverTip>

@@ -152,6 +152,7 @@
 
   /* One height per kind of control */
   --control-height: 24px; /* select, number field, search, option toggle */
+  --number-field-width: 3.75rem; /* 60 px: every number field (axis gutter + "-12.34" in 12 px mono) */
   --action-height: 28px;
   --chip-height: 20px; /* chips, badges, tags; icon buttons */
 
@@ -1989,17 +1990,6 @@ button.mv-row:hover:not(:disabled) {
 .mv-status-dot--changed { background: var(--color-warning); }
 .mv-status-dot--added { background: var(--color-success); }
 .mv-status-dot--removed { background: var(--color-error); }
-.mv-field {
-  width: 64px;
-  height: var(--control-height);
-  box-sizing: border-box;
-  padding: 0 6px;
-  font-size: 11px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-secondary-lighter);
-  color: var(--foreground);
-}
 .bar-shortcut-row {
   display: flex;
   align-items: center;
@@ -2091,6 +2081,11 @@ button.mv-row:hover:not(:disabled) {
 }
 .hover-tip__hint {
   color: var(--color-secondary-hover);
+  white-space: pre-line;
+}
+/* Normal-weight sentence of a tip, alone or after its bold lead-in (HoverTip splitTipLabel). */
+.hover-tip__text {
+  font-weight: 400;
   white-space: pre-line;
 }
 /* Help card: the pointer can move onto it (it holds a link), so it takes pointer events. */
@@ -2276,11 +2271,17 @@ button.mv-row:hover:not(:disabled) {
 .perf-meter-detail dt { color: var(--color-secondary-hover); }
 .perf-meter-detail dd { font-family: var(--font-mono); color: var(--foreground); text-align: right; }
 /* ── Reverberation-time meter (components/scene/RtMeterButton.tsx, RtMeterPanel.tsx) ── */
+/* The button always reads "RT 1.57 s" on one line: it never wraps and never gives up width. */
+.rt-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .rt-btn__value {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-/* The accent dot: the estimate is outside the target (a pointer, not an error). */
+/* The accent dot of a panel bar whose band is outside the target (a pointer, not an error). */
 .rt-dot {
   flex: none;
   width: 6px;
@@ -2995,6 +2996,12 @@ body:has(#scene-view-mode-toolbar:hover) .share-tutorial-tip[data-step='viewMode
 
 /* x/y/z numeric widget */
 .position-widget { display: flex; gap: 2px; align-items: flex-end; }
+/* Number field wrapper (components/ui/NumberField.tsx): one width for every field, 12 px mono (the `ch`
+   units of a `fit` field resolve against this font). `fit` has no width here: the caller sets it. */
+.number-field { font-family: var(--font-mono); font-size: 0.75rem; }
+.number-field .xyz-input { font-size: inherit; }
+.number-field--standard { width: var(--number-field-width); }
+.number-field--fill { width: 100%; }
 .xyz-input {
   display: block;
   width: 100%;
@@ -4105,7 +4112,6 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
-.chart-readout--wrap { flex-wrap: wrap; gap: 0 8px; overflow: visible; white-space: normal; }
 .chart-readout b { font-weight: 600; color: var(--foreground); }
 .chart-legend { display: flex; flex-shrink: 0; gap: 8px; font-size: 9px; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
@@ -4120,13 +4126,11 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-grid { stroke: var(--color-border); stroke-width: 1; }
 .chart-axis { stroke: var(--color-border-strong); stroke-width: 1; }
 .chart-tick { fill: var(--color-secondary-hover); font-family: var(--font-mono); font-size: 9px; font-variant-numeric: tabular-nums; }
-.chart-tick--active { fill: var(--foreground); font-weight: 600; }
 .chart-bar--1 { fill: var(--series-1); }
 .chart-bar--2 { fill: var(--series-2); }
 .chart-bar--3 { fill: var(--series-3); }
 .chart-bar--4 { fill: var(--series-4); }
 .chart-texture { fill: var(--color-surface-2); }
-.chart-bar--dim { opacity: 0.35; }
 .chart-bar--weak { opacity: 0.45; }
 .chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .chart-line--thin { stroke-width: 1; }
@@ -4134,12 +4138,8 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-line--1 { stroke: var(--series-1); }
 .chart-line--2 { stroke: var(--series-2); }
 .chart-cross { stroke: var(--foreground); stroke-width: 1; opacity: 0.5; }
-.chart-hit { fill: transparent; cursor: default; }
-.chart-hit:focus { outline: none; }
-.chart-hit:focus-visible { fill: var(--color-border); stroke: var(--color-border-strong); }
 .chart-box[data-tone="blue"] { color: var(--color-on-blue-muted); }
-.chart-box[data-tone="blue"] .chart-readout b,
-.chart-box[data-tone="blue"] .chart-tick--active { color: var(--color-on-blue); fill: var(--color-on-blue); }
+.chart-box[data-tone="blue"] .chart-readout b { color: var(--color-on-blue); }
 .chart-box[data-tone="blue"] .chart-grid,
 .chart-box[data-tone="blue"] .chart-axis { stroke: var(--color-on-blue-faint); }
 .chart-box[data-tone="blue"] .chart-tick { fill: var(--color-on-blue-muted); }
@@ -4154,8 +4154,11 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .chart-box[data-tone="blue"] .chart-line--1 { stroke: var(--color-on-blue); }
 .chart-box[data-tone="blue"] .chart-line--2 { stroke: var(--color-material-start); }
 .chart-box[data-tone="blue"] .chart-cross { stroke: var(--color-on-blue); }
-.chart-box[data-tone="blue"] .chart-svg:focus-visible,
-.chart-box[data-tone="blue"] .chart-hit:focus-visible { outline-color: var(--color-on-blue-faint); stroke: var(--color-on-blue-faint); fill: var(--color-on-blue-faint); }
+.chart-box[data-tone="blue"] .chart-svg:focus-visible { outline-color: var(--color-on-blue-faint); }
+
+/* Sound category dot: the category hue (SOUND_CATEGORIES in utils/constants.ts) on the sound card's category
+   Badge and on the DAW track head; the colour is set inline from soundCategoryColor(). */
+.category-dot { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
 
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on

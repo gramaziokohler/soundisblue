@@ -359,6 +359,7 @@ export function CrossoverBand({
                         setTyping(false);
                       }
                     }}
+                    size="fit" // exception: replaces the frequency readout in place on the band
                     containerStyle={{ width: '7ch' }}
                     className="!text-xs !py-0"
                     aria-label={raysOn ? 'Crossover frequency (Hz)' : 'Wave band top frequency (Hz)'}

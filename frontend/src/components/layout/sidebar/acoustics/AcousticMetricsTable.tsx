@@ -10,18 +10,22 @@
  * mean, so a band-mean single number is judged from its averaged bands instead (`metricWarning`). The table is transparent, so it takes the background of
  * what it sits on: the blue card or the IR preview (`tone`).
  *
- * Expanded, a bar chart of one parameter per band (BandChart) sits above the band rows; the rows keep the exact values.
- * With `compared` cards the chart draws them next to this one; the table itself keeps only this card's values.
+ * Expanded, the per-band values show as EITHER the band rows (table view, the default) OR a bar chart of
+ * one parameter per band (BandChart, graph view), never both; a two-segment switch at the right end of the
+ * header row picks the view. A card with `compared` cards opens on the graph (the chart draws them next
+ * to this one; the table itself keeps only this card's values). The user's pick wins until the compared
+ * set goes from empty to non-empty or back; the view is transient local state, never persisted.
  *
  * Usage: `<AcousticMetricsTable params={withBandHeadline(params, bands)} bands={bands} tone="surface" />`
  */
 
 'use client';
 
-import { useState } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { BandChart } from '@/components/acoustics/BandChart';
 import { HoverTip } from '@/components/ui/HoverTip';
+import { Icon } from '@/components/ui/Icon';
 import { alignBandSeries, type BandComparisonEntry } from '@/lib/acoustics/band-comparison';
 import { formatBandFrequency, metricWarning, type BandMetricKey, type BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
@@ -83,6 +87,64 @@ const TONES: Record<AcousticMetricsTableTone, { muted: string; text: string; bor
 /** Width of the band-label column that the expanded table adds (CSS px). */
 const LABEL_COLUMN_WIDTH = 30;
 
+type MetricsView = 'table' | 'graph';
+
+const VIEW_OPTIONS: { value: MetricsView; label: string; glyph: ReactNode }[] = [
+  {
+    value: 'table',
+    label: 'Table',
+    glyph: (
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M3 10h18M3 15h18M9 4v16" />
+      </>
+    ),
+  },
+  { value: 'graph', label: 'Graph', glyph: <path d="M5 20v-9M12 20V5M19 20v-6" /> },
+];
+
+/**
+ * Two icon-only segments (table / graph) with no frame: the active one is drawn in full ink, the other
+ * in the muted text colour of the tone it sits on. Arrow keys move between the two like a radio group.
+ */
+function ViewSwitch({ value, onChange, muted, ink }: {
+  value: MetricsView;
+  onChange: (view: MetricsView) => void;
+  muted: string;
+  ink: string;
+}) {
+  const move = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const other = VIEW_OPTIONS.find((o) => o.value !== value);
+    if (other) onChange(other.value);
+  };
+  return (
+    <div role="radiogroup" aria-label="Per-band view" className="ml-auto flex shrink-0 items-center">
+      {VIEW_OPTIONS.map((option) => {
+        const active = option.value === value;
+        return (
+          <HoverTip key={option.value} label={option.label}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={option.label}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(option.value)}
+              onKeyDown={move}
+              className="flex h-[var(--chip-height)] w-[var(--chip-height)] shrink-0 cursor-pointer items-center justify-center rounded transition-colors"
+              style={{ color: active ? ink : muted }}
+            >
+              <Icon size="0.75rem">{option.glyph}</Icon>
+            </button>
+          </HoverTip>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface AcousticMetricsTableProps {
   /** The single numbers; null when none was measured. */
   params: AcousticParameters | null;
@@ -115,6 +177,16 @@ export function AcousticMetricsTable({
 }: AcousticMetricsTableProps) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const [chartParameter, setChartParameter] = useState<BandMetricKey>('T30');
+  // The expanded view: the graph while cards are compared, the table otherwise, unless the user picked one.
+  // The pick is dropped when the compared set goes from empty to non-empty or back (state adjusted during render).
+  const hasCompared = (compared?.length ?? 0) > 0;
+  const [pickedView, setPickedView] = useState<MetricsView | null>(null);
+  const [hadCompared, setHadCompared] = useState(hasCompared);
+  if (hadCompared !== hasCompared) {
+    setHadCompared(hasCompared);
+    setPickedView(null);
+  }
+  const view: MetricsView = pickedView ?? (hasCompared ? 'graph' : 'table');
   const { muted, text, border } = TONES[tone];
 
   const hasBandValue = (band: BandMetricKey) => !!bands && bands.values[band].some((v) => v !== null);
@@ -123,7 +195,11 @@ export function AcousticMetricsTable({
   if (columns.length === 0) return null;
 
   const expanded = !!bands && (controlledExpanded ?? localExpanded);
-  const bandRows = expanded && bands ? bands : null;
+  const expandedBands = expanded && bands ? bands : null;
+  const showChart = view === 'graph' && expandedBands !== null;
+  // The per-band rows (and their label column) only exist in the table view.
+  const showRows = view === 'table' && expandedBands !== null;
+  const bandRows = showRows ? expandedBands : null;
   const toggle = () => {
     setLocalExpanded(!expanded);
     onExpandedChange?.(!expanded);
@@ -133,16 +209,18 @@ export function AcousticMetricsTable({
     .map((m) => ({ key: m.band, label: m.label, unit: m.unit, digits: m.digits, title: m.title }));
   const chartKey = chartParameters.some((p) => p.key === chartParameter) ? chartParameter : chartParameters[0]?.key;
 
-  const comparison = bandRows && chartKey && compared && compared.length > 0
-    ? alignBandSeries([{ name, metrics: bandRows }, ...compared], chartKey)
+  const comparison = showChart && chartKey && compared && compared.length > 0
+    ? alignBandSeries([{ name, metrics: expandedBands }, ...compared], chartKey)
     : null;
 
   const cell = 'border px-1 text-center';
   const rowLabel = `${cell} text-[9px] font-normal whitespace-nowrap`;
   const unreliableT30 = !!bands && bands.unreliableT30.some(Boolean);
+  const weakBands = chartKey === 'T30' && showChart ? comparison?.unreliableT30 ?? expandedBands?.unreliableT30 : undefined;
   const footnote = [
     showPairCount && bands ? `Mean of ${bands.pairs} source–listener pair${bands.pairs === 1 ? '' : 's'}` : null,
-    unreliableT30 ? '* decay too short for a reliable T30' : null,
+    showRows && unreliableT30 ? '* decay too short for a reliable T30' : null,
+    weakBands?.some(Boolean) ? 'Faded bars: decay too short for a reliable T30' : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -165,22 +243,22 @@ export function AcousticMetricsTable({
             </button>
           </HoverTip>
         )}
+        {expanded && <ViewSwitch value={view} onChange={setPickedView} muted={muted} ink={text} />}
       </div>
-      {bandRows && chartKey && (
+      {showChart && expandedBands && chartKey && (
         <BandChart
           parameter={chartKey}
           onParameterChange={setChartParameter}
           parameters={chartParameters}
-          bands={comparison?.frequencies ?? bandRows.frequencies}
-          series={comparison?.series ?? [{ name: 'Result', values: bandRows.values[chartKey] }]}
+          bands={comparison?.frequencies ?? expandedBands.frequencies}
+          series={comparison?.series ?? [{ name: 'Result', values: expandedBands.values[chartKey] }]}
           onRemoveSeries={onRemoveCompared}
-          weakBands={chartKey === 'T30' ? comparison?.unreliableT30 ?? bandRows.unreliableT30 : undefined}
-          weakNote={SHORT_DECAY_WARNING}
+          weakBands={weakBands}
           tone={tone}
         />
       )}
       <table className="w-full border-collapse table-fixed tabular-nums">
-        {expanded && (
+        {showRows && (
           <colgroup>
             <col style={{ width: LABEL_COLUMN_WIDTH }} />
             {columns.map((col) => <col key={col.key} />)}
@@ -188,7 +266,7 @@ export function AcousticMetricsTable({
         )}
         <thead>
           <tr>
-            {expanded && (
+            {showRows && (
               <th className={`${rowLabel} py-0.5`} style={{ borderColor: border, color: muted }}>Hz</th>
             )}
             {columns.map((col) => (
@@ -205,7 +283,7 @@ export function AcousticMetricsTable({
         </thead>
         <tbody>
           <tr>
-            {expanded && (
+            {showRows && (
               <th
                 scope="row"
                 className={`${rowLabel} py-1`}

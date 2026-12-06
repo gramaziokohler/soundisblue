@@ -21,7 +21,7 @@ import { ABSORPTION_LEGEND } from '@/utils/constants';
  */
 export function AbsorptionLegend() {
   return (
-    <HoverTip label={ABSORPTION_LEGEND.TOOLTIP}>
+    <HoverTip label={ABSORPTION_LEGEND.ARIA_LABEL} note={ABSORPTION_LEGEND.TOOLTIP}>
       <div
         className="rounded-md px-2.5 py-1.5 frosted-surface backdrop-blur-lg backdrop-saturate-150 flex flex-col gap-1"
         style={{

@@ -17,6 +17,8 @@ import { promptMatchesCard } from '@/store/soundscapeStore';
 import { useLiveVersionImpact } from '@/hooks/useVersionImpact';
 import { CloseIcon } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
+import { NumberField } from '@/components/ui/NumberField';
+import { decimalsFromStep } from '@/components/ui/numberFieldSizing';
 import { FLOATING_WINDOW, MODEL_VERSION, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { ResizeHandles } from '@/components/ui/ResizeHandles';
@@ -170,15 +172,14 @@ export function ModelVersionReviewPanel({ rightOffset, onRelinkSound, onRevealLi
         <div className="mv-popover__section flex items-center gap-3 flex-wrap flex-shrink-0">
           <label className="flex items-center gap-1.5 mv-muted">
             Distance
-            <input
-              type="number"
-              className="mv-field"
+            <NumberField
+              aria-label="Distance tolerance (cm)"
+              precision={0}
               min={MODEL_VERSION.TOLERANCE_LIMITS.distance_cm.min}
               max={MODEL_VERSION.TOLERANCE_LIMITS.distance_cm.max}
               step={MODEL_VERSION.TOLERANCE_LIMITS.distance_cm.step}
               value={Math.round(tolerance.distance_m * 100)}
-              onChange={(e) => {
-                const cm = Number(e.target.value);
+              onChange={(cm) => {
                 if (Number.isFinite(cm)) store.setTolerance({ distance_m: Math.min(Math.max(cm, 0), MODEL_VERSION.TOLERANCE_LIMITS.distance_cm.max) / 100 });
               }}
             />
@@ -186,15 +187,14 @@ export function ModelVersionReviewPanel({ rightOffset, onRelinkSound, onRevealLi
           </label>
           <label className="flex items-center gap-1.5 mv-muted">
             Angle
-            <input
-              type="number"
-              className="mv-field"
+            <NumberField
+              aria-label="Angle tolerance (degrees)"
+              precision={decimalsFromStep(MODEL_VERSION.TOLERANCE_LIMITS.angle_deg.step)}
               min={MODEL_VERSION.TOLERANCE_LIMITS.angle_deg.min}
               max={MODEL_VERSION.TOLERANCE_LIMITS.angle_deg.max}
               step={MODEL_VERSION.TOLERANCE_LIMITS.angle_deg.step}
               value={tolerance.angle_deg}
-              onChange={(e) => {
-                const deg = Number(e.target.value);
+              onChange={(deg) => {
                 if (Number.isFinite(deg)) store.setTolerance({ angle_deg: Math.min(Math.max(deg, 0), MODEL_VERSION.TOLERANCE_LIMITS.angle_deg.max) });
               }}
             />

@@ -1,7 +1,7 @@
 /**
- * Shared sizing helpers for `NumberField` instances embedded in sliders (`RangeSlider`,
- * `VerticalVolumeSlider`) and position editors (`PositionWidget`) — keeps their editable
- * value fields sized just wide enough for their content instead of a guessed fixed width.
+ * Sizing helpers for the `size="fit"` exceptions of `NumberField` (slider value boxes, the
+ * object explorer's scattering column, the colour-scale bounds) — they keep those fields just
+ * wide enough for their content. Every other field uses `--number-field-width`.
  */
 
 /** Number of decimal places implied by a step value (0.5 -> 1, 0.1 -> 1, 1 -> 0). */
@@ -23,17 +23,4 @@ export function estimateFieldWidthCh(min: number, max: number, precision: number
   const hasNegative = min < 0;
   const decimalChars = precision > 0 ? precision + 1 : 0;
   return intDigits + decimalChars + (hasNegative ? 1 : 0) + buffer;
-}
-
-/** Matches NumberField axis-prefix gutter (`pl-4`, includes prefix `pr-1`). */
-const PREFIXED_NUMBER_FIELD_PREFIX_REM = 1;
-
-/** CSS width for a prefixed NumberField — prefix gutter + digit columns only. */
-export function estimatePrefixedNumberFieldWidth(value: number, precision: number): string {
-  const digitsCh = Number.isFinite(value)
-    ? value.toFixed(precision).length
-    : precision > 0
-      ? 2 + precision
-      : 1;
-  return `calc(${PREFIXED_NUMBER_FIELD_PREFIX_REM}rem + ${digitsCh}ch)`;
 }

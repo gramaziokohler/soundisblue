@@ -6,7 +6,8 @@
  * Monospace numeric field styled to match the card design system (`.text-input`
  * in the Reference). Centered, mono font, dark field background with a subtle
  * border that highlights on focus. Composes the shared `.xyz-input` look so any
- * x/y/z position widget or numeric input reads consistently.
+ * x/y/z position widget or numeric input reads consistently. Every field has the same width
+ * (`--number-field-width`) unless the caller names an exception with `size`.
  *
  * - Values are **truncated to 2 decimals** on display (live text while editing).
  * - An optional `prefix` renders the axis letter (X / Y / Z) inside the field.
@@ -25,7 +26,7 @@ import type { CSSProperties, InputHTMLAttributes } from "react";
 import { HoverTip } from "@/components/ui/HoverTip";
 
 export interface NumberFieldProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "size" | "onChange" | "onBlur" | "onKeyDown" | "value"> {
   /** Current numeric value; `null` renders empty (placeholder). */
   value: number | null;
   /** Live callback with the parsed number. Not fired on NaN input. */
@@ -38,8 +39,16 @@ export interface NumberFieldProps
   precision?: number;
   /** Keyboard handler forwarded to the input (Enter still commits). */
   onKeyDown?: InputHTMLAttributes<HTMLInputElement>["onKeyDown"];
-  /** Inline style for the wrapper span (sizing / flex-grow in a row). */
+  /** Inline style for the wrapper span. `width` and `flex` apply only with `size="fit"`. */
   containerStyle?: CSSProperties;
+  /**
+   * Width of the field.
+   * - `standard` (default): the one app-wide size, `--number-field-width` (a sound card's x / y / z field).
+   * - `fit`: exception, the caller sizes it through `containerStyle.width`, for a value box that must hug its
+   *   digits (slider value, in-place editor replacing a label, field laid over a plot or a table column).
+   * - `fill`: exception, 100 % of the parent (a field whose parent already owns the width).
+   */
+  size?: "standard" | "fit" | "fill";
   /** When true, recolors the field for legibility on a solid-blue generated card. */
   onBlueBackground?: boolean;
 }
@@ -55,6 +64,7 @@ export function NumberField({
   onKeyDown,
   className = "",
   containerStyle,
+  size = "standard",
   onBlueBackground = false,
   title,
   ...rest
@@ -96,8 +106,9 @@ export function NumberField({
   // `title` is shown as the hover tip (never as the native tooltip) and names the input for assistive tech.
   const field = (
     <span
-      className="relative inline-block align-middle"
-      style={{ minWidth: 0, ...containerStyle }}
+      className={`number-field number-field--${size} relative inline-block align-middle`}
+      // Only `fit` takes its width from the caller; the other sizes come from the stylesheet.
+      style={{ minWidth: 0, ...containerStyle, ...(size === "fit" ? {} : { width: undefined, flex: undefined }) }}
     >
       <input
         type="number"

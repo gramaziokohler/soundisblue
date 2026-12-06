@@ -136,6 +136,7 @@ export function ResonanceAudioControls({
               onClick={() => useAcousticsSimulationStore.getState().toggleResonanceBoxHidden(config.id)}
               disabled={!canEdit}
               onBlue={onBlue}
+              active={showBox}
             />
             <IconButton
               icon={<RefreshCw />}

@@ -128,6 +128,7 @@ export function BandEditor({ bands, values, onChange, disabled = false }: BandEd
             disabled={disabled}
             aria-label={`${bands[i] !== undefined ? bandLabel(bands[i]) : `Band ${i + 1}`} absorption`}
             onChange={(n) => set(i, clampBand(n))}
+            size="fit" // exception: one box per band, laid over the plot at the band's x position
             containerStyle={{
               position: 'absolute',
               left: `${(xs[i] / VIEW_W) * 100}%`,

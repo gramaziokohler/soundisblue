@@ -87,6 +87,7 @@ export function RtMeterPanel({ bands, source, cardName, target, onTargetChange }
             min={RT_METER.TARGET_RANGE_S.min}
             max={target.max - RT_METER.TARGET_STEP_S}
             aria-label={RT_METER.TARGET_MIN_LABEL}
+            size="fill" // exception: the 7ch `.rt-panel__field` parent owns the width
             containerStyle={{ width: '100%' }}
           />
         </span>
@@ -99,6 +100,7 @@ export function RtMeterPanel({ bands, source, cardName, target, onTargetChange }
             min={target.min + RT_METER.TARGET_STEP_S}
             max={RT_METER.TARGET_RANGE_S.max}
             aria-label={RT_METER.TARGET_MAX_LABEL}
+            size="fill" // exception: the 7ch `.rt-panel__field` parent owns the width
             containerStyle={{ width: '100%' }}
           />
         </span>

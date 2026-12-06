@@ -160,6 +160,7 @@ export function VerticalVolumeSlider({
           onChange={handleFieldChange}
           onCommit={handleFieldCommit}
           onBlueBackground={onBlueBackground}
+          size="fit" // exception: the value box above a 24 px volume bar hugs its digits
           containerStyle={{ width: `${fieldWidthCh}ch` }}
           className="!text-xs !px-0.5"
         />

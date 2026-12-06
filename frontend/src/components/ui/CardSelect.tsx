@@ -12,10 +12,11 @@
  * When there are `CARD_SELECT_INLINE_MAX_OPTIONS` or fewer choices, renders
  * `TextSelect` instead (horizontal plain-text labels).
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CARD_SELECT_INLINE_MAX_OPTIONS } from "@/utils/constants";
+import { computeMenuPlacement } from "@/utils/menuPlacement";
 import { TextSelect } from "@/components/ui/TextSelect";
 import { HoverTip } from "@/components/ui/HoverTip";
 
@@ -54,7 +55,11 @@ export interface CardSelectProps {
    * the trigger's label. Needs `menuContentWidth`.
    */
   menuContent?: (close: () => void) => ReactNode;
-  /** Width in px of the popover when `menuContent` is set (own width, not the trigger's); clamped to the viewport. */
+  /**
+   * Width in px of the popover when `menuContent` is set (own width, not the trigger's); clamped to the viewport.
+   * Such a popover is placed by its measured height (below, above, or shifted to stay on screen), follows the
+   * window size and its own content height, and is a flex column: the content decides which part shrinks.
+   */
   menuContentWidth?: number;
   onOpenChange?: (open: boolean) => void;
   onOptionMouseEnter?: (option: CardSelectOption, e: React.MouseEvent<HTMLDivElement>) => void;
@@ -134,8 +139,6 @@ export function CardSelect({
     top: number;
     transform?: string;
     triggerWidth?: number;
-    /** Distance from the viewport bottom: an upward custom-content popover hugs its trigger whatever its height. */
-    bottom?: number;
   } | null>(null);
   const [menuHeight, setMenuHeight] = useState(menuMaxHeight);
 
@@ -150,6 +153,52 @@ export function CardSelect({
     setIsOpen(open);
     onOpenChange?.(open);
   };
+
+  /** A custom-content popover (the material picker): placed by its measured height instead of a guessed one. */
+  const panelWidth = menuContent && menuContentWidth !== undefined ? menuContentWidth : undefined;
+  const hasMenu = menuPos !== null;
+
+  const placePanel = useCallback(() => {
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu || panelWidth === undefined) return;
+    const rect = trigger.getBoundingClientRect();
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const placement = computeMenuPlacement({
+      triggerTop: rect.top,
+      triggerBottom: rect.bottom,
+      menuHeight: menu.getBoundingClientRect().height,
+      maxHeight: menuMaxHeight,
+      viewportHeight: vh,
+      gap: MENU_GAP,
+      margin: MENU_VIEWPORT_MARGIN,
+    });
+    const width = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+    const wantedLeft = alignMenu === "right" ? rect.right - width : rect.left;
+    const left = Math.max(MENU_VIEWPORT_MARGIN, Math.min(wantedLeft, vw - width - MENU_VIEWPORT_MARGIN));
+    setOpenUpward(placement.side === "above");
+    setMenuHeight(placement.maxHeight);
+    setMenuPos((prev) =>
+      prev && prev.top === placement.top && prev.left === left && prev.triggerWidth === width
+        ? prev
+        : { left, top: placement.top, triggerWidth: width },
+    );
+  }, [panelWidth, menuMaxHeight, alignMenu]);
+
+  // Place before the first paint, then follow the window and the menu's own height (search filtering, a detail opening).
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!isOpen || !hasMenu || panelWidth === undefined || !menu) return;
+    placePanel();
+    const observer = new ResizeObserver(placePanel);
+    observer.observe(menu);
+    window.addEventListener("resize", placePanel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", placePanel);
+    };
+  }, [isOpen, hasMenu, panelWidth, placePanel]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -170,7 +219,8 @@ export function CardSelect({
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
+    // A custom-content popover repositions on resize (placePanel); the others close.
+    if (panelWidth === undefined) window.addEventListener("resize", onScroll);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
@@ -199,14 +249,16 @@ export function CardSelect({
       setOpenUpward(wantsUpward);
       setMenuHeight(height);
 
-      if (menuContent && menuContentWidth !== undefined) {
-        const width = Math.min(menuContentWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
+      if (panelWidth !== undefined) {
+        // First guess below the trigger at the full cap; the layout effect measures and places it before paint.
+        const width = Math.min(panelWidth, vw - 2 * MENU_VIEWPORT_MARGIN);
         const wantedLeft = alignMenu === "right" ? rect.right - width : rect.left;
+        setOpenUpward(false);
+        setMenuHeight(Math.min(menuMaxHeight, vh - 2 * MENU_VIEWPORT_MARGIN));
         setMenuPos({
           left: Math.max(MENU_VIEWPORT_MARGIN, Math.min(wantedLeft, vw - width - MENU_VIEWPORT_MARGIN)),
-          top,
+          top: rect.bottom + MENU_GAP,
           triggerWidth: width,
-          ...(wantsUpward ? { bottom: vh - rect.top + MENU_GAP } : {}),
         });
       } else if (alignMenu === "right") {
         setMenuPos({
@@ -265,8 +317,10 @@ export function CardSelect({
   const menuStyle: CSSProperties = {
     position: "fixed",
     left: menuPos?.left,
-    ...(menuPos?.bottom !== undefined ? { bottom: menuPos.bottom } : { top: menuPos?.top }),
+    top: menuPos?.top,
     transform: menuPos?.transform,
+    // A custom-content popover lays its content out as a column so a flexible part can shrink inside the capped height.
+    ...(panelWidth !== undefined ? { display: "flex", flexDirection: "column" as const } : {}),
     width: menuContent || resolvedMenuWidth !== "content" ? menuPos?.triggerWidth : "max-content",
     minWidth: !menuContent && resolvedMenuWidth === "content" ? menuPos?.triggerWidth : undefined,
     maxWidth: menuMaxWidth,

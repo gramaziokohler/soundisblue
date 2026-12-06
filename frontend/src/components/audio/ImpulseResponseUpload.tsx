@@ -20,8 +20,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ImpulseResponseMetadata, IRMetricBlocks, SourceReceiverIRMapping } from "@/types/audio";
 import { acousticParametersOfIR, pairMetricsKey } from "@/utils/acousticMetrics";
-import { API_BASE_URL, AUDIO_SAMPLE_RATE, IR_HOVER_LINE, IR_PREVIEW_PANEL, AUDIO_VISUALIZATION, IMPULSE_RESPONSE, SIMULATION_POSITION_MATCH_THRESHOLD } from "@/utils/constants";
-import { fetchRetryingNetworkErrors } from "@/utils/fetchRetry";
+import { API_BASE_URL, AUDIO_SAMPLE_RATE, IR_HOVER_LINE, IR_PREVIEW_PANEL, AUDIO_VISUALIZATION, IMPULSE_RESPONSE, IR_LOAD_ERROR, SIMULATION_POSITION_MATCH_THRESHOLD } from "@/utils/constants";
+import { fetchRetryingNetworkErrors, irLoadErrorMessage } from "@/utils/fetchRetry";
 import { bandLimitPeakDropDb, isLowEnergyPeak } from "@/utils/irEnergy";
 import { formatHz } from "@/lib/acoustics/crossover-band";
 import { clampToViewport } from "@/utils/scale";
@@ -151,6 +151,10 @@ export function ImpulseResponseUpload({
   const lastReportedPeaksRef = useRef<string>('');
   // Dedupes concurrent buffer loads of the same IR (effects + hover can race).
   const bufferLoadPromisesRef = useRef<Map<string, Promise<AudioBuffer | null>>>(new Map());
+  // IRs whose load failed → why (thumbnail tooltip). Remembered so hovering does not refetch them;
+  // clicking the thumbnail retries. The ref gates loads synchronously, the state renders.
+  const [failedIRs, setFailedIRs] = useState<Map<string, string>>(new Map());
+  const failedIRIdsRef = useRef<Set<string>>(new Set());
   const [lowEnergyIRIds, setLowEnergyIRIds] = useState<Set<string>>(new Set());
   const [draggingPairKey, setDraggingPairKey] = useState<string | null>(null);
   const simulationIRIdsKey = useMemo(() => (simulationIRIds ?? []).join('|'), [simulationIRIds]);
@@ -258,12 +262,17 @@ export function ImpulseResponseUpload({
     if (cached) return Promise.resolve(cached);
     const inflight = bufferLoadPromisesRef.current.get(ir.id);
     if (inflight) return inflight;
+    if (failedIRIdsRef.current.has(ir.id)) return Promise.resolve(null);
 
     setBufferLoadingIds(prev => prev.has(ir.id) ? prev : new Set(prev).add(ir.id));
     const p = (async () => {
+      let failure: string = IR_LOAD_ERROR.FAILED;
       try {
         const fullUrl = `${API_BASE_URL}${ir.url}`;
-        const response = await fetchRetryingNetworkErrors(fullUrl);
+        const response = await fetchRetryingNetworkErrors(fullUrl).catch((fetchError: unknown) => {
+          failure = irLoadErrorMessage(fetchError);
+          throw fetchError;
+        });
         if (!response.ok) throw new Error(`Failed to download IR: ${response.statusText}`);
         const audioBlob = await response.blob();
         const arrayBuffer = await audioBlob.arrayBuffer();
@@ -296,6 +305,8 @@ export function ImpulseResponseUpload({
         return previewBuffer;
       } catch (err) {
         console.error(`Failed to load IR buffer for ${ir.name}:`, err);
+        failedIRIdsRef.current.add(ir.id);
+        setFailedIRs(prev => new Map(prev).set(ir.id, failure));
         return null;
       } finally {
         bufferLoadPromisesRef.current.delete(ir.id);
@@ -308,6 +319,20 @@ export function ImpulseResponseUpload({
     })();
     bufferLoadPromisesRef.current.set(ir.id, p);
     return p;
+  };
+
+  /** Forget an IR's failed load and try it again (click on its failed thumbnail). */
+  const retryIRBuffer = (e: React.MouseEvent<HTMLElement>, ir: ImpulseResponseMetadata) => {
+    e.stopPropagation();
+    failedIRIdsRef.current.delete(ir.id);
+    setFailedIRs(prev => { const m = new Map(prev); m.delete(ir.id); return m; });
+    void loadIRBuffer(ir);
+  };
+
+  /** Thumbnail click: retry a failed IR, otherwise pin its preview. */
+  const onThumbnailClick = (e: React.MouseEvent<HTMLElement>, ir: ImpulseResponseMetadata) => {
+    if (failedIRIdsRef.current.has(ir.id)) retryIRBuffer(e, ir);
+    else pinIR(e, ir);
   };
 
   // Peak amplitude for an IR, using the SAME reference as the audio engine.
@@ -852,7 +877,8 @@ export function ImpulseResponseUpload({
           onBlueBackground={onBlueBackground}
           lowEnergy={isLowEnergy}
           amplitudeScale={gainPreview ? previewScale : undefined}
-          onClick={(e) => pinIR(e, ir)}
+          error={failedIRs.get(ir.id)}
+          onClick={(e) => onThumbnailClick(e, ir)}
           pinned={pinnedIRId === ir.id && isPanelOwner}
         />
         {options?.onClear && (
@@ -1286,7 +1312,8 @@ export function ImpulseResponseUpload({
                         onBlueBackground={onBlueBackground}
                         lowEnergy={isLowEnergy}
                         amplitudeScale={gainPreview ? previewScale : undefined}
-                        onClick={(e) => pinIR(e, ir)}
+                        error={failedIRs.get(ir.id)}
+                        onClick={(e) => onThumbnailClick(e, ir)}
                         pinned={pinnedIRId === ir.id && isPanelOwner}
                       />
                     </div>

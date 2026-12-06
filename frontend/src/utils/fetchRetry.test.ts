@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchRetryingNetworkErrors } from './fetchRetry';
+import { fetchRetryingNetworkErrors, irLoadErrorMessage } from './fetchRetry';
+import { IR_LOAD_ERROR } from './constants';
 
 const noSleep = () => Promise.resolve();
 
@@ -49,5 +50,16 @@ describe('fetchRetryingNetworkErrors', () => {
       fetchRetryingNetworkErrors('/a.wav', { fetchImpl, sleep, retries: 2, baseDelayMs: 100 }),
     ).rejects.toThrow();
     expect(delays).toEqual([100, 200]);
+  });
+});
+
+describe('irLoadErrorMessage', () => {
+  it('explains a request that got no response at all (blocked or unreachable)', () => {
+    expect(irLoadErrorMessage(new TypeError('Failed to fetch'))).toBe(IR_LOAD_ERROR.NO_RESPONSE);
+  });
+
+  it('keeps the generic message for HTTP and decode errors', () => {
+    expect(irLoadErrorMessage(new Error('Failed to download IR: Not Found'))).toBe(IR_LOAD_ERROR.FAILED);
+    expect(irLoadErrorMessage(new DOMException('bad data', 'EncodingError'))).toBe(IR_LOAD_ERROR.FAILED);
   });
 });

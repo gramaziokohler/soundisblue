@@ -20,6 +20,7 @@ from config.constants import (
 )
 from models.schemas import ImpulseResponseMetadata, IRFormat
 from utils.ir_band_limit import detect_band_limit_hz
+from utils.ir_filename import ir_file_stem
 from utils.resampling import resample_to
 
 
@@ -191,9 +192,7 @@ class ImpulseResponseService:
         # regardless of audio content (content hashes caused duplicate IDs when
         # two source-receiver pairs produced identical or near-identical IRs).
         unique_id = uuid.uuid4().hex[:16]
-        safe_name = "".join(c for c in name if c.isalnum() or c in (' ', '-', '_')).strip()
-        safe_name = safe_name.replace(' ', '_')
-        filename = f"{safe_name}_{ir_format}_{unique_id}.wav"
+        filename = f"{ir_file_stem(name)}_{ir_format}_{unique_id}.wav"
         dest_dir = self._library_dir(workspace_id)
         dest_dir.mkdir(parents=True, exist_ok=True)
         output_path = os.path.join(str(dest_dir), filename)

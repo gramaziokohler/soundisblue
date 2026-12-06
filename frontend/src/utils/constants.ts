@@ -3293,6 +3293,14 @@ export const IR_FETCH_RETRY = {
   BASE_DELAY_MS: 500,
 } as const;
 
+// Why an IR thumbnail stayed empty (tooltip of its failed state). A request with no response
+// at all after the retries is most often an ad or tracker blocker in the browser.
+export const IR_LOAD_ERROR = {
+  NO_RESPONSE:
+    'The browser could not download this IR. An ad or tracker blocker may be stopping it: allow this site in the blocker, then click to retry.',
+  FAILED: 'This IR could not be loaded. Click to retry.',
+} as const;
+
 // Decoded simulation-IR cache budget (lib/audio/utils/ir-cache.ts). It keeps compared
 // simulations instant to switch back to; IRs were not what crashed the tab, so "Auto" is
 // generous and sized from the browser's coarse device RAM (navigator.deviceMemory,

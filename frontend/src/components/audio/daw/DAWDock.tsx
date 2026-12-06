@@ -649,25 +649,26 @@ export function DAWDock({
       }
       const newTs = [...current];
       newTs.splice(insertAt, 0, newStartSec);
-      store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopy);
+      store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopy, d.iterationIndex);
       store.handleTimestampsChange(d.soundId, newTs);
     });
   }, [selection]);
 
-  const clipboardRef = useRef<Array<{ soundId: string; offsetMs: number; durationMs: number; trimCopy?: ClipTrimCopy }>>([]);
+  const clipboardRef = useRef<Array<{ soundId: string; iterationIndex: number; offsetMs: number; durationMs: number; trimCopy?: ClipTrimCopy }>>([]);
   const handleCopySelected = useCallback(() => {
     const descriptors = [...selection.selectedClipKeys].map((k) => registryRef.current.get(k)).filter((d): d is ClipDescriptor => !!d);
     if (descriptors.length === 0) return;
     const minStart = Math.min(...descriptors.map((d) => d.startMs));
     clipboardRef.current = descriptors.map((d) => ({
       soundId: d.soundId,
+      iterationIndex: d.iterationIndex,
       offsetMs: d.startMs - minStart,
       durationMs: d.durationMs,
       trimCopy: readClipTrimCopy(d.soundId, d.iterationIndex),
     }));
   }, [selection]);
   const handlePasteAtPlayhead = useCallback(() => {
-    clipboardRef.current.forEach(({ soundId, offsetMs, trimCopy }) => {
+    clipboardRef.current.forEach(({ soundId, iterationIndex, offsetMs, trimCopy }) => {
       ensureTrackMaterialized(soundsRef, soundId);
       const store = useAudioControlsStore.getState();
       const current = store.soundTimestamps[soundId] ?? [];
@@ -679,7 +680,7 @@ export function DAWDock({
       }
       const newTs = [...current];
       newTs.splice(insertAt, 0, newStartSec);
-      store.remapIterationLinksForInsert(soundId, insertAt, trimCopy);
+      store.remapIterationLinksForInsert(soundId, insertAt, trimCopy, iterationIndex);
       store.handleTimestampsChange(soundId, newTs);
     });
   }, []);

@@ -199,7 +199,7 @@ export function useClipGesture({
             }
             const newTs = [...current];
             newTs.splice(insertAt, 0, newStartSec);
-            store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopies[di]);
+            store.remapIterationLinksForInsert(d.soundId, insertAt, trimCopies[di], d.iterationIndex);
             store.handleTimestampsChange(d.soundId, newTs);
           });
           return;

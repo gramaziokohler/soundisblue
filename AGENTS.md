@@ -203,6 +203,9 @@ The essentials (Cursor and other agents without the skill: follow these):
   separate go-ahead (it deploys).
 - `examples/results/` in the clone (regression recordings, prepared geometry) is gitignored and must never be
   deleted; copy it before discarding a branch.
+- A branch is proposed to upstream only when it brings a measured gain (run time, accuracy) or a missing
+  capability: state the number. An optional parameter with an unchanged default is required, but is not a
+  reason by itself. (user's rule, 2026-12-08, after PR 63 was closed)
 
 ## Global Hard Rules
 

@@ -84,6 +84,8 @@ Pitfalls seen in past runs (each cost a failed command):
   it with the env's `python.exe`.
 - `scripts/gen_code_map.py` lists files from `git ls-files`: a new, untracked file is invisible to `--check`, which
   then passes locally and fails in CI. `git add` new files before running it (verified 2026-12-05, PR #42).
+- Keep read-only commands simple so they match the permission allow rules: one command per call, no loops or
+  shell variables, and `cd` on its own rather than chained to `git`/`gh`. (user's rule, 2026-12-08)
 
 **Test data:** a real scene for checks that need one (not by default): Speckle model `d6aae1de14`
 (project `b1dcc731a1`), opened as `http://localhost:3000/?model_id=d6aae1de14`, with its saved soundscape,

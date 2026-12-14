@@ -20,9 +20,14 @@ export function fnv1a(text: string): number {
   return hash >>> 0;
 }
 
-/** Number of buckets for a model, fixed for the viewer session. */
-export function chunkCount(triangleCount: number): number {
-  const wanted = Math.ceil(triangleCount / MODEL_CHUNK.TRIANGLES_PER_CHUNK);
+/**
+ * Number of buckets for a model, fixed for the viewer session. Objects count as well as triangles:
+ * a block-heavy .3dm has tens of thousands of light objects, each with its own reload cost.
+ */
+export function chunkCount(triangleCount: number, objectCount: number): number {
+  const wanted = Math.ceil(
+    triangleCount / MODEL_CHUNK.TRIANGLES_PER_CHUNK + objectCount / MODEL_CHUNK.OBJECTS_PER_CHUNK,
+  );
   return Math.min(MODEL_CHUNK.MAX_CHUNKS, Math.max(MODEL_CHUNK.MIN_CHUNKS, wanted));
 }
 

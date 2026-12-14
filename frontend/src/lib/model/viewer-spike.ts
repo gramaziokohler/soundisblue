@@ -129,7 +129,7 @@ export async function startViewerSpike(viewer: Viewer): Promise<void> {
     triangles += indices.length / 3;
   }
 
-  const k = Number(params.get('k')) || chunkCount(triangles);
+  const k = Number(params.get('k')) || chunkCount(triangles, fixture.objects.length);
   const buckets: LocalModelObject[][] = Array.from({ length: k }, () => []);
   for (const { id, name, hash } of fixture.objects) buckets[bucketOf(id, k)].push({ id, name, hash });
   const revisions = buckets.map(() => 1);

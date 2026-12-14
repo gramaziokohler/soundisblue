@@ -11,7 +11,10 @@ plan: docs/plans/2026-12-14-local-models.md (step S0.2)
 `@speckle/viewer` 2.26.9 can render our own meshes through a custom loader, and can replace one bucket in the open
 viewer. After a swap the picture is the same as before it in all three view modes and all four render styles, the
 camera does not move, and no frame shows the old and the new copy together. The fallback (dispose and reload) is
-not needed.
+not needed. This also holds for 20 000 and 40 000 objects, the size of real .3dm files (parser spike S0.3).
+
+**The chunking rule changes.** It must count objects as well as triangles:
+`K = clamp(ceil(triangles / 150 000 + objects / 1 800), 1, 16)`. Reasons under "Many objects".
 
 The go depends on five things that `loadObject` + `unloadObject` do not do by themselves. All five are in the spike
 and must be carried into `apply-model-revision.ts`:
@@ -41,7 +44,10 @@ Dev server, in-app Chromium 156, Intel Arc Pro (D3D11), 1024 × 768 at 1.5 pixel
 | --- | --- | --- | --- |
 | usual | 360 | 18 000 | 1 |
 | stress | 600 | 307 200 | 3 |
-| large | 2 400 | 1 228 800 | 9 |
+| large | 2 400 | 1 228 800 | 10 |
+| many20k | 20 000 | 1 440 000 | 16 |
+| many40k | 40 000 | 2 000 000 | 16 |
+| many40k-light | 40 000 | 720 000 | 16 |
 
 ### First load and swap
 
@@ -62,8 +68,58 @@ Milliseconds. First load is one run; a swap is load + unload, median of 12 (min 
 Re-applying the state takes under 1 ms (median 0.2 to 0.7 ms). An earlier run of the same nine cases gave the same
 picture (first load 96 to 1 597 ms, swap 85 to 484 ms).
 
-A bucket costs about 80 ms whatever it holds, so `MODEL_CHUNK` (150 000 triangles, K from 1 to 16) is confirmed:
-more buckets hardly speed up a swap of a small model and cost 80 ms each at load.
+A bucket costs about 80 ms before it holds anything, so more buckets hardly speed up a swap of a small model and cost
+80 ms each at load. This confirms the limits of 1 and 16 for small models.
+
+### Many objects
+
+Real .3dm files expand to 18 000 to 38 000 objects once blocks are resolved. Same method; one run per case (many20k at
+K = 16 ran twice, the table shows the second), a swap is the median of 5. First load starts when the fixture is parsed, so download and parsing are not included.
+
+| Fixture | K | First load (ms) | Swap (ms) | Swap with half hidden and all coloured (ms) | Batches |
+| --- | --- | --- | --- | --- | --- |
+| many20k | 1 | 1 405 | 1 105 | 1 954 | 21 |
+| many20k | 4 | 1 346 | 276 | 562 | 20 |
+| many20k | 16 | 1 969 | 128 | 313 | 32 |
+| many40k | 1 | 2 064 | 1 897 | 3 343 | 41 |
+| many40k | 4 | 2 057 | 506 | 1 239 | 40 |
+| many40k | 16 | 2 737 | 144 | 506 | 48 |
+| many40k-light | 1 | 1 629 | 1 298 | 2 794 | 40 |
+| many40k-light | 4 | 1 601 | 376 | 1 181 | 40 |
+| many40k-light | 16 | 2 163 | 132 | 467 | 48 |
+
+**Why the rule changes.** A fit over all 18 cases in this report gives, for the bucket being reloaded: 77 ms, plus
+24 ms per 1 000 objects, plus 293 ms per million triangles (within 21 % of every case). So 150 000 triangles cost as
+much as about 1 800 objects. The triangle-only rule sees half of that: it gives 40 000 light objects K = 5, which the
+fit puts at about 310 ms per swap, against 132 ms measured at K = 16. The price of K = 16 is 0.5 to 0.8 s more on the
+first load. The small fixtures keep their K, and `large` goes from 9 to 10.
+
+Files in the S0.3 range always reach K = 16. The largest (38 000 objects, 4.5 million triangles) would swap in about
+220 ms by the same fit; that case was not measured, and neither was a limit above 16.
+
+**Renderer memory.** Geometries, batches and tree nodes were the same before and after 5 swaps in every case. The
+texture leak grows with the bucket: 64 bytes per reloaded object, so about 2.5 MB per swap at 40 000 objects and
+K = 1, and 160 KB at K = 16. The JS heap read between 410 MB and 1.5 GB, with no pattern by K; garbage collection could
+not be forced and the page also holds the parsed fixture, so these values say little.
+
+**Hide, isolate, colour** through `speckleStore`, time the page is blocked (ms, range over the K values and, for 40 000,
+both fixtures). Hidden and ghosted objects were counted after each step and matched exactly.
+
+| Action | 20 000 objects | 40 000 objects |
+| --- | --- | --- |
+| Hide 1 object | 4 to 6 | 5 to 15 |
+| Isolate 1 object | 24 to 30 | 41 to 71 |
+| Colour 1 object | 1 | 1 |
+| Show all, un-isolate | 0 to 2 | 0 to 5 |
+| Hide half, first time | 354 to 482 | 670 to 789 |
+| Hide half, again | 15 to 18 | 22 to 33 |
+| Isolate half | 16 to 19 | 27 to 49 |
+| Colour all in 10 groups | 316 to 365 | 626 to 672 |
+| Hide half with all coloured | 116 to 141 | 217 to 307 |
+
+Working on single objects stays responsive. Colouring the whole model, and the first large hide, block the page for
+0.3 to 0.5 s at 20 000 objects and 0.6 to 0.8 s at 40 000; K makes no difference. Why only the first large hide is slow was not
+investigated. Opening the model also blocks the page once for 0.3 to 0.4 s after the geometry is loaded.
 
 ### Picture after a swap
 
@@ -145,6 +201,8 @@ Real mouse and keyboard input, stress, K = 4.
 
 ## Not verified
 
+- With 20 000 and 40 000 objects: the pixel comparison, the GPU time per frame, picking, and the Object Explorer list
+  while it is open.
 - The real test model `d6aae1de14` and real user files: the spike has no backend, so "usual" stands in for them. Its
   object count comes from the ids in that saved scene; 50 triangles per object is an assumption.
 - Swaps that add or remove objects, or empty a bucket. Only moved and unchanged objects were swapped.
@@ -165,7 +223,7 @@ Run on 2026-12-14, branch `feat/lm-s0-2`, in `frontend/`:
 | --- | --- |
 | `node node_modules/typescript/bin/tsc --noEmit` | 0 errors |
 | `./node_modules/.bin/knip --no-progress` | exit 0, no new entry in `knip.json` |
-| `./node_modules/.bin/vitest run` | 82 files, 579 passed (7 new: chunking 4, mesh cache 3) |
+| `./node_modules/.bin/vitest run` | 82 files, 580 passed (8 new: chunking 5, mesh cache 3) |
 | `http://localhost:3100/` without `?spike=1` | Home page as usual; no spike module or fixture requested |
 
 How to repeat the browser part: `node scripts/gen-model-spike-fixtures.mjs`, start the dev server, open
@@ -175,4 +233,4 @@ counted drawn frames by wrapping `SpeckleRenderer.render` and read the canvas ba
 repository.
 
 The final code was used for everything in the tables, with three exceptions: the Shoebox was drawn before fixes 2
-and 4 were added, area drawing was run before fix 2, and the Sounds flash was measured before fix 3.
+and 4 were added, area drawing was run before fix 2, and the Sounds flash was measured before fix 3. Every measurement set K in the URL, so the new chunking rule does not affect them.

@@ -9,11 +9,17 @@ describe('chunking', () => {
   });
 
   it('adds one bucket per 150k triangles, between 1 and 16', () => {
-    expect(chunkCount(0)).toBe(1);
-    expect(chunkCount(150_000)).toBe(1);
-    expect(chunkCount(150_001)).toBe(2);
-    expect(chunkCount(307_200)).toBe(3);
-    expect(chunkCount(50_000_000)).toBe(16);
+    expect(chunkCount(0, 0)).toBe(1);
+    expect(chunkCount(150_000, 0)).toBe(1);
+    expect(chunkCount(150_001, 0)).toBe(2);
+    expect(chunkCount(307_200, 600)).toBe(3);
+    expect(chunkCount(50_000_000, 10)).toBe(16);
+  });
+
+  it('counts many light objects as much as their triangles', () => {
+    expect(chunkCount(0, 1_801)).toBe(2);
+    expect(chunkCount(150_000, 1_800)).toBe(2);
+    expect(chunkCount(720_000, 40_000)).toBe(16);
   });
 
   it('keeps bucket indices in range and spreads ids over every bucket', () => {

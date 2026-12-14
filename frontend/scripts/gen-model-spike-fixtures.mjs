@@ -16,6 +16,10 @@ const FIXTURES = [
   { name: 'stress', objects: 600, segments: 16 }, // 307 200 triangles (plan §2.8 measurement)
   { name: 'usual', objects: 360, segments: 5 }, // 18 000 triangles (object count of scene d6aae1de14)
   { name: 'large', objects: 2400, segments: 16 }, // 1 228 800 triangles: several batches per bucket at K = 1
+  // Real .3dm files expand to 18 000 - 38 000 objects (parser spike S0.3).
+  { name: 'many20k', objects: 20_000, segments: 6 }, // 1 440 000 triangles
+  { name: 'many40k', objects: 40_000, segments: 5 }, // 2 000 000 triangles
+  { name: 'many40k-light', objects: 40_000, segments: 3 }, // 720 000 triangles: few triangles, many objects
 ];
 
 /** Deterministic GUID, so ids (and buckets) are the same on every run. */

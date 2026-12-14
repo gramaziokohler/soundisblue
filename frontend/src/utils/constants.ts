@@ -3618,10 +3618,12 @@ export const APP_ERROR = {
   RELOAD_LABEL: 'Reload page',
 } as const;
 
-// Local models (lib/model/): objects are grouped into K = clamp(ceil(triangles / TRIANGLES_PER_CHUNK),
-// MIN, MAX) buckets, one viewer subtree each. An in-place update reloads only the changed buckets.
+// Local models (lib/model/): objects are grouped into K = clamp(ceil(triangles / TRIANGLES_PER_CHUNK +
+// objects / OBJECTS_PER_CHUNK), MIN, MAX) buckets, one viewer subtree each. An in-place update reloads only the changed buckets.
 export const MODEL_CHUNK = {
   TRIANGLES_PER_CHUNK: 150_000,
+  /** Reloads as slowly as TRIANGLES_PER_CHUNK triangles (viewer spike report, 2026-12-14). */
+  OBJECTS_PER_CHUNK: 1_800,
   MIN_CHUNKS: 1,
   MAX_CHUNKS: 16,
 } as const;

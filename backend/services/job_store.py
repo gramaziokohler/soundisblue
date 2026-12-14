@@ -133,8 +133,12 @@ class AsyncJobStore:
     def __init__(self, url: str = REDIS_URL, client: Any = None):
         self.redis = client if client is not None else redis_async.from_url(url, decode_responses=True)
 
-    async def enqueue(self, job_type: str, session_id: Optional[str], payload: dict) -> str:
+    async def enqueue(
+        self, job_type: str, session_id: Optional[str], payload: dict, job_id: Optional[str] = None
+    ) -> str:
         """Create a job hash, push it onto its queue, return the job_id.
+
+        ``job_id``: a uuid4 hex the caller chose, to record it before the job can start.
 
         Card simulations go to their workspace's list of the simulation scheduler
         (services/sim_scheduler.py); everything else to its type's queue.
@@ -151,7 +155,7 @@ class AsyncJobStore:
                     f"(max {GPU_QUEUE_PER_SESSION_MAX})"
                 )
 
-        job_id = uuid.uuid4().hex
+        job_id = job_id or uuid.uuid4().hex
         now = time.time()
         mapping = {
             "type": job_type,

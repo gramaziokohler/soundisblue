@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 
 from models.schemas import ModelLayer, ModelObject, ModelSource, ModelVersionImpactResponse  # noqa: E402
-from services import paths, simulation_geometry_loader as loader  # noqa: E402
+from services import model_version_stats, paths, simulation_geometry_loader as loader  # noqa: E402
 from services.metadata_store import MetadataStore  # noqa: E402
 from services.model_store import ModelStore  # noqa: E402
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance  # noqa: E402
@@ -402,3 +402,14 @@ def test_statistics_are_read_once_per_revision(two_revisions, monkeypatch):
     env.report()
     env.report(ACOUSTICS)
     assert reads == [1, 2]
+
+
+def test_a_mesh_is_measured_once_for_all_revisions(two_revisions, monkeypatch):
+    env, measured = two_revisions, []
+    measure = model_version_stats._measure
+    monkeypatch.setattr(model_version_stats, "_measure", lambda obj, *a: measured.append(obj.key) or measure(obj, *a))
+    report = env.report()
+    assert sorted(measured) == sorted([*first_scene(), "panel", "door"])  # only those with a new mesh again
+    assert report["region"]["after"]["area_m2"] == env.report(a=2, b=2)["region"]["before"]["area_m2"]
+    fresh = ModelVersionImpactService(model_store=env.store)
+    assert env.report(a=2, b=1, service=fresh)["region"]["before"] == report["region"]["after"]

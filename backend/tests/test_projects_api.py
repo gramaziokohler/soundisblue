@@ -29,6 +29,7 @@ from services import model_import_worker, paths, project_events, project_service
 from services.job_store import AsyncJobStore, WorkerJobStore
 from services.metadata_store import MetadataStore
 from services.model_store import ModelStore
+from services.model_version_impact_service import ModelVersionImpactService
 from services.project_events import ProjectEvents
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
@@ -64,7 +65,8 @@ class Env:
         self.jobs = AsyncJobStore(client=self.async_redis())
         uploads = UploadSessions(self.metadata, self.store, self.jobs)
         service = ProjectService(self.metadata, self.store, self.events)
-        projects.init_projects_router(service, self.store, uploads, self.events)
+        impact = ModelVersionImpactService(model_store=self.store)
+        projects.init_projects_router(service, self.store, uploads, self.events, impact)
         storage.init_storage_router(self.store)
         app = FastAPI()
         app.add_middleware(session.SessionMiddleware)
@@ -416,6 +418,7 @@ def test_another_space_gets_404_everywhere(env, alice, bob):
         ("GET", "/model?revision=1", {}), ("POST", "/model/meshes", {"json": {"hashes": [mesh]}}),
         ("GET", "/model/versions", {}), ("POST", "/model/versions/1/restore", {}),
         ("DELETE", "/model/versions/1", {}), ("GET", "/events", {}),
+        ("POST", "/model/impact", {"json": impact_request(1, 2)}), ("POST", "/model/reimport", {"json": {}}),
     ]
     prefix = "/api/projects/{project_id}"
     covered = {(method, route.path.removeprefix(prefix).replace("{version}", "1"))
@@ -530,6 +533,111 @@ def test_versions_restore_and_delete(alice, published):
     assert published() == []  # the head did not move
     assert [(v["version"], v["geometry_deleted"]) for v in alice.json("GET", path)] == [
         (3, False), (2, True), (1, False)]
+
+
+def impact_request(a: int, b: int, **changes) -> dict:
+    return {"from_revision": a, "to_revision": b, "tolerance": {"distance_m": 0.05, "angle_deg": 1, "area_ratio": 0.02},
+            **changes}
+
+
+def test_impact_between_two_revisions(alice):
+    project_id = alice.upload(TWO)["project_id"]
+    alice.upload(EDITED, project_id)  # north moved by 1 m, a chair added
+    path = f"/api/projects/{project_id}/model"
+    point = {"id": "receiver:r1", "position": [500, 500, 1]}
+
+    report = alice.json("POST", f"{path}/impact", json=impact_request(1, 2, points=[point]))
+    assert (report["from_revision"], report["to_revision"], report["measured"]) == (1, 2, True)
+    assert {o["name"]: o["status"] for o in report["objects"]} == {"north": "changed", "chair": "added"}
+    assert report["counts"] == report["region_counts"]  # no region: the whole model
+    assert report["placements"] == [
+        {"id": "receiver:r1", "status": "outside", "object_name": None, "object_key": None}]
+
+    seats = {"whole_model": False, "ids": [], "layers": ["Seats"]}
+    scoped = alice.json("POST", f"{path}/impact", json=impact_request(1, 2, region=seats))
+    assert scoped["region_counts"] == {"changed": 0, "added": 1, "removed": 0, "below_tolerance": 0}
+
+    alice.call("DELETE", f"{path}/versions/1")  # only the manifest is left
+    degraded = alice.json("POST", f"{path}/impact", json=impact_request(1, 2))
+    assert degraded["counts"] == report["counts"]
+    backwards = alice.json("POST", f"{path}/impact", json=impact_request(2, 1, points=[point]))
+    assert backwards["counts"]["removed"] == 1
+
+    alice.call("POST", f"{path}/impact", 404, json=impact_request(1, 9))
+    for bad in (impact_request(-1, 2), {**impact_request(1, 2), "tolerance": {"distance_m": 99}}):
+        alice.call("POST", f"{path}/impact", 422, json=bad)
+
+
+def test_impact_without_the_older_geometry_is_not_measured(env, alice):
+    project_id = alice.upload(TWO)["project_id"]
+    alice.upload(EDITED, project_id)
+    alice.call("DELETE", f"/api/projects/{project_id}/model/versions/1")  # before anything was measured
+    report = alice.json("POST", f"/api/projects/{project_id}/model/impact", json=impact_request(1, 2))
+    assert report["measured"] is False and report["region"]["before"]["area_m2"] is None
+    assert {o["name"]: (o["status"], o["change"]) for o in report["objects"]} == {
+        "north": ("changed", None), "chair": ("added", None)}
+
+
+def test_reimport_makes_a_version_with_the_new_options(env, alice, published):
+    project_id = alice.upload(ONE)["project_id"]
+    path = f"/api/projects/{project_id}"
+
+    def extent(revision):
+        box = alice.json("GET", f"{path}/model?revision={revision}")["objects"][0]["bbox"]
+        return [high - low for low, high in zip(box[:3], box[3:])]
+
+    published()
+    queued = alice.json("POST", f"{path}/model/reimport", json={"import_units": "cm"})
+    assert queued["project_id"] == project_id and queued["job_id"]
+    result = env.work()["result"]
+    assert (result["status"], result["version"], result["revision"]) == ("committed", 2, 2)
+    assert [event for _, event, _ in published()] == ["model.revision"]
+    assert extent(2) == pytest.approx([side / 100 for side in extent(1)])
+    source = alice.json("GET", f"{path}/model")["source"]
+    assert (source["units"], source["file_name"]) == ("cm", "hall.obj")
+    alice.call("GET", f"/api/uploads/{queued['upload_id']}", 404)  # committed: gone like any upload
+
+    alice.json("POST", f"{path}/model/reimport", json={"import_up_axis": "y"})  # the units stay
+    env.work()
+    (project,) = alice.json("GET", "/api/projects")
+    assert (project["import_units"], project["import_up_axis"]) == ("cm", "y")
+    alice.json("POST", f"{path}/model/reimport", json={"import_units": None, "import_up_axis": None})
+    env.work()
+    assert extent(4) == pytest.approx(extent(1))
+    assert env.store.source_file(env.space("alice"), project_id).read_bytes() == ONE
+
+
+def test_reimport_reads_the_file_uploaded_last(env, alice):
+    project_id = alice.upload(ONE)["project_id"]
+    upload_id = alice.send_parts(TWO, "new hall.obj", project_id)
+    alice.complete(upload_id)
+    env.work()
+    path = f"/api/projects/{project_id}/model"
+    alice.json("POST", f"{path}/versions/1/restore")  # its own file was replaced by the second upload
+    alice.json("POST", f"{path}/reimport", json={"import_units": "cm"})
+    result = env.work()["result"]
+    assert result["n_objects"] == 2
+    assert alice.json("GET", path)["source"]["file_name"] == "new hall.obj"
+
+
+def test_reimport_without_a_kept_file(alice):
+    project_id = alice.project()
+    refusal = alice.json("POST", f"/api/projects/{project_id}/model/reimport", 404, json={"import_units": "cm"})
+    assert "Upload" in refusal["detail"]
+    (project,) = alice.json("GET", "/api/projects")
+    assert project["import_units"] is None  # a refused call changes nothing
+    alice.call("POST", f"/api/projects/{project_id}/model/reimport", 422, json={"import_units": "parsec"})
+
+
+def test_reimport_into_a_full_storage_can_be_completed(env, alice):
+    project_id = alice.upload(ONE)["project_id"]
+    env.limit(alice.json("GET", "/api/storage")["used_bytes"])
+    upload_id = alice.json(
+        "POST", f"/api/projects/{project_id}/model/reimport", json={"import_units": "cm"})["upload_id"]
+    assert env.work()["result"]["status"] == "needs_space"
+    env.limit(GB)
+    alice.complete(upload_id)
+    assert env.work()["result"]["version"] == 2
 
 
 def test_each_import_publishes_once(alice, published):

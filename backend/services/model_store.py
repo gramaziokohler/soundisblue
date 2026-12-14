@@ -448,8 +448,11 @@ class ModelStore:
         revision: int,
         layer_name: Optional[str] = None,
         object_ids_filter: Optional[list] = None,
+        *,
+        as_arrays: bool = False,
     ) -> dict:
-        """One mesh of the revision's objects, as ``SpeckleService.get_model_geometry`` returns it (same filters)."""
+        """One mesh of the revision's objects, as ``SpeckleService.get_model_geometry`` returns it (same filters).
+        ``as_arrays``: vertices and faces as numpy arrays, not lists."""
         row = self._revision_row(self._project(space_id, project_id), revision)
         if row["geometry_deleted"]:
             raise GeometryDeletedError(f"the geometry of revision {revision} was deleted")
@@ -461,7 +464,7 @@ class ModelStore:
             if self._revision_row(self._project(space_id, project_id), revision)["geometry_deleted"]:
                 raise GeometryDeletedError(f"the geometry of revision {revision} was just deleted") from None
             raise
-        return build_geometry(manifest, objects, blobs)
+        return build_geometry(manifest, objects, blobs, as_arrays=as_arrays)
 
 
 def _next_version(rows: list[dict], session_id: Optional[str]) -> int:

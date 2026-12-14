@@ -19,6 +19,14 @@ from services.project_events import ProjectEvents
 _LENGTH_BYTES = 4
 
 
+def set_import_options(metadata: MetadataStore, project: dict, changes: dict) -> None:
+    """Store the given ones of ``import_units`` and ``import_up_axis`` (values already validated)."""
+    if changes.keys() & {"import_units", "import_up_axis"}:
+        options = {**project, **changes}
+        metadata.set_project_import_options(
+            project["space_id"], project["project_id"], options["import_units"], options["import_up_axis"])
+
+
 class ProjectService:
     def __init__(self, metadata: MetadataStore, store: ModelStore, events: ProjectEvents):
         self._metadata = metadata
@@ -40,10 +48,7 @@ class ProjectService:
             project = self._project(space_id, project_id)
             if "name" in changes:
                 self._metadata.rename_project(space_id, project_id, changes["name"])
-            if changes.keys() & {"import_units", "import_up_axis"}:
-                options = {**project, **changes}
-                self._metadata.set_project_import_options(
-                    space_id, project_id, options["import_units"], options["import_up_axis"])
+            set_import_options(self._metadata, project, changes)
             return ProjectInfo(**self._project(space_id, project_id))
 
     def delete(self, space_id: str, project_id: str) -> int:

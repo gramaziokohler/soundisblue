@@ -84,6 +84,8 @@ class ModelVersionImpactService:
         self._store = model_store
         self._cache: "OrderedDict[Hashable, VersionStats]" = OrderedDict()
         self._lock = threading.Lock()
+        # One revision is measured at a time: the cards of a scene ask for the same ones at once.
+        self._measuring = threading.Lock()
 
     # ── Per-version statistics ────────────────────────────────────────────────
 
@@ -114,13 +116,23 @@ class ModelVersionImpactService:
         manifest = self._store.read_manifest(space_id, project_id, revision)
         key = (project_id, revision)
         stats = self._cached(key)
-        if stats is None:
-            try:
-                geometry = self._store.read_geometry(space_id, project_id, revision)
-            except GeometryDeletedError:
-                return stats_from_manifest(manifest)
-            stats = self._remember(key, stats_from_manifest(manifest, geometry))
+        if stats is not None:
+            return stats
+        with self._measuring:
+            stats = self._cached(key)
+            if stats is None:
+                try:
+                    geometry = self._store.read_geometry(space_id, project_id, revision, as_arrays=True)
+                except GeometryDeletedError:
+                    return stats_from_manifest(manifest)
+                stats = self._remember(key, stats_from_manifest(manifest, geometry, self._measured(project_id)))
         return stats
+
+    def _measured(self, project_id: str) -> Dict[Hashable, ObjectStats]:
+        """Objects measured for other revisions of the project, by mesh hash."""
+        with self._lock:
+            revisions = [stats for key, stats in self._cache.items() if key[0] == project_id]
+        return {obj.content: obj for stats in revisions for obj in stats.objects.values()}
 
     # ── Diff ──────────────────────────────────────────────────────────────────
 
@@ -190,7 +202,7 @@ class ModelVersionImpactService:
     def _placements(stats: VersionStats, region_objects: List[ObjectStats], points: List[Dict]) -> List[Dict]:
         if not points or not region_objects:
             return []
-        face_idx = np.asarray(sorted({f for o in region_objects for f in o.face_indices}), dtype=np.int64)
+        face_idx = np.unique(np.concatenate([np.asarray(o.face_indices, dtype=np.int64) for o in region_objects]))
         if len(face_idx) == 0:
             return []
         tris = TriangleSet(stats.vertices, stats.faces[face_idx])

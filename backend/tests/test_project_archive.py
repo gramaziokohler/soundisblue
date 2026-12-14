@@ -38,6 +38,7 @@ from services.project_archive import ProjectArchiveError
 from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_service import ProjectService
+from services.model_version_impact_service import ModelVersionImpactService
 from services.upload_sessions import UploadSessions
 from utils.model_mesh import encode, mesh_hash
 from workers._subprocess_common import run_subprocess_job
@@ -736,7 +737,8 @@ class Api:
         jobs = AsyncJobStore(client=fakeredis.aioredis.FakeRedis(server=server, decode_responses=True))
         projects.init_projects_router(
             ProjectService(env.metadata, env.store, quiet_events()), env.store,
-            UploadSessions(env.metadata, env.store, jobs), quiet_events())
+            UploadSessions(env.metadata, env.store, jobs), quiet_events(),
+            ModelVersionImpactService(model_store=env.store))
         archive_routes.init_project_archive_router(ProjectExports(env.metadata, jobs))
         self.app = FastAPI()
         self.app.add_middleware(session.SessionMiddleware)

@@ -57,12 +57,13 @@ import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { apiService, isLegacyJobTerminal } from '@/services/api';
 import { CARD_TYPE_LABELS } from '@/types/card';
-import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useAcousticLayerStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
+import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSimulationPreflightStore, usePffdtdVisualsStore, type RunPreflightArgs } from '@/store';
 import { useModelStore } from '@/store';
 import { SimulationOutdatedNotice } from '@/components/layout/sidebar/acoustics/SimulationOutdatedNotice';
+import { liveAcousticSelection, regionForAssignments } from '@/utils/cardAcousticRegion';
 import { SimulationVersionBadge } from '@/components/layout/sidebar/acoustics/SimulationVersionBadge';
 import { SimulationSolveTime } from '@/components/layout/sidebar/acoustics/SimulationSolveTime';
 import { SimulationSettingsRecap } from '@/components/layout/sidebar/acoustics/SimulationSettingsRecap';
@@ -922,7 +923,10 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const config = override ?? simulationConfigs[index];
     if (!config) return;
 
-    if (isEngineSimulation(config)) logSimulationLaunch(index, config);
+    if (isEngineSimulation(config)) {
+      logSimulationLaunch(index, config);
+      runWithoutUndo(() => handleUpdateConfig(index, { speckleAcousticSelection: liveAcousticSelection() }));
+    }
     if (config.type === 'pyroomacoustics') {
       await runPyroomSimulation(index);
     } else if (config.type === 'hybrid') {
@@ -1164,14 +1168,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // Snapshot the live acoustic region together with the material assignments.
     // This is the region the card is generated with, and what the Object Explorer
     // offers to restore if the user later re-assigns a different region.
-    const acousticSel = useAcousticLayerStore.getState();
-    const acousticSelectionSnapshot = {
-      nodeIds: [...acousticSel.selectedAcousticLayerIds],
-      nodeNames: [...acousticSel.selectedAcousticLayerNames],
-      geometryIds: [...acousticSel.selectedAcousticGeometryIds],
-      isWholeModel: acousticSel.isWholeModel,
-      autoDetected: acousticSel.autoDetected,
-    };
+    const acousticSelectionSnapshot = regionForAssignments(
+      useAcousticsSimulationStore.getState().simulationConfigs[index], assignments);
 
     runWithoutUndo(() => handleUpdateConfig(index, {
       speckleMaterialAssignments: assignments,

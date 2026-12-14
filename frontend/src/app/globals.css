@@ -2010,8 +2010,24 @@ button.mv-row:hover:not(:disabled) {
   font-size: 11px;
   line-height: 1.45;
   border: 1px solid var(--color-warning-tint-border);
-  background: var(--color-warning-tint);
+  /* Opaque: the box also sits on the blue of a finished simulation card. */
+  background: linear-gradient(var(--color-warning-tint), var(--color-warning-tint)), var(--color-surface-2);
   color: var(--color-warning-text);
+}
+.card-generated .mv-btn:not(.mv-btn--primary) {
+  border-color: var(--color-on-blue-muted);
+  color: var(--color-on-blue);
+}
+.card-generated .mv-btn--primary {
+  color: var(--color-primary);
+  background: var(--color-on-blue);
+}
+.card-generated .mv-btn:hover:not(:disabled) {
+  background: var(--color-on-blue-faint);
+  color: var(--color-on-blue);
+}
+.card-generated .mv-hint {
+  color: var(--color-on-blue-muted);
 }
 .mv-panel {
   background: var(--color-surface-2);

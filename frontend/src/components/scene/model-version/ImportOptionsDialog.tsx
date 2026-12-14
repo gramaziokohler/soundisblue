@@ -60,8 +60,8 @@ export function ImportOptionsDialog({ onClose }: { onClose: () => void }) {
         </div>
         <p className="mv-muted">
           The file you uploaded last is read again and becomes a new version; the present one stays in the list.
-          {removed && ` ${removed}.`} Listeners and free sounds keep their positions. Later uploads to this project are
-          read the same way.
+          {removed && ` ${removed}.`} Listeners, free sounds and the camera stay where they are: use “Reset camera view”
+          when the size changes. Later uploads to this project are read the same way.
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" className="mv-btn" onClick={onClose}>Cancel</button>

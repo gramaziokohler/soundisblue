@@ -68,8 +68,8 @@ export function ImportWarningsDialog({ onClose }: { onClose: () => void }) {
         {problems.map((problem) => (
           <div key={`${problem.code}:${problem.sourceType}`} className="mv-warning-box">
             <p className="font-semibold">
-              {problem.title}: {problem.count.toLocaleString('en')} {problem.sourceType ?? 'object'}
-              {problem.count === 1 ? '' : 's'}
+              {problem.title}: {problem.count.toLocaleString('en')} object{problem.count === 1 ? '' : 's'}
+              {problem.sourceType && ` (${problem.sourceType})`}
             </p>
             {problem.remedy}
           </div>

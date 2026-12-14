@@ -448,7 +448,12 @@ class ModelStore:
             raise GeometryDeletedError(f"the geometry of revision {revision} was deleted")
         manifest = self.read_manifest(space_id, project_id, revision)
         objects = select_objects(manifest, layer_name, object_ids_filter)
-        blobs = self.read_blobs(space_id, project_id, (o.mesh for o in objects))
+        try:
+            blobs = self.read_blobs(space_id, project_id, (o.mesh for o in objects))
+        except MissingBlobsError:
+            if self._revision_row(self._project(space_id, project_id), revision)["geometry_deleted"]:
+                raise GeometryDeletedError(f"the geometry of revision {revision} was just deleted") from None
+            raise
         return build_geometry(manifest, objects, blobs)
 
 

@@ -1666,6 +1666,8 @@ SPECKLE_LEGACY_COPY_SOURCE_APP = "soundisblue"
 # Every value a legacy copy can carry: the current one, then the stamp used before the app was renamed
 # (versions already stored in Speckle keep it, so the healing code must still recognise it).
 SPECKLE_LEGACY_COPY_SOURCE_APPS = (SPECKLE_LEGACY_COPY_SOURCE_APP, "compas-soundscape")
+# Joins the layer names in the paths SpeckleService.get_model_geometry builds.
+SPECKLE_LAYER_SEPARATOR = "::"
 # Per-version object statistics kept in memory (versions are immutable).
 MODEL_VERSION_STATS_CACHE_SIZE = 8
 # Tolerance bounds accepted from the client (defaults live in the frontend constants).

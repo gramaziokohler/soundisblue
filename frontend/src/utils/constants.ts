@@ -542,22 +542,7 @@ export const SHARE_SETTINGS = {
 
 // Shared workspaces — only the owner's changes are saved; other members are view-only.
 export const WORKSPACE_MESSAGES = {
-  VIEW_ONLY_HINT: "View only — changes aren't saved",
-  VIEW_ONLY_SAVE_TITLE: 'Only the workspace owner can save',
   VIEW_ONLY_PANEL_NOTE: "You're a viewer. You can explore and edit, but only the owner's changes are saved.",
-  VIEW_ONLY_AUTOSAVE_LABEL: 'Autosave (view-only workspace)',
-  VIEW_ONLY_DELETE_TITLE: 'Only the workspace owner can delete its history',
-  PRIVATE_MODEL_NOTICE:
-    "This model's soundscape belongs to someone else's private workspace. You're working on your own version in your workspace. Ask the owner for an invite link to see theirs.",
-  PRIVATE_MODEL_ACTION: 'Open Workspaces →',
-  JOINED_AS_VIEWER: "Joined the shared workspace as a viewer. Your changes won't be saved.",
-  JOINED_AS_OWNER: 'Opened your workspace.',
-  LOAD_LATEST_LABEL: 'Load latest',
-  LOAD_LATEST_LOADING_LABEL: 'Loading…',
-  LOAD_LATEST_TITLE: "Reload the owner's last saved version (replaces your unsaved view-only edits)",
-  LOAD_LATEST_NEWER_TITLE:
-    "The owner saved a newer version — load it (replaces your unsaved view-only edits)",
-  LOAD_LATEST_FAILED: "Couldn't load the latest saved version.",
 } as const;
 
 // Helper hint — transient bottom-right viewer hint positioned left of the scene control buttons.
@@ -1232,14 +1217,9 @@ export const MODEL_LOAD_PHASE_LABELS = {
   building: 'Building scene…',
 } as const;
 
-// Watches the open model for a newer published version (useModelVersionSession → banner).
+// Label of the version banner while a Speckle version is prepared (replaced in step S2.7).
 export const MODEL_VERSION_WATCH = {
-  POLL_INTERVAL_MS: 60000,      // Check the model's latest version every 60 s
-  // "Load new version": wait until the latest version is viewer-loadable, then reload the page.
-  READY_POLL_INTERVAL_MS: 3000, // Readiness probe interval while the backend materializes it
-  READY_MAX_ATTEMPTS: 120,      // ≈ 6 min before giving up
   PREPARING_TITLE: 'Preparing the new model version…',
-  NOT_READY_ERROR: 'The new model version is still not ready to load — try again in a moment.',
 } as const;
 
 /** Speckle model URL pinned to a version: `.../models/<modelId>@<versionId>` (group 1 = version). */
@@ -1858,12 +1838,6 @@ export const IR_PREVIEW_PANEL = {
   SIDEBAR_GAP: 16,
   MARGIN: 8,
 } as const;
-
-// ============================================================================
-// Homepage sandbox (pre-Speckle local room)
-// ============================================================================
-/** Reserved soundscape id for homepage work that has no Speckle model. Not a URL param. */
-export const SANDBOX_MODEL_ID = 'local';
 
 // ============================================================================
 // Send scenes to another model (model pill menu → SendScenesModal)

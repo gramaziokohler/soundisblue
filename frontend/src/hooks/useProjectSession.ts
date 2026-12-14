@@ -17,7 +17,7 @@ import { LOCAL_PROJECT } from '@/utils/constants';
 import { captureHomeElements, mergeHomeElements, type HomeElementsSnapshot } from '@/utils/home-elements-import';
 
 /** What to do with the work on the Home stage when another project is opened. */
-export type HomeWorkChoice =
+type HomeWorkChoice =
   | { kind: 'import' }
   | { kind: 'save'; name: string }
   | { kind: 'discard' }

@@ -26,15 +26,8 @@ interface WorkspaceState {
   presence: number;
   /** Latest workspace content revision (refreshed by the presence heartbeat). */
   revision: number;
-  /**
-   * Revision of the soundscape currently shown (set on load / "Load latest").
-   * A viewer whose `revision` moves past it can pull the owner's newer save.
-   */
-  loadedRevision: number;
   loading: boolean;
   error: string | null;
-  /** Set when a save was rejected because the workspace moved on (409). */
-  conflictRevision: number | null;
   inviteUrl: string | null;
   invites: WorkspaceInvite[];
   /** All workspaces this user can switch to (personal + joined). */
@@ -62,8 +55,6 @@ interface WorkspaceState {
   removeMember: (userHash: string) => Promise<void>;
   transferOwnership: (userHash: string) => Promise<void>;
   heartbeat: () => Promise<void>;
-  clearConflict: () => void;
-  setLoadedRevision: (revision: number) => void;
 }
 
 let _heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -76,20 +67,14 @@ let _heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 export const selectIsReadOnlyWorkspace = (s: Pick<WorkspaceState, "workspace">): boolean =>
   !!s.workspace && s.workspace.role !== "owner";
 
-/** True when the workspace was saved (by the owner) after the shown soundscape was loaded. */
-export const selectHasNewerSave = (s: Pick<WorkspaceState, "revision" | "loadedRevision">): boolean =>
-  s.revision > s.loadedRevision;
-
 export const useWorkspaceStore = create<WorkspaceState>()(
   devtools(
     (set, get) => ({
   workspace: null,
   presence: 1,
   revision: 0,
-  loadedRevision: 0,
   loading: false,
   error: null,
-  conflictRevision: null,
   inviteUrl: null,
   invites: [],
   workspaces: [],
@@ -246,16 +231,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     // the role, members list and save gating update.
     if (role && role !== ws.role) void get().refresh();
   },
-
-  clearConflict: () => set({ conflictRevision: null }, false, "workspace/clearConflict"),
-
-  setLoadedRevision: (revision) =>
-    set(
-      // The load also reports the newest revision — never let the heartbeat value lag behind it.
-      (s) => ({ loadedRevision: revision, revision: Math.max(s.revision, revision) }),
-      false,
-      "workspace/setLoadedRevision",
-    ),
     }),
     { name: "workspace" },
   ),

@@ -9,8 +9,7 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRECT_UPLOAD, SPECKLE_INGESTION } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
-import type {
-  ModelImportJob,
+import type { ModelImportJob,
   ModelManifest,
   ProjectInfo,
   ProjectRevisionInfo,
@@ -28,17 +27,14 @@ import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
 import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
-import type {
-  AnalyticalDirectivityPreview,
+import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
   DirectivityInspectResult,
   DirectivityPreview,
   DirectivityRecord,
   SoundDirectivity,
 } from '@/types/directivity';
-import type {
-  SpeckleProjectModelsResponse,
-  SpeckleLatestReady,
+import type { SpeckleLatestReady,
   SpeckleModelVersionsResponse,
   SpeckleIngestionStatus,
   SpeckleUploadProgress,
@@ -48,8 +44,7 @@ import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse }
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
 import type { PreflightJobResult, PreflightPayload, SimulationEngine, SimulationMeshSettings } from '@/types/simulationPreflight';
-import type {
-  PffdtdAnimationJobResult,
+import type { PffdtdAnimationJobResult,
   PffdtdFreeGridPoints,
   PffdtdFreeIRFailure,
   PffdtdFreeIRResponse,
@@ -2272,29 +2267,6 @@ export const apiService = {
   },
 
   // Speckle API Methods
-
-  /**
-   * Get all Speckle models with detailed metadata.
-   * Returns the full response envelope including project_id, models, and auth_token.
-   */
-  async getSpeckleModels(ownWorkspace = false): Promise<SpeckleProjectModelsResponse> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/models${ownWorkspace ? '?own_workspace=true' : ''}`,
-        undefined,
-        'Get Speckle models'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to get Speckle models' }));
-        throw new Error(error.detail || 'Failed to get Speckle models');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Get Speckle models');
-    }
-  },
 
   /**
    * Non-blocking readiness probe of a model's latest version. Starts the

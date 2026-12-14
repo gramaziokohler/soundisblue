@@ -8,8 +8,8 @@ same time:
    (`/api/me`, `/api/workspaces`, `/api/me/preferences`, `/api/versions`, `/api/tokens`, `/api/jobs`).
 2. **Presence heartbeat:** every 25 s.
 3. **Browsing:** materials, IRs, TTS dialects and library search, with a 2–5 s pause between requests.
-4. **Soundscape persistence:** a save/load round-trip on `loadtest-vu-NN` every ~15 s, with
-   optimistic-concurrency revisions.
+4. **Scene persistence:** a save/load round-trip on a project of the user's own every ~15 s, each save based on
+   the last revision. The project is deleted at the end of the run.
 5. **Jobs**, started at random times in the first half of the run:
    - pyroomacoustics box-room simulations (CPU queue);
    - text-to-audio generations (SA3/GPU queue, ≤ 3 per user);

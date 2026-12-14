@@ -53,6 +53,8 @@ interface ModelRevisionState {
   viewedRevision: number | null;
   updateStatus: 'idle' | 'fetching' | 'applying' | 'error';
   updateError: string | null;
+  /** Revision the last update failed to load; null without an error. */
+  failedRevision: number | null;
   /** Kept versions, newest first. */
   versions: ProjectRevisionInfo[];
   versionsStatus: 'idle' | 'loading' | 'ready' | 'error';
@@ -90,7 +92,10 @@ interface ModelRevisionActions {
   failUpdate: (revision: number, message: string) => void;
   /** Drop a fetch whose revision is no longer the target. */
   abandonUpdate: () => void;
+  /** Load the revision that failed again, also an older version that was given up. */
   retryUpdate: () => void;
+  /** Forget the error of an older version that did not open. A failed latest one stays: it is still to be loaded. */
+  dismissUpdateError: () => void;
   /** The viewer is rebuilt from scratch (WebGL crash recovery): the target revision is pending again. */
   reloadViewer: () => void;
   /** The viewer that showed this project is gone: nothing is on screen, whatever it was doing. */
@@ -110,14 +115,19 @@ const INITIAL_REVISION_STATE: ModelRevisionState = {
   viewedRevision: null,
   updateStatus: 'idle',
   updateError: null,
+  failedRevision: null,
   versions: [],
   versionsStatus: 'idle',
   pluginSession: null,
 };
 
+const NO_ERROR = { updateError: null, failedRevision: null };
+
 /** Forgets a failed update, leaves a running one alone. */
-function withoutError(state: ModelRevisionState): Pick<ModelRevisionState, 'updateStatus' | 'updateError'> {
-  return { updateStatus: state.updateStatus === 'error' ? 'idle' : state.updateStatus, updateError: null };
+function withoutError(
+  state: ModelRevisionState,
+): Pick<ModelRevisionState, 'updateStatus' | 'updateError' | 'failedRevision'> {
+  return { updateStatus: state.updateStatus === 'error' ? 'idle' : state.updateStatus, ...NO_ERROR };
 }
 
 /** Number of the latest version-list request: the late answer of an older one is dropped. */
@@ -245,7 +255,7 @@ export const useModelStore = create<ModelStoreState>()(
       beginUpdate: () => {
         const { updateStatus } = get();
         if (updateStatus === 'fetching' || updateStatus === 'applying') return false;
-        set({ updateStatus: 'fetching', updateError: null }, false, 'model/beginUpdate');
+        set({ updateStatus: 'fetching', ...NO_ERROR }, false, 'model/beginUpdate');
         return true;
       },
 
@@ -266,7 +276,7 @@ export const useModelStore = create<ModelStoreState>()(
             loadedRevision: revision,
             headRevision,
             updateStatus: 'idle',
-            updateError: null,
+            ...NO_ERROR,
             ...(isTarget ? reviewAfterLoad(s, projectId, revision) : {}),
           },
           false,
@@ -288,6 +298,7 @@ export const useModelStore = create<ModelStoreState>()(
           {
             updateStatus: 'error',
             updateError: message,
+            failedRevision: revision,
             viewedRevision,
             banner: s.banner ?? offerBanner(viewedRevision === null ? null : s.offeredHead),
           },
@@ -300,7 +311,16 @@ export const useModelStore = create<ModelStoreState>()(
         if (get().updateStatus === 'fetching') set({ updateStatus: 'idle' }, false, 'model/abandonUpdate');
       },
 
-      retryUpdate: () => set((s) => withoutError(s), false, 'model/retryUpdate'),
+      retryUpdate: () => {
+        const s = get();
+        if (s.failedRevision !== null && s.failedRevision !== selectTargetRevision(s)) s.viewRevision(s.failedRevision);
+        else set(withoutError(s), false, 'model/retryUpdate');
+      },
+
+      dismissUpdateError: () => {
+        const s = get();
+        if (selectTargetRevision(s) === s.loadedRevision) set(withoutError(s), false, 'model/dismissUpdateError');
+      },
 
       reloadViewer: () =>
         set(
@@ -308,7 +328,7 @@ export const useModelStore = create<ModelStoreState>()(
             viewerReloadNonce: s.viewerReloadNonce + 1,
             loadedRevision: null,
             updateStatus: 'idle',
-            updateError: null,
+            ...NO_ERROR,
           }),
           false,
           'model/reloadViewer',
@@ -316,7 +336,7 @@ export const useModelStore = create<ModelStoreState>()(
 
       detachViewer: (projectId) => {
         if (get().project?.project_id !== projectId) return;
-        set({ loadedRevision: null, updateStatus: 'idle', updateError: null }, false, 'model/detachViewer');
+        set({ loadedRevision: null, updateStatus: 'idle', ...NO_ERROR }, false, 'model/detachViewer');
       },
 
       setPluginSession: (pluginSession) => set({ pluginSession }, false, 'model/setPluginSession'),

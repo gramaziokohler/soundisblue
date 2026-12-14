@@ -2,12 +2,12 @@
  * useWebGLContextRecovery — watches the viewer canvas for `webglcontextlost` (the GPU
  * process reset or dropped this tab's context, e.g. out of graphics memory). The tab
  * itself survives, so instead of a dead black viewer the scene shows a recovery panel;
- * "Reload 3D view" re-creates only the viewer (`reloadViewer` of the open model's store), while
+ * "Reload 3D view" re-creates only the viewer (`modelStore.reloadViewer`), while
  * sound, timeline and sidebars keep running. preventDefault lets the browser restore
  * the context, but Speckle does not re-upload its buffers, so a reload is still needed.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useModelStore, useModelVersionStore } from '@/store';
+import { useModelStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 
 export function useWebGLContextRecovery(): { contextLost: boolean; reloadViewer: () => void } {
@@ -39,9 +39,7 @@ export function useWebGLContextRecovery(): { contextLost: boolean; reloadViewer:
 
   const reloadViewer = useCallback(() => {
     setContextLost(false);
-    const { project, reloadViewer: reloadLocalModel } = useModelStore.getState();
-    if (project) reloadLocalModel();
-    else useModelVersionStore.getState().reloadViewer();
+    useModelStore.getState().reloadViewer();
   }, []);
 
   return { contextLost, reloadViewer };

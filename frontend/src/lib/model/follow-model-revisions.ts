@@ -9,7 +9,6 @@ import {
   applyModelRevision,
   createModelView,
   loadFirstRevision,
-  type AppliedRevision,
 } from '@/lib/model/apply-model-revision';
 import { createMeshFetcher } from '@/lib/model/mesh-fetcher';
 import type { ModelManifest } from '@/lib/model/model-types';
@@ -19,19 +18,13 @@ import { isShareViewActive } from '@/store/shareViewStore';
 import { selectPendingRevision, selectTargetRevision, useModelStore } from '@/store';
 import type { ModelLoadPhase, ModelLoadProgress } from '@/types';
 import { ApiError } from '@/utils/api-error';
-import { LOCAL_PROJECT } from '@/utils/constants';
 
 interface ModelFollower {
   onFirstLoadProgress: (progress: ModelLoadProgress) => void;
   /** The first revision is in the viewer: register the viewer, then call `publishFirstRevision`. */
   onFirstLoad: (manifest: ModelManifest) => void;
-  /** Text for the user. After a failed first load the viewer is empty, after a failed update unchanged. */
-  onError: (message: string) => void;
-  /**
-   * Seam for S2.5 / S2.7: an update is on screen and committed. Link reconciliation reports and the
-   * "model changed since this run" flag of simulation cards start from this diff.
-   */
-  onUpdated?: (applied: AppliedRevision) => void;
+  /** The store has the reason. After a failed first load the viewer is empty, after a failed update unchanged. */
+  onError: () => void;
 }
 
 /** Load the pending revision and every later one until the returned function is called. */
@@ -80,18 +73,15 @@ export function followModelRevisions(viewer: Viewer, projectId: string, follower
         const loaded = await loadFirstRevision(view, manifest, (done, total) => report('converting', done, total));
         if (loaded && isOpen()) follower.onFirstLoad(manifest);
       } else {
-        const applied = await applyModelRevision(view, manifest);
-        if (applied && isOpen()) follower.onUpdated?.(applied);
+        await applyModelRevision(view, manifest);
       }
     } catch (error) {
       await lookForNewerSharedHead(error);
       if (!isOpen()) return;
       console.error(`[followModelRevisions] Revision ${revision} failed:`, error);
-      const reason = error instanceof Error ? error.message : String(error);
-      store().failUpdate(revision, reason);
+      store().failUpdate(revision, error instanceof Error ? error.message : String(error));
       // No error when the target moved on meanwhile: the next update follows.
-      if (store().updateStatus !== 'error') return;
-      follower.onError(`${isFirst ? LOCAL_PROJECT.MODEL_LOAD_FAILED : LOCAL_PROJECT.MODEL_UPDATE_FAILED}: ${reason}`);
+      if (store().updateStatus === 'error') follower.onError();
     }
   };
 

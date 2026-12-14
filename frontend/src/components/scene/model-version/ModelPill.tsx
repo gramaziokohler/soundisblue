@@ -3,13 +3,11 @@
 /** Bottom-bar pill showing the open model or project name, which opens the model version menu. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useHasOpenModel, useModelStore, useModelVersionStore, findModelVersion, selectIsUploading } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
+import { findRevision, selectIsUploading, useHasOpenModel, useModelStore } from '@/store';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { Spinner } from '@/components/ui/Spinner';
 import { MODEL_VERSION, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { ModelVersionMenu } from './ModelVersionMenu';
-import { useModelPillInfo } from './useModelPillInfo';
 
 const ICON = SCENE_BOTTOM_BAR.ICON_SIZE;
 
@@ -54,10 +52,11 @@ function PillIcon({ kind }: { kind: 'model' | 'project' }) {
 export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes }: ModelPillProps) {
   const project = useModelStore((s) => s.project);
   const hasModel = useHasOpenModel();
-  const versions = useModelVersionStore((s) => s.versions);
-  const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
+  const versions = useModelStore((s) => s.versions);
+  const loadedRevision = useModelStore((s) => s.loadedRevision);
+  const headRevision = useModelStore((s) => s.headRevision);
+  const fileName = useModelStore((s) => s.manifest?.source.file_name ?? null);
   const isUploadingVersion = useModelStore(selectIsUploading);
-  const info = useModelPillInfo();
 
   const pillRef = useRef<HTMLButtonElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -86,9 +85,8 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
 
   if (!kind) return null;
 
-  const loaded = findModelVersion(versions, loadedVersionId);
-  const latest = versions[0] ?? null;
-  const isOlder = !!loaded && !!latest && loaded.id !== latest.id;
+  const loaded = findRevision(versions, loadedRevision);
+  const isOlder = !!loaded && loaded.revision !== headRevision;
   const name = project?.name ?? '';
 
   return (
@@ -113,11 +111,10 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
         <span className="mv-pill__name">{name}</span>
         {kind === 'model' && loaded && (
           <span className={isOlder ? 'mv-tag mv-tag--warning' : 'mv-tag'}>
-            v{loaded.number}{isOlder ? ' · older' : ''}
+            v{loaded.version}{isOlder ? ' · older' : ''}
           </span>
         )}
         {kind === 'project' && <span className="mv-tag mv-tag--neutral">no model</span>}
-        {kind === 'model' && isOlder && !info.isPinned && <span className="mv-dot" aria-label="Newer version published" />}
         <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
           <polyline points="18 15 12 9 6 15" />
         </svg>
@@ -132,21 +129,10 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
           <p className="font-medium" style={{ wordBreak: 'break-all' }}>{name}</p>
           {kind === 'model' ? (
             <>
-              {info.modelName && info.modelName !== name && (
-                <p className="mv-muted mt-1">Model: {info.modelName}</p>
-              )}
+              {fileName && fileName !== name && <p className="mv-muted mt-1">Model: {fileName}</p>}
               {loaded && (
                 <p className="mv-muted mt-0.5">
-                  Version {loaded.number} of {versions.length}
-                  {loaded.is_latest ? ' · latest' : ' · older'}
-                  {loaded.source_application ? ` · ${loaded.source_application}` : ''}
-                </p>
-              )}
-              {loaded && (loaded.author_name || loaded.created_at) && (
-                <p className="mv-muted mt-0.5">
-                  {[loaded.author_name && `Pushed by ${loaded.author_name}`, loaded.created_at && formatRelativeTime(loaded.created_at)]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  Version {loaded.version} · {isOlder ? 'older' : 'latest'} · {formatRelativeTime(loaded.created_at)}
                 </p>
               )}
               <p className="mv-hint mt-1.5">Click to upload a new version or open another project</p>

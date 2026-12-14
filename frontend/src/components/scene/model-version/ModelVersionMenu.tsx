@@ -1,17 +1,16 @@
 'use client';
 
-/** Upward popover of the model pill with version history, upload new version, send scenes and open model actions. */
+/** Upward popover of the model pill: the versions of the model, a new upload, its import options and warnings, and other projects. */
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { selectIsUploading, useModelStore, useModelVersionStore, useAcousticsSimulationStore } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { selectIsUploading, useAcousticsSimulationStore, useModelStore } from '@/store';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
-import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
+import { useCanEdit } from '@/hooks/useCanEdit';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
-import type { SpeckleModelVersion } from '@/types/speckle-models';
-import { useModelPillInfo } from './useModelPillInfo';
+import { removalNote } from '@/lib/model/model-versions';
+import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
+import { VersionRow } from './VersionRow';
 
 export interface ModelVersionMenuProps {
   kind: 'model' | 'project';
@@ -29,20 +28,101 @@ export interface ModelVersionMenuProps {
 
 const ROW_ICON = 14;
 
-/** "14m ago · A. Martin · "moved partition"" (or "uploaded <file>" when there is no message). */
-function versionSubtitle(v: SpeckleModelVersion): string {
-  const what = v.message ? `"${v.message}"` : v.file_name ? `uploaded ${v.file_name}` : null;
-  return [v.created_at && formatRelativeTime(v.created_at), v.author_name, what].filter(Boolean).join(' · ');
+const ICONS = {
+  upload: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
+  projects: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+  options: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  warnings: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
+} as const;
+
+interface MenuRowProps {
+  icon: string;
+  label: string;
+  hint: ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+function MenuRow({ icon, label, hint, disabled, onClick }: MenuRowProps) {
+  return (
+    <button type="button" role="menuitem" className="mv-row" disabled={disabled} onClick={onClick}>
+      <svg width={ROW_ICON} height={ROW_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+        <path d={icon} />
+      </svg>
+      <span className="min-w-0 flex-1">
+        <span className="block">{label}</span>
+        <span className="mv-hint block">{hint}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The versions of the open model, newest first. */
+function VersionList({ onClose }: { onClose: () => void }) {
+  const [showAll, setShowAll] = useState(false);
+  const versions = useModelStore((s) => s.versions);
+  const status = useModelStore((s) => s.versionsStatus);
+  const loadedRevision = useModelStore((s) => s.loadedRevision);
+  const headRevision = useModelStore((s) => s.headRevision);
+  const simulations = useAcousticsSimulationStore((s) => s.simulationConfigs);
+  const canEdit = useCanEdit();
+  const { fetchVersions, viewRevision } = useModelStore.getState();
+
+  const visible = showAll ? versions : versions.slice(0, MODEL_VERSION.MENU_VISIBLE_VERSIONS);
+  const hiddenCount = versions.length - visible.length;
+  const simulationsOn = (revision: number) =>
+    simulations.filter((c) => c.state === 'completed' && c.simulatedRevision === revision).length;
+
+  return (
+    <div className="mv-popover__section">
+      <p className="mv-hint mv-popover__title">Versions</p>
+      {status === 'loading' && versions.length === 0 && (
+        <div className="mv-row mv-muted">
+          <Spinner size={12} /> Loading versions…
+        </div>
+      )}
+      {status === 'error' && versions.length === 0 && (
+        <button type="button" className="mv-row mv-muted" onClick={() => void fetchVersions()}>
+          Couldn&apos;t load versions. Retry
+        </button>
+      )}
+      <div className={showAll ? 'mv-version-list' : undefined}>
+        {visible.map((version) => (
+          <VersionRow
+            key={version.version}
+            version={version}
+            isLatest={version.revision === headRevision}
+            isCurrent={version.revision === loadedRevision}
+            simulationCount={simulationsOn(version.revision)}
+            canEdit={canEdit}
+            onOpen={() => {
+              viewRevision(version.revision);
+              onClose();
+            }}
+          />
+        ))}
+      </div>
+      {hiddenCount > 0 && (
+        <button type="button" className="mv-row mv-hint" onClick={() => setShowAll(true)}>
+          <span style={{ width: ROW_ICON }} aria-hidden="true">▾</span>
+          Show {hiddenCount} older version{hiddenCount === 1 ? '' : 's'}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
  * ModelVersionMenu
  *
- * Upward popover of the model pill: version history (the loaded one checked;
- * "latest" and simulation-count tags), "Upload new version…", "Send scenes to
- * another model…", "Open another project…" and "Open in Speckle". For a no-model
- * soundscape it offers to attach a model (and to send its scenes). Closes on
- * outside click or Escape.
+ * Choosing a version shows it in place: the camera stays, and a refresh returns to the latest. For a project without
+ * a model the menu offers to attach one. Closes on an outside click or Escape.
+ *
+ * Usage:
+ * ```tsx
+ * <ModelVersionMenu kind="model" anchorRight={12} name={project.name} ignoreRef={pillRef} onClose={close} ... />
+ * ```
  */
 export function ModelVersionMenu({
   kind,
@@ -56,15 +136,11 @@ export function ModelVersionMenu({
 }: ModelVersionMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [showAll, setShowAll] = useState(false);
-  const versions = useModelVersionStore((s) => s.versions);
-  const versionsStatus = useModelVersionStore((s) => s.versionsStatus);
-  const isUploadingVersion = useModelStore(selectIsUploading);
-  // Versions of Speckle models; step S2.7 lists the project's.
-  const hasVersionList = useModelVersionStore((s) => s.modelId !== null);
-  const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
-  const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
-  const info = useModelPillInfo();
+  const fileName = useModelStore((s) => s.manifest?.source.file_name ?? null);
+  const warningCount = useModelStore((s) => s.warnings.length);
+  const isUploading = useModelStore(selectIsUploading);
+  const removed = useModelStore((s) => removalNote(s.versions));
+  const canEdit = useCanEdit();
   const sceneCount = useSoundScenes().length;
 
   useEffect(() => {
@@ -85,38 +161,16 @@ export function ModelVersionMenu({
   }, [onClose, ignoreRef]);
 
   useEffect(() => {
-    if (hasVersionList && versionsStatus === 'idle') void useModelVersionStore.getState().fetchVersions();
-  }, [hasVersionList, versionsStatus]);
+    const { versionsStatus, fetchVersions } = useModelStore.getState();
+    if (versionsStatus === 'idle' || versionsStatus === 'error') void fetchVersions();
+  }, []);
 
-  const simCountByVersion = new Map<string, number>();
-  for (const c of simulationConfigs) {
-    if (c.state === 'completed' && c.simulatedVersionId) {
-      simCountByVersion.set(c.simulatedVersionId, (simCountByVersion.get(c.simulatedVersionId) ?? 0) + 1);
-    }
-  }
-
-  const visible = showAll ? versions : versions.slice(0, MODEL_VERSION.MENU_VISIBLE_VERSIONS);
-  const hiddenCount = versions.length - visible.length;
-  const sendScenesRow = (
-    <button
-      type="button"
-      role="menuitem"
-      className="mv-row"
-      disabled={sceneCount === 0}
-      onClick={() => { onSendScenes(); onClose(); }}
-    >
-      <MenuIcon d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" />
-      <span className="min-w-0 flex-1">
-        <span className="block">{SCENE_TRANSFER.MENU_LABEL}</span>
-        <span className="mv-hint block">{sceneCount === 0 ? 'No sound scenes in this project yet' : SCENE_TRANSFER.MENU_HINT}</span>
-      </span>
-    </button>
-  );
-
-  const selectVersion = (v: SpeckleModelVersion) => {
-    if (v.id !== loadedVersionId) useModelVersionStore.getState().switchToVersion(v.id, loadedVersionId);
+  /** Run an action that leaves the menu. */
+  const leaveWith = (action: () => void) => () => {
+    action();
     onClose();
   };
+  const { setModelDialog } = useModelStore.getState();
 
   return (
     <div
@@ -126,76 +180,25 @@ export function ModelVersionMenu({
       aria-label="Model menu"
       style={{ right: anchorRight, width: MODEL_VERSION.MENU_WIDTH_PX }}
     >
-      <div className="flex items-center gap-2" style={{ padding: '9px 11px' }}>
-        <div className="min-w-0 flex-1">
-          <HoverTip label={name} onlyWhenTruncated>
-            <p className="font-medium truncate">{name}</p>
-          </HoverTip>
-          <p className="mv-hint truncate">
-            {kind === 'model'
-              ? info.modelName
-              : 'Project without a model'}
-          </p>
-        </div>
+      <div className="mv-popover__section">
+        <HoverTip label={name} onlyWhenTruncated>
+          <p className="font-medium truncate">{name}</p>
+        </HoverTip>
+        <p className="mv-hint truncate">{kind === 'model' ? fileName : 'Project without a model'}</p>
       </div>
 
-      {hasVersionList && (
-        <div className="mv-popover__section">
-          <p className="mv-hint" style={{ margin: '0 0 4px 6px' }}>Versions</p>
-          {versionsStatus === 'loading' && versions.length === 0 && (
-            <div className="flex items-center gap-2 mv-muted" style={{ padding: '4px 6px' }}>
-              <Spinner size={12} /> Loading versions…
-            </div>
-          )}
-          {versionsStatus === 'error' && versions.length === 0 && (
-            <button type="button" className="mv-row mv-muted" onClick={() => void useModelVersionStore.getState().fetchVersions()}>
-              Couldn&apos;t load versions. Retry
-            </button>
-          )}
-          <div style={{ maxHeight: showAll ? 260 : undefined, overflowY: showAll ? 'auto' : undefined }}>
-            {visible.map((v) => {
-              const current = v.id === loadedVersionId;
-              const sims = simCountByVersion.get(v.id) ?? 0;
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={current}
-                  className="mv-row"
-                  data-current={current}
-                  onClick={() => selectVersion(v)}
-                >
-                  <span style={{ width: ROW_ICON, flexShrink: 0, color: 'var(--color-blue-text)' }} aria-hidden="true">
-                    {current && (
-                      <svg width={ROW_ICON} height={ROW_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className={current ? 'font-medium' : undefined}>v{v.number}</span>
-                      {v.is_latest && <span className="mv-tag">latest</span>}
-                      {sims > 0 && <span className="mv-tag mv-tag--neutral">{sims} sim{sims === 1 ? '' : 's'}</span>}
-                    </span>
-                    <span className="mv-hint block truncate">{versionSubtitle(v)}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {hiddenCount > 0 && (
-            <button type="button" className="mv-row mv-hint" onClick={() => setShowAll(true)}>
-              <span style={{ width: ROW_ICON }} aria-hidden="true">▾</span>
-              Show {hiddenCount} older version{hiddenCount === 1 ? '' : 's'}
-            </button>
-          )}
-        </div>
-      )}
+      {kind === 'model' && <VersionList onClose={onClose} />}
 
       <div className="mv-popover__section">
-        {kind === 'model' ? (
+        {kind === 'model' && warningCount > 0 && (
+          <MenuRow
+            icon={ICONS.warnings}
+            label={`Import warnings (${warningCount.toLocaleString('en')})…`}
+            hint="Objects that were skipped or changed, and what to do"
+            onClick={leaveWith(() => setModelDialog('warnings'))}
+          />
+        )}
+        {kind === 'model' && canEdit && (
           <>
             <input
               ref={fileInputRef}
@@ -205,55 +208,44 @@ export function ModelVersionMenu({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 e.target.value = '';
-                if (file) {
-                  onUploadNewVersion(file);
-                  onClose();
-                }
+                if (file) leaveWith(() => onUploadNewVersion(file))();
               }}
             />
-            <button
-              type="button"
-              role="menuitem"
-              className="mv-row"
-              disabled={isUploadingVersion}
+            <MenuRow
+              icon={ICONS.upload}
+              label={isUploading ? 'Uploading new version…' : 'Upload new version…'}
+              hint={removed ?? MODEL_FILE_EXTENSIONS.join(', ')}
+              disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
-            >
-              <MenuIcon d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
-              <span className="min-w-0 flex-1">
-                <span className="block">{isUploadingVersion ? 'Uploading new version…' : 'Upload new version…'}</span>
-                <span className="mv-hint block">{MODEL_FILE_EXTENSIONS.join(', ')}</span>
-              </span>
-            </button>
-            {sendScenesRow}
-            <button type="button" role="menuitem" className="mv-row" onClick={() => { onOpenModelBrowser(); onClose(); }}>
-              <MenuIcon d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
-              <span className="min-w-0 flex-1">
-                <span className="block">Open another project…</span>
-                <span className="mv-hint block">Browse your projects</span>
-              </span>
-            </button>
+            />
+            <MenuRow
+              icon={ICONS.options}
+              label="Import options…"
+              hint="Units and up axis of the file"
+              disabled={isUploading}
+              onClick={leaveWith(() => setModelDialog('importOptions'))}
+            />
           </>
-        ) : (
-          <>
-          <button type="button" role="menuitem" className="mv-row" onClick={() => { onOpenModelBrowser(); onClose(); }}>
-            <MenuIcon d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
-            <span className="min-w-0 flex-1">
-              <span className="block">Attach a model…</span>
-              <span className="mv-hint block">Upload a file</span>
-            </span>
-          </button>
-          {sendScenesRow}
-          </>
+        )}
+        {kind === 'project' && canEdit && (
+          <MenuRow icon={ICONS.upload} label="Attach a model…" hint="Upload a file" onClick={leaveWith(onOpenModelBrowser)} />
+        )}
+        <MenuRow
+          icon={ICONS.send}
+          label={SCENE_TRANSFER.MENU_LABEL}
+          hint={sceneCount === 0 ? 'No sound scenes in this project yet' : SCENE_TRANSFER.MENU_HINT}
+          disabled={sceneCount === 0}
+          onClick={leaveWith(onSendScenes)}
+        />
+        {kind === 'model' && (
+          <MenuRow
+            icon={ICONS.projects}
+            label="Open another project…"
+            hint="Browse your projects"
+            onClick={leaveWith(onOpenModelBrowser)}
+          />
         )}
       </div>
     </div>
-  );
-}
-
-function MenuIcon({ d }: { d: string }) {
-  return (
-    <svg width={ROW_ICON} height={ROW_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <path d={d} />
-    </svg>
   );
 }

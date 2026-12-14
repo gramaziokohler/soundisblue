@@ -64,8 +64,6 @@ interface BaseSimulationConfig extends CardBaseConfig {
   speckleAcousticSelection?: SimulationAcousticSelection;
   /** Object Explorer hide / isolate state saved on this card; restored when it is powered on. */
   savedObjectVisibility?: SavedObjectVisibility;
-  /** Never set any more: the old version UI still reads it, until step S2.7 moves it to `simulatedRevision`. */
-  simulatedVersionId?: string;
   /** Model revision the completed result was simulated on; saved with the card. */
   simulatedRevision?: number;
 }

@@ -47,6 +47,7 @@ from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
+from services.model_version_impact_service import ModelVersionImpactService
 from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_scene_service import ProjectSceneService
@@ -152,6 +153,7 @@ projects.init_projects_router(
     model_store,
     UploadSessions(metadata_store, model_store, job_store),
     project_events,
+    ModelVersionImpactService(model_store=model_store),
 )
 project_archive.init_project_archive_router(ProjectExports(metadata_store, job_store))
 storage.init_storage_router(model_store)

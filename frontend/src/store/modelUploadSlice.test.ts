@@ -40,6 +40,7 @@ const api = {
   complete: vi.spyOn(apiService, 'completeUpload'),
   job: vi.spyOn(apiService, 'getModelImportJob'),
   cancel: vi.spyOn(apiService, 'cancelModelImport'),
+  reimport: vi.spyOn(apiService, 'reimportModel'),
 };
 
 let received: number[] = [];
@@ -168,5 +169,40 @@ describe('model upload', () => {
     store().openProject({ ...project, project_id: 'p2', model_revision: 1 });
     expect(await finish(upload)).toEqual(committed);
     expect(store()).toMatchObject({ headRevision: 1, upload: { phase: 'committed', projectId: 'p1' } });
+  });
+});
+
+describe('re-import of the kept file', () => {
+  const queued = { job_id: 'job1', position: 1, total: 1, project_id: 'p1', upload_id: 'u1' };
+
+  it('makes a new version without sending the file, and remembers the options', async () => {
+    api.reimport.mockResolvedValueOnce(queued);
+    store().viewRevision(4);
+    const reimport = store().reimportModel({ import_units: 'cm', import_up_axis: null });
+    expect(selectIsUploading(store())).toBe(true);
+    expect(await finish(reimport)).toEqual(committed);
+    expect(api.reimport).toHaveBeenCalledWith('p1', { import_units: 'cm', import_up_axis: null });
+    expect(api.start).not.toHaveBeenCalled();
+    expect(store()).toMatchObject({
+      project: { import_units: 'cm' }, headRevision: 6, viewedRevision: null, upload: { phase: 'committed', isReimport: true },
+    });
+  });
+
+  it('goes on after needs_space', async () => {
+    api.reimport.mockResolvedValueOnce(queued);
+    api.job.mockResolvedValueOnce(done(needsSpace));
+    expect(await finish(store().reimportModel({ import_units: 'cm' }))).toBeNull();
+    expect(store().upload).toMatchObject({ phase: 'needs_space', uploadId: 'u1' });
+    expect(await finish(store().continueUpload())).toEqual(committed);
+    expect(api.complete.mock.calls).toEqual([['u1']]);
+    expect(api.part).not.toHaveBeenCalled();
+  });
+
+  it('has nothing to continue when the server refused it, and leaves the options alone', async () => {
+    api.reimport.mockRejectedValueOnce(new ApiError('This project has no uploaded model file.', 404));
+    expect(await finish(store().reimportModel({ import_units: 'cm' }))).toBeNull();
+    expect(store()).toMatchObject({ project: { import_units: null }, upload: { phase: 'error', errorStatus: 404 } });
+    expect(await store().continueUpload()).toBeNull();
+    expect(store().upload?.phase).toBe('error');
   });
 });

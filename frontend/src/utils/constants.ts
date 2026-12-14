@@ -1208,10 +1208,6 @@ export const MODEL_LOAD_PHASE_LABELS = {
   building: 'Building scene…',
 } as const;
 
-// Label of the version banner while a Speckle version is prepared (replaced in step S2.7).
-export const MODEL_VERSION_WATCH = {
-  PREPARING_TITLE: 'Preparing the new model version…',
-} as const;
 
 // Model pill + version menu (bottom bar), version switching and update impact.
 export const MODEL_VERSION = {
@@ -1227,18 +1223,65 @@ export const MODEL_VERSION = {
   DEFAULT_TOLERANCE: { distance_m: 0.05, angle_deg: 1, area_ratio: 0.02 },
   /** Tolerance editor bounds (mirrored by backend MODEL_VERSION_TOLERANCE_MAX_*). */
   TOLERANCE_LIMITS: { distance_cm: { min: 0, max: 500, step: 1 }, angle_deg: { min: 0, max: 45, step: 0.5 } },
-  /** localStorage key: versions this browser already opened, per model ("vN was loaded" shows once). */
-  SEEN_VERSIONS_STORAGE_KEY: 'soundisblue-seen-model-versions',
-  /** Max version ids remembered per model. */
-  SEEN_VERSIONS_PER_MODEL: 200,
   /** Acoustic-region rows above this count are grouped (by layer, else by change type). */
   REGION_GROUP_THRESHOLD: 10,
   /** Width of the material dropdowns in the review panel. */
   REVIEW_MATERIAL_SELECT_WIDTH_PX: 132,
-  /** Model upload formats accepted by "Upload new version…". */
-  /** Speckle web app base used by "Open in Speckle". */
-  SPECKLE_APP_URL: 'https://app.speckle.systems',
+  /** Versions kept per project: the next one removes the oldest (mirrors backend MODEL_VERSIONS_KEEP). */
+  KEEP: 10,
 } as const;
+
+/** Joins the names in a layer's path (backend MODEL_LAYER_SEPARATOR). */
+export const MODEL_LAYER_SEPARATOR = '/';
+
+/** Units and up axis a project's file can be read with (backend MODEL_UNITS_TO_M, MODEL_UP_AXES). */
+export const MODEL_IMPORT_OPTIONS = {
+  UNITS: [
+    { value: 'mm', label: 'Millimetres' },
+    { value: 'cm', label: 'Centimetres' },
+    { value: 'dm', label: 'Decimetres' },
+    { value: 'm', label: 'Metres' },
+    { value: 'km', label: 'Kilometres' },
+    { value: 'um', label: 'Micrometres' },
+    { value: 'in', label: 'Inches' },
+    { value: 'ft', label: 'Feet' },
+    { value: 'yd', label: 'Yards' },
+    { value: 'mi', label: 'Miles' },
+  ],
+  UP_AXES: [
+    { value: 'z', label: 'Z' },
+    { value: 'y', label: 'Y' },
+  ],
+} as const;
+
+/**
+ * Import warnings by code: their name, and the remedy for a model opened later (backend MODEL_IMPORT_REMEDIES, which
+ * the import itself sends along; the saved model only has the codes).
+ */
+export const MODEL_IMPORT_WARNINGS: Readonly<Record<string, { title: string; remedy: string } | undefined>> = {
+  no_render_mesh: {
+    title: 'No render mesh',
+    remedy: 'In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.',
+  },
+  partial_render_mesh: {
+    title: 'Incomplete render mesh',
+    remedy:
+      'Some faces have no mesh and are missing. In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.',
+  },
+  not_meshable: {
+    title: 'Not readable from the file',
+    remedy:
+      'SubD objects and single surfaces cannot be read from the file: convert them to meshes in Rhino (command Mesh), then upload again.',
+  },
+  missing_block: {
+    title: 'Block not in the file',
+    remedy: 'A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.',
+  },
+  empty_mesh: { title: 'Empty mesh', remedy: 'The object has no triangle with an area.' },
+  invalid_vertices: { title: 'Invalid coordinates', remedy: 'Triangles with invalid coordinates were left out.' },
+};
+/** Objects a group of the warnings panel lists before "Show all". */
+export const MODEL_WARNINGS_VISIBLE_OBJECTS = 50;
 
 // ============================================================================
 // Sound Event Detection (SED) Configuration
@@ -3589,6 +3632,9 @@ export const MODEL_TREE = {
 } as const;
 
 // Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.
+/** HTTP status of an upload refused because the user's model storage is full. */
+export const STORAGE_FULL_STATUS = 507;
+
 export const MODEL_UPLOAD = {
   /** Parts sent at once: leaves room for polling and the event stream (6 connections per host on HTTP/1.1). */
   PART_CONCURRENCY: 3,
@@ -3629,7 +3675,6 @@ export const LOCAL_PROJECT = {
   ADDED_TO_LIST: 'was imported as a new project. Open it from the project list.',
   DEFAULT_NAME: 'Untitled project',
   MODEL_LOAD_FAILED: 'The model could not be loaded',
-  MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
 } as const;
 
 /** Saving the open project's scene (`lib/project/scene-saver.ts`). */

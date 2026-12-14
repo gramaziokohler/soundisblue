@@ -71,9 +71,10 @@ import { ModelUploadProgress } from './ModelUploadProgress';
 import { ModelLoadProgress } from './ModelLoadProgress';
 import { phaseProgress } from '@/lib/speckle/model-load-progress';
 import { DesignIntentPrompt } from './DesignIntentPrompt';
-import { ModelVersionBanner } from '@/components/scene/model-version/ModelVersionBanner';
+import { ModelDialogs } from '@/components/scene/model-version/ModelDialogs';
+import { ModelNotices } from '@/components/scene/model-version/ModelNotices';
 import { ModelVersionReviewPanel } from '@/components/scene/model-version/ModelVersionReviewPanel';
-import { useModelStore, useModelVersionStore } from '@/store';
+import { useModelStore } from '@/store';
 import { HOME_STAGE, SCENE_BOTTOM_BAR, STORAGE_KEYS, UI_RIGHT_SIDEBAR, VIEWER_RECOVERY } from '@/utils/constants';
 import type { SoundEvent, ReceiverData } from '@/types';
 import type { AuralizationConfig } from '@/types/audio';
@@ -356,18 +357,12 @@ export function SpeckleScene({
   const setShowLoadModelPanel = useUIStore((s) => s.setShowLoadModelPanel);
   const uiMode = useUIStore((s) => s.uiMode);
 
-  // An older version chosen in the model menu loads as `models/<id>@<version>`;
-  // otherwise the model URL follows the latest version. A newer latest under the
-  // same URL re-loads through the store's reload nonce.
-  const pinnedVersionId = useModelVersionStore((s) => s.pinnedVersionId);
-  const viewerReloadNonce = useModelVersionStore((s) => s.viewerReloadNonce);
-  const isUploadingModel = useModelStore(selectIsUploading);
-  const baseModelUrl = viewer_url || speckleData?.url;
-  const modelUrl = baseModelUrl && pinnedVersionId ? `${baseModelUrl}@${pinnedVersionId}` : baseModelUrl;
+  // A new version uploads behind the model on screen; only a first model has the overlay to itself.
+  const isUploadingFirstModel = useModelStore((s) => selectIsUploading(s) && s.loadedRevision === null);
 
   // A project with a model in our own store: the viewer follows its revisions in place.
   const localProjectId = useModelStore((s) => (s.headRevision === null ? null : s.project?.project_id ?? null));
-  const localViewerReloadNonce = useModelStore((s) => s.viewerReloadNonce);
+  const viewerReloadNonce = useModelStore((s) => s.viewerReloadNonce);
 
   // ============================================================================
   // Phase 1-4 Hook Invocations
@@ -380,7 +375,7 @@ export function SpeckleScene({
     audioOrchestrator,
     audioContext,
     scaleForSounds,
-    refreshKey: refreshKey + viewerReloadNonce + localViewerReloadNonce,
+    refreshKey: refreshKey + viewerReloadNonce,
     isBootstrappingModel,
     isDarkModeRef,
     isAcousticModeRef,
@@ -1019,8 +1014,7 @@ export function SpeckleScene({
   // Combined loading state: viewer init, parent upload/conversion, the instant
   // post-selection feedback, or a ?model_id= URL bootstrap in progress. Keeps the
   // spinner up for the whole select→upload→load chain.
-  // A new version uploading to the open model shows the same overlay as an import.
-  const isModelLoading = isLoading || isUploadingModel || isBootstrappingModel;
+  const isModelLoading = isLoading || isUploadingFirstModel || isBootstrappingModel;
 
   // How much vertical space the docked DAW actually occupies at the bottom of the
   // scene. It lifts the floating scene controls only when the DAW panel is really
@@ -1145,24 +1139,20 @@ export function SpeckleScene({
         onToggleSettings={() => setShowAdvancedSettings(!showAdvancedSettings)}
       />
 
-      {/* Model version update: non-blocking banner + impact review panel */}
-      {isViewerReady && !isSandbox && (
+      {/* Model versions: upload, failures and changes as strips over the viewer, the review panel and the dialogs */}
+      {canEdit && (
         <>
-          <div
-            className="absolute left-0 right-0 flex justify-center pointer-events-none"
-            style={{ top: 12, zIndex: 45, paddingLeft: 16, paddingRight: 16 }}
-          >
-            <div style={{ maxWidth: 760, width: '100%', display: 'flex', justifyContent: 'center' }}>
-              <ModelVersionBanner />
-            </div>
-          </div>
-          <ModelVersionReviewPanel
-            rightOffset={isRightSidebarExpanded ? (rightSidebarWidth ?? UI_RIGHT_SIDEBAR.WIDTH) : 0}
-            onRelinkSound={(configIndex) => onStartLinkingEntity?.(configIndex)}
-            onRevealListener={onListenerClicked}
-            onRevealSound={onRevealSoundInScene}
-          />
+          <ModelNotices />
+          <ModelDialogs />
         </>
+      )}
+      {canEdit && isViewerReady && !isSandbox && (
+        <ModelVersionReviewPanel
+          rightOffset={isRightSidebarExpanded ? (rightSidebarWidth ?? UI_RIGHT_SIDEBAR.WIDTH) : 0}
+          onRelinkSound={(configIndex) => onStartLinkingEntity?.(configIndex)}
+          onRevealListener={onListenerClicked}
+          onRevealSound={onRevealSoundInScene}
+        />
       )}
 
       {/* Object Explorer floating panel — always mounted so ObjectExplorer initializes (auto-hides Acoustics layer) on load */}

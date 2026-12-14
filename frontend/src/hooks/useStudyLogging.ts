@@ -7,12 +7,10 @@ import packageJson from '../../package.json';
 import {
   useAcousticsSimulationStore,
   useAudioControlsStore,
-  useModelVersionStore,
   useStudyStore,
   useUIStore,
   addUndoStepListener,
 } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import {
   disposeStudyLogger,
   initStudyLogger,
@@ -145,17 +143,6 @@ export function useStudyLogging(options: UseStudyLoggingOptions): void {
         }),
       );
 
-      // ── Model versions ──
-      disposers.push(
-        useModelVersionStore.subscribe((state, prev) => {
-          if (state.pinnedVersionId !== prev.pinnedVersionId || state.viewerReloadNonce !== prev.viewerReloadNonce) {
-            logStudyEvent('model.version_switch', {
-              from_version_id: state.previousVersionId,
-              to_version_id: state.pinnedVersionId,
-            });
-          }
-        }),
-      );
       // ── Edits (risk gate R3) and self-monitoring ──
       if (isStudyFeatureEnabled('state_diff')) disposers.push(installStudyEditTracker(addUndoStepListener));
       disposers.push(installStudyLongTaskMonitor());

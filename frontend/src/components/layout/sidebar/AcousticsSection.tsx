@@ -57,12 +57,12 @@ import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { apiService, isLegacyJobTerminal } from '@/services/api';
 import { CARD_TYPE_LABELS } from '@/types/card';
-import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useAcousticLayerStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
+import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSimulationPreflightStore, usePffdtdVisualsStore, type RunPreflightArgs } from '@/store';
-import { useModelVersionStore } from '@/store';
 import { SimulationOutdatedNotice } from '@/components/layout/sidebar/acoustics/SimulationOutdatedNotice';
+import { liveAcousticSelection, regionForAssignments } from '@/utils/cardAcousticRegion';
 import { SimulationVersionBadge } from '@/components/layout/sidebar/acoustics/SimulationVersionBadge';
 import { SimulationSolveTime } from '@/components/layout/sidebar/acoustics/SimulationSolveTime';
 import { SimulationSettingsRecap } from '@/components/layout/sidebar/acoustics/SimulationSettingsRecap';
@@ -895,7 +895,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const config = override ?? simulationConfigs[index];
     if (!config) return;
 
-    if (isEngineSimulation(config)) logSimulationLaunch(index, config);
+    if (isEngineSimulation(config)) {
+      logSimulationLaunch(index, config);
+      // A refused run leaves the results, and the region they belong to, as they are.
+      if (buildCardRequest(config).ok) {
+        runWithoutUndo(() => handleUpdateConfig(index, { speckleAcousticSelection: liveAcousticSelection() }));
+      }
+    }
     if (config.type === 'pyroomacoustics') {
       await runPyroomSimulation(index);
     } else if (config.type === 'hybrid') {
@@ -980,10 +986,10 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   }, [simulationConfigs, runSimulation, setHybridStep]);
 
   // Re-runs requested from the model-version review panel ("Re-run all outdated").
-  const rerunQueue = useModelVersionStore((s) => s.rerunQueue);
+  const rerunQueue = useModelStore((s) => s.rerunQueue);
   useEffect(() => {
     if (rerunQueue.length === 0) return;
-    for (const id of useModelVersionStore.getState().consumeRerunQueue()) {
+    for (const id of useModelStore.getState().consumeRerunQueue()) {
       const index = simulationConfigs.findIndex((c) => c.id === id);
       if (index >= 0) void runSimulation(index);
     }
@@ -1137,14 +1143,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // Snapshot the live acoustic region together with the material assignments.
     // This is the region the card is generated with, and what the Object Explorer
     // offers to restore if the user later re-assigns a different region.
-    const acousticSel = useAcousticLayerStore.getState();
-    const acousticSelectionSnapshot = {
-      nodeIds: [...acousticSel.selectedAcousticLayerIds],
-      nodeNames: [...acousticSel.selectedAcousticLayerNames],
-      geometryIds: [...acousticSel.selectedAcousticGeometryIds],
-      isWholeModel: acousticSel.isWholeModel,
-      autoDetected: acousticSel.autoDetected,
-    };
+    const acousticSelectionSnapshot = regionForAssignments(
+      useAcousticsSimulationStore.getState().simulationConfigs[index], assignments);
 
     runWithoutUndo(() => handleUpdateConfig(index, {
       speckleMaterialAssignments: assignments,
@@ -1430,7 +1430,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Model-version review panel: expand a simulation card so its materials become
   // editable ("Assign") or its outdated results are shown. Without an explicit
   // card, keep an already expanded geometry card, else the first one.
-  const revealSimulation = useModelVersionStore((s) => s.revealSimulation);
+  const revealSimulation = useModelStore((s) => s.revealSimulation);
   const lastRevealSeqRef = useRef(revealSimulation?.seq ?? 0);
   useEffect(() => {
     if (!revealSimulation || revealSimulation.seq === lastRevealSeqRef.current) return;

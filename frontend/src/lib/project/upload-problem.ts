@@ -1,10 +1,10 @@
 /** Why a model upload ended without a new version, as one sentence for the user. */
 
 import type { ModelStoreState } from '@/store/modelStore';
+import { STORAGE_FULL_STATUS } from '@/utils/constants';
 import { formatBytes } from '@/utils/formatBytes';
 
-const STORAGE_FULL_STATUS = 507;
-const FREE_SPACE = 'Delete projects you no longer need, then upload the file again.';
+const FREE_SPACE = 'Delete versions or projects you no longer need, then try again.';
 
 /** Null when there is nothing to tell: no upload, or the user cancelled it. */
 export function uploadProblem(upload: ModelStoreState['upload']): string | null {

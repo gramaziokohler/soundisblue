@@ -19,7 +19,7 @@ import { AreaDrawingManager } from '@/lib/three/area-drawing-manager';
 import { HoverOutline } from '@/lib/three/speckle-hover-outline';
 import { installShareViewPickingGuard } from '@/lib/three/speckle-share-view-picking';
 import { PlaybackSchedulerService } from '@/lib/audio/playback-scheduler-service';
-import { notifyError, useSpeckleStore, useModelVersionStore, findModelVersion } from '@/store';
+import { useModelStore, useSpeckleStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { CAMERA_CONFIG, LOCAL_PROJECT } from '@/utils/constants';
@@ -361,10 +361,14 @@ export function useSpeckleViewerInit({
               cameraController.setCameraView([], false);
               completeAudioStack(true, () => publishFirstRevision(manifest));
             },
-            onError: (message) => {
+            // `ModelNotices` shows the reason, with a retry.
+            onError: () => {
               setIsLoading(false);
               setLoadProgress(null);
-              notifyError(message, 'error');
+              // Visitors have no `ModelNotices`.
+              if (isShareViewActive()) {
+                setError(`${LOCAL_PROJECT.MODEL_LOAD_FAILED}: ${useModelStore.getState().updateError}`);
+              }
             },
           });
           return;

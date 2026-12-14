@@ -119,6 +119,8 @@ describe('loading revisions', () => {
 
     store().beginUpdate();
     store().failUpdate(5, 'offline');
+    store().dismissUpdateError(); // it is still to be loaded
+    expect(store().updateStatus).toBe('error');
     store().receiveHead('p1', 6);
     expect(pending()).toBe(6);
   });
@@ -212,6 +214,24 @@ describe('viewing an older version', () => {
     store().beginUpdate();
     store().failUpdate(4, 'offline');
     expect(store().viewedRevision).toBe(3);
+  });
+
+  it('opens on "Try again" after it did not open, and can be given up instead', () => {
+    const failOlder = () => {
+      store().viewRevision(4);
+      store().beginUpdate();
+      store().failUpdate(4, 'offline');
+    };
+    failOlder();
+    expect(store().failedRevision).toBe(4);
+    store().retryUpdate();
+    expect(store()).toMatchObject({ updateStatus: 'idle', updateError: null, failedRevision: null });
+    expect(pending()).toBe(4);
+
+    failOlder();
+    store().dismissUpdateError();
+    expect(store()).toMatchObject({ updateStatus: 'idle', failedRevision: null });
+    expect(pending()).toBeNull();
   });
 
   it('reports no error for a revision that is no longer wanted', () => {
@@ -316,6 +336,14 @@ describe('versions', () => {
     expect(store().viewedRevision).toBe(4);
   });
 
+  it('keeps the latest version when the server refuses to delete it', async () => {
+    await store().fetchVersions();
+    load();
+    vi.spyOn(apiService, 'deleteProjectVersion').mockRejectedValueOnce(new Error('version 4 is the latest'));
+    await expect(store().deleteVersion(4)).rejects.toThrow('latest');
+    expect(store()).toMatchObject({ loadedRevision: 5, headRevision: 5, viewedRevision: null });
+  });
+
   it('returns to the latest when the version on screen is deleted', async () => {
     await store().fetchVersions();
     load();
@@ -342,16 +370,17 @@ describe('review', () => {
   };
 
   it('fetches an impact report once, whatever the order of the region ids, and again after an error', async () => {
-    const fetchReport = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(report);
-    const key = store().ensureImpact(request, fetchReport);
+    const fetchReport = vi.spyOn(apiService, 'getModelRevisionImpact').mockReset()
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(report);
+    const key = store().ensureImpact(request);
     expect(store().impacts[key].status).toBe('loading');
     await vi.waitFor(() => expect(store().impacts[key]).toMatchObject({ status: 'error', error: 'offline' }));
 
-    store().ensureImpact(request, fetchReport);
+    store().ensureImpact(request);
     await vi.waitFor(() => expect(store().impacts[key]).toMatchObject({ status: 'ready', report }));
     const reordered = { ...request, region: { whole_model: false, ids: ['a', 'b'], layers: [] } };
     expect(revisionImpactKey(reordered)).toBe(key);
-    store().ensureImpact(reordered, fetchReport);
+    store().ensureImpact(reordered);
     expect(fetchReport).toHaveBeenCalledTimes(2);
     expect(fetchReport).toHaveBeenCalledWith('p1', request);
   });
@@ -359,7 +388,8 @@ describe('review', () => {
   it('does not put a late report into another project', async () => {
     let answer: (value: ModelRevisionImpactReport) => void = () => {};
     const late = new Promise<ModelRevisionImpactReport>((resolve) => { answer = resolve; });
-    store().ensureImpact(request, () => late);
+    vi.spyOn(apiService, 'getModelRevisionImpact').mockReturnValueOnce(late);
+    store().ensureImpact(request);
     store().openProject(project('p2', 5));
     answer(report);
     await late;

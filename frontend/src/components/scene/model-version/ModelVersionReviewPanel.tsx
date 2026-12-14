@@ -5,14 +5,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   useAcousticsSimulationStore,
-  useModelVersionStore,
+  useModelStore,
   useReceiversStore,
   useSoundscapeStore,
-  findModelVersion,
-  impactKey,
-  versionLabel,
+  findRevision,
+  revisionImpactKey,
+  revisionLabel,
 } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { promptMatchesCard } from '@/store/soundscapeStore';
 import { useLiveVersionImpact } from '@/hooks/useVersionImpact';
 import { CloseIcon } from '@/components/ui/Card';
@@ -22,7 +21,7 @@ import { decimalsFromStep } from '@/components/ui/numberFieldSizing';
 import { FLOATING_WINDOW, MODEL_VERSION, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { useFloatingWindow } from '@/hooks/useFloatingWindow';
 import { ResizeHandles } from '@/components/ui/ResizeHandles';
-import { buildSimulationImpactRequest, isRegionOutdated, parsePlacementId } from '@/utils/modelVersionImpact';
+import { buildSimulationImpactRequest, parsePlacementId, simulationModelState } from '@/utils/modelVersionImpact';
 import { ImpactCounts, RegionChangesSection, ReviewRow, SectionTitle } from './ReviewImpactSections';
 import { framePoint } from './reviewActions';
 
@@ -69,13 +68,13 @@ const LISTENER_ICON = icon('M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z
  * No geometry visualization — impacts only.
  */
 export function ModelVersionReviewPanel({ rightOffset, onRelinkSound, onRevealListener, onRevealSound }: ModelVersionReviewPanelProps) {
-  const review = useModelVersionStore((s) => s.review);
-  const versions = useModelVersionStore((s) => s.versions);
-  const tolerance = useModelVersionStore((s) => s.tolerance);
-  const impacts = useModelVersionStore((s) => s.impacts);
-  const linkReport = useModelVersionStore((s) => s.linkReconciliation);
-  const acknowledged = useModelVersionStore((s) => s.acknowledgedRows);
-  const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
+  const review = useModelStore((s) => s.review);
+  const versions = useModelStore((s) => s.versions);
+  const tolerance = useModelStore((s) => s.tolerance);
+  const impacts = useModelStore((s) => s.impacts);
+  const linkReport = useModelStore((s) => s.linkReconciliation);
+  const acknowledged = useModelStore((s) => s.acknowledgedRows);
+  const loadedRevision = useModelStore((s) => s.loadedRevision);
   const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
   const receivers = useReceiversStore((s) => s.receivers);
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
@@ -96,31 +95,32 @@ export function ModelVersionReviewPanel({ rightOffset, onRelinkSound, onRevealLi
     },
   });
 
-  const impact = useLiveVersionImpact(review?.fromVersionId ?? null, review?.toVersionId ?? null);
+  const impact = useLiveVersionImpact(review?.fromRevision ?? null, review?.toRevision ?? null);
 
-  // Every completed card's own comparison (version it ran on → loaded version).
+  // Every completed card's own comparison (revision it ran on → loaded one).
   const simRequests = useMemo(
-    () => simulationConfigs
-      .map((config) => ({ config, request: buildSimulationImpactRequest(config, loadedVersionId, tolerance) }))
-      .filter((r): r is { config: typeof r.config; request: NonNullable<typeof r.request> } => r.request !== null),
-    [simulationConfigs, loadedVersionId, tolerance],
+    () => simulationConfigs.map((config) => ({
+      config, request: buildSimulationImpactRequest(config, loadedRevision, tolerance),
+    })),
+    [simulationConfigs, loadedRevision, tolerance],
   );
   useEffect(() => {
     if (!review) return;
-    for (const { request } of simRequests) useModelVersionStore.getState().ensureImpact(request);
+    for (const { request } of simRequests) if (request) useModelStore.getState().ensureImpact(request);
   }, [review, simRequests]);
 
   if (!review || !rect) return null;
-  const store = useModelVersionStore.getState();
-  const fromLabel = versionLabel(versions, review.fromVersionId);
-  const toLabel = versionLabel(versions, review.toVersionId);
+  const store = useModelStore.getState();
+  const fromLabel = revisionLabel(versions, review.fromRevision);
+  const toLabel = revisionLabel(versions, review.toRevision);
   const report = impact?.status === 'ready' ? impact.report : null;
 
-  const outdatedSims = simRequests.filter(({ request }) => {
-    const entry = impacts[impactKey(request)];
-    return entry?.status === 'ready' && entry.report !== null && isRegionOutdated(entry.report);
+  const outdatedSims = simRequests.filter(({ config, request }) => {
+    const entry = request ? impacts[revisionImpactKey(request)] ?? null : null;
+    return ['outdated', 'unknown'].includes(simulationModelState(config, loadedRevision, entry));
   });
-  const linkRows = linkReport && linkReport.versionId === review.toVersionId ? linkReport : null;
+  const linkRows = linkReport && linkReport.revision === review.toRevision ? linkReport : null;
+  const fromVersion = findRevision(versions, review.fromRevision);
   const lostRows = linkRows?.lost.filter((l) => !acknowledged.includes(`lost:${l.configId}`)) ?? [];
 
   const placementRows = (report?.placements ?? []).flatMap<PlacementRow>((p) => {
@@ -307,8 +307,8 @@ export function ModelVersionReviewPanel({ rightOffset, onRelinkSound, onRevealLi
       </div>
 
       <div className="mv-popover__section flex justify-end gap-2 flex-shrink-0">
-        {findModelVersion(versions, review.fromVersionId) && review.fromVersionId !== loadedVersionId && (
-          <button type="button" className="mv-btn" onClick={() => store.switchToVersion(review.fromVersionId, loadedVersionId)}>
+        {fromVersion && !fromVersion.geometry_deleted && review.fromRevision !== loadedRevision && (
+          <button type="button" className="mv-btn" onClick={() => store.viewRevision(review.fromRevision)}>
             Go back to {fromLabel}
           </button>
         )}

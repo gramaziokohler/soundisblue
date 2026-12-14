@@ -3641,6 +3641,7 @@ export const MODEL_STORAGE = {
   /** Used share of the limit from which the usage line warns. */
   WARNING_FRACTION: 0.9,
   DIALOG_WIDTH: '34rem',
+  PROJECT_WARNING: 'A project goes with all its versions, sounds and results.',
 } as const;
 
 // Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.

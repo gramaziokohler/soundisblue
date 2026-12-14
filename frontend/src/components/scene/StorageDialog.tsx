@@ -20,7 +20,7 @@ import {
   waitingUpload,
 } from '@/lib/project/storage-selection';
 import { useModelStore, useStorageStore } from '@/store';
-import { LOCAL_PROJECT, MODEL_STORAGE } from '@/utils/constants';
+import { MODEL_STORAGE } from '@/utils/constants';
 import { formatBytes, formatUsage } from '@/utils/formatBytes';
 
 interface StorageDialogProps {
@@ -101,7 +101,7 @@ export function StorageDialog({ onClose, onContinueUpload, onOpenProjectDeleted 
   const question =
     usage && freedBytes !== null
       ? `Delete ${describeSelection(selection, usage)}? This frees ${formatBytes(freedBytes)} and cannot be undone.` +
-        (selection.project_ids.length > 0 ? ` ${LOCAL_PROJECT.DELETE_WARNING}` : '') +
+        (selection.project_ids.length > 0 ? ` ${MODEL_STORAGE.PROJECT_WARNING}` : '') +
         (openProjectId && selection.project_ids.includes(openProjectId) ? ' The open project is among them.' : '')
       : '';
 

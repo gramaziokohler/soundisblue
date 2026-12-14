@@ -15,7 +15,7 @@
  * ```
  */
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { MODAL_SHELL, UI_BORDER_RADIUS } from '@/utils/constants';
@@ -29,17 +29,22 @@ interface ModalShellProps {
 }
 
 export function ModalShell({ title, onClose, children, width = MODAL_SHELL.DEFAULT_WIDTH }: ModalShellProps) {
+  // Registered once: a listener that is replaced while the key press is on its way would miss that press.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       // An open dropdown inside the dialog consumes Escape (CardSelect closes itself).
       if (document.querySelector('.select-menu.open')) return;
       e.stopPropagation();
-      onClose();
+      onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   return createPortal(
     <div

@@ -90,6 +90,20 @@ describe('model upload', () => {
     expect(selectPendingRevision(store())).toBe(6);
   });
 
+  it('imports a project file as a new project, also one without a model, and again with the same kind', async () => {
+    const imported: ModelImportResult = {
+      status: 'committed', project_id: 'p2', name: 'Hall', revision: null, version: null, n_objects: 0, n_triangles: 0,
+    };
+    api.job.mockResolvedValueOnce(done(needsSpace)).mockResolvedValue(done(imported));
+    api.complete.mockResolvedValue({ job_id: 'job1', position: 1, total: 1, project_id: 'p2' });
+    api.status.mockRejectedValueOnce(new ApiError('Gone.', 404)); // expired: `continueUpload` starts again
+    expect(await finish(store().importProject(new File(['abcdef'], 'hall.sibproj')))).toBeNull();
+    expect(await finish(store().continueUpload())).toEqual(imported);
+    const request = { kind: 'project', file_name: 'hall.sibproj', size: 6, project_id: undefined };
+    expect(api.start.mock.calls).toEqual([[request], [request]]);
+    expect(store()).toMatchObject({ headRevision: 5, upload: { kind: 'project', projectId: 'p2' } });
+  });
+
   it('ignores a second file while one is on its way', async () => {
     const first = store().uploadModel(file, 'p1');
     expect(await store().uploadModel(new File(['x'], 'other.obj'))).toBeNull();

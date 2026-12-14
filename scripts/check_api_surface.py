@@ -49,8 +49,6 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
     "/api/speckle/models/{model_id}/latest": NO_CALLER_FOUND + ": only a type comment in frontend/src/types/speckle-models.ts",
-    "/api/projects/{project_id}/export": "S4.2 project menu",
-    "/api/projects/exports/{export_id}": "S4.2 project menu",
     "/api/upload": NO_CALLER_FOUND + ": the frontend uses /api/upload/prepare and /api/upload/finalize (direct browser upload)",
 }
 

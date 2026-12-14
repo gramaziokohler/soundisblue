@@ -50,6 +50,8 @@ export interface UploadStartRequest {
   project_id?: string;
 }
 
+export type ProjectExportStart = Pick<UploadCompleteResponse, 'job_id' | 'position' | 'total'>;
+
 /** Parts 0 to `n_parts` - 1 have exactly `chunk_bytes` bytes each, the last one the rest of the file. */
 export interface UploadStartResponse {
   upload_id: string;
@@ -83,7 +85,7 @@ interface ModelImportWarning {
   remedy: string;
 }
 
-export interface ModelImportCommitted {
+interface ModelImportCommitted {
   status: 'committed';
   project_id: string;
   revision: number;
@@ -104,19 +106,46 @@ export interface ModelImportNeedsSpace {
   limit_bytes: number;
 }
 
-export type ModelImportResult = ModelImportCommitted | ModelImportNeedsSpace;
+/** Result of a project file import: the new project, with its version when the file held a model. */
+interface ProjectImportCommitted {
+  status: 'committed';
+  project_id: string;
+  name: string;
+  revision: number | null;
+  version: number | null;
+  n_objects: number;
+  n_triangles: number;
+}
 
-/** Snapshot of an import job from `GET /api/jobs/{job_id}`. */
-export interface ModelImportJob {
+export type ImportCommitted = ModelImportCommitted | ProjectImportCommitted;
+
+export type ModelImportResult = ImportCommitted | ModelImportNeedsSpace;
+
+/** Result of a project export job (`services/project_archive.py`). */
+export interface ProjectExportResult {
+  status: 'exported';
+  export_id: string;
+  /** The project's name made safe as a file name by the server, with the extension. */
+  file_name: string;
+  size_bytes: number;
+  /** Files of the project folder that are not in the file; `skipped` lists the first ones. */
+  n_skipped: number;
+  skipped: string[];
+}
+
+/** Snapshot of an upload's import job or of an export job, from `GET /api/jobs/{job_id}`. */
+export interface ProjectJob<Result> {
   status: 'queued' | 'running' | 'completed' | 'cancelled' | 'error';
   /** 0 to 100. */
   progress: number;
   status_text: string;
   queue_position: number | null;
   queue_total: number | null;
-  result: ModelImportResult | null;
+  result: Result | null;
   error: string | null;
 }
+
+export type ModelImportJob = ProjectJob<ModelImportResult>;
 
 interface StorageVersionUsage {
   version: number;

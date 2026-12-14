@@ -113,6 +113,7 @@ export {
 } from './modelStore';
 export { revisionImpactKey } from './modelReviewSlice';
 export { selectIsUploading } from './modelUploadSlice';
+export { useProjectExportStore } from './projectExportStore';
 
 export { useGridListenersStore };
 

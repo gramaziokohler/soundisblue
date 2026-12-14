@@ -1158,12 +1158,6 @@ export const LLM_SUGGESTED_INTERVAL_SECONDS = 0;
  *  line/point-only models). */
 export const FACE_COUNT_FALLBACK_TIMEOUT_MS = 1500;
 
-// Speckle Viewer Retry Configuration
-export const SPECKLE_VIEWER_RETRY = {
-  MAX_ATTEMPTS: 15,             // Maximum retry attempts (30 seconds total)
-  RETRY_DELAY_MS: 2000,         // Delay between retries in milliseconds (2 seconds)
-} as const;
-
 // Speckle file ingestion polling configuration.
 // `startFileIngestion` is asynchronous on Speckle's side — after upload we poll the
 // ingestion status until the model version is created (or the job fails).
@@ -1201,8 +1195,6 @@ export const MODEL_LOAD_PROGRESS = {
     converting: 0.25,
     building: 0.05,
   },
-  CONVERT_MAX_FRACTION: 0.99,        // `Converted` vs `Traversed` counts are not guaranteed to match
-  MIN_UPDATE_STEP: 0.005,            // re-render only when the bar moves ≥ 0.5 %
   ELAPSED_SHOW_AFTER_MS: 3000,       // show the elapsed timer once a load feels slow
   ELAPSED_TICK_MS: 1000,
 } as const;
@@ -1220,9 +1212,6 @@ export const MODEL_LOAD_PHASE_LABELS = {
 export const MODEL_VERSION_WATCH = {
   PREPARING_TITLE: 'Preparing the new model version…',
 } as const;
-
-/** Speckle model URL pinned to a version: `.../models/<modelId>@<versionId>` (group 1 = version). */
-export const SPECKLE_PINNED_VERSION_URL = /\/models\/[^/@?#]+@([^/?#]+)/;
 
 // Model pill + version menu (bottom bar), version switching and update impact.
 export const MODEL_VERSION = {

@@ -129,9 +129,6 @@ export function useStudyLogging(options: UseStudyLoggingOptions): void {
             logStudyEvent('ir.select', { ir_id: state.selectedIRId, name: state.selectedIRMetadata?.name ?? null });
           }
           if (state.uiMode !== prev.uiMode) logStudyEvent('ui.mode', { from: prev.uiMode, to: state.uiMode });
-          const model = (state.globalSpeckleData as { model_id?: string } | null)?.model_id ?? null;
-          const prevModel = (prev.globalSpeckleData as { model_id?: string } | null)?.model_id ?? null;
-          if (model !== prevModel) logStudyEvent('model.open', { model_id: model, previous_model_id: prevModel });
         }),
       );
 
@@ -159,17 +156,6 @@ export function useStudyLogging(options: UseStudyLoggingOptions): void {
           }
         }),
       );
-      disposers.push(
-        useSpeckleEngineStore.subscribe((state, prev) => {
-          if (state.loadedModelVersionId === prev.loadedModelVersionId) return;
-          logStudyEvent('model.version_loaded', {
-            version_id: state.loadedModelVersionId,
-            previous_version_id: prev.loadedModelVersionId,
-            created_at: state.loadedModelVersionCreatedAt,
-          });
-        }),
-      );
-
       // ── Edits (risk gate R3) and self-monitoring ──
       if (isStudyFeatureEnabled('state_diff')) disposers.push(installStudyEditTracker(addUndoStepListener));
       disposers.push(installStudyLongTaskMonitor());

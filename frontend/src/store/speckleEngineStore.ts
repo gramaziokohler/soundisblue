@@ -34,12 +34,6 @@ interface SpeckleEngineState {
   /** Live first-person zoom (focal length, mm); null outside FPS mode. */
   currentFpsFocalLength: number | null;
 
-  /** Version id currently loaded in the viewer (latest loadable version). */
-  loadedModelVersionId: string | null;
-  /** Server `created_at` of the loaded version — used to tell a genuinely newer
-   *  publish from a re-materialized/derived copy with a different id. */
-  loadedModelVersionCreatedAt: string | null;
-
   // Actions
   setViewer: (viewer: Viewer | null) => void;
   setCoordinator: (coordinator: SpeckleAudioCoordinator | null) => void;
@@ -58,8 +52,6 @@ interface SpeckleEngineState {
   setShowHoveringHighlight: (showHoveringHighlight: boolean) => void;
   setCurrentCameraOrientation: (orientation: { yaw: number; pitch: number; roll: number }) => void;
   setCurrentFpsFocalLength: (focalLength: number | null) => void;
-  setLoadedModelVersionId: (versionId: string | null) => void;
-  setLoadedModelVersionCreatedAt: (createdAt: string | null) => void;
 }
 
 export const useSpeckleEngineStore = create<SpeckleEngineState>((set) => ({
@@ -80,8 +72,6 @@ export const useSpeckleEngineStore = create<SpeckleEngineState>((set) => ({
   showHoveringHighlight: true,
   currentCameraOrientation: { yaw: 0, pitch: 0, roll: 0 },
   currentFpsFocalLength: null,
-  loadedModelVersionId: null,
-  loadedModelVersionCreatedAt: null,
 
   setViewer: (viewer) => set({ viewer }),
   setCoordinator: (coordinator) => set({ coordinator }),
@@ -100,6 +90,4 @@ export const useSpeckleEngineStore = create<SpeckleEngineState>((set) => ({
   setShowHoveringHighlight: (showHoveringHighlight) => set({ showHoveringHighlight }),
   setCurrentCameraOrientation: (currentCameraOrientation) => set({ currentCameraOrientation }),
   setCurrentFpsFocalLength: (currentFpsFocalLength) => set({ currentFpsFocalLength }),
-  setLoadedModelVersionId: (loadedModelVersionId) => set({ loadedModelVersionId }),
-  setLoadedModelVersionCreatedAt: (loadedModelVersionCreatedAt) => set({ loadedModelVersionCreatedAt }),
 }));

@@ -74,8 +74,13 @@ describe('buildCardGeometryRequest', () => {
   });
 
   it('runs on the older version the user opened', () => {
-    openModel(7, 3);
+    openModel(3, 3);
     expect(built().modelRevision).toBe(3);
+  });
+
+  it('waits while the viewer still holds another version than the one just opened', () => {
+    openModel(7, 3); // its region and material ids are those of 7
+    expect(build()).toEqual({ ok: false, error: 'The model is still loading' });
   });
 
   it('says what is missing when there is no model to run on', () => {
@@ -97,7 +102,7 @@ describe('buildCardGeometryRequest', () => {
     const sign = () => simulationRequestSignature('pyroomacoustics', built(), MESH);
     const before = sign();
     expect(sign()).toBe(before);
-    useModelStore.setState({ viewedRevision: 5 });
+    openModel(5, 5);
     expect(sign()).not.toBe(before);
   });
 });
@@ -125,7 +130,7 @@ describe('what reaches the server', () => {
   };
 
   it.each(Object.keys(calls))('%s gets the project and the revision', async (expectedPath) => {
-    openModel(7, 3);
+    openModel(3, 3);
     setAcousticLayerAllIds(['wall']);
     const request = built();
     const { path, form } = await sent(() => calls[expectedPath](request));
@@ -154,7 +159,7 @@ describe('what a finished run leaves on its card', () => {
       progress: 100, status: 'Completed', completed: true, cancelled: false, error: null, partial: null,
       queue_position: null, queue_total: null, result: { simulation_id: 'sim', ir_files: ['a.wav'] },
     } as unknown as Awaited<ReturnType<typeof apiService.getPffdtdSimulationStatus>>);
-    openModel(7, 3);
+    openModel(3, 3);
     const config = card({ type });
     const patches: Partial<SimulationConfig>[] = [];
     const deps = {

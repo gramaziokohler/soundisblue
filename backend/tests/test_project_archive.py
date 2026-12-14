@@ -696,7 +696,7 @@ def _run_job(env, job_type: str, kwargs: dict) -> FakeJobStore:
     return jobs
 
 
-def test_both_variants_in_spawned_processes(env):
+def test_both_variants_in_spawned_processes(env, redis_for_child_processes):
     assert JOB_TYPE_QUEUE[JOB_TYPE_PROJECT_EXPORT] == JOB_TYPE_QUEUE[JOB_TYPE_PROJECT_IMPORT] == QUEUE_CPU_LIGHT
     export_id = uuid.uuid4().hex
     exported = _run_job(env, JOB_TYPE_PROJECT_EXPORT, {

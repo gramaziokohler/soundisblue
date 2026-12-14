@@ -16,7 +16,7 @@ import {
 } from '@/store/acousticLayerStore';
 import { customMaterialDefinitions, isCustomMaterialId } from '@/store/customMaterialStore';
 import { directivityLabel, isResolvableDirectivityId } from '@/store/directivityStore';
-import { useModelStore, selectRevisionOnScreen, type ModelStoreState } from '@/store/modelStore';
+import { selectRevisionOnScreen, useModelStore } from '@/store';
 import { groupSimulationSources, isOmniDirectivity } from '@/utils/positionKey';
 import type { SoundDirectivity } from '@/types/directivity';
 import type { CustomMaterialCoefficients } from '@/types/materials';
@@ -100,9 +100,8 @@ export type BuildResult =
  * The model a run started now simulates: the open project's, at the revision on screen. An older version the
  * user opened runs on that version. The sandbox room has none: it exists in the browser only.
  */
-function modelToSimulate(
-  state: Pick<ModelStoreState, 'project' | 'manifest' | 'viewedRevision' | 'loadedRevision'>,
-): { ok: true; projectId: string; modelRevision: number } | { ok: false; error: string } {
+function modelToSimulate(): { ok: true; projectId: string; modelRevision: number } | { ok: false; error: string } {
+  const state = useModelStore.getState();
   const modelRevision = selectRevisionOnScreen(state);
   if (state.project && modelRevision !== null) {
     return { ok: true, projectId: state.project.project_id, modelRevision };
@@ -116,7 +115,7 @@ function buildSimulationGeometryRequest(args: BuildArgs): BuildResult {
   const assignments = args.materialAssignments ?? {};
   if (Object.keys(assignments).length === 0) return { ok: false, error: 'Assign materials first' };
 
-  const model = modelToSimulate(useModelStore.getState());
+  const model = modelToSimulate();
   if (!model.ok) return model;
 
   // Variants of one source (same prompt_index) collapse to a single simulated source;

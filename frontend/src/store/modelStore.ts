@@ -333,11 +333,15 @@ export function selectTargetRevision(
   return state.viewedRevision ?? state.headRevision;
 }
 
-/** Revision the scene stands for: the older one the user opened, else the one the viewer holds. */
+/**
+ * Revision the scene stands for: the older one the user opened, else the one the viewer holds. Null while the viewer
+ * does not hold the opened one yet: the object ids in the stores are then still those of another revision.
+ */
 export function selectRevisionOnScreen(
   state: Pick<ModelStoreState, 'viewedRevision' | 'loadedRevision'>,
 ): number | null {
-  return state.viewedRevision ?? state.loadedRevision;
+  const revision = state.viewedRevision ?? state.loadedRevision;
+  return revision === state.loadedRevision ? revision : null;
 }
 
 /** Revision to load now, or null: nothing to do, an update is running, or the last one failed. */

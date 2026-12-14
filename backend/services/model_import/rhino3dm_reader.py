@@ -1,47 +1,50 @@
-""".3dm reader: cached render meshes only, blocks expanded with baked transforms."""
-from __future__ import annotations
+""".3dm reader: the render meshes stored in the file, with blocks expanded.
+
+``rhino3dm`` cannot mesh: an object whose file has no mesh for it is skipped and listed in the warnings.
+"""
+
+from typing import Optional
 
 import numpy as np
 import rhino3dm
 
-from services.model_import.normalize import (
-    DEFAULT_LAYER,
-    LAYER_SEPARATOR,
-    ImportedLayer,
-    ImportResult,
-    ImportWarning,
-    ModelImportError,
-    derived_id,
-    make_object,
+from config.constants import (
+    MODEL_LAYER_SEPARATOR,
+    MODEL_MAX_BLOCK_DEPTH,
+    MODEL_MAX_BLOCK_MEMBERS,
+    MODEL_RHINO_UNITS,
 )
+from models.schemas import ModelLayer
+from services.model_import.normalize import (
+    ImportResult,
+    ModelImportError,
+    compose,
+    is_mirrored,
+    transform_points,
+)
+from services.model_import.stable_ids import block_member_id
 
-_UNIT_TO_M = {
-    "Microns": 1e-6,
-    "Millimeters": 1e-3,
-    "Centimeters": 1e-2,
-    "Decimeters": 1e-1,
-    "Meters": 1.0,
-    "Kilometers": 1e3,
-    "Inches": 0.0254,
-    "Feet": 0.3048,
-    "Yards": 0.9144,
-    "Miles": 1609.344,
-}
-_MAX_BLOCK_DEPTH = 32
-# Geometry that should carry a surface; anything else (curves, points, annotations, hatches) is ignored silently.
+# Geometry that has a surface; anything else (curves, points, annotations, hatches) is ignored without a warning.
 _SURFACE_TYPES = (rhino3dm.Surface, rhino3dm.Brep, rhino3dm.SubD, rhino3dm.Mesh)
+# Of these, the types whose cached mesh rhino3dm can read.
+_MESHED_TYPES = (rhino3dm.Brep, rhino3dm.Extrusion, rhino3dm.Mesh)
 
 
-def _cached_parts(geometry) -> tuple[list, int]:
-    """(cached render meshes, number of parts without one). SubD and bare surfaces expose none."""
+def read_3dm(path: str) -> ImportResult:
+    model = rhino3dm.File3dm.Read(path)
+    if model is None:
+        raise ModelImportError("The file is not a readable Rhino .3dm file.")
+    return _Reader(model).read()
+
+
+def _cached_meshes(geometry) -> tuple[list, int]:
+    """(cached render meshes, number of parts without one)."""
     if isinstance(geometry, rhino3dm.Mesh):
         return [geometry], 0
     if isinstance(geometry, rhino3dm.Brep):
         meshes = [geometry.Faces[i].GetMesh(rhino3dm.MeshType.Any) for i in range(len(geometry.Faces))]
-    elif isinstance(geometry, rhino3dm.Extrusion):
-        meshes = [geometry.GetMesh(rhino3dm.MeshType.Any)]
     else:
-        return [], 1
+        meshes = [geometry.GetMesh(rhino3dm.MeshType.Any)]
     found = [m for m in meshes if m is not None and len(m.Faces)]
     return found, len(meshes) - len(found)
 
@@ -54,21 +57,35 @@ def _mesh_arrays(mesh) -> tuple[np.ndarray, np.ndarray]:
         positions = np.array([(p.X, p.Y, p.Z) for p in points], dtype=np.float64)
     else:
         positions = np.array(vertices.ToFloatArray(), dtype=np.float64)
-    # asTriangles splits each quad, which is the fan triangulation the plan asks for.
+    # True splits each quad (a, b, c, d) into (a, b, c) and (c, d, a).
     return positions.reshape(-1, 3), np.array(mesh.Faces.ToIntArray(True), dtype=np.int64).reshape(-1, 3)
 
 
-def _layer_table(model) -> dict[int, ImportedLayer]:
+def _joined(meshes: list) -> tuple[np.ndarray, np.ndarray]:
+    positions, triangles, offset = [], [], 0
+    for mesh in meshes:
+        vertices, faces = _mesh_arrays(mesh)
+        positions.append(vertices)
+        triangles.append(faces + offset)
+        offset += len(vertices)
+    return np.concatenate(positions), np.concatenate(triangles)
+
+
+def _layer_table(model) -> dict[int, ModelLayer]:
     """Layers by table index. As in Rhino, a layer under a hidden parent is hidden too."""
     by_id = {str(layer.Id): layer for layer in model.Layers}
 
     def shown(layer) -> bool:
-        while layer is not None and layer.IsVisible:
+        seen = set()
+        while layer is not None and layer.IsVisible and str(layer.Id) not in seen:
+            seen.add(str(layer.Id))
             layer = by_id.get(str(layer.ParentLayerId))
-        return layer is None
+        return layer is None or layer.IsVisible
 
     return {
-        layer.Index: ImportedLayer(layer.FullPath.replace("::", LAYER_SEPARATOR), shown(layer))
+        layer.Index: ModelLayer(
+            id=str(layer.Id), name=layer.Name, path=layer.FullPath.replace("::", MODEL_LAYER_SEPARATOR),
+            parent=str(layer.ParentLayerId) if str(layer.ParentLayerId) in by_id else None, visible=shown(layer))
         for layer in model.Layers
     }
 
@@ -77,69 +94,94 @@ def _matrix(xform) -> np.ndarray:
     return np.array([[getattr(xform, f"M{row}{col}") for col in range(4)] for row in range(4)], dtype=np.float64)
 
 
-def read_3dm(path: str) -> ImportResult:
-    model = rhino3dm.File3dm.Read(path)
-    if model is None:
-        raise ModelImportError("The file is not a readable Rhino .3dm file.")
-    unit = str(model.Settings.ModelUnitSystem).split(".")[-1]
-    scale = _UNIT_TO_M.get(unit)
-    if scale is None:
-        raise ModelImportError(f"Unsupported model unit system: {unit}.")
-    result = ImportResult(units=unit, scale_to_m=scale)
+class _Reader:
+    def __init__(self, model):
+        self._definitions = model.InstanceDefinitions
+        self._layers = _layer_table(model)
+        # One pass over the object table: block members are looked up by id for every instance.
+        self._table = {str(obj.Attributes.ObjectId): obj for obj in model.Objects}
+        self._member_meshes: dict[str, tuple] = {}  # a block is often placed hundreds of times
+        self._members_visited = 0
+        unit = str(model.Settings.ModelUnitSystem).rsplit(".", 1)[-1]
+        self._result = ImportResult(units=MODEL_RHINO_UNITS.get(unit, unit), layers=list(self._layers.values()))
 
-    layers = _layer_table(model)
-    result.layers = list(layers.values())
-    # One pass over the object table: block members are looked up by id for every instance.
-    table = {str(obj.Attributes.ObjectId): obj for obj in model.Objects}
+    def read(self) -> ImportResult:
+        for object_id, obj in self._table.items():
+            if not obj.Attributes.IsInstanceDefinitionObject:
+                self._emit(obj, (object_id,), None, (), True)
+        return self._result
 
-    def emit(obj, object_id: str, transform: np.ndarray, chain: tuple[str, ...]) -> None:
+    def _layer(self, obj) -> tuple[str, bool]:
+        """(id, visible) of the object's layer."""
+        layer = self._layers.get(obj.Attributes.LayerIndex)
+        return (layer.id, layer.visible) if layer else (self._result.layer_for(), True)
+
+    def _emit(
+        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool
+    ) -> None:
+        """Add an object, or the members of a block instance. ``path``: the ids from the top-level instance down to
+        this object; ``visible``: no instance on the way sits on a hidden layer."""
         geometry, attributes = obj.Geometry, obj.Attributes
-        if attributes.Mode == rhino3dm.ObjectMode.Hidden:
+        if attributes.Mode == rhino3dm.ObjectMode.Hidden or attributes.Space == rhino3dm.ActiveSpace.PageSpace:
             return
-        name = attributes.Name or ""
-        layer = layers[attributes.LayerIndex].path if attributes.LayerIndex in layers else DEFAULT_LAYER
-
-        def warn(code: str) -> None:
-            result.warnings.append(ImportWarning(code, object_id, name, layer, type(geometry).__name__))
-
         if isinstance(geometry, rhino3dm.InstanceReferenceGeometry):
-            idef_id = str(geometry.ParentIdefId)
-            definition = model.InstanceDefinitions.FindId(geometry.ParentIdefId)
-            if definition is None or idef_id in chain or len(chain) >= _MAX_BLOCK_DEPTH:
-                warn("missing_block_definition")
-                return
-            combined = transform @ _matrix(geometry.Xform)
-            for member_id in map(str, definition.GetObjectIds()):
-                member = table.get(member_id)
-                if member is None:  # linked block: the members live in another file
-                    warn("missing_block_member")
-                    continue
-                emit(member, derived_id(f"{object_id}/{member_id}"), combined, (*chain, idef_id))
+            self._emit_members(obj, path, transform, definitions, visible)
             return
         if not isinstance(geometry, _SURFACE_TYPES):
             return
+        if not isinstance(geometry, _MESHED_TYPES):
+            self._warn("not_meshable", obj, path, skipped=True)
+            return
 
-        meshes, missing = _cached_parts(geometry)
-        if not meshes:
-            warn("no_render_mesh")
+        member_id = path[-1]
+        if member_id in self._member_meshes:
+            arrays, missing = self._member_meshes[member_id]
+        else:
+            meshes, missing = _cached_meshes(geometry)
+            arrays = _joined(meshes) if meshes else None
+            if transform is not None:
+                self._member_meshes[member_id] = arrays, missing
+        if arrays is None:
+            self._warn("no_render_mesh", obj, path, skipped=True)
             return
         if missing:
-            warn("partial_render_mesh")
-        positions, triangles, offset = [], [], 0
-        for mesh in meshes:
-            vertices, faces = _mesh_arrays(mesh)
-            positions.append(vertices)
-            triangles.append(faces + offset)
-            offset += len(vertices)
-        points = np.concatenate(positions) @ transform[:3, :3].T + transform[:3, 3]
-        faces = np.concatenate(triangles)
-        if np.linalg.det(transform[:3, :3]) < 0:  # mirrored block: keep the normals outward
-            faces = faces[:, ::-1]
-        imported = make_object(object_id, name, layer, points * scale, faces, type(geometry).__name__)
-        if imported:
-            result.objects.append(imported)
+            self._warn("partial_render_mesh", obj, path, skipped=False)
+        positions, triangles = arrays
+        if transform is not None:
+            positions = transform_points(transform, positions)
+            if is_mirrored(transform):
+                triangles = triangles[:, ::-1]
+        self._result.add(_object_id(path), attributes.Name or "", self._layer(obj)[0], positions, triangles,
+                         type(geometry).__name__, visible)
 
-    for object_id, obj in table.items():
-        if not obj.Attributes.IsInstanceDefinitionObject:
-            emit(obj, object_id, np.eye(4), ())
-    return result
+    def _emit_members(
+        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool
+    ) -> None:
+        geometry = obj.Geometry
+        definition_id = str(geometry.ParentIdefId)
+        definition = self._definitions.FindId(geometry.ParentIdefId)
+        if definition is None or definition_id in definitions or len(definitions) >= MODEL_MAX_BLOCK_DEPTH:
+            self._warn("missing_block", obj, path, skipped=True)
+            return
+        placed = _matrix(geometry.Xform)
+        if transform is not None:
+            placed = compose(transform, placed)
+        visible = visible and self._layer(obj)[1]
+        for member_id in map(str, definition.GetObjectIds()):
+            self._members_visited += 1
+            if self._members_visited > MODEL_MAX_BLOCK_MEMBERS:
+                raise ModelImportError(
+                    f"The blocks expand to more than {MODEL_MAX_BLOCK_MEMBERS:,} block members, which is the limit.")
+            member = self._table.get(member_id)
+            if member is None:  # linked block: the members live in another file
+                self._warn("missing_block", obj, (*path, member_id), skipped=True)
+                continue
+            self._emit(member, (*path, member_id), placed, (*definitions, definition_id), visible)
+
+    def _warn(self, code: str, obj, path: tuple[str, ...], *, skipped: bool) -> None:
+        self._result.warn(code, _object_id(path), obj.Attributes.Name or "", self._layer(obj)[0],
+                          type(obj.Geometry).__name__, skipped=skipped)
+
+
+def _object_id(path: tuple[str, ...]) -> str:
+    return path[0] if len(path) == 1 else block_member_id(path)

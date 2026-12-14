@@ -1,13 +1,20 @@
-"""Model file import (prototype of plan step S0.3; S1.3 productionises it)."""
-from __future__ import annotations
+"""Model files (.3dm, .obj, .stl, .glb, .ply) to per-object triangle meshes in metres, Z up.
+
+The rules are in ``docs/reference/model-format.md``. ``read_model`` reads a file, ``converted.py`` turns the result
+into mesh blobs and manifest entries, ``stable_ids.py`` holds the object id rules.
+"""
 
 import os
+from typing import Optional
 
-from services.model_import.normalize import ImportResult, ModelImportError
+from config.constants import MODEL_IMPORT_REMEDIES
+from services.model_import.normalize import ImportOptions, ImportResult, ModelImportError
+
+__all__ = ["ImportOptions", "ImportResult", "ModelImportError", "read_model"]
 
 
-def read_model(path: str) -> ImportResult:
-    """Read a .3dm, .obj, .stl, .glb or .ply file into per-object meshes (metres, Z-up)."""
+def read_model(path: str, options: Optional[ImportOptions] = None) -> ImportResult:
+    """Read a model file; ModelImportError carries a message for the user."""
     file_type = os.path.splitext(path)[1].lower().lstrip(".")
     # Readers are imported here so a job loads only the parser it needs.
     if file_type == "3dm":
@@ -21,9 +28,12 @@ def read_model(path: str) -> ImportResult:
     else:
         raise ModelImportError(f"Unsupported model format: .{file_type}")
     if not result.objects:
-        raise ModelImportError(
-            "No usable meshes. In Rhino, set a viewport to Shaded and save (not Save Small), then upload again."
-            if file_type == "3dm"
-            else "No usable meshes in the file."
-        )
+        raise ModelImportError(_nothing_usable(result))
+    result.to_metres_z_up(options or ImportOptions())
     return result
+
+
+def _nothing_usable(result: ImportResult) -> str:
+    codes = dict.fromkeys(w.code for w in result.warnings)
+    remedies = [MODEL_IMPORT_REMEDIES[c] for c in codes] or ["The file holds no visible surface, solid or mesh."]
+    return " ".join(["No usable meshes.", *remedies])

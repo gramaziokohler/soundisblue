@@ -1,82 +1,161 @@
-"""Per-object shape shared by the model readers (plan 2026-12-14-local-models, sections 2.4 and 3).
+"""What the model readers share: the per-object result, its limits, and the units, axis and triangle rules."""
 
-Spike code: S1.3 productionises it and moves the literals to config/constants.py.
-"""
-from __future__ import annotations
-
-import uuid
 from dataclasses import dataclass, field
+from typing import Optional
 
 import numpy as np
 
-# Spike value: S1.3 fixes the namespace in docs/reference/model-format.md; ids change if it does.
-ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://soundisblue.com/model-format/1")
-DEFAULT_LAYER = "Model"
-LAYER_SEPARATOR = "/"
-# Formats without units: a larger extent than this means millimetres (today's threshold).
-MM_EXTENT_THRESHOLD = 200.0
-MM_TO_M = 0.001
+from config.constants import (
+    MODEL_DEFAULT_LAYER,
+    MODEL_MAX_OBJECTS,
+    MODEL_MAX_TRIANGLES,
+    MODEL_UNITLESS_METRE_MAX_EXTENT,
+    MODEL_UNITS_TO_M,
+)
+from models.schemas import ModelLayer, ModelWarning
+from services.model_import.stable_ids import layer_id
 
 
 class ModelImportError(ValueError):
     """The file cannot be imported; the message is shown to the user."""
 
 
+@dataclass(frozen=True)
+class ImportOptions:
+    """Units (a key of MODEL_UNITS_TO_M) and up axis ("y" / "z") that replace what the file says or implies."""
+    units: Optional[str] = None
+    up_axis: Optional[str] = None
+
+
 @dataclass
 class ImportedObject:
-    id: str
+    id: Optional[str]  # None: derived from layer, name and the previous revision (stable_ids.assign_ids)
     name: str
-    layer_path: str
-    positions: np.ndarray  # float64 (n, 3), metres, Z-up
+    layer: str  # layer id
+    positions: np.ndarray  # float64 (n, 3)
     triangles: np.ndarray  # uint32 (m, 3)
     source_type: str
-
-
-@dataclass
-class ImportWarning:
-    code: str
-    object_id: str
-    name: str
-    layer_path: str
-    source_type: str
-
-
-@dataclass
-class ImportedLayer:
-    path: str
-    visible: bool  # False when the layer or one of its parents is off: the app starts it hidden
+    visible: bool = True
 
 
 @dataclass
 class ImportResult:
-    layers: list[ImportedLayer] = field(default_factory=list)  # .3dm only; a layer not listed is visible
-    objects: list[ImportedObject] = field(default_factory=list)
-    warnings: list[ImportWarning] = field(default_factory=list)
-    units: str = "m"
-    scale_to_m: float = 1.0
+    """Filled by a reader in the units and axes of the file, then converted once by ``to_metres_z_up``."""
+    units: Optional[str] = None  # None: the format has no units
     up_axis: str = "z"
+    scale_to_m: float = 1.0
+    layers: list[ModelLayer] = field(default_factory=list)
+    objects: list[ImportedObject] = field(default_factory=list)
+    warnings: list[ModelWarning] = field(default_factory=list)
+    n_skipped: int = 0
+    n_triangles: int = 0
+    _derived_layers: dict[str, str] = field(default_factory=dict)
+
+    def layer_for(self, path: str = MODEL_DEFAULT_LAYER) -> str:
+        """Id of the top-level layer of this name, added when it is new (formats without layer ids)."""
+        if path not in self._derived_layers:
+            self._derived_layers[path] = layer_id(path)
+            self.layers.append(ModelLayer(id=self._derived_layers[path], name=path, path=path))
+        return self._derived_layers[path]
+
+    def warn(self, code: str, object_id: Optional[str], name: str, layer: str, source_type: str, *, skipped: bool) -> None:
+        self.warnings.append(
+            ModelWarning(code=code, object_id=object_id, name=name, layer=layer, source_type=source_type))
+        self.n_skipped += skipped
+
+    def add(
+        self, object_id: Optional[str], name: str, layer: str, positions: np.ndarray, triangles: np.ndarray,
+        source_type: str, visible: bool = True,
+    ) -> None:
+        """Add an object without its degenerate triangles, or a warning when none is left."""
+        positions, triangles, n_invalid = clean_mesh(positions, triangles)
+        what = (object_id, name, layer, source_type)
+        if n_invalid:
+            self.warn("invalid_vertices", *what, skipped=not len(triangles))
+        elif not len(triangles):
+            self.warn("empty_mesh", *what, skipped=True)
+        if not len(triangles):
+            return
+        self.n_triangles += len(triangles)
+        _check_limit(self.n_triangles, MODEL_MAX_TRIANGLES, "triangle")
+        _check_limit(len(self.objects) + 1, MODEL_MAX_OBJECTS, "object")
+        self.objects.append(ImportedObject(object_id, name, layer, positions, triangles, source_type, visible))
+
+    def to_metres_z_up(self, options: ImportOptions) -> None:
+        self.units = options.units or self.units or _guess_units(self.objects)
+        if self.units not in MODEL_UNITS_TO_M:
+            raise ModelImportError(
+                f"The model has no usable length unit ({self.units}). Set one in Rhino (File > Properties > Units), "
+                "or choose the units in the project's import options.")
+        self.up_axis = options.up_axis or self.up_axis
+        self.scale_to_m = MODEL_UNITS_TO_M[self.units]
+        for obj in self.objects:
+            positions = y_up_to_z_up(obj.positions) if self.up_axis == "y" else obj.positions
+            # Adding zero turns -0.0 into 0.0: equal meshes must have equal bytes.
+            obj.positions = positions * self.scale_to_m + 0.0
 
 
-def derived_id(key: str) -> str:
-    return str(uuid.uuid5(ID_NAMESPACE, key))
+def _check_limit(count: int, limit: int, what: str) -> None:
+    if count > limit:
+        plural = what if limit == 1 else f"{what}s"
+        raise ModelImportError(
+            f"The model has more than {limit:,} {plural}, which is the limit. Simplify it or upload a part of it.")
 
 
-def make_object(
-    object_id: str,
-    name: str,
-    layer_path: str,
-    positions: np.ndarray,
-    triangles: np.ndarray,
-    source_type: str,
-) -> ImportedObject | None:
-    """Drop zero-area triangles and fix the dtypes; None when nothing is left."""
+def clean_mesh(positions: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+    """``(positions, triangles, number of triangles with invalid coordinates)`` without zero-area and invalid
+    triangles and without the vertices nothing uses any more; the order of what stays is kept."""
     positions = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
     triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+    if len(triangles) and (triangles.min() < 0 or triangles.max() >= len(positions)):
+        raise ModelImportError("The file is damaged: a face uses a vertex that does not exist.")
+    finite = np.isfinite(positions).all(axis=1)[triangles].all(axis=1)
+    n_invalid = int(len(triangles) - finite.sum())
+    triangles = triangles[finite]
     a, b, c = (positions[triangles[:, i]] for i in range(3))
     triangles = triangles[np.cross(b - a, c - a).any(axis=1)]
-    if not len(triangles):
-        return None
-    return ImportedObject(object_id, name, layer_path, positions, triangles.astype(np.uint32), source_type)
+    used = np.zeros(len(positions), dtype=bool)
+    used[triangles] = True
+    if not used.all():
+        triangles = (np.cumsum(used) - 1)[triangles]
+        positions = positions[used]
+    return positions, triangles.astype(np.uint32), n_invalid
+
+
+def weld_equal_vertices(positions: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Merge vertices with exactly equal coordinates; the first of each stays, in order."""
+    positions = np.asarray(positions, dtype=np.float64) + 0.0  # -0.0 equals 0.0
+    if not len(positions):
+        return positions, triangles
+    # Sorting one 64-bit mix per vertex is several times faster than sorting rows of three doubles.
+    bits = positions.view(np.uint64).reshape(-1, 3)
+    mix = bits[:, 0] * np.uint64(0x9E3779B97F4A7C15)
+    mix = (mix ^ (mix >> np.uint64(29)) ^ bits[:, 1]) * np.uint64(0xBF58476D1CE4E5B9)
+    mix = (mix ^ (mix >> np.uint64(32)) ^ bits[:, 2]) * np.uint64(0x94D049BB133111EB)
+    _, first, inverse = np.unique(mix ^ (mix >> np.uint64(31)), return_index=True, return_inverse=True)
+    if not np.array_equal(bits[first[inverse]], bits):  # two different vertices with one mix
+        _, first, inverse = np.unique(bits, axis=0, return_index=True, return_inverse=True)
+    order = np.argsort(first)
+    rank = np.empty(len(order), dtype=np.int64)
+    rank[order] = np.arange(len(order))
+    return positions[first[order]], rank[inverse.reshape(-1)][triangles]
+
+
+# The two functions below spell the arithmetic out instead of using matmul, whose result can differ in the last bit
+# between processors: the same file has to give the same bytes, and so the same mesh hash, everywhere.
+def transform_points(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
+    x, y, z = points[:, 0], points[:, 1], points[:, 2]
+    return np.stack([x * row[0] + y * row[1] + z * row[2] + row[3] for row in matrix[:3]], axis=1)
+
+
+def compose(outer: np.ndarray, inner: np.ndarray) -> np.ndarray:
+    """4x4 matrix that applies ``inner`` first."""
+    return sum(outer[:, i, None] * inner[i] for i in range(4))
+
+
+def is_mirrored(matrix: np.ndarray) -> bool:
+    """A mirroring transform turns triangles over: their winding has to be flipped back."""
+    return bool(np.linalg.det(matrix[:3, :3]) < 0)
 
 
 def y_up_to_z_up(positions: np.ndarray) -> np.ndarray:
@@ -84,10 +163,7 @@ def y_up_to_z_up(positions: np.ndarray) -> np.ndarray:
     return np.stack((positions[:, 0], -positions[:, 2], positions[:, 1]), axis=1)
 
 
-def guess_scale(objects: list[ImportedObject]) -> float:
-    """Unit scale of a unit-less file from the extent of the whole model."""
-    if not objects:
-        return 1.0
+def _guess_units(objects: list[ImportedObject]) -> str:
     low = np.min([o.positions.min(axis=0) for o in objects], axis=0)
     high = np.max([o.positions.max(axis=0) for o in objects], axis=0)
-    return MM_TO_M if (high - low).max() > MM_EXTENT_THRESHOLD else 1.0
+    return "mm" if (high - low).max() > MODEL_UNITLESS_METRE_MAX_EXTENT else "m"

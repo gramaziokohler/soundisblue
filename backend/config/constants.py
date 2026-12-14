@@ -1351,6 +1351,32 @@ SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
 # Reserved model id of the unsaved Home sandbox (frontend utils/constants.ts SANDBOX_MODEL_ID)
 SANDBOX_MODEL_ID = "local"
 
+# ============================================================================
+# Local models (docs/plans/2026-12-14-local-models.md)
+# ============================================================================
+# One folder per project: <space_id>/<project_id>/ (layout in services/paths.py).
+PROJECTS_DATA_DIR = str(BACKEND_DIR / "data" / "projects")
+# Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
+PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
+PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
+SPACE_ID_PATTERN = r"^[0-9a-f]{32}$"   # uuid4 hex
+MESH_HASH_PATTERN = r"^[0-9a-f]{32}$"  # first 32 characters of the blob's sha256
+
+MODEL_MESH_MAGIC = b"SBM1"  # first bytes of a mesh blob
+MODEL_MANIFEST_FORMAT = 1
+MODEL_FILE_EXTENSIONS = (".3dm", ".obj", ".stl", ".glb", ".ply")
+
+# Versions kept per project, and storage per space (mesh blobs + kept source files).
+MODEL_VERSIONS_KEEP = 10
+MODEL_STORAGE_LIMIT_BYTES = 10 * 1024**3
+MODEL_DISK_MIN_FREE_GB = 20  # uploads are refused below this much free space on the data disk
+
+# Import limits: above one of these the upload or the import job fails with the figure.
+MODEL_MAX_FILE_BYTES = 500 * 1024**2
+MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel
+MODEL_MAX_TRIANGLES = 5_000_000
+MODEL_MAX_OBJECTS = 50_000
+
 # Scene reference images (composer image of a sound scene), saved with the project
 # in the model's media dir (data/soundscapes/<ws>/<model>/audio/, served with the audio).
 SCENE_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
@@ -1441,6 +1467,7 @@ JOB_TYPE_PFFDTD = "pffdtd"
 JOB_TYPE_PFFDTD_ANIMATION = "pffdtd_animation"  # on-demand wave animation of a finished run
 JOB_TYPE_DIRECTIVITY_IMPORT = "directivity_import"  # parse + process a SOFA / BRAS balloon (CPU queue)
 JOB_TYPE_DIRECTIVITY_PRESET_BUILD = "directivity_preset_build"  # measured presets from the bundled SOFA
+JOB_TYPE_MODEL_IMPORT = "model_import"  # uploaded model file -> mesh blobs + manifest (CPU queue)
 
 # IO job types (asyncio.create_task in the API process — no queue, no worker)
 JOB_TYPE_TTS = "tts"
@@ -1471,6 +1498,7 @@ JOB_TYPE_QUEUE = {
     JOB_TYPE_PFFDTD_ANIMATION: "queue:pffdtd",
     JOB_TYPE_DIRECTIVITY_IMPORT: QUEUE_CPU_LIGHT,
     JOB_TYPE_DIRECTIVITY_PRESET_BUILD: QUEUE_CPU_LIGHT,
+    JOB_TYPE_MODEL_IMPORT: QUEUE_CPU_LIGHT,
 }
 CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 

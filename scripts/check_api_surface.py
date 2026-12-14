@@ -46,22 +46,6 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/public/share/{share_id}/audio/{filename}": "share view: audio_base_url returned by GET /api/public/share/{share_id}",
     "/api/public/share/{share_id}/ir/{filename}": "share view: ir_base_url returned by GET /api/public/share/{share_id}",
     "/api/speckle/soundscape/{model_id}/share/regenerate": "frontend/src/services/api.ts shareLinkRequest(modelId, '/regenerate')",
-    # Local models: the frontend client arrives with step S2.2 (docs/plans/2026-12-14-local-models.md), which
-    # removes these entries.
-    "/api/projects": "S2.2 client",
-    "/api/projects/{project_id}": "S2.2 client",
-    "/api/projects/{project_id}/model": "S2.2 client",
-    "/api/projects/{project_id}/model/meshes": "S2.2 client",
-    "/api/projects/{project_id}/model/versions": "S2.2 client",
-    "/api/projects/{project_id}/model/versions/{version}": "S2.2 client",
-    "/api/projects/{project_id}/model/versions/{version}/restore": "S2.2 client",
-    "/api/projects/{project_id}/events": "S2.2 client",
-    "/api/uploads": "S2.2 client",
-    "/api/uploads/{upload_id}": "S2.2 client",
-    "/api/uploads/{upload_id}/parts/{n}": "S2.2 client",
-    "/api/uploads/{upload_id}/complete": "S2.2 client",
-    "/api/storage": "S2.2 client",
-    "/api/storage/free": "S2.2 client",
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
     "/api/speckle/models/{model_id}/latest": NO_CALLER_FOUND + ": only a type comment in frontend/src/types/speckle-models.ts",

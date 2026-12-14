@@ -36,6 +36,13 @@ export function bucketOf(objectId: string, k: number): number {
   return fnv1a(objectId) % k;
 }
 
+/** The objects of each of the `k` buckets, in their given order. */
+export function groupByBucket<T extends { id: string }>(objects: readonly T[], k: number): T[][] {
+  const buckets: T[][] = Array.from({ length: k }, () => []);
+  for (const object of objects) buckets[bucketOf(object.id, k)].push(object);
+  return buckets;
+}
+
 /** Viewer resource id (subtree id) of one bucket at one revision. */
 export function bucketResourceId(projectId: string, bucket: number, revision: number): string {
   return `sib:${projectId}:c${bucket}:r${revision}`;

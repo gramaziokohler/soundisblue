@@ -42,7 +42,14 @@ class ImportWarning:
 
 
 @dataclass
+class ImportedLayer:
+    path: str
+    visible: bool  # False when the layer or one of its parents is off: the app starts it hidden
+
+
+@dataclass
 class ImportResult:
+    layers: list[ImportedLayer] = field(default_factory=list)  # .3dm only; a layer not listed is visible
     objects: list[ImportedObject] = field(default_factory=list)
     warnings: list[ImportWarning] = field(default_factory=list)
     units: str = "m"

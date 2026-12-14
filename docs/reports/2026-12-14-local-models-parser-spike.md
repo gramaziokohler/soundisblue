@@ -109,13 +109,20 @@ An OBJ at the 500 MB limit would need about 4 GB and 80 s if both grow linearly 
    `UseDoublePrecisionVertices` (up to 658 per file) must be read with `Point3dAt`.
 9. **Layers in the manifest** need id and parent. `ImportedObject` only carries the path; S1.3 adds the layer table.
 
-## Decisions for the user
+## Decisions for the user: decided
 
-- **Hidden layers.** §3 ignores layer visibility and the prototype still does. Share of top-level surface and
-  block objects on an invisible layer (parents counted): benchmark file 118 of 187 (63 %), R10 5,516 of 15,739
-  (35 %), R5 469 of 17,210, `HIL.3dm` 167 of 14,930. Importing them may show geometry the author switched off.
-- **Missing extrusion meshes.** With no geometric fallback, a file like R7 loses thousands of objects. The warning
-  list must group by layer or type to stay readable.
+The user decided both on 2026-12-14; the plan (§1 and §3) records them, with the nine corrections above as binding
+for S1.3.
+
+- **Hidden layers: imported, and started hidden.** `ImportResult.layers` now carries each `.3dm` layer's path and
+  `visible` (false when the layer or a parent is off); S1.3 maps it to `ModelLayer.visible`. Objects in Rhino's hidden
+  object mode stay skipped. Share of top-level surface and block objects on hidden layers (parents counted):
+  benchmark file 118 of 187 (63 %), R10 5,516 of 15,739 (35 %), R5 469 of 17,210, `HIL.3dm` 167 of 14,930.
+- **Missing meshes: no geometric fallback, no server-side mesher.** Extrusions and SubD without a cached mesh are
+  skipped and listed. A file like R7 loses thousands of objects, so the warning list should group by layer or type.
+
+One gap for S1.3: a block member takes its own layer (§3), so a block *instance* placed on a hidden layer, whose
+members sit on visible layers, would show in the app although Rhino hides it. The prototype does not handle this.
 
 ## For other steps
 
@@ -254,4 +261,13 @@ bench [22.2 MB]: 1.2s peak=175MB objects=187 triangles=598325
 
 $ $PY -m pytest tests/test_model_import_samples.py -q -rs                          3 skipped
 $ MODEL_SAMPLES_DIRS=<folders> $PY -m pytest tests/test_model_import_samples.py -q   3 passed in 14.27s
+```
+
+### After merging `feat/local-models` (S1.1) and adding layer visibility
+
+```text
+$ $PY -m pytest tests/test_model_import_spike.py tests/test_model_import_samples.py tests/test_metadata_projects.py tests/test_project_paths.py -q
+75 passed, 3 skipped
+$ MODEL_SAMPLES_DIRS=<folders> $PY -m pytest tests/test_model_import_samples.py -q      3 passed
+ruff, vulture, check_doc_paths, gen_code_map --check, check_api_surface, check_css_tokens: all exit 0
 ```

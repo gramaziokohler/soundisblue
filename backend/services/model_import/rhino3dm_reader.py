@@ -7,6 +7,7 @@ import rhino3dm
 from services.model_import.normalize import (
     DEFAULT_LAYER,
     LAYER_SEPARATOR,
+    ImportedLayer,
     ImportResult,
     ImportWarning,
     ModelImportError,
@@ -57,6 +58,21 @@ def _mesh_arrays(mesh) -> tuple[np.ndarray, np.ndarray]:
     return positions.reshape(-1, 3), np.array(mesh.Faces.ToIntArray(True), dtype=np.int64).reshape(-1, 3)
 
 
+def _layer_table(model) -> dict[int, ImportedLayer]:
+    """Layers by table index. As in Rhino, a layer under a hidden parent is hidden too."""
+    by_id = {str(layer.Id): layer for layer in model.Layers}
+
+    def shown(layer) -> bool:
+        while layer is not None and layer.IsVisible:
+            layer = by_id.get(str(layer.ParentLayerId))
+        return layer is None
+
+    return {
+        layer.Index: ImportedLayer(layer.FullPath.replace("::", LAYER_SEPARATOR), shown(layer))
+        for layer in model.Layers
+    }
+
+
 def _matrix(xform) -> np.ndarray:
     return np.array([[getattr(xform, f"M{row}{col}") for col in range(4)] for row in range(4)], dtype=np.float64)
 
@@ -71,7 +87,8 @@ def read_3dm(path: str) -> ImportResult:
         raise ModelImportError(f"Unsupported model unit system: {unit}.")
     result = ImportResult(units=unit, scale_to_m=scale)
 
-    layers = {layer.Index: layer.FullPath.replace("::", LAYER_SEPARATOR) for layer in model.Layers}
+    layers = _layer_table(model)
+    result.layers = list(layers.values())
     # One pass over the object table: block members are looked up by id for every instance.
     table = {str(obj.Attributes.ObjectId): obj for obj in model.Objects}
 
@@ -80,7 +97,7 @@ def read_3dm(path: str) -> ImportResult:
         if attributes.Mode == rhino3dm.ObjectMode.Hidden:
             return
         name = attributes.Name or ""
-        layer = layers.get(attributes.LayerIndex, DEFAULT_LAYER)
+        layer = layers[attributes.LayerIndex].path if attributes.LayerIndex in layers else DEFAULT_LAYER
 
         def warn(code: str) -> None:
             result.warnings.append(ImportWarning(code, object_id, name, layer, type(geometry).__name__))

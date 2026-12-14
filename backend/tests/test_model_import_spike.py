@@ -43,6 +43,16 @@ def _rhino_file(path):
     mirror.M22 = -1.0
     reference = rhino3dm.InstanceReferenceGeometry(model.InstanceDefinitions[index].Id, mirror)
     model.Objects.AddInstanceObject(reference, None)
+    # A visible layer under a hidden one: its object is imported, and the layer is reported hidden.
+    for name, visible in (("Off", False), ("Under", True)):
+        layer = rhino3dm.Layer()
+        layer.Name, layer.IsVisible = name, visible
+        if name == "Under":
+            layer.ParentLayerId = model.Layers[2].Id
+        model.Layers.Add(layer)
+    off = rhino3dm.ObjectAttributes()
+    off.LayerIndex, off.Name = 3, "ghost"
+    model.Objects.AddMesh(_quad(), off)
     assert model.Write(str(path), 8)
     return plain
 
@@ -53,7 +63,12 @@ def test_3dm_units_layers_blocks_and_missing_meshes(tmp_path):
 
     assert result.units == "Millimeters" and result.scale_to_m == 0.001
     by_id = {o.id: o for o in result.objects}
-    assert len(by_id) == 2  # the hidden mesh and the mesh-less Brep are not objects
+    assert len(by_id) == 3  # the hidden-mode mesh and the mesh-less Brep are not objects
+    ghost = next(o for o in result.objects if o.name == "ghost")
+    assert ghost.layer_path == "Off/Under" and by_id.pop(ghost.id)
+    assert {layer.path: layer.visible for layer in result.layers} == {
+        "Acoustics": True, "Acoustics/Walls": True, "Off": False, "Off/Under": False,
+    }
     wall = by_id.pop(plain)
     assert (wall.name, wall.layer_path) == ("wall", "Acoustics/Walls")
     assert wall.positions.dtype == np.float64 and wall.triangles.dtype == np.uint32
@@ -140,6 +155,6 @@ def test_readers_work_in_a_spawned_process(tmp_path):
     process = context.Process(target=_count_in_child, args=(str(tmp_path / "a.3dm"), queue))
     process.start()
     try:
-        assert queue.get(timeout=60) == 2
+        assert queue.get(timeout=60) == 3
     finally:
         process.join(timeout=10)

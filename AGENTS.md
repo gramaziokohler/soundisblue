@@ -137,7 +137,9 @@ force-pushes and `--no-verify`. After pushing a fix, the agent turns on Auto-fix
 itself and never polls CI; `.github/workflows/ready-to-merge.yml` marks the PR ready and comments once every
 check is green, which is the user's cue to merge. (user's rule, 2026-12-04) A fix the user asked for is
 committed, pushed and opened as a draft PR without asking once its gates pass; only "publish" (merge) waits for
-the user's word. (user's rule, 2026-12-05)
+the user's word. (user's rule, 2026-12-05) That wait is for `master` only: an agent may merge into any other
+branch (`git merge`, or `gh pr merge` on a PR whose base is not `master`/`main`) without asking; check the base
+with `gh pr view <n> --json baseRefName` first. (user's rule, 2026-12-14)
 
 Stacked PRs (one PR based on another's branch) are published bottom-up: point the next PR at `master` first
 (`gh pr edit <n> --base master`), push to its branch so CI runs, and merge the one below without

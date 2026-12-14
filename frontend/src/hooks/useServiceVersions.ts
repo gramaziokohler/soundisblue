@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { apiService, type ServiceVersions } from '@/services/api';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { notifyError } from '@/store';
+import { isShareViewActive } from '@/store/shareViewStore';
 import { LLM_MODEL_TO_PROVIDER } from '@/utils/constants';
 
 let _cpuWarningShown = false;
@@ -36,6 +37,7 @@ export function useServiceVersions(): ServiceVersions | null {
   const llmModelRef = useRef(llmModel);
 
   useEffect(() => {
+    if (isShareViewActive()) return; // visitors generate nothing
     llmModelRef.current = llmModel;
     apiService.getServiceVersions(llmModel).then((v) => {
       const enriched = enrichLlmProviders(v, llmModelRef.current);

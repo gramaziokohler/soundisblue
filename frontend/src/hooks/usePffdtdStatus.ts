@@ -4,6 +4,8 @@
 
 import { useEffect, useState } from 'react';
 import { apiService } from '@/services/api';
+import { isShareViewActive } from '@/store/shareViewStore';
+import { SHARE_VIEW } from '@/utils/constants';
 import type { PffdtdStatus } from '@/types/pffdtd';
 
 export interface UsePffdtdStatusReturn extends PffdtdStatus {
@@ -21,6 +23,7 @@ const LOADING: UsePffdtdStatusReturn = {
 let cached: Promise<PffdtdStatus> | null = null;
 
 function fetchStatus(): Promise<PffdtdStatus> {
+  if (isShareViewActive()) return Promise.resolve({ available: false, reason: SHARE_VIEW.BLOCKED_REQUEST });
   if (!cached) {
     cached = apiService.getPffdtdStatus().catch((err: unknown) => {
       cached = null;

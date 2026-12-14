@@ -12,7 +12,7 @@ import { extractLayers } from '@/hooks/useSpeckleSurfaceMaterials';
 import { testLayer, testManifest, testObject } from '@/lib/model/manifest-test-fixtures';
 import { buildModelTree } from '@/lib/model/model-tree';
 import { getHierarchyTree, toViewerIds } from '@/lib/model/tree-source';
-import { buildEntityFromObjectId, resolveEntityByNameLayer } from '@/lib/three/speckle-entity-utils';
+import { buildEntityFromObjectId } from '@/lib/three/speckle-entity-utils';
 import { getSelectionApplicationId, getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { useModelStore, useSpeckleStore } from '@/store';
 import type { ModelManifest } from '@/types';
@@ -93,6 +93,5 @@ describe('readers on the manifest tree', () => {
   it('gives an entity the layer path of the manifest, without the model root', () => {
     open(manifest);
     expect(buildEntityFromObjectId(flatWorldTree, 'o1')?.layer).toBe('Walls::Shell'); // nearest layer first, as on the Speckle path
-    expect(resolveEntityByNameLayer(flatWorldTree, 'o2', 'Walls::Shell')?.id).toBe('o2');
   });
 });

@@ -35,23 +35,20 @@ function useElapsedSeconds(): number {
  */
 export function ModelLoadProgress({ progress }: ModelLoadProgressProps) {
   const elapsed = useElapsedSeconds();
-  const { phase, overall, done, total, partIndex, partCount, attempt } = progress;
+  const { phase, overall, done, total } = progress;
   const title = MODEL_LOAD_PHASE_LABELS[phase];
-  const retry = attempt && attempt >= 2 ? ` (retry ${attempt - 1})` : '';
 
   const details: string[] = [];
   if (done !== undefined) {
     const unit = phase === 'downloading' ? 'objects' : 'elements';
     details.push(total !== undefined ? `${formatCount(done)} / ${formatCount(total)} ${unit}` : `${formatCount(done)} ${unit}`);
   }
-  if (partCount && partCount > 1 && partIndex !== undefined) details.push(`part ${partIndex + 1} of ${partCount}`);
   if (elapsed > 0) details.push(`${elapsed} s`);
 
   return (
     <div className="flex w-64 flex-col items-center gap-2 text-center">
       <p className="text-xs text-primary">
         {title}
-        {retry}
         <span className="ml-1 tabular-nums">{Math.round(overall * 100)}%</span>
       </p>
       <ProgressBar value={overall} label={title} />

@@ -1158,20 +1158,6 @@ export const LLM_SUGGESTED_INTERVAL_SECONDS = 0;
  *  line/point-only models). */
 export const FACE_COUNT_FALLBACK_TIMEOUT_MS = 1500;
 
-// Speckle file ingestion polling configuration.
-// `startFileIngestion` is asynchronous on Speckle's side — after upload we poll the
-// ingestion status until the model version is created (or the job fails).
-export const SPECKLE_INGESTION = {
-  POLL_INTERVAL_MS: 1000,       // Delay between status polls (1 s keeps the live % smooth)
-  MAX_ATTEMPTS: 1800,           // 30 minutes — a 165 MB .3dm took ~7 min to convert on Speckle
-} as const;
-
-// Direct browser → Speckle blob-storage upload (bypasses the Cloudflare tunnel's
-// 100 MB request limit). The PUT fails if no bytes move for STALL_TIMEOUT_MS.
-export const SPECKLE_DIRECT_UPLOAD = {
-  STALL_TIMEOUT_MS: 60000,
-} as const;
-
 // Loading-overlay labels of a model upload.
 export const MODEL_UPLOAD_LABELS = {
   UPLOADING: 'Uploading model',
@@ -1183,13 +1169,11 @@ export const MODEL_UPLOAD_LABELS = {
 
 // Opening an existing model (refresh / model switch): phased progress bar on the
 // scene loading overlay. Fixed phases own a fixed slice of the bar; the loader
-// span is shared equally by the model's resource URLs, and each part is split
-// by LOADER_PHASE_WEIGHTS (download is the only exact %, so it gets the most).
+// span is split by LOADER_PHASE_WEIGHTS (the download gets the most).
 export const MODEL_LOAD_PROGRESS = {
   FIXED_PHASE_RANGES: {
     project: [0, 0.03],
-    preparing: [0.03, 0.08],
-    connecting: [0.08, 0.1],
+    preparing: [0.03, 0.1],
   },
   LOADER_SPAN: [0.1, 0.99],          // never reaches 100 % before the viewer is ready
   LOADER_PHASE_WEIGHTS: {
@@ -1204,7 +1188,6 @@ export const MODEL_LOAD_PROGRESS = {
 export const MODEL_LOAD_PHASE_LABELS = {
   project: 'Loading project…',
   preparing: 'Preparing model…',
-  connecting: 'Contacting Speckle…',
   downloading: 'Downloading model',
   converting: 'Converting geometry',
   building: 'Building scene…',

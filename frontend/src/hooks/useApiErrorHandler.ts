@@ -11,7 +11,7 @@ import { useErrorsStore } from '@/store';
  * const handleError = useApiErrorHandler();
  *
  * try {
- *   await apiService.uploadFile(file);
+ *   await apiService.deleteProject(projectId);
  * } catch (error) {
  *   handleError(error, 'File upload failed');
  * }

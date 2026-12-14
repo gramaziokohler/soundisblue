@@ -7,9 +7,10 @@
  */
 
 import { CameraController, SelectionExtension, type Viewer } from '@speckle/viewer';
-import { LocalModelLoader, type LocalModelObject } from '@/lib/model/LocalModelLoader';
+import { LocalModelLoader } from '@/lib/model/LocalModelLoader';
 import { MeshCache } from '@/lib/model/mesh-cache';
-import { bucketOf, bucketResourceId, chunkCount } from '@/lib/model/chunking';
+import { bucketResourceId, chunkCount, groupByBucket } from '@/lib/model/chunking';
+import type { ModelObject } from '@/lib/model/model-types';
 import { PendingSubtrees } from '@/lib/model/pending-subtrees';
 import { isTypingTarget } from '@/lib/shortcuts/keyboard-utils';
 import {
@@ -22,7 +23,12 @@ import {
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { VIEWER_SPIKE } from '@/utils/constants';
 
-interface FixtureObject extends LocalModelObject {
+type SpikeObject = Pick<ModelObject, 'id' | 'name' | 'mesh'>;
+
+interface FixtureObject {
+  id: string;
+  name: string;
+  hash: string;
   positions: number[];
   indices: number[];
 }
@@ -57,7 +63,7 @@ declare global {
       viewer: Viewer;
       k: number;
       firstLoadMs: number;
-      objects: LocalModelObject[];
+      objects: SpikeObject[];
       stores: {
         speckle: typeof useSpeckleStore;
         ui: typeof useUIStore;
@@ -125,16 +131,16 @@ export async function startViewerSpike(viewer: Viewer): Promise<void> {
   const cache = new MeshCache();
   let triangles = 0;
   for (const { hash, positions, indices } of fixture.objects) {
-    cache.set(hash, { positions: new Float32Array(positions), indices: new Uint32Array(indices) });
+    cache.set(hash, { positions: new Float64Array(positions), indices: new Uint32Array(indices) });
     triangles += indices.length / 3;
   }
 
   const k = Number(params.get('k')) || chunkCount(triangles, fixture.objects.length);
-  const buckets: LocalModelObject[][] = Array.from({ length: k }, () => []);
-  for (const { id, name, hash } of fixture.objects) buckets[bucketOf(id, k)].push({ id, name, hash });
+  const spikeObjects = fixture.objects.map(({ id, name, hash }) => ({ id, name, mesh: hash }));
+  const buckets: SpikeObject[][] = groupByBucket(spikeObjects, k);
   const revisions = buckets.map(() => 1);
   const pendingSubtrees = viewer.createExtension(PendingSubtrees);
-  const loadBucket = (bucket: number, revision: number, objects: LocalModelObject[]) =>
+  const loadBucket = (bucket: number, revision: number, objects: SpikeObject[]) =>
     viewer.loadObject(
       new LocalModelLoader(
         viewer.getWorldTree(), bucketResourceId(fixture.project_id, bucket, revision), objects, cache,
@@ -157,11 +163,11 @@ export async function startViewerSpike(viewer: Viewer): Promise<void> {
     let movedId: string | null = null;
     if (change === 'move' && objects.length > 0) {
       const [first, ...rest] = objects;
-      const mesh = cache.copy(first.hash);
-      if (!mesh) throw new Error(`Mesh ${first.hash} is not cached`);
+      const mesh = cache.copy(first.mesh);
+      if (!mesh) throw new Error(`Mesh ${first.mesh} is not cached`);
       for (let i = 2; i < mesh.positions.length; i += 3) mesh.positions[i] += VIEWER_SPIKE.MOVE_STEP_M;
-      const moved = { ...first, hash: `${first.id}:r${revision}` };
-      cache.set(moved.hash, mesh);
+      const moved = { ...first, mesh: `${first.id}:r${revision}` };
+      cache.set(moved.mesh, mesh);
       objects = [moved, ...rest];
       movedId = first.id;
     }
@@ -178,7 +184,7 @@ export async function startViewerSpike(viewer: Viewer): Promise<void> {
     const t2 = performance.now();
     buckets[bucket] = objects;
     revisions[bucket] = revision;
-    cache.prune(new Set(buckets.flat().map((object) => object.hash)));
+    cache.retain(buckets.flat());
     if (reapply) reapplyViewerState(viewer, selection);
     return { bucket, revision, movedId, loadMs: t1 - t0, unloadMs: t2 - t1, reapplyMs: performance.now() - t2 };
   };

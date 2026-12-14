@@ -347,3 +347,15 @@ export type {
   AudioMemoryStats, SoundLightStats, RendererStats, AudioContextHealth,
   PerformanceSample, PerformanceMetricId, MeterLevel, ClientDiagnosticEvent,
 };
+
+// Local model manifest (own geometry store)
+export type {
+  ModelDiff,
+  ModelLayer,
+  ModelManifest,
+  ModelObject,
+  ModelSource,
+  ModelSourceKind,
+  ModelStats,
+  ModelWarning,
+} from '@/lib/model/model-types';

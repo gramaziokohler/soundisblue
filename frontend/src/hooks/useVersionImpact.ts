@@ -3,6 +3,7 @@
 /** Hook that requests and returns the impact of a new model version on simulations, materials, receivers and sounds. */
 
 import { useEffect, useMemo } from 'react';
+import { useCanEdit } from '@/hooks/useCanEdit';
 import {
   useAcousticLayerStore,
   useAcousticMaterialStore,
@@ -63,26 +64,28 @@ export function useLiveVersionImpact(fromRevision: number | null, toRevision: nu
 
 /**
  * How a completed simulation card stands to the model on screen, and the report behind it: the region it was simulated
- * with, from the revision it ran on to the loaded one.
+ * with, from the revision it ran on to the loaded one. In the share view always `current`: the comparison and what to
+ * do about it are the owner's.
  */
 export function useSimulationModelState(
   config: SimulationConfig,
 ): { state: SimulationModelState; impact: RevisionImpactEntry | null; checkAgain: () => void } {
   const tolerance = useModelStore((s) => s.tolerance);
   const loadedRevision = useModelStore((s) => s.loadedRevision);
+  const canEdit = useCanEdit();
   const selection = config.speckleAcousticSelection;
   const assignments = (config as { speckleMaterialAssignments?: Record<string, string> }).speckleMaterialAssignments;
 
   const request = useMemo(
-    () => buildSimulationImpactRequest(config, loadedRevision, tolerance),
+    () => (canEdit ? buildSimulationImpactRequest(config, loadedRevision, tolerance) : null),
     // Only the fields the request is built from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [config.state, config.simulatedRevision, loadedRevision, tolerance, selection, assignments],
+    [canEdit, config.state, config.simulatedRevision, loadedRevision, tolerance, selection, assignments],
   );
   const impact = useImpactEntry(request);
 
   return {
-    state: simulationModelState(config, loadedRevision, impact),
+    state: canEdit ? simulationModelState(config, loadedRevision, impact) : 'current',
     impact,
     checkAgain: () => { if (request) useModelStore.getState().ensureImpact(request); },
   };

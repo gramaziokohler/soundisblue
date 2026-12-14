@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { uploadModelFile, waitForModelImport, type ModelUploadApi } from '@/lib/model/model-upload';
+import { uploadModelFile, waitForJob, type ModelUploadApi } from '@/lib/model/model-upload';
 import type { ModelImportJob, UploadStatusResponse } from '@/types';
 import { ApiError } from '@/utils/api-error';
 import { MODEL_UPLOAD } from '@/utils/constants';
@@ -158,7 +158,7 @@ describe('uploadModelFile', () => {
   });
 });
 
-describe('waitForModelImport', () => {
+describe('waitForJob', () => {
   const job = (change: Partial<ModelImportJob>): ModelImportJob => ({
     status: 'running', progress: 40, status_text: 'Reading', queue_position: null, queue_total: null, result: null, error: null, ...change,
   });
@@ -172,7 +172,7 @@ describe('waitForModelImport', () => {
       .mockRejectedValueOnce(new ApiError('lost', null))
       .mockResolvedValueOnce(job({ status: 'completed', result: committed }));
     const onStatus = vi.fn();
-    expect(await settle(waitForModelImport(getJob, 'job1', { onStatus }))).toEqual({ status: 'fulfilled', value: committed });
+    expect(await settle(waitForJob(getJob, 'job1', { onStatus }))).toEqual({ status: 'fulfilled', value: committed });
     expect(onStatus).toHaveBeenCalledTimes(2);
   });
 
@@ -181,14 +181,14 @@ describe('waitForModelImport', () => {
     ['a cancelled job', async () => job({ status: 'cancelled' }), 'cancelled'],
     ['a job that no longer exists', async () => { throw new ApiError('Job not found', 404); }, 'Job not found'],
   ])('rejects for %s', async (_name, getJob, message) => {
-    const outcome = await settle(waitForModelImport(getJob, 'job1'));
+    const outcome = await settle(waitForJob(getJob, 'job1'));
     expect(outcome.status === 'rejected' && String(outcome.reason)).toContain(message);
   });
 
   it('stops polling when cancelled', async () => {
     const controller = new AbortController();
     const getJob = vi.fn(async () => job({}));
-    const waiting = waitForModelImport(getJob, 'job1', { signal: controller.signal });
+    const waiting = waitForJob(getJob, 'job1', { signal: controller.signal });
     setTimeout(() => controller.abort(), MODEL_UPLOAD.JOB_POLL_INTERVAL_MS / 2);
     expect((await settle(waiting)).status).toBe('rejected');
     expect(getJob).toHaveBeenCalledTimes(1);

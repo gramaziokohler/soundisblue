@@ -51,6 +51,8 @@ interface ProjectSession {
     saveHomeAsProject: (name: string) => Promise<void>;
     /** A new version of the open project's model, or, on Home, a new project that takes the stage along. */
     uploadModel: (file: File) => Promise<void>;
+    /** Make a new project from a project file, then open it. */
+    importProject: (file: File) => Promise<void>;
     /** Go to Home because the open project was deleted. */
     leaveDeletedProject: () => void;
   };
@@ -185,6 +187,27 @@ export function useProjectSession({
     [exclusively, saver],
   );
 
+  const importProject = useCallback(
+    async (file: File) => {
+      const model = useModelStore.getState();
+      if (selectIsUploading(model)) return;
+      const openId = model.project?.project_id;
+      const result = await model.importProject(file);
+      if (!result) return; // `ModelNotices` says why it failed
+      if (useModelStore.getState().project?.project_id !== openId) {
+        // Another project was opened during the import: the new one waits in the list.
+        notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
+        return;
+      }
+      await exclusively(LOCAL_PROJECT.OPEN_FAILED, async () => {
+        const project = (await apiService.listProjects()).find((p) => p.project_id === result.project_id);
+        if (!project) throw new Error(LOCAL_PROJECT.NOT_FOUND);
+        await openProject(project);
+      });
+    },
+    [exclusively, openProject],
+  );
+
   const leaveDeletedProject = useCallback(() => {
     saver.close();
     window.location.assign('/');
@@ -193,7 +216,8 @@ export function useProjectSession({
   return {
     state: { isOpening, pendingOpen, isBusy },
     methods: {
-      openFromUrl, openProject, resolveHomeWork, createEmptyProject, saveHomeAsProject, uploadModel, leaveDeletedProject,
+      openFromUrl, openProject, resolveHomeWork, createEmptyProject, saveHomeAsProject, uploadModel, importProject,
+      leaveDeletedProject,
     },
   };
 }

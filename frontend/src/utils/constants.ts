@@ -1184,6 +1184,8 @@ export const MODEL_UPLOAD_LABELS = {
   UPLOADING: 'Uploading model',
   QUEUED: 'Waiting for the import',
   IMPORTING: 'Importing model',
+  UPLOADING_PROJECT: 'Uploading project',
+  IMPORTING_PROJECT: 'Importing project',
 } as const;
 
 // Opening an existing model (refresh / model switch): phased progress bar on the
@@ -3684,6 +3686,14 @@ export const LOCAL_PROJECT = {
   MISSING_AUDIO: 'saved sound file(s) could not be found on the server and were skipped.',
   DELETE_FAILED: 'The project could not be deleted',
   ADDED_TO_LIST: 'was imported as a new project. Open it from the project list.',
+  /** Extension of a project file (backend PROJECT_ARCHIVE_EXTENSION). */
+  FILE_EXTENSION: '.sibproj',
+  DELETE_WARNING: 'Its model versions, sounds and results are deleted and cannot be restored.',
+  EXPORTING: 'Exporting',
+  EXPORT_QUEUED: 'Waiting to export',
+  EXPORT_FAILED: 'The project could not be exported',
+  EXPORT_NOT_SAVED: 'The latest changes could not be saved, so nothing was exported.',
+  EXPORT_SKIPPED: 'file(s) of the project are not in the exported file',
   DEFAULT_NAME: 'Untitled project',
   MODEL_LOAD_FAILED: 'The model could not be loaded',
 } as const;

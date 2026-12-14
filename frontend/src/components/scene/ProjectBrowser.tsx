@@ -1,10 +1,13 @@
 'use client';
 
-/** List of the user's projects, newest first: open, rename or delete one. */
+/** List of the user's projects, newest first: open, rename, export or delete one. */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ModelCardMenu, ModelCardMenuItem, ModelCardMenuTrigger, RenameIcon, TrashIcon } from '@/components/scene/ModelCardMenu';
+import {
+  ExportIcon, ModelCardMenu, ModelCardMenuItem, ModelCardMenuTrigger, RenameIcon, TrashIcon,
+} from '@/components/scene/ModelCardMenu';
 import { MODEL_BROWSER_STYLES, MODEL_CARD_CLASS, formatRelativeTime } from '@/components/scene/modelBrowserShared';
+import { ProjectExportNotice } from '@/components/scene/ProjectExportNotice';
 import { ProjectNameForm } from '@/components/scene/ProjectNameForm';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -13,7 +16,7 @@ import { Notice } from '@/components/ui/Notice';
 import { Spinner } from '@/components/ui/Spinner';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { apiService } from '@/services/api';
-import { useModelStore } from '@/store';
+import { useModelStore, useProjectExportStore } from '@/store';
 import type { ProjectInfo } from '@/types';
 import { LOCAL_PROJECT } from '@/utils/constants';
 import { formatBytes } from '@/utils/formatBytes';
@@ -25,6 +28,8 @@ interface ProjectBrowserProps {
   onOpen: (project: ProjectInfo) => void;
   /** The project that is open in this page was deleted. */
   onOpenProjectDeleted: () => void;
+  /** Save the open project's scene; null when that is not possible. */
+  flushSave: () => Promise<number | null>;
 }
 
 function describe(project: ProjectInfo): string {
@@ -35,9 +40,10 @@ function describe(project: ProjectInfo): string {
 /** What the card shows below its row. */
 type CardAction = 'rename' | 'delete' | null;
 
-function ProjectCard({ project, isOpen, onOpen, onChanged, onDeleted }: {
+function ProjectCard({ project, isOpen, flushSave, onOpen, onChanged, onDeleted }: {
   project: ProjectInfo;
   isOpen: boolean;
+  flushSave: () => Promise<number | null>;
   onOpen: () => void;
   onChanged: (project: ProjectInfo) => void;
   onDeleted: () => void;
@@ -47,6 +53,13 @@ function ProjectCard({ project, isOpen, onOpen, onChanged, onDeleted }: {
   const [action, setAction] = useState<CardAction>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isExporting = useProjectExportStore((s) => s.exports[project.project_id]?.phase === 'running');
+
+  const exportFile = () => {
+    setMenuOpen(false);
+    // Only the open project can hold changes that are not saved yet.
+    void useProjectExportStore.getState().exportProject(project.project_id, isOpen ? flushSave : undefined);
+  };
 
   const start = (next: CardAction) => {
     setMenuOpen(false);
@@ -102,10 +115,14 @@ function ProjectCard({ project, isOpen, onOpen, onChanged, onDeleted }: {
         {menuOpen && (
           <ModelCardMenu onClose={() => setMenuOpen(false)}>
             <ModelCardMenuItem icon={<RenameIcon />} label="Rename" onClick={() => start('rename')} />
+            {!isExporting && (
+              <ModelCardMenuItem icon={<ExportIcon />} label="Export project file" onClick={exportFile} />
+            )}
             <ModelCardMenuItem icon={<TrashIcon />} label="Delete project" danger onClick={() => start('delete')} />
           </ModelCardMenu>
         )}
       </div>
+      <ProjectExportNotice projectId={project.project_id} />
       {action === 'rename' && (
         <ProjectNameForm
           initialName={project.name}
@@ -117,7 +134,7 @@ function ProjectCard({ project, isOpen, onOpen, onChanged, onDeleted }: {
       )}
       {action === 'delete' && (
         <ConfirmDialog
-          message={`Delete “${project.name}” with its model, sounds and simulations? This cannot be undone.`}
+          message={`Delete “${project.name}”? ${LOCAL_PROJECT.DELETE_WARNING}`}
           confirmLabel={busy ? 'Deleting' : 'Delete'}
           variant="danger"
           disabled={busy}
@@ -133,10 +150,10 @@ function ProjectCard({ project, isOpen, onOpen, onChanged, onDeleted }: {
 /**
  * Usage:
  * ```tsx
- * <ProjectBrowser onOpen={openProject} onOpenProjectDeleted={goHome} />
+ * <ProjectBrowser onOpen={openProject} onOpenProjectDeleted={goHome} flushSave={flushForSending} />
  * ```
  */
-export function ProjectBrowser({ onOpen, onOpenProjectDeleted }: ProjectBrowserProps) {
+export function ProjectBrowser({ onOpen, onOpenProjectDeleted, flushSave }: ProjectBrowserProps) {
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const openId = useModelStore((s) => s.project?.project_id ?? null);
@@ -194,6 +211,7 @@ export function ProjectBrowser({ onOpen, onOpenProjectDeleted }: ProjectBrowserP
           key={project.project_id}
           project={project}
           isOpen={project.project_id === openId}
+          flushSave={flushSave}
           onOpen={() => onOpen(project)}
           onChanged={handleChanged}
           onDeleted={() => handleDeleted(project.project_id)}

@@ -1,13 +1,15 @@
 'use client';
 
-/** Dialog to start or open a project: upload a model file, a new empty project, or one from the list. */
+/** Dialog to start or open a project: upload a model or project file, a new empty project, or one from the list. */
 
 import { useState, type ChangeEvent, type DragEvent } from 'react';
 import { FileUploadArea } from '@/components/controls/FileUploadArea';
 import { ProjectBrowser } from '@/components/scene/ProjectBrowser';
+import { ProjectImportButton } from '@/components/scene/ProjectImportButton';
 import { ProjectNameForm } from '@/components/scene/ProjectNameForm';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { useCanEdit } from '@/hooks/useCanEdit';
 import { useModelStore } from '@/store';
 import type { ProjectInfo } from '@/types';
 import { LOCAL_PROJECT, MODEL_FILE_EXTENSIONS } from '@/utils/constants';
@@ -17,6 +19,9 @@ interface ProjectsModalProps {
   /** Into the open project if it has no model yet, else into a new one. */
   onUploadModel: (file: File) => void;
   onCreateEmpty: (name: string) => void;
+  onImportProject: (file: File) => void;
+  /** Save the open project's scene; null when that is not possible. */
+  flushSave: () => Promise<number | null>;
   onOpenProject: (project: ProjectInfo) => void;
   onOpenProjectDeleted: () => void;
 }
@@ -30,8 +35,9 @@ interface ProjectsModalProps {
  * ```
  */
 export function ProjectsModal({
-  onClose, onUploadModel, onCreateEmpty, onOpenProject, onOpenProjectDeleted,
+  onClose, onUploadModel, onCreateEmpty, onImportProject, onOpenProject, onOpenProjectDeleted, flushSave,
 }: ProjectsModalProps) {
+  const canEdit = useCanEdit();
   const project = useModelStore((s) => s.project);
   // A project with a model gets new versions from its own menu; here they would look like a new project.
   const canUpload = useModelStore((s) => s.headRevision === null);
@@ -82,7 +88,9 @@ export function ProjectsModal({
         ) : (
           <DashedAddButton label="New empty project" title="Create a project without a model" onClick={() => setIsNaming(true)} />
         )}
+        {canEdit && <ProjectImportButton onImport={(file) => leaveWith(() => onImportProject(file))} />}
         <ProjectBrowser
+          flushSave={flushSave}
           onOpen={(chosen) => leaveWith(() => onOpenProject(chosen))}
           onOpenProjectDeleted={onOpenProjectDeleted}
         />

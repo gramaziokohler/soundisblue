@@ -2391,6 +2391,8 @@ function HomeContent() {
           onClose={() => useUIStore.getState().setShowLoadModelPanel(false)}
           onUploadModel={(file) => { void projects.uploadModel(file); }}
           onCreateEmpty={(name) => { void projects.createEmptyProject(name); }}
+          onImportProject={(file) => { void projects.importProject(file); }}
+          flushSave={flushForSending}
           onOpenProject={(project) => { void projects.openProject(project); }}
           onOpenProjectDeleted={projects.leaveDeletedProject}
         />

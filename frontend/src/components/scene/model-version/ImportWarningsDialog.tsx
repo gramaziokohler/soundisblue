@@ -56,7 +56,11 @@ export function ImportWarningsDialog({ onClose }: { onClose: () => void }) {
   const result = useModelStore((s) => s.upload?.result ?? null);
   const isOwnResult = result?.project_id === manifest?.project_id && result?.revision === manifest?.revision;
   const problems = useMemo(
-    () => summarizeWarnings(manifest?.warnings ?? [], isOwnResult ? result?.warnings : undefined),
+    () => summarizeWarnings(
+      manifest?.warnings ?? [],
+      // A project file import sends no warnings of its own.
+      isOwnResult && result && 'warnings' in result ? result.warnings : undefined,
+    ),
     [manifest, result, isOwnResult],
   );
   const groups = useMemo(() => groupWarningObjects(manifest?.warnings ?? [], manifest?.layers ?? []), [manifest]);

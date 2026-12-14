@@ -362,11 +362,15 @@ export type {
 
 // Projects, uploads, versions and storage of local models
 export type {
+  ImportCommitted,
   ModelImportCommitted,
   ModelImportJob,
   ModelImportNeedsSpace,
   ModelImportResult,
+  ProjectExportResult,
+  ProjectExportStart,
   ProjectInfo,
+  ProjectJob,
   ProjectRevisionInfo,
   ProjectUpdateRequest,
   StorageFreeRequest,

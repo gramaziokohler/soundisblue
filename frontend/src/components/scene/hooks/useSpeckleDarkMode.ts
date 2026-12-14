@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GeometryType } from '@speckle/viewer';
+import { useSpeckleStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { DARK_MODE } from '@/utils/constants';
 import { getCssColorHex } from '@/utils/utils';
@@ -62,6 +63,7 @@ export function useSpeckleDarkMode({
     const webglRenderer = speckleRenderer.renderer;
     const soundSphereManager = coordinator.getSoundSphereManager();
     const adapter = coordinator.getAdapter();
+    let unsubscribeTree: (() => void) | null = null;
 
     if (isDarkMode) {
       // --- ENABLE DARK MODE ---
@@ -328,6 +330,12 @@ export function useSpeckleDarkMode({
       const intervalId = setInterval(() => applyDarkModeState(false), DARK_MODE.ENFORCEMENT_INTERVAL_MS);
       dm.enforcementIntervalId = intervalId;
 
+      // Swapped-in model parts start with light materials: repaint them before the next
+      // frame instead of waiting for the interval.
+      unsubscribeTree = useSpeckleStore.subscribe((state, previous) => {
+        if (state.worldTreeVersion !== previous.worldTreeVersion) applyDarkModeState(true);
+      });
+
       viewer.requestRender(8);
       setTimeout(() => viewer.requestRender(), 50);
 
@@ -434,6 +442,7 @@ export function useSpeckleDarkMode({
     }
 
     return () => {
+      unsubscribeTree?.();
       if (darkModeStateRef.current?.enforcementIntervalId) {
         clearInterval(darkModeStateRef.current.enforcementIntervalId);
       }

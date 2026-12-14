@@ -30,7 +30,8 @@ from config.constants import (
     TEMP_STATIC_DIR,
 )
 from models.schemas import SoundscapeData
-from services.paths import GENERATED_SOUNDS_PARENT, is_plain_name, project_file_from_url, user_sounds_dir
+from services.paths import GENERATED_SOUNDS_PARENT, project_file_from_url, user_sounds_dir
+from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
 

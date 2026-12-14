@@ -23,7 +23,7 @@ from config.constants import (
     SCENE_TRANSFER_RENAME_HEX_LEN,
 )
 from models.schemas import SendScenesRequest, SendScenesResponse, SoundscapeData
-from services.paths import is_plain_name, project_dir
+from services.paths import project_dir
 from services.project_scene_files import ANALYSIS_SUBDIR
 from services.project_scene_service import ProjectSceneService, SceneConflictError
 from services.scene_transfer_core import (
@@ -34,6 +34,7 @@ from services.scene_transfer_core import (
     package_analysis_files,
     package_audio_files,
 )
+from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
 

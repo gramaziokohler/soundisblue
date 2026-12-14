@@ -289,10 +289,6 @@ def test_uploads_are_private(alice, bob):
         alice.complete(bad, 404)
 
 
-def test_a_project_file_is_not_supported_yet(alice):
-    alice.call("POST", "/api/uploads", 501, json={"kind": "project", "file_name": "a.sibproj", "size": 5})
-
-
 def test_a_full_space_or_disk_refuses_the_upload(env, alice, monkeypatch):
     project_id = alice.upload(ONE)["project_id"]
     env.limit(alice.json("GET", "/api/storage")["used_bytes"])

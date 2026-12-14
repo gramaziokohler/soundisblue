@@ -162,7 +162,9 @@ def test_rows_fit_their_schemas_and_hide_the_space(tmp_path):
 def test_upload_payloads():
     start = schemas.UploadStartRequest(kind="model", file_name="hall.3dm", size=10)
     assert start.project_id is None
-    assert schemas.UploadStartRequest(kind="project", file_name="a.sibproj", size=1, project_id=PROJECT)
+    assert schemas.UploadStartRequest(kind="project", file_name="a.sibproj", size=1).project_id is None
+    with pytest.raises(ValidationError):  # an import always makes a new project
+        schemas.UploadStartRequest(kind="project", file_name="a.sibproj", size=1, project_id=PROJECT)
     for bad in ({"kind": "audio"}, {"size": 0}, {"project_id": "../x"}, {"file_name": ""}):
         with pytest.raises(ValidationError):
             schemas.UploadStartRequest(**{"kind": "model", "file_name": "a.obj", "size": 1, **bad})

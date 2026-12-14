@@ -22,6 +22,7 @@ from services.job_store import Job
 from services.loop_worker import run_loop_analysis
 from services.model_import_worker import run_model_import
 from services.pffdtd_preview_job import run_pffdtd_voxel_preview
+from services.project_archive_worker import run_project_export, run_project_import
 from services.pyroomacoustics_worker import (
     run_pyroomacoustics_simulation,
     run_pyroomacoustics_simulation_from_geometry,
@@ -57,6 +58,8 @@ _TARGET_FNS = {
     "directivity_import": run_directivity_import,  # SOFA / BRAS balloon -> library .npz
     "directivity_preset_build": run_directivity_preset_build,
     "model_import": run_model_import,  # uploaded model file -> mesh blobs + manifest
+    "project_export": run_project_export,  # project folder -> .sibproj
+    "project_import": run_project_import,  # uploaded .sibproj -> new project
 }
 
 
@@ -67,7 +70,7 @@ class CpuRunner(MultiSlotSubprocessRunner):
       (services/sim_scheduler.py: fair across workspaces, at most SIM_MAX_CONCURRENT at once),
       then jobs left in the old shared ``queue:cpu``;
     * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity,
-      model import
+      model import, project files
       (``queue:cpu-light``), so they never wait behind a simulation.
     """
 

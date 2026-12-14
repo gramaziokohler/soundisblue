@@ -97,9 +97,9 @@ def _manifest() -> dict:
         "created_at": "2026-12-14T10:00:00+00:00",
         "source": {"kind": "upload", "file_name": "hall.3dm", "format": "3dm", "units": "mm",
                    "scale_to_m": 0.001, "up_axis": "z"},
-        "layers": [{"id": "l1", "name": "Walls", "path": "Acoustics/Walls", "parent": "l0"}],
+        "layers": [{"id": "l1", "name": "Walls", "path": "Acoustics/Walls", "parent": "l0", "visible": False}],
         "objects": [{"id": "o1", "name": "", "layer": "l1", "mesh": HASH, "n_vertices": 8, "n_triangles": 12,
-                     "bbox": [0, 0, 0, 1, 1, 1], "source_type": "Brep"}],
+                     "bbox": [0, 0, 0, 1, 1, 1], "source_type": "Brep", "visible": True}],
         "warnings": [{"code": "no_render_mesh", "object_id": "o2", "name": "Seat", "layer": "l1",
                       "source_type": "Brep"}],
         "stats": {"n_objects": 600, "n_triangles": 307200, "n_skipped": 3},
@@ -110,6 +110,13 @@ def test_manifest_round_trip():
     manifest = schemas.ModelManifest.model_validate(_manifest())
     assert manifest.model_dump(mode="json") == _manifest()
     assert schemas.ModelManifest.model_validate_json(manifest.model_dump_json()) == manifest
+
+
+def test_layers_and_objects_are_visible_unless_they_say_otherwise():
+    data = _manifest()
+    del data["layers"][0]["visible"], data["objects"][0]["visible"]
+    manifest = schemas.ModelManifest.model_validate(data)
+    assert manifest.layers[0].visible and manifest.objects[0].visible
 
 
 @pytest.mark.parametrize("path, value", [

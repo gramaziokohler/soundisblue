@@ -15,6 +15,8 @@ from config.constants import (
     PROJECT_ID_PATTERN,
     PROJECTS_DATA_DIR,
     SPACE_ID_PATTERN,
+    TEMP_UPLOADS_DIR,
+    UPLOAD_ID_PATTERN,
 )
 
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
@@ -98,3 +100,20 @@ def model_source_path(space_id: str, project_id: str, extension: str) -> Path:
     if extension not in MODEL_FILE_EXTENSIONS:
         raise ValueError(f"invalid model file extension: {extension!r}")
     return model_dir(space_id, project_id) / "source" / f"latest{extension}"
+
+
+def upload_dir(space_id: str, upload_id: str) -> Path:
+    """Working folder of one upload, ``temp/uploads/<space_id>/<upload_id>/`` (the janitor removes it after 24 h)."""
+    return (
+        Path(TEMP_UPLOADS_DIR)
+        / _checked(space_id, SPACE_ID_PATTERN, "space id")
+        / _checked(upload_id, UPLOAD_ID_PATTERN, "upload id")
+    )
+
+
+def upload_model_path(space_id: str, upload_id: str, file_name: str) -> Path:
+    """Assembled upload, ``model.<ext>``: only the extension is taken from the client's file name."""
+    extension = Path(file_name).suffix.lower()
+    if extension not in MODEL_FILE_EXTENSIONS:
+        raise ValueError(f"invalid model file extension: {extension!r}")
+    return upload_dir(space_id, upload_id) / f"model{extension}"

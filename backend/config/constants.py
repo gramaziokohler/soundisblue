@@ -1361,6 +1361,7 @@ PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
 SPACE_ID_PATTERN = r"^[0-9a-f]{32}$"   # uuid4 hex
 MESH_HASH_PATTERN = r"^[0-9a-f]{32}$"  # first 32 characters of the blob's sha256
+UPLOAD_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
 
 MODEL_MESH_MAGIC = b"SBM1"  # first bytes of a mesh blob
 MODEL_MANIFEST_FORMAT = 1
@@ -1386,6 +1387,47 @@ MODEL_MAX_FILE_BYTES = 500 * 1024**2
 MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel
 MODEL_MAX_TRIANGLES = 5_000_000
 MODEL_MAX_OBJECTS = 50_000
+MODEL_MAX_BLOCK_DEPTH = 32
+MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so nested blocks cannot run forever
+
+# Object, block member and layer ids (services/model_import/stable_ids.py). Part of the model format: changing the
+# namespace gives every stored object a new id (docs/reference/model-format.md).
+MODEL_ID_NAMESPACE = "8d8e0f05-4be8-54b4-93ff-690841510427"  # uuid5(NAMESPACE_URL, "https://soundisblue.com/model-format/1")
+MODEL_ID_MATCH_MIN_SHARE = 0.01  # nearest-centre rounds stop below this share of new pairs; the rest pair in file order
+
+MODEL_DEFAULT_LAYER = "Model"        # objects of a file, or of a part of it, that has no layers
+MODEL_DEFAULT_OBJECT_NAME = "Object"
+MODEL_LAYER_SEPARATOR = "/"
+# Units a project can force (projects.import_units) and a manifest names (source.units), with their length in metres.
+MODEL_UNITS_TO_M = {
+    "um": 1e-6, "mm": 1e-3, "cm": 1e-2, "dm": 1e-1, "m": 1.0, "km": 1e3,
+    "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344,
+}
+MODEL_UP_AXES = ("y", "z")  # projects.import_up_axis
+# rhino3dm.UnitSystem name -> unit above; any other unit system needs a forced unit
+MODEL_RHINO_UNITS = {
+    "Microns": "um", "Millimeters": "mm", "Centimeters": "cm", "Decimeters": "dm", "Meters": "m",
+    "Kilometers": "km", "Inches": "in", "Feet": "ft", "Yards": "yd", "Miles": "mi",
+}
+# A file without units whose largest extent exceeds this is in millimetres, else in metres.
+MODEL_UNITLESS_METRE_MAX_EXTENT = SPECKLE_UNITLESS_METRE_MAX_EXTENT
+# glTF extensions that hold geometry trimesh does not read: it returns wrong vertices instead of failing.
+MODEL_UNSUPPORTED_GLB_EXTENSIONS = {
+    "KHR_draco_mesh_compression": "Draco mesh compression",
+    "EXT_meshopt_compression": "meshopt compression",
+    "EXT_mesh_gpu_instancing": "GPU instancing",
+}
+# Warning codes of the import (ModelWarning.code) and what the user can do about each.
+MODEL_IMPORT_REMEDIES = {
+    "no_render_mesh": "In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.",
+    "partial_render_mesh": "Some faces have no mesh and are missing. In Rhino, set a viewport to Shaded and save "
+                           "(not Save Small), then upload again.",
+    "not_meshable": "SubD objects and single surfaces cannot be read from the file: convert them to meshes in Rhino "
+                    "(command Mesh), then upload again.",
+    "missing_block": "A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.",
+    "empty_mesh": "The object has no triangle with an area.",
+    "invalid_vertices": "Triangles with invalid coordinates were left out.",
+}
 
 # Scene reference images (composer image of a sound scene), saved with the project
 # in the model's media dir (data/soundscapes/<ws>/<model>/audio/, served with the audio).

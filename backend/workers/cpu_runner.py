@@ -20,6 +20,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 from services.directivity_import_worker import run_directivity_import, run_directivity_preset_build
 from services.job_store import Job
 from services.loop_worker import run_loop_analysis
+from services.model_import_worker import run_model_import
 from services.pffdtd_preview_job import run_pffdtd_voxel_preview
 from services.pyroomacoustics_worker import (
     run_pyroomacoustics_simulation,
@@ -55,6 +56,7 @@ _TARGET_FNS = {
     "loop": run_loop_analysis,
     "directivity_import": run_directivity_import,  # SOFA / BRAS balloon -> library .npz
     "directivity_preset_build": run_directivity_preset_build,
+    "model_import": run_model_import,  # uploaded model file -> mesh blobs + manifest
 }
 
 
@@ -64,7 +66,8 @@ class CpuRunner(MultiSlotSubprocessRunner):
     * ``slots`` simulation slots: card simulations from the simulation scheduler
       (services/sim_scheduler.py: fair across workspaces, at most SIM_MAX_CONCURRENT at once),
       then jobs left in the old shared ``queue:cpu``;
-    * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity
+    * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity,
+      model import
       (``queue:cpu-light``), so they never wait behind a simulation.
     """
 

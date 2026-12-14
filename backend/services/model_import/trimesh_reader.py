@@ -1,42 +1,41 @@
-""".obj / .stl / .ply / .glb reader on top of trimesh."""
-from __future__ import annotations
+""".ply / .glb reader on top of trimesh.
+
+trimesh returns wrong vertices for some .glb features instead of failing: those files are refused first.
+"""
 
 import io
 import json
 import re
 import struct
+from itertools import chain
+from typing import Iterator
 
 import numpy as np
 import trimesh
 
+from config.constants import (
+    MODEL_DEFAULT_LAYER,
+    MODEL_DEFAULT_OBJECT_NAME,
+    MODEL_UNSUPPORTED_GLB_EXTENSIONS,
+)
 from services.model_import.normalize import (
-    DEFAULT_LAYER,
-    MM_TO_M,
+    MESH_SOURCE_TYPE,
     ImportResult,
     ModelImportError,
-    derived_id,
-    guess_scale,
-    make_object,
-    y_up_to_z_up,
+    is_mirrored,
+    transform_points,
 )
+from services.model_import.stable_ids import format_id
 
-# trimesh returns zero vertices (Draco) or garbage (meshopt) instead of failing when it cannot decode these.
-_UNSUPPORTED_GLB = {
-    "KHR_draco_mesh_compression": "Draco mesh compression",
-    "EXT_meshopt_compression": "meshopt compression",
-}
-_OBJ_TAG = re.compile(r"^([og])[ \t]+([^\r\n]*)", re.MULTILINE)
-
-
-def _load(data: bytes, file_type: str, **options) -> trimesh.Scene:
-    try:
-        return trimesh.load_scene(io.BytesIO(data), file_type=file_type, process=False, **options)
-    except Exception as exc:
-        raise ModelImportError(f"The file is not a readable .{file_type} file: {exc}") from exc
+_GLB_HEADER = struct.Struct("<4sIII4s")
+_GL_FLOAT = 5126
+# Primitive modes: the others are points and lines, which the import ignores.
+_GL_TRIANGLES, _GL_TRIANGLE_STRIP, _GL_TRIANGLE_FAN = 4, 5, 6
 
 
-def _meshes(scene: trimesh.Scene):
-    """(node, mesh, world matrix) for every node that carries triangles."""
+def _load(data: bytes, file_type: str, **options) -> Iterator[tuple[str, trimesh.Trimesh, np.ndarray]]:
+    """(node name, mesh, world matrix) for every node that carries triangles."""
+    scene = trimesh.load_scene(io.BytesIO(data), file_type=file_type, process=False, **options)
     for node in scene.graph.nodes_geometry:
         matrix, geometry_name = scene.graph[node]
         geometry = scene.geometry[geometry_name]
@@ -44,85 +43,92 @@ def _meshes(scene: trimesh.Scene):
             yield node, geometry, matrix
 
 
-def _read_obj(data: bytes, result: ImportResult) -> None:
-    """trimesh joins the ``o`` and ``g`` names into one label, so they are replaced by tokens first."""
-    tokens: dict[str, dict[str, str]] = {"o": {}, "g": {}}
-
-    def tokenise(match: re.Match) -> str:
-        kind, name = match[1], match[2].strip()
-        return f"{kind} {tokens[kind].setdefault(name, f'{kind}{len(tokens[kind])}')}"
-
-    text = _OBJ_TAG.sub(tokenise, data.decode("utf-8", errors="replace"))
-    scene = _load(text.encode(), "obj", split_objects=True, split_groups=True, group_material=False, skip_materials=True)
-    names = {token: name for table in tokens.values() for name, token in table.items()}
-    # One object per distinct (o, g) pair: trimesh joins repeated blocks, so (layer, name) keys are unique.
-    for node, mesh, _ in _meshes(scene):
-        labels = node.split("_")
-        group = next((names[t] for t in labels if t in names and t[0] == "g"), "")
-        name = next((names[t] for t in labels if t in names and t[0] == "o"), group or "Object")
-        layer = group or DEFAULT_LAYER
-        imported = make_object(derived_id(f"{layer}|{name}"), name, layer, mesh.vertices, mesh.faces, "obj")
-        if imported:
-            result.objects.append(imported)
-
-
-def _read_single(data: bytes, file_type: str, result: ImportResult) -> None:
-    """STL and PLY hold one object; several ASCII STL solids are concatenated."""
-    meshes = [mesh for _, mesh, _ in _meshes(_load(data, file_type))]
-    if not meshes:
-        raise ModelImportError(f"The .{file_type} file has no faces: a point cloud cannot be imported.")
-    merged = trimesh.util.concatenate(meshes)
-    imported = make_object(derived_id(file_type), DEFAULT_LAYER, DEFAULT_LAYER, merged.vertices, merged.faces, file_type)
-    if imported:
-        result.objects.append(imported)
-
-
-def _check_glb_extensions(data: bytes) -> None:
-    try:
-        magic, _, _, length, _ = struct.unpack("<4sIII4s", data[:20])
-        tree = json.loads(data[20:20 + length])
-    except (struct.error, ValueError) as exc:
-        raise ModelImportError("The file is not a readable .glb file.") from exc
-    if magic != b"glTF":
-        raise ModelImportError("The file is not a readable .glb file.")
-    used = set(tree.get("extensionsUsed", [])) | set(tree.get("extensionsRequired", []))
-    for extension, label in _UNSUPPORTED_GLB.items():
-        if extension in used:
-            raise ModelImportError(f"This .glb uses {label} ({extension}). Export it again without compression.")
-
-
-def _read_glb(data: bytes, result: ImportResult) -> None:
-    _check_glb_extensions(data)
-    scene = _load(data, "glb", merge_primitives=True, skip_materials=True)
-    parents = scene.graph.transforms.parents
-    for node, mesh, matrix in _meshes(scene):
-        chain = [node]
-        while parents.get(chain[-1], scene.graph.base_frame) != scene.graph.base_frame:
-            chain.append(parents[chain[-1]])
-        chain.reverse()
-        layer = chain[0] if len(chain) > 1 else DEFAULT_LAYER
-        points = y_up_to_z_up(trimesh.transformations.transform_points(mesh.vertices, matrix))
-        faces = mesh.faces[:, ::-1] if np.linalg.det(matrix[:3, :3]) < 0 else mesh.faces
-        imported = make_object(derived_id("/".join(chain)), node, layer, points, faces, "glb")
-        if imported:
-            result.objects.append(imported)
-    result.up_axis = "y"
-
-
-def read_mesh_file(path: str, file_type: str) -> ImportResult:
-    with open(path, "rb") as handle:
-        data = handle.read()
+# ── .ply ─────────────────────────────────────────────────────────────────
+def read_ply(data: bytes) -> ImportResult:
     result = ImportResult()
-    if file_type == "glb":
-        _read_glb(data, result)
+    for _, mesh, _ in _load(data, "ply"):  # at most one
+        result.add(format_id("ply"), MODEL_DEFAULT_LAYER, result.layer_for(), mesh.vertices, mesh.faces,
+                   MESH_SOURCE_TYPE)
         return result
-    if file_type == "obj":
-        _read_obj(data, result)
-    else:
-        _read_single(data, file_type, result)
-    scale = guess_scale(result.objects)
-    if scale == MM_TO_M:
-        result.units, result.scale_to_m = "mm", scale
-        for obj in result.objects:
-            obj.positions = obj.positions * scale
+    raise ModelImportError("The .ply file has no faces: a point cloud cannot be imported.")
+
+
+# ── .glb ─────────────────────────────────────────────────────────────────
+def _split_glb(data: bytes) -> tuple[dict, bytes]:
+    """(JSON header, the chunks after it)."""
+    magic, _, _, length, _ = _GLB_HEADER.unpack_from(data)
+    tree = json.loads(data[_GLB_HEADER.size:_GLB_HEADER.size + length])
+    if magic != b"glTF" or not isinstance(tree, dict):
+        raise ValueError("no glTF header")
+    return tree, data[_GLB_HEADER.size + length:]
+
+
+def _join_glb(tree: dict, chunks: bytes) -> bytes:
+    body = json.dumps(tree).encode()
+    body += b" " * (-len(body) % 4)
+    total = _GLB_HEADER.size + len(body) + len(chunks)
+    return _GLB_HEADER.pack(b"glTF", 2, total, len(body), b"JSON") + body + chunks
+
+
+def _refuse_extensions(tree: dict) -> None:
+    for extension in chain(tree.get("extensionsUsed", []), tree.get("extensionsRequired", [])):
+        if label := MODEL_UNSUPPORTED_GLB_EXTENSIONS.get(extension):
+            raise ModelImportError(f"This .glb uses {label} ({extension}). Export it again without it.")
+
+
+def _surface_primitives(mesh: dict, accessors: list[dict]) -> list[dict]:
+    """The triangle primitives of a glTF mesh; refuses those trimesh would misread or drop."""
+    surfaces = []
+    for primitive in mesh.get("primitives", []):
+        mode = primitive.get("mode", _GL_TRIANGLES)
+        if mode == _GL_TRIANGLE_FAN:
+            raise ModelImportError("This .glb uses triangle fans. Export it again with plain triangles.")
+        if mode not in (_GL_TRIANGLES, _GL_TRIANGLE_STRIP) or "POSITION" not in primitive["attributes"]:
+            continue
+        position = accessors[primitive["attributes"]["POSITION"]]
+        if position.get("normalized") and position["componentType"] != _GL_FLOAT:
+            raise ModelImportError("This .glb has quantised vertex positions (KHR_mesh_quantization). Export it "
+                                   "again without compression.")
+        if "sparse" in position or "sparse" in accessors[primitive.get("indices", primitive["attributes"]["POSITION"])]:
+            raise ModelImportError("This .glb stores vertices or faces in sparse accessors. Export it again without.")
+        surfaces.append(primitive)
+    return surfaces
+
+
+def _clean_name(name) -> str:
+    """JSON can hold halves of surrogate pairs, which no file or id can."""
+    return str(name or "").strip().encode("utf-8", "replace").decode("utf-8")
+
+
+def read_glb(data: bytes) -> ImportResult:
+    """One object per mesh node, on the layer of its top-level node. trimesh numbers unnamed nodes and renames equal
+    ones, so it gets node indices as names and the names are taken from the JSON."""
+    tree, chunks = _split_glb(data)
+    _refuse_extensions(tree)
+    nodes, meshes = tree.get("nodes", []), tree.get("meshes", [])
+    surfaces = [{**mesh, "primitives": _surface_primitives(mesh, tree.get("accessors", []))} for mesh in meshes]
+    parents = {child: index for index, node in enumerate(nodes) for child in node.get("children", [])}
+
+    def prepared(index: int, node: dict) -> dict:
+        # trimesh drops a camera's node and so loses the nodes below it, and fails on a mesh without surfaces.
+        dropped = {"camera"}
+        if "mesh" in node and not surfaces[node["mesh"]]["primitives"]:
+            dropped.add("mesh")
+        return {**{k: v for k, v in node.items() if k not in dropped}, "name": f"n{index}"}
+
+    prepared_tree = {**tree, "nodes": [prepared(i, n) for i, n in enumerate(nodes)], "meshes": surfaces}
+    result = ImportResult(units="m", up_axis="y")
+    placed = _load(_join_glb(prepared_tree, chunks), "glb", merge_primitives=True, skip_materials=True)
+    indexed = ((int(re.match(r"n(\d+)", label)[1]), mesh, matrix) for label, mesh, matrix in placed)
+    for index, mesh, matrix in sorted(indexed, key=lambda item: item[0]):
+        top, seen = index, {index}
+        while top in parents and parents[top] not in seen:
+            top = parents[top]
+            seen.add(top)
+        layer = _clean_name(nodes[top].get("name")) if top != index else ""
+        node = nodes[index]
+        name = _clean_name(node.get("name")) or _clean_name(meshes[node["mesh"]].get("name"))
+        faces = mesh.faces[:, ::-1] if is_mirrored(matrix) else mesh.faces
+        result.add(None, name or MODEL_DEFAULT_OBJECT_NAME, result.layer_for(layer or MODEL_DEFAULT_LAYER),
+                   transform_points(matrix, mesh.vertices), faces, MESH_SOURCE_TYPE)
     return result

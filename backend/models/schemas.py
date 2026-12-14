@@ -1762,6 +1762,7 @@ class ModelLayer(BaseModel):
     name: str
     path: str
     parent: Optional[str] = None
+    visible: bool = Field(True, description="False when the layer or one above it is off: it starts hidden")
 
 
 class ModelObject(BaseModel):
@@ -1774,6 +1775,7 @@ class ModelObject(BaseModel):
     n_triangles: int = Field(..., ge=0)
     bbox: list[FiniteFloat] = Field(..., min_length=6, max_length=6, description="min x, y, z, max x, y, z in metres")
     source_type: str
+    visible: bool = Field(True, description="False when a block instance that holds it sits on a hidden layer")
 
 
 class ModelWarning(BaseModel):
@@ -1803,6 +1805,19 @@ class ModelManifest(BaseModel):
     objects: list[ModelObject]
     warnings: list[ModelWarning] = Field(default_factory=list)
     stats: ModelStats
+
+
+class ConvertedModel(BaseModel):
+    """A converted upload that waits for storage space (services/model_import/converted.py); the meshes are beside it."""
+    source: ModelSource
+    import_units: Optional[str]
+    import_up_axis: Optional[str]
+    layers: list[ModelLayer]
+    objects: list[ModelObject]
+    derived_ids: bool = Field(..., description="The object ids follow from the revision being replaced")
+    warnings: list[ModelWarning]
+    n_skipped: int
+    meshes: list[tuple[str, int]] = Field(default_factory=list, description="Hash and byte length, in file order")
 
 
 class ProjectInfo(BaseModel):

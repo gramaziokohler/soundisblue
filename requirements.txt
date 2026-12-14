@@ -79,3 +79,7 @@ protobuf>=6.31.1,<7
 # extra pulls in pyarrow, which the parquet artifact rail needs.
 specklepy[bundle]==2026.9.0b3
 gql==4.0.0
+
+# --- Model file import (services/model_import) ---
+rhino3dm==9.2.0
+trimesh==5.2.5

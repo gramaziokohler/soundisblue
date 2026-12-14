@@ -35,7 +35,7 @@ Start here when a request uses one of these words: open the file, find the symbo
 | object explorer | tree, isolation, filtering | `frontend/src/components/layout/ObjectExplorer.tsx` | `ObjectExplorer` |
 | version impact | model version review | `backend/services/model_version_impact_service.py` | `ModelVersionImpactService` |
 | share view | public link, read-only | `frontend/src/app/share/[shareId]/page.tsx` | `SharePage` |
-| share filter | what a share exposes | `backend/services/share_service.py` | `filter_soundscape` |
+| share filter | what a share exposes | `backend/services/share_filter.py` | `filter_soundscape` |
 | edit gate | read-only check | `frontend/src/hooks/useCanEdit.ts` | `useCanEdit` |
 | workspace / session | identity, session id | `backend/middleware/session.py` | `SessionMiddleware` |
 | janitor | temp cleanup, 24 h | `backend/utils/file_operations.py` | `janitor_cleanup_temp` |

@@ -915,7 +915,7 @@ class SoundscapeData(BaseModel):
     # Reason per excluded iteration, keyed f"{sound_id}-{iteration_index}"
     exclusion_reasons: Optional[dict] = None
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
-    # (frontend types/share.ts ShareConfig). Read by services/share_service.py.
+    # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
 
 

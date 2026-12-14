@@ -220,6 +220,8 @@ def test_no_public_answer_names_the_space_or_a_private_path(env, alice):
         for secret in (alice.space, "space_id", "project-files", "session-secret", "owner", "auth_token", str(folder)):
             assert secret not in text, (answer.request.url, secret)
         assert "set-cookie" not in answer.headers
+        # A copy kept on the way would outlive a revoked link.
+        assert answer.status_code != 200 or answer.headers["cache-control"] == "no-store"
 
     body = answers[0].json()
     assert body["audio_base_url"] == f"{PUBLIC}/{share_id}/audio" and body["ir_base_url"] == f"{PUBLIC}/{share_id}/ir"

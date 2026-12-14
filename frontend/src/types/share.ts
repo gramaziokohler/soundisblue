@@ -4,7 +4,7 @@
  * The designer picks which scenes / simulations / listeners an anonymous viewer
  * sees, and groups them into links: activating one item of a link activates the
  * others. Persisted in `soundscape.json` → `share_config` (backend schemas.py
- * `SoundscapeData.share_config`, filtered by `services/share_service.py`).
+ * `SoundscapeData.share_config`, filtered by `services/share_filter.py`).
  */
 
 import type { ProjectInfo } from './project';

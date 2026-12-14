@@ -10,10 +10,11 @@ Two routers:
     the caller's own space.
 """
 
-from typing import Callable, ParamSpec, TypeVar
+from typing import Any, Callable, Coroutine, ParamSpec, TypeVar
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from fastapi.routing import APIRoute
 
 from config.constants import PUBLIC_SHARE_PREFIX
 from models.schemas import ModelManifest, ModelMeshesRequest, PublicShareResponse, ShareLinkResponse, SoundscapeData
@@ -22,7 +23,22 @@ from routers.pyroomacoustics import get_materials as get_pyroomacoustics_materia
 from services.model_versions import ProjectNotFoundError
 from services.share_service import ShareNotFound, ShareService
 
-router = APIRouter(prefix=PUBLIC_SHARE_PREFIX, tags=["share"])
+
+class _NoStoreRoute(APIRoute):
+    """Neither a browser nor Cloudflare may keep an answer: it would outlive a revoked link."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def no_store(request: Request) -> Response:
+            response = await handler(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        return no_store
+
+
+router = APIRouter(prefix=PUBLIC_SHARE_PREFIX, tags=["share"], route_class=_NoStoreRoute)
 owner_router = APIRouter(prefix="/api/projects/{project_id}/share", tags=["share"])
 
 P = ParamSpec("P")

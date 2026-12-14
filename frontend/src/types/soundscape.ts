@@ -266,8 +266,8 @@ export interface SoundscapeSimulationConfig {
   speckle_acoustic_selection?: SoundscapeAcousticSelection;
   /** Saved Object Explorer view, restored when the card is powered on. */
   saved_object_visibility?: SoundscapeObjectVisibility;
-  /** Speckle version the completed result was simulated on. */
-  simulated_version_id?: string;
+  /** Model revision the completed result was simulated on. */
+  simulated_revision?: number;
   simulation_results?: string;
   current_simulation_id?: string;
   /** Backend job id of an in-flight simulation, persisted so recovery can reattach after a reload. */
@@ -320,11 +320,11 @@ interface SoundscapeResonanceAudioConfig {
 /** Full soundscape data package */
 export interface SoundscapeData {
   version: string;
+  /** Project id and name; the server sets both when it saves. */
   model_id: string;
   model_name: string;
-  project_id?: string;
-  version_id?: string;
-  auth_token?: string;
+  /** Model revision that was open at the save; absent for a project without a model. */
+  model_revision?: number;
   created_at: string; // ISO datetime
   global_settings: SoundscapeGlobalSettings;
   sound_configs: SoundscapeSoundConfig[];
@@ -367,8 +367,8 @@ export interface SoundscapeData {
   share_config?: ShareConfig;
 }
 
-/** Request payload for POST /api/speckle/soundscape/save */
-export interface SoundscapeSavePayload {
+/** Body of PUT /api/projects/{project_id}/scene, without the revision it is based on. */
+export interface ScenePayload {
   soundscape_data: SoundscapeData;
   audio_urls: string[];
   ir_urls: string[];
@@ -376,39 +376,28 @@ export interface SoundscapeSavePayload {
   scenario_ids?: string[];
   /** Library directivities assigned to sounds — their balloons are copied next to the soundscape. */
   directivity_ids?: string[];
-  /** Workspace revision the client last saw (optimistic concurrency). */
-  base_revision?: number;
 }
 
-/** Response from POST /api/speckle/soundscape/save */
-export interface SoundscapeSaveResponse {
-  success: boolean;
-  speckle_object_id?: string;
-  local_folder?: string;
+/** Response from PUT /api/projects/{project_id}/scene */
+export interface SceneSaveResponse {
+  save_revision: number;
   audio_files_copied: number;
   ir_files_copied: number;
-  message: string;
-  revision?: number;
 }
 
-/** Response from GET /api/speckle/soundscape/{model_id} */
-export interface SoundscapeLoadResponse {
+/** Response from GET /api/projects/{project_id}/scene */
+export interface SceneLoadResponse {
+  /** Null when nothing has been saved yet. */
   soundscape_data: SoundscapeData | null;
+  save_revision: number;
   audio_base_url: string;
   ir_base_url: string;
-  found: boolean;
   /** Referenced audio files that are gone on the server (no URL is built for them). */
-  missing_audio_filenames?: string[];
-  /** Workspace context for shared sessions. */
-  workspace_id?: string;
-  revision?: number;
-  /** Model belongs to a private workspace the caller is not a member of. */
-  requires_invite?: boolean;
+  missing_audio_filenames: string[];
 }
 
-/** Response from GET /api/speckle/soundscape/{model_id}/stats */
-export interface SoundscapeStats {
-  model_id: string;
+/** Response from GET /api/projects/{project_id}/stats: the saved scene and its files, not the model. */
+export interface ProjectStats {
   found: boolean;
   sound_configs: number;
   sound_events: number;
@@ -417,17 +406,13 @@ export interface SoundscapeStats {
   analysis_cards: number;
   audio_files: number;
   audio_size_bytes: number;
-  audio_size_formatted: string;
   ir_files: number;
   ir_size_bytes: number;
-  ir_size_formatted: string;
   analysis_files: number;
   simulation_result_files: number;
   total_size_bytes: number;
-  total_size_formatted: string;
-  last_modified: string | null;
   created_at: string | null;
-  model_name: string;
+  last_modified: string | null;
 }
 
 // ============================================================================

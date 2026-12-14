@@ -14,6 +14,22 @@ export class ApiError extends Error {
   }
 }
 
+/** The project was saved from another tab or device since the revision a request is based on (409). */
+export class SceneConflictError extends ApiError {
+  constructor(
+    message: string,
+    /** The project's last save, as the server has it. */
+    readonly saveRevision: number,
+  ) {
+    super(message, 409);
+  }
+}
+
+/** Is this `detail` of a refusal a stale save? */
+export function isSceneConflict(detail: unknown): detail is { message: string; save_revision: number } {
+  return typeof detail === 'object' && detail !== null && 'save_revision' in detail;
+}
+
 /** True when the same request may succeed later: no response at all, or a temporary server error. */
 export function isTransientApiError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;

@@ -3683,3 +3683,17 @@ export const LOCAL_PROJECT = {
   MODEL_LOAD_FAILED: 'The model could not be loaded',
   MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
 } as const;
+
+/** Saving the open project's scene (`lib/project/scene-saver.ts`). */
+export const SCENE_SAVE = {
+  /** Autosave waits this long after the last change. */
+  AUTOSAVE_DELAY_MS: 3000,
+  /** Saves tried when the content keeps changing while everything must be on the server. */
+  FLUSH_ATTEMPTS: 2,
+  FAILED: 'The project could not be saved',
+  CONFLICT_TITLE: 'This project was saved somewhere else',
+  CONFLICT_TEXT:
+    'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',
+  CONFLICT_LOAD: 'Load the saved version',
+  CONFLICT_OVERWRITE: 'Keep mine and overwrite',
+} as const;

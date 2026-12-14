@@ -10,7 +10,7 @@ import { restoreHybridSettings } from '@/lib/acoustics/hybrid';
 import type { SoundGenerationConfig, SoundEvent, ReceiverData, SimulationConfig } from '@/types';
 import type { ResonanceSimulationConfig } from '@/types/acoustics';
 import type {
-  SoundscapeSavePayload,
+  ScenePayload,
   SoundscapeSoundConfig,
   SoundscapeSoundEvent,
   SoundscapeGlobalSettings,
@@ -279,7 +279,7 @@ export function buildSoundscapeSavePayload(
   iterationTrims?: Record<string, { start: number; end: number }>,
   /** Live acoustic region of the model (from acousticLayerStore) */
   acousticRegion?: SimulationAcousticSelection | null,
-): SoundscapeSavePayload {
+): ScenePayload {
   // Map runtime configs to serializable configs
   const serializedConfigs: SoundscapeSoundConfig[] = soundConfigs.map(
     (config, index) => {
@@ -591,7 +591,7 @@ export function buildSoundscapeSavePayload(
       speckle_scattering_assignments: speckleScatteringAssignments,
       speckle_acoustic_selection: serializeAcousticSelection(speckleAcousticSelection),
       saved_object_visibility: serializeObjectVisibility(config.savedObjectVisibility),
-      simulated_version_id: pyConfig.simulatedVersionId,
+      simulated_revision: config.simulatedRevision,
       simulation_results: pyConfig.simulationResults,
       current_simulation_id: pyConfig.currentSimulationId,
       current_simulation_run_id: pyConfig.currentSimulationRunId,
@@ -1191,7 +1191,7 @@ export function restoreSoundscapeState(
       speckleScatteringAssignments: saved.speckle_scattering_assignments,
       speckleAcousticSelection: deserializeAcousticSelection(saved.speckle_acoustic_selection),
       savedObjectVisibility: deserializeObjectVisibility(saved.saved_object_visibility),
-      simulatedVersionId: saved.simulated_version_id,
+      simulatedRevision: saved.simulated_revision ?? undefined,
       // Import-IRs advanced settings
       irGain: saved.ir_gain ?? undefined,
       irNormalizeEnabled: saved.ir_normalize_enabled ?? undefined,

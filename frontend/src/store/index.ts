@@ -78,7 +78,7 @@ export {
 } from './acousticLayerStore';
 
 export { useUIStore };
-export { selectHasSaveTarget } from './uiStore';
+export { hasOpenModel, selectHasProject, useHasOpenModel } from './openModel';
 
 export {
   useSceneWorkflowStore,

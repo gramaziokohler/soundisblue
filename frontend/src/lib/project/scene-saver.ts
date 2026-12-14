@@ -52,6 +52,8 @@ export interface SceneSaver {
   /** Save now what is not saved. True when the server has everything that is on screen. */
   flush: () => Promise<boolean>;
   hasUnsavedChanges: () => boolean;
+  /** The project's last save as far as this tab knows; null while none is open. */
+  saveRevision: () => number | null;
   /** After a conflict: save this tab's version over the other one. */
   overwrite: () => Promise<SaveOutcome>;
 }
@@ -159,6 +161,8 @@ export function createSceneSaver(deps: SceneSaverDeps): SceneSaver {
     },
 
     hasUnsavedChanges,
+
+    saveRevision: () => session?.saveRevision ?? null,
 
     overwrite: () => {
       if (session?.conflictRevision != null) {

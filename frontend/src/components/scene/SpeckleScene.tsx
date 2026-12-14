@@ -11,9 +11,8 @@ import { GradientMapManager } from '@/lib/three/gradient-map-manager';
 import { useTransportClock } from '@/hooks/useTransportClock';
 import { useSpeckleStore, useGridListenersStore, notifyError } from '@/store';
 import { useAcousticMaterialStore } from '@/store';
-import { useUIStore, selectHasSaveTarget } from '@/store/uiStore';
-import { useTextGenerationStore } from '@/store/textGenerationStore';
-import { apiService } from '@/services/api';
+import { useUIStore } from '@/store/uiStore';
+import { selectHasProject, selectIsUploading } from '@/store';
 import { useAudioControlsStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
@@ -64,7 +63,7 @@ import { SceneBottomBar } from '@/components/scene/SceneBottomBar';
 import { SceneContextMenu } from '@/components/scene/SceneContextMenu';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useSceneContextMenu } from '@/components/scene/hooks/useSceneContextMenu';
-import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';import { SpeckleModelModal } from '@/components/scene/SpeckleModelModal';
+import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
 import { SceneTimeline } from '@/components/scene/SceneTimeline';
 import { ObjectExplorerPanel } from '@/components/scene/ObjectExplorerPanel';
 import { Spinner } from '@/components/ui/Spinner';
@@ -171,27 +170,12 @@ interface SpeckleSceneProps {
     receivers: Record<string, [number, number, number]>;
   } | null;
 
-  // Model file upload (for empty state)
-  modelFile?: File | null;
+  // Model file dropped on the sandbox room, or chosen as a new version
   onModelFileChange?: (file: File) => void;
-
-  // Load existing Speckle model (for empty state model browser)
-  onSpeckleModelSelect?: (speckleData: {
-    model_id: string;
-    version_id: string;
-    file_id: string;
-    url: string;
-    object_id: string;
-    auth_token?: string;
-    display_name?: string;
-  }) => void;
 
   // Soundscape persistence
   onSaveSoundscape?: () => void;
   isSavingSoundscape?: boolean;
-  /** Shared workspace viewer: reload the owner's last saved soundscape. */
-  onLoadLatestSoundscape?: () => void;
-  isLoadingLatestSoundscape?: boolean;
 
   // FPS mode exit trigger: increment to programmatically exit first-person mode
   exitFPSTrigger?: number;
@@ -207,17 +191,8 @@ interface SpeckleSceneProps {
   /** "Reset camera view" pressed (after leaving FPS, before framing) — the share view turns every bubble off. */
   onResetView?: () => void;
 
-  /** True while the parent is uploading/converting the model file (before the viewer URL exists). */
-  isUploadingModel?: boolean;
-
-  /** True while the parent is bootstrapping the model from the ?model_id= URL param. */
+  /** True while the parent is bootstrapping the model of the project named in the URL. */
   isBootstrappingModel?: boolean;
-
-  /** True when a newer version of the open model exists but is not loaded yet. */
-  hasNewModelVersion?: boolean;
-
-  /** Load the latest published version of the open model (waits until it is loadable, then reloads the page). */
-  onSwitchToLatest?: () => void;
 
   /** Upload a file as a new version of the open model (model pill menu). */
   onUploadNewVersion?: (file: File) => void;
@@ -271,22 +246,15 @@ export function SpeckleScene({
   rightSidebarWidth,
   hoveredIRSourceReceiver = null,
   activeSimulationPositions = null,
-  modelFile = null,
   onModelFileChange,
-  onSpeckleModelSelect,
   onSaveSoundscape,
   isSavingSoundscape = false,
-  onLoadLatestSoundscape,
-  isLoadingLatestSoundscape = false,
   exitFPSTrigger,
   onReceiverDoubleClicked,
   onListenerClicked,
   onFPSExited,
   onResetView,
-  isUploadingModel = false,
   isBootstrappingModel = false,
-  hasNewModelVersion = false,
-  onSwitchToLatest,
   onUploadNewVersion,
   onSendScenes,
   onStartLinkingEntity,
@@ -327,7 +295,8 @@ export function SpeckleScene({
   const hoveredSoundCardIndex = useUIStore((s) => s.hoveredSoundCardIndex);
   // Effective autosave: only with a save target (model or saved Homepage project)
   // — the bare Home page always saves manually.
-  const enableAutoSave = useUIStore((s) => s.enableAutoSave && selectHasSaveTarget(s));
+  const hasProject = useModelStore(selectHasProject);
+  const enableAutoSave = useUIStore((s) => s.enableAutoSave) && hasProject;
   const gradientMapManagerRef = useRef<GradientMapManager | null>(null);
 
   // Local refs synced from engine store — remaining effects use .current pattern unchanged
@@ -398,28 +367,19 @@ export function SpeckleScene({
   // Flag to skip the deselection effect when a sound sphere click clears Speckle selection
   const skipDeselectionRef = useRef(false);
 
-  // File upload drag state (for empty state)
-  const [isDragging, setIsDragging] = useState(false);
   // True while a file is dragged over the whole Home window (brightens the grid).
   const [isDragOver, setIsDragOver] = useState(false);
-  const [speckleTokenSet, setSpeckleTokenSet] = useState<boolean | null>(null);
   // Load-model dialog lives in uiStore so the Home prompt's "Upload" link can open it.
   const showLoadModelPanel = useUIStore((s) => s.showLoadModelPanel);
   const setShowLoadModelPanel = useUIStore((s) => s.setShowLoadModelPanel);
   const uiMode = useUIStore((s) => s.uiMode);
-
-  // Instant loading feedback: set synchronously the moment a file is selected, before the
-  // parent kicks off upload/conversion. Cleared once the parent's upload flag takes over,
-  // the viewer becomes ready, or an error occurs.
-  const [isPreparingModel, setIsPreparingModel] = useState(false);
 
   // An older version chosen in the model menu loads as `models/<id>@<version>`;
   // otherwise the model URL follows the latest version. A newer latest under the
   // same URL re-loads through the store's reload nonce.
   const pinnedVersionId = useModelVersionStore((s) => s.pinnedVersionId);
   const viewerReloadNonce = useModelVersionStore((s) => s.viewerReloadNonce);
-  const isUploadingVersion = useModelVersionStore((s) => s.isUploadingVersion);
-  const isPreparingLatest = useModelVersionStore((s) => s.isPreparingLatest);
+  const isUploadingModel = useModelStore(selectIsUploading);
   const baseModelUrl = viewer_url || speckleData?.url;
   const modelUrl = baseModelUrl && pinnedVersionId ? `${baseModelUrl}@${pinnedVersionId}` : baseModelUrl;
 
@@ -760,44 +720,6 @@ export function SpeckleScene({
   }, [viewMode, isViewerReady]);
 
   // ============================================================================
-  // Speckle token check (for empty state conditional rendering)
-  // ============================================================================
-  const tokenSettingsTrigger = useTextGenerationStore(s => s.tokenSettingsTrigger);
-  useEffect(() => {
-    apiService.getTokenStatus().then(s => setSpeckleTokenSet(s.speckle_token_set)).catch(() => setSpeckleTokenSet(false));
-  }, [tokenSettingsTrigger]);
-
-  // ============================================================================
-  // File upload handlers (for empty state)
-  // ============================================================================
-  const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(true);
-  }, []);
-
-  const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-  }, []);
-
-  const handleDrop = useCallback(async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
-    setIsPreparingModel(true);
-    onModelFileChange?.(files[0]);
-  }, [onModelFileChange]);
-
-  const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setIsPreparingModel(true);
-    onModelFileChange?.(files[0]);
-    e.target.value = "";
-  }, [onModelFileChange]);
-
-  // ============================================================================
   // Home stage — full-window drop zone.
   // The whole viewport is the drop target on the sandbox stage: dragging a file
   // anywhere brightens the grid, shows the landing-pad ring and swaps the hint
@@ -814,7 +736,6 @@ export function SpeckleScene({
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth += 1;
-      setIsDragging(true);
       setIsDragOver(true);
     };
     const onDragOver = (e: DragEvent) => {
@@ -826,18 +747,15 @@ export function SpeckleScene({
     const onDragLeave = () => {
       depth = Math.max(0, depth - 1);
       if (depth === 0) {
-        setIsDragging(false);
         setIsDragOver(false);
       }
     };
     const onDrop = (e: DragEvent) => {
       depth = 0;
       e.preventDefault();
-      setIsDragging(false);
       setIsDragOver(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (files.length === 0) return;
-      setIsPreparingModel(true);
       onModelFileChange?.(files[0]);
     };
 
@@ -852,21 +770,6 @@ export function SpeckleScene({
       window.removeEventListener('drop', onDrop);
     };
   }, [isSandbox, onModelFileChange]);
-
-  // Clear the instant-feedback flag once the parent upload flag takes over, the viewer is
-  // ready, or an error occurred. The combined loading state below keeps the overlay visible
-  // throughout the handoff so there is no flicker back to the empty state.
-  useEffect(() => {
-    if (modelUrl || isUploadingModel || isPreparingModel) {
-      setShowLoadModelPanel(false);
-    }
-  }, [modelUrl, isUploadingModel, isPreparingModel]);
-
-  useEffect(() => {
-    if (isUploadingModel || isViewerReady || error) {
-      setIsPreparingModel(false);
-    }
-  }, [isUploadingModel, isViewerReady, error]);
 
   // ============================================================================
   // Effect - Update Audio Orchestrator
@@ -1007,14 +910,8 @@ export function SpeckleScene({
   // Refresh Scene Handler (hard reinitialize — same as a page reload for the viewer)
   // ============================================================================
   const handleRefreshScene = useCallback(() => {
-    // A newer model version is available → reload the page so the latest version
-    // (and its geometry) loads, instead of an in-place viewer re-init.
-    if (hasNewModelVersion && onSwitchToLatest) {
-      onSwitchToLatest();
-      return;
-    }
     setRefreshKey((k) => k + 1);
-  }, [hasNewModelVersion, onSwitchToLatest]);
+  }, []);
 
   // ============================================================================
   // Reset Zoom Handler (using Speckle CameraController)
@@ -1149,7 +1046,7 @@ export function SpeckleScene({
   // post-selection feedback, or a ?model_id= URL bootstrap in progress. Keeps the
   // spinner up for the whole select→upload→load chain.
   // A new version uploading to the open model shows the same overlay as an import.
-  const isModelLoading = isLoading || isUploadingModel || isUploadingVersion || isPreparingModel || isBootstrappingModel;
+  const isModelLoading = isLoading || isUploadingModel || isBootstrappingModel;
 
   // How much vertical space the docked DAW actually occupies at the bottom of the
   // scene. It lifts the floating scene controls only when the DAW panel is really
@@ -1218,24 +1115,6 @@ export function SpeckleScene({
         </div>
       )}
 
-      {/* Centered Speckle / upload pop-up with a dimmed backdrop */}
-      <SpeckleModelModal
-        open={isViewerReady && showLoadModelPanel && !isModelLoading}
-        onClose={() => setShowLoadModelPanel(false)}
-        modelFile={modelFile}
-        isDragging={isDragging}
-        speckleTokenSet={speckleTokenSet}
-        onFileChange={handleFileChange}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onSpeckleModelSelect={onSpeckleModelSelect}
-        onLoadHomeProject={(modelId) => {
-          window.location.href = `/?home=${encodeURIComponent(modelId)}`;
-        }}
-        isUploadingModel={isUploadingModel || isPreparingModel}
-      />
-
       {/* Timeline — full DAW panel, or compact play/pause when the panel is hidden */}
       {isViewerReady && timelineSounds.length > 0 && (
         <SceneTimeline
@@ -1270,8 +1149,6 @@ export function SpeckleScene({
         enableAutoSave={enableAutoSave}
         isSavingSoundscape={!!isSavingSoundscape}
         onSaveSoundscape={onSaveSoundscape}
-        onLoadLatestSoundscape={onLoadLatestSoundscape}
-        isLoadingLatestSoundscape={isLoadingLatestSoundscape}
         hasTimeline={timelineSounds.length > 0}
         isPlaying={playbackState.isPlaying}
         durationMs={playbackState.duration}
@@ -1284,8 +1161,6 @@ export function SpeckleScene({
         audioOrchestrator={audioOrchestrator}
         onResetZoom={handleResetZoom}
         onRefreshScene={handleRefreshScene}
-        showUpdateBadge={!!hasNewModelVersion}
-        isPreparingUpdate={isPreparingLatest}
         showObjectExplorer={showObjectExplorer}
         onToggleExplorer={handleToggleExplorer}
         showLoadModelPanel={showLoadModelPanel}
@@ -1304,7 +1179,7 @@ export function SpeckleScene({
             style={{ top: 12, zIndex: 45, paddingLeft: 16, paddingRight: 16 }}
           >
             <div style={{ maxWidth: 760, width: '100%', display: 'flex', justifyContent: 'center' }}>
-              <ModelVersionBanner onLoadLatest={onSwitchToLatest} />
+              <ModelVersionBanner />
             </div>
           </div>
           <ModelVersionReviewPanel

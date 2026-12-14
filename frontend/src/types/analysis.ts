@@ -96,14 +96,8 @@ export interface AnalyzeModelConfig extends AnalysisBaseConfig {
   liveScreenshotFilenames: string[];
   userContext: string;
   modelEntities: any[];
-  speckleData?: {
-    model_id: string;
-    version_id: string;
-    file_id: string;
-    url: string;
-    object_id: string;
-    auth_token?: string;
-  };
+  /** The card analyses the model that was open when it was added. */
+  usesOpenModel?: boolean;
   analysisResult?: ModelAnalysisResultData;
 }
 

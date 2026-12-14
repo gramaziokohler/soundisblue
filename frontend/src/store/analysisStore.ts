@@ -61,6 +61,7 @@ import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
 import { useModelStore } from './modelStore';
+import { hasOpenModel } from './openModel';
 import { getObjectLayers } from '@/lib/model/layer-queries';
 import { useFileUploadStore } from './fileUploadStore';
 import { remapLinkedCardIndices } from './cardIndexLinks';
@@ -233,7 +234,6 @@ async function withCardRef<T>(index: number, work: (ref: LiveIndexRef) => Promis
 // Upload token used only as a URL path segment for the session-scoped
 // soundscape audio endpoint — the backend writes to the session's audio dir
 // regardless of the token value, so no real model needs to be loaded yet.
-const AUDIO_CONTEXT_PERSIST_MODEL_TOKEN = '__audio-context__';
 
 // ─── SSE helper ───────────────────────────────────────────────────────────────
 
@@ -623,8 +623,8 @@ function getModelBounds(): { min: [number, number, number]; max: [number, number
 function getScenarioBounds():
   | { min: [number, number, number]; max: [number, number, number] }
   | undefined {
-  const { globalSpeckleData, speckleBounds } = useUIStore.getState();
-  if (globalSpeckleData && speckleBounds) return speckleBounds;
+  const { speckleBounds } = useUIStore.getState();
+  if (hasOpenModel() && speckleBounds) return speckleBounds;
   return useFileUploadStore.getState().geometryBounds ?? undefined;
 }
 
@@ -693,7 +693,7 @@ export interface AnalysisStoreState {
   /** Live status of each running card, keyed by card index. */
   analysisStatusByIndex: Record<number, CardAnalysisStatus>;
 
-  handleAddConfig: (type: CardType, initialSpeckleData?: any) => void;
+  handleAddConfig: (type: CardType) => void;
   handleRemoveConfig: (index: number) => void;
   handleUpdateConfig: (index: number, updates: Partial<AnalysisConfig>) => void;
   /**
@@ -785,7 +785,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         analyzingConfigIndices: new Set<number>(),
         analysisStatusByIndex: {},
 
-        handleAddConfig: (type, initialSpeckleData) => {
+        handleAddConfig: (type) => {
           const { analysisConfigs } = get();
           const newConfig: AnalysisConfig =
             type === 'model-analysis'
@@ -796,7 +796,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   liveScreenshotFilenames: [],
                   userContext: '',
                   modelEntities: [],
-                  speckleData: initialSpeckleData,
+                  usesOpenModel: hasOpenModel(),
                 } as AnalyzeModelConfig
               : type === 'audio'
                 ? {
@@ -1113,25 +1113,15 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               }
               handleUpdateConfig(index, updates as Partial<AnalysisConfig>);
 
-              // Persist a copy of the source audio to the session's data dir so the
-              // SED waveform + detected-sounds results can be rebuilt after a refresh.
-              // Session-scoped (same cookie namespace as the soundscape save), so no real
-              // model is required — the token only appears in the upload URL path.
-              if (replacingDifferentFile || !config.persistedAudioFilename) {
+              // Keep a copy in the open project, so that the waveform and the detected sounds come back after
+              // a refresh. On Home there is none yet: the first save uploads it (lib/project/scene-media.ts).
+              const projectId = useModelStore.getState().project?.project_id;
+              if (projectId && (replacingDifferentFile || !config.persistedAudioFilename)) {
                 try {
-                  const { filename } = await apiService.uploadSoundscapeAudio(
-                    AUDIO_CONTEXT_PERSIST_MODEL_TOKEN,
-                    `ctx-audio-${index}-${Date.now()}`,
-                    file,
-                  );
-                  get().handleUpdateConfig(index, {
-                    persistedAudioFilename: filename,
-                  } as Partial<AnalysisConfig>);
+                  const { filename } = await apiService.uploadSceneAudio(projectId, `ctx-audio-${index}-${Date.now()}`, file);
+                  get().handleUpdateConfig(index, { persistedAudioFilename: filename } as Partial<AnalysisConfig>);
                 } catch (persistErr) {
-                  console.warn(
-                    `[analysisStore] Failed to persist audio context source for config ${index}:`,
-                    persistErr,
-                  );
+                  console.warn(`[analysisStore] Failed to persist audio context source for config ${index}:`, persistErr);
                 }
               }
             } else {

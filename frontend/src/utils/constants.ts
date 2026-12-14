@@ -1135,7 +1135,7 @@ export const AUDIO_PLAYBACK = {
 // ============================================================================
 
 // Model File Extensions
-export const MODEL_FILE_EXTENSIONS = ['.obj', '.stl', '.ifc', '.3dm', '.gltf', '.glb', '.fbx'];
+export const MODEL_FILE_EXTENSIONS = ['.3dm', '.obj', '.stl', '.glb', '.ply'];
 
 // Audio File Extensions
 export const AUDIO_FILE_EXTENSIONS = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.wma'];
@@ -1194,13 +1194,11 @@ export const SPECKLE_DIRECT_UPLOAD = {
   STALL_TIMEOUT_MS: 60000,
 } as const;
 
-// Loading-overlay labels for each client-side model upload stage.
-export const SPECKLE_UPLOAD_STAGE_LABELS = {
-  uploading: 'Uploading file to Speckle…',
-  queued: 'Queued on Speckle…',
-  processing: 'Processing on Speckle…',
-  materializing: 'Preparing model for the viewer…',
-  loading: 'Loading model…',
+// Loading-overlay labels of a model upload.
+export const MODEL_UPLOAD_LABELS = {
+  UPLOADING: 'Uploading model',
+  QUEUED: 'Waiting for the import',
+  IMPORTING: 'Importing model',
 } as const;
 
 // Opening an existing model (refresh / model switch): phased progress bar on the
@@ -1233,14 +1231,6 @@ export const MODEL_LOAD_PHASE_LABELS = {
   converting: 'Converting geometry',
   building: 'Building scene…',
 } as const;
-
-// Labels for Speckle's ModelIngestionProcessingPhase (shown while processing).
-export const SPECKLE_INGESTION_PHASE_LABELS: Record<string, string> = {
-  converting: 'Converting',
-  packing: 'Packing objects',
-  bundling: 'Bundling',
-  publishing: 'Publishing',
-};
 
 // Watches the open model for a newer published version (useModelVersionSession → banner).
 export const MODEL_VERSION_WATCH = {
@@ -1278,7 +1268,6 @@ export const MODEL_VERSION = {
   /** Width of the material dropdowns in the review panel. */
   REVIEW_MATERIAL_SELECT_WIDTH_PX: 132,
   /** Model upload formats accepted by "Upload new version…". */
-  UPLOAD_ACCEPT: '.3dm,.obj,.ifc,.stl',
   /** Speckle web app base used by "Open in Speckle". */
   SPECKLE_APP_URL: 'https://app.speckle.systems',
 } as const;
@@ -1880,32 +1869,23 @@ export const SANDBOX_MODEL_ID = 'local';
 // Send scenes to another model (model pill menu → SendScenesModal)
 // ============================================================================
 export const SCENE_TRANSFER = {
-  MENU_LABEL: 'Send scenes to another model…',
-  MENU_HINT: 'Copy sound scenes into one of your own models',
-  TITLE: 'Send scenes to another model',
+  MENU_LABEL: 'Send scenes to another project…',
+  MENU_HINT: 'Copy sound scenes into one of your projects',
+  TITLE: 'Send scenes to another project',
   SCENES_LABEL: 'Scenes',
-  TARGET_LABEL: 'Target model',
+  TARGET_LABEL: 'Target project',
   KEEP_POSITIONS_LABEL: 'Keep sound positions',
-  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target model.',
-  FOOTNOTE: 'Saves this model first · object links are not kept · simulations, receivers and IRs stay here.',
-  FOOTNOTE_SHARED: 'Sends the owner’s saved scenes into your own workspace · object links are not kept · simulations, receivers and IRs stay here.',
+  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target project.',
+  FOOTNOTE: 'Saves this project first · object links are not kept · simulations, receivers and IRs stay here.',
   STILL_GENERATING: 'Still generating',
-  NO_SOUNDSCAPE_YET: 'no soundscape yet',
-  NO_TARGETS: 'No other model in this workspace.',
-  NO_TARGETS_SHARED: 'No model in your own workspace.',
+  NO_TARGETS: 'You have no other project.',
   SEND: 'Send',
   SENDING: 'Sending…',
   CANCEL: 'Cancel',
-  OPEN_MODEL: 'Open model',
-  SAVE_FAILED: 'Could not save this model, so its scenes were not sent.',
-  CONFLICT: 'This shared workspace changed since you loaded it. Reload, then send the scenes again.',
+  OPEN_PROJECT: 'Open project',
+  SAVE_FAILED: 'Could not save this project, so its scenes were not sent.',
   /** Max height (px) of each scrollable list in the dialog. */
   LIST_MAX_HEIGHT_PX: 180,
-  /** Poll interval / max wait (ms) for an in-flight save before the send saves the model. */
-  SAVE_POLL_MS: 100,
-  SAVE_WAIT_TIMEOUT_MS: 30000,
-  /** Save attempts when the content keeps changing while the model is being saved. */
-  SAVE_MAX_ATTEMPTS: 2,
 } as const;
 
 /**
@@ -3675,11 +3655,16 @@ export const MODEL_REVISIONS_SEEN = {
   MAX_PER_PROJECT: 200,
 } as const;
 
-// Opening a project of the local model store by URL (hooks/useProjectFromUrl.ts).
+// Opening a project of the local model store by URL (hooks/useProjectSession.ts).
 export const LOCAL_PROJECT = {
   QUERY_PARAM: 'project',
   NOT_FOUND: 'This project does not exist or belongs to someone else.',
   OPEN_FAILED: 'The project could not be opened',
+  CREATE_FAILED: 'The project could not be created',
+  RENAME_FAILED: 'The project could not be renamed',
+  MISSING_AUDIO: 'saved sound file(s) could not be found on the server and were skipped.',
+  DELETE_FAILED: 'The project could not be deleted',
+  DEFAULT_NAME: 'Untitled project',
   MODEL_LOAD_FAILED: 'The model could not be loaded',
   MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
 } as const;

@@ -45,7 +45,7 @@ interface ViewerInitProps {
   scaleForSounds: number;
   onViewerLoaded?: (viewer: Viewer) => void;
   refreshKey: number;
-  /** True while `?model_id=` bootstrap is fetching — do not init the sandbox viewer. */
+  /** True while the page's project is being read — do not init the sandbox viewer. */
   isBootstrappingModel?: boolean;
   /** Ref managed by SpeckleScene, updated by useSpeckleDarkMode. Read by hover patch. */
   isDarkModeRef: React.MutableRefObject<boolean>;
@@ -116,13 +116,13 @@ export function useSpeckleViewerInit({
   // ============================================================================
   useEffect(() => {
     if (!containerRef.current) return;
-    // Wait for URL bootstrap before creating a sandbox viewer, so `?model_id=`
+    // Wait for URL bootstrap before creating a sandbox viewer, so a project's
     // refresh does not flash the placeholder room.
     if (waitForBootstrap) return;
 
     // `isBootstrappingModel` is set by the PARENT's mount effect, which runs
     // AFTER this child effect — so on the first run it is still `false`. Read the
-    // URL directly (client-only) to detect a `?model_id=` / `?home=` / `?project=` bootstrap and
+    // URL directly (client-only) to detect a `?project=` bootstrap and
     // avoid creating a throwaway sandbox viewer before the parent's effect runs.
     // Only on the first run: later runs trust `isBootstrappingModel`, so a failed
     // bootstrap still falls back to the sandbox viewer.
@@ -131,7 +131,7 @@ export function useSpeckleViewerInit({
       if (!hasModel && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         // The share page always loads a model (its id is not in the URL).
-        if (params.get('model_id') || params.get('home') || params.get(LOCAL_PROJECT.QUERY_PARAM) || isShareViewActive()) return;
+        if (params.get(LOCAL_PROJECT.QUERY_PARAM) || isShareViewActive()) return;
       }
     }
 

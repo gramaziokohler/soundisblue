@@ -29,7 +29,7 @@ import { settingsForWaveOption } from '@/lib/acoustics/hybrid-wave-fit';
 import type { HybridWaveOption } from '@/types/acoustics';
 import { resolveEngine } from '@/lib/acoustics/geometric-engine';
 import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '@/types/acoustics';
-import { useAcousticPathsStore, useDirectivityStore } from '@/store';
+import { useAcousticPathsStore, useDirectivityStore, useHasOpenModel } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useDocHelp } from '@/hooks/useDocHelp';
@@ -344,7 +344,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Active sound parent index from UIStore (controls which sound section is active)
   const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
   // Home stage (no model) — ray-tracing simulation is disabled there.
-  const isSandbox = useUIStore((s) => !s.globalSpeckleData);
+  const isSandbox = !useHasOpenModel();
   const soundConfigsFromStore = useSoundscapeStore((s) => s.soundConfigs);
 
   // Per-card IR peak amplitudes reported by ImpulseResponseUpload (decoded-buffer fallback

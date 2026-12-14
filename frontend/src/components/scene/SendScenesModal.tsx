@@ -1,33 +1,28 @@
 'use client';
 
-/** Modal that copies chosen sound scenes of the open model into another Speckle model or Home project. */
+/** Modal that copies chosen sound scenes of the open project into another project. */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSceneWorkflowStore, useUIStore, useWorkspaceStore, selectIsReadOnlyWorkspace, notifyError } from '@/store';
+import { apiService } from '@/services/api';
+import { useModelStore, useSceneWorkflowStore, useUIStore, notifyError } from '@/store';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
-import { useWorkspaceModelEntries, type WorkspaceModelEntry } from '@/hooks/useWorkspaceModelEntries';
-import { useSendScenesToModel } from '@/hooks/useSendScenesToModel';
-import { buildSpeckleSelectPayload, formatRelativeTime, type SpeckleSelectData } from '@/components/scene/modelBrowserShared';
+import { useSendScenes } from '@/hooks/useSendScenes';
+import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
 import { Notice } from '@/components/ui/Notice';
-import { SANDBOX_MODEL_ID, SCENE_TRANSFER, UI_BORDER_RADIUS } from '@/utils/constants';
-import type { SendScenesResponse, SendTargetEntry } from '@/types/sceneTransfer';
+import { SCENE_TRANSFER, UI_BORDER_RADIUS } from '@/utils/constants';
+import type { ProjectInfo } from '@/types';
+import type { SendScenesResponse } from '@/types/sceneTransfer';
 
 interface SendScenesModalProps {
   open: boolean;
-  /** Id of the open model / Homepage project (the source). */
-  sourceModelId: string | null;
-  /** The source is a Homepage project (same sandbox room as other Homepage projects). */
-  sourceIsHome: boolean;
-  /** Save the open model; resolves false when the save failed. */
-  flushSave: () => Promise<boolean>;
+  /** Save the open project; resolves with its last save, or null when that failed. */
+  flushSave: () => Promise<number | null>;
   onClose: () => void;
-  /** "Open model" toast action for a Speckle target. */
-  onOpenSpeckleModel: (speckleData: SpeckleSelectData) => void;
-  /** "Open model" toast action for a Homepage project target. */
-  onOpenHomeProject: (modelId: string) => void;
+  /** "Open project" action of the success message. */
+  onOpenProject: (project: ProjectInfo) => void;
 }
 
 const BUTTON_BASE = 'py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40';
@@ -50,19 +45,6 @@ const LIST_STYLE: React.CSSProperties = {
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-function toTarget(entry: WorkspaceModelEntry, projectId: string): SendTargetEntry {
-  return entry.kind === 'home'
-    ? { modelId: entry.project.model_id, name: entry.project.name, isHome: true, savedAt: entry.project.saved_at }
-    : {
-        modelId: entry.model.id,
-        name: entry.model.display_name,
-        isHome: false,
-        projectId,
-        versionId: entry.model.latest_version?.id,
-        savedAt: entry.model.last_saved_at,
-      };
 }
 
 /** One selectable row (checkbox for scenes, radio dot for the target). */
@@ -125,20 +107,20 @@ function SelectRow({
   );
 }
 
-function SendScenesDialog({
-  sourceModelId,
-  sourceIsHome,
-  flushSave,
-  onClose,
-  onOpenSpeckleModel,
-  onOpenHomeProject,
-}: Omit<SendScenesModalProps, 'open'>) {
+function SendScenesDialog({ flushSave, onClose, onOpenProject }: Omit<SendScenesModalProps, 'open'>) {
   const scenes = useSoundScenes();
   const runs = useSceneWorkflowStore((s) => s.runs);
-  const isReadOnly = useWorkspaceStore(selectIsReadOnlyWorkspace);
-  // A non-owner sends into the workspace they own, so list that one's models.
-  const { entries, projectId, authToken, isLoading, error: listError } = useWorkspaceModelEntries(true, isReadOnly);
-  const { send, isSending, error: sendError } = useSendScenesToModel({ sourceModelId, flushSave });
+  const source = useModelStore((s) => s.project);
+  const sourceId = source?.project_id ?? null;
+  const { send, isSending, error: sendError } = useSendScenes({ projectId: sourceId, flushSave });
+
+  const [projects, setProjects] = useState<ProjectInfo[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  useEffect(() => {
+    apiService.listProjects().then(setProjects, (err: unknown) => {
+      setListError(err instanceof Error ? err.message : String(err));
+    });
+  }, []);
 
   const isRunning = (usageIndex: number) => runs[usageIndex]?.status === 'running';
 
@@ -152,17 +134,8 @@ function SendScenesDialog({
   const [targetId, setTargetId] = useState<string | null>(null);
   const [keepPositions, setKeepPositions] = useState(false);
 
-  const targetEntries = useMemo(
-    () =>
-      entries.filter((e) => {
-        const id = e.kind === 'home' ? e.project.model_id : e.model.id;
-        // Another workspace may hold a model with the source's id.
-        return (isReadOnly || id !== sourceModelId) && id !== SANDBOX_MODEL_ID;
-      }),
-    [entries, sourceModelId, isReadOnly],
-  );
-  const targets = useMemo(() => targetEntries.map((e) => toTarget(e, projectId)), [targetEntries, projectId]);
-  const target = targets.find((t) => t.modelId === targetId) ?? null;
+  const targets = useMemo(() => (projects ?? []).filter((p) => p.project_id !== sourceId), [projects, sourceId]);
+  const target = targets.find((t) => t.project_id === targetId) ?? null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -180,34 +153,24 @@ function SendScenesDialog({
       return next;
     });
 
-  const selectTarget = (t: SendTargetEntry) => {
-    setTargetId(t.modelId);
-    // Two Homepage projects share the same sandbox room, so positions still fit.
-    setKeepPositions(sourceIsHome && t.isHome);
+  const selectTarget = (t: ProjectInfo) => {
+    setTargetId(t.project_id);
+    // Two projects without a model share the same sandbox room, so positions still fit.
+    setKeepPositions(source?.model_revision == null && t.model_revision === null);
   };
 
-  const openTarget = (t: SendTargetEntry) => {
-    if (t.isHome) {
-      onOpenHomeProject(t.modelId);
-      return;
-    }
-    const entry = targetEntries.find((e) => e.kind === 'speckle' && e.model.id === t.modelId);
-    const payload = entry?.kind === 'speckle' ? buildSpeckleSelectPayload(entry.model, projectId, authToken) : null;
-    if (payload) onOpenSpeckleModel(payload);
-  };
-
-  const notifySent = (t: SendTargetEntry, result: SendScenesResponse) => {
+  const notifySent = (t: ProjectInfo, result: SendScenesResponse) => {
     const missing = result.missing_audio_filenames.length;
     const message =
       `Sent ${plural(result.scenes_sent, 'scene')} (${plural(result.sounds_sent, 'sound')}) to “${t.name}”.` +
       (missing > 0 ? ` ${plural(missing, 'audio file')} could not be found and were skipped.` : '');
-    notifyError(message, missing > 0 ? 'warning' : 'info', { label: SCENE_TRANSFER.OPEN_MODEL, onClick: () => openTarget(t) });
+    notifyError(message, missing > 0 ? 'warning' : 'info', { label: SCENE_TRANSFER.OPEN_PROJECT, onClick: () => onOpenProject(t) });
   };
 
   const handleSend = async () => {
     if (!target) return;
     const usageIndices = scenes.map((s) => s.usageIndex).filter((u) => selectedScenes.has(u) && !isRunning(u));
-    const result = await send(target, usageIndices, keepPositions);
+    const result = await send(target.project_id, usageIndices, keepPositions);
     if (!result) return;
     notifySent(target, result);
     onClose();
@@ -261,24 +224,21 @@ function SendScenesDialog({
         <div>
           <p className="text-[11px] font-medium text-secondary-hover mb-1">{SCENE_TRANSFER.TARGET_LABEL}</p>
           <div role="radiogroup" aria-label={SCENE_TRANSFER.TARGET_LABEL} style={LIST_STYLE}>
-            {isLoading && targets.length === 0 ? (
+            {!projects && !listError ? (
               <div className="flex items-center gap-2 px-2 py-2 text-xs text-secondary-hover">
-                <Spinner size={12} /> Loading models…
+                <Spinner size={12} /> Loading projects…
               </div>
             ) : targets.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-secondary-hover">{isReadOnly ? SCENE_TRANSFER.NO_TARGETS_SHARED : SCENE_TRANSFER.NO_TARGETS}</p>
+              <p className="px-2 py-2 text-xs text-secondary-hover">{SCENE_TRANSFER.NO_TARGETS}</p>
             ) : (
               targets.map((t) => (
                 <SelectRow
-                  key={t.modelId}
+                  key={t.project_id}
                   control="radio"
-                  selected={t.modelId === targetId}
+                  selected={t.project_id === targetId}
                   disabled={isSending}
                   title={t.name}
-                  hint={[
-                    t.isHome ? 'Homepage project' : null,
-                    t.savedAt ? `saved ${formatRelativeTime(t.savedAt)}` : SCENE_TRANSFER.NO_SOUNDSCAPE_YET,
-                  ].filter(Boolean).join(' · ')}
+                  hint={`${t.model_revision === null ? 'no model · ' : ''}changed ${formatRelativeTime(t.updated_at)}`}
                   onToggle={() => selectTarget(t)}
                 />
               ))
@@ -302,7 +262,7 @@ function SendScenesDialog({
           </div>
         </div>
 
-        <p className="text-[11px] text-secondary-hover opacity-80">{isReadOnly ? SCENE_TRANSFER.FOOTNOTE_SHARED : SCENE_TRANSFER.FOOTNOTE}</p>
+        <p className="text-[11px] text-secondary-hover opacity-80">{SCENE_TRANSFER.FOOTNOTE}</p>
         {sendError && <Notice type="error" message={sendError} />}
 
         <div className="flex gap-2">
@@ -334,21 +294,17 @@ function SendScenesDialog({
 /**
  * SendScenesModal
  *
- * Copies sound scenes of the open model into another model: of the same
- * workspace for its owner, of the user's own workspace for any other member
- * (a Speckle project model — saved or not — or a Homepage project).
- * Opened from the model pill menu. The open model is saved first; the copies
- * lose their object links and are re-placed in front of the camera unless
- * "Keep sound positions" is on.
+ * Copies sound scenes of the open project into another one of the user's projects. Opened from the model
+ * pill menu. The open project is saved first; the copies lose their object links and are re-placed in front
+ * of the camera unless "Keep sound positions" is on.
  *
  * Usage:
  * ```tsx
- * <SendScenesModal open={show} sourceModelId={id} sourceIsHome={false} flushSave={flush}
- *   onClose={close} onOpenSpeckleModel={openModel} onOpenHomeProject={openHome} />
+ * <SendScenesModal open={show} flushSave={flush} onClose={close} onOpenProject={openProject} />
  * ```
  */
 export function SendScenesModal({ open, ...props }: SendScenesModalProps) {
-  // Mount the dialog only while open, so the model lists load on open.
+  // Mount the dialog only while open, so the project list loads on open.
   if (!open) return null;
   return <SendScenesDialog {...props} />;
 }

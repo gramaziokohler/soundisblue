@@ -3,12 +3,12 @@
 /** Upward popover of the model pill with version history, upload new version, send scenes and open model actions. */
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { useModelVersionStore, useAcousticsSimulationStore } from '@/store';
+import { selectIsUploading, useModelStore, useModelVersionStore, useAcousticsSimulationStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
-import { MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
+import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
 import type { SpeckleModelVersion } from '@/types/speckle-models';
 import { useModelPillInfo } from './useModelPillInfo';
@@ -40,7 +40,7 @@ function versionSubtitle(v: SpeckleModelVersion): string {
  *
  * Upward popover of the model pill: version history (the loaded one checked;
  * "latest" and simulation-count tags), "Upload new version…", "Send scenes to
- * another model…", "Open another model…" and "Open in Speckle". For a no-model
+ * another model…", "Open another project…" and "Open in Speckle". For a no-model
  * soundscape it offers to attach a model (and to send its scenes). Closes on
  * outside click or Escape.
  */
@@ -59,7 +59,9 @@ export function ModelVersionMenu({
   const [showAll, setShowAll] = useState(false);
   const versions = useModelVersionStore((s) => s.versions);
   const versionsStatus = useModelVersionStore((s) => s.versionsStatus);
-  const isUploadingVersion = useModelVersionStore((s) => s.isUploadingVersion);
+  const isUploadingVersion = useModelStore(selectIsUploading);
+  // Versions of Speckle models; step S2.7 lists the project's.
+  const hasVersionList = useModelVersionStore((s) => s.modelId !== null);
   const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
   const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
   const info = useModelPillInfo();
@@ -83,8 +85,8 @@ export function ModelVersionMenu({
   }, [onClose, ignoreRef]);
 
   useEffect(() => {
-    if (kind === 'model' && versionsStatus === 'idle') void useModelVersionStore.getState().fetchVersions();
-  }, [kind, versionsStatus]);
+    if (hasVersionList && versionsStatus === 'idle') void useModelVersionStore.getState().fetchVersions();
+  }, [hasVersionList, versionsStatus]);
 
   const simCountByVersion = new Map<string, number>();
   for (const c of simulationConfigs) {
@@ -95,11 +97,6 @@ export function ModelVersionMenu({
 
   const visible = showAll ? versions : versions.slice(0, MODEL_VERSION.MENU_VISIBLE_VERSIONS);
   const hiddenCount = versions.length - visible.length;
-  const speckleUrl = info.projectId && useModelVersionStore.getState().modelId
-    ? `${MODEL_VERSION.SPECKLE_APP_URL}/projects/${info.projectId}/models/${useModelVersionStore.getState().modelId}${loadedVersionId ? `@${loadedVersionId}` : ''}`
-    : null;
-
-  // Shown to everyone: a non-owner sends into the workspace they own.
   const sendScenesRow = (
     <button
       type="button"
@@ -111,7 +108,7 @@ export function ModelVersionMenu({
       <MenuIcon d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" />
       <span className="min-w-0 flex-1">
         <span className="block">{SCENE_TRANSFER.MENU_LABEL}</span>
-        <span className="mv-hint block">{sceneCount === 0 ? 'No sound scenes in this model yet' : SCENE_TRANSFER.MENU_HINT}</span>
+        <span className="mv-hint block">{sceneCount === 0 ? 'No sound scenes in this project yet' : SCENE_TRANSFER.MENU_HINT}</span>
       </span>
     </button>
   );
@@ -136,15 +133,13 @@ export function ModelVersionMenu({
           </HoverTip>
           <p className="mv-hint truncate">
             {kind === 'model'
-              ? [info.modelName && info.modelName !== name ? `Speckle model: ${info.modelName}` : null, `${versions.length} version${versions.length === 1 ? '' : 's'}`]
-                  .filter(Boolean)
-                  .join(' · ')
-              : 'Soundscape without a model'}
+              ? info.modelName
+              : 'Project without a model'}
           </p>
         </div>
       </div>
 
-      {kind === 'model' && (
+      {hasVersionList && (
         <div className="mv-popover__section">
           <p className="mv-hint" style={{ margin: '0 0 4px 6px' }}>Versions</p>
           {versionsStatus === 'loading' && versions.length === 0 && (
@@ -205,7 +200,7 @@ export function ModelVersionMenu({
             <input
               ref={fileInputRef}
               type="file"
-              accept={MODEL_VERSION.UPLOAD_ACCEPT}
+              accept={MODEL_FILE_EXTENSIONS.join(',')}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -226,23 +221,17 @@ export function ModelVersionMenu({
               <MenuIcon d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
               <span className="min-w-0 flex-1">
                 <span className="block">{isUploadingVersion ? 'Uploading new version…' : 'Upload new version…'}</span>
-                <span className="mv-hint block">.3dm, .obj, .ifc · adds v{(versions[0]?.number ?? 0) + 1} to this model</span>
+                <span className="mv-hint block">{MODEL_FILE_EXTENSIONS.join(', ')}</span>
               </span>
             </button>
             {sendScenesRow}
             <button type="button" role="menuitem" className="mv-row" onClick={() => { onOpenModelBrowser(); onClose(); }}>
               <MenuIcon d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" />
               <span className="min-w-0 flex-1">
-                <span className="block">Open another model…</span>
-                <span className="mv-hint block">Browse models in this project</span>
+                <span className="block">Open another project…</span>
+                <span className="mv-hint block">Browse your projects</span>
               </span>
             </button>
-            {speckleUrl && (
-              <a role="menuitem" className="mv-row" href={speckleUrl} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-                <MenuIcon d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" />
-                <span>Open in Speckle</span>
-              </a>
-            )}
           </>
         ) : (
           <>
@@ -250,7 +239,7 @@ export function ModelVersionMenu({
             <MenuIcon d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
             <span className="min-w-0 flex-1">
               <span className="block">Attach a model…</span>
-              <span className="mv-hint block">Choose a Speckle model or upload a file</span>
+              <span className="mv-hint block">Upload a file</span>
             </span>
           </button>
           {sendScenesRow}

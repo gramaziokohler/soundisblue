@@ -11,8 +11,8 @@ import { apiService, type WorkspaceDetail, type WorkspaceInvite, type WorkspaceS
  *
  * The backend keeps a durable session→workspace binding; this store mirrors it
  * in the browser and polls presence. Only the workspace owner's changes are
- * saved — every other member is a view-only viewer (see
- * `selectIsReadOnlyWorkspace`). Membership actions (invite, remove, leave,
+ * saved — every other member is a view-only viewer.
+ * Membership actions (invite, remove, leave,
  * transfer) are all server-authoritative — the returned workspace view replaces
  * local state. The heartbeat also reports the caller's role, so an ownership
  * transfer made elsewhere is picked up without a reload.
@@ -57,14 +57,6 @@ interface WorkspaceState {
 }
 
 let _heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
-/**
- * True when the active workspace belongs to someone else: the user can still
- * edit locally, but nothing is saved (autosave off, Save button disabled).
- * No workspace (anonymous dev session) is never read-only.
- */
-export const selectIsReadOnlyWorkspace = (s: Pick<WorkspaceState, "workspace">): boolean =>
-  !!s.workspace && s.workspace.role !== "owner";
 
 export const useWorkspaceStore = create<WorkspaceState>()(
   devtools(

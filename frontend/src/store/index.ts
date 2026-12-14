@@ -93,6 +93,7 @@ export {
 export { useFileUploadStore } from './fileUploadStore';
 
 export { useSpeckleStore };
+export { setAllModelGeometryIds } from './speckleStore';
 
 export { useCardFlowStore };
 

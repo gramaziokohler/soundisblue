@@ -21,21 +21,24 @@ import { AreaDrawingManager } from '@/lib/three/area-drawing-manager';
 import { HoverOutline } from '@/lib/three/speckle-hover-outline';
 import { installShareViewPickingGuard } from '@/lib/three/speckle-share-view-picking';
 import { PlaybackSchedulerService } from '@/lib/audio/playback-scheduler-service';
-import { useSpeckleStore, useModelVersionStore, findModelVersion } from '@/store';
+import { notifyError, useSpeckleStore, useModelVersionStore, findModelVersion } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { apiService } from '@/services/api';
-import { CAMERA_CONFIG, SPECKLE_PINNED_VERSION_URL, SPECKLE_VIEWER_RETRY } from '@/utils/constants';
+import { CAMERA_CONFIG, LOCAL_PROJECT, SPECKLE_PINNED_VERSION_URL, SPECKLE_VIEWER_RETRY } from '@/utils/constants';
 import { getCssColorHex } from '@/utils/utils';
 import { isLoadableVersion, withModelVersion } from '@/utils/speckleLatestVersion';
 import { phaseProgress, trackSpeckleLoader } from '@/lib/speckle/model-load-progress';
-import { isViewerSpikeActive } from '@/lib/model/viewer-spike-flag';
+import { publishFirstRevision } from '@/lib/model/apply-model-revision';
+import { followModelRevisions } from '@/lib/model/follow-model-revisions';
 import type { ModelLoadProgress } from '@/types';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
 
 interface ViewerInitProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   modelUrl: string | undefined;
+  /** Open project whose model comes from our own store; it takes precedence over `modelUrl`. */
+  localProjectId: string | null;
   speckleData?: { auth_token?: string; [key: string]: any };
   audioOrchestrator: AudioOrchestrator | null;
   audioContext: AudioContext | null;
@@ -64,6 +67,7 @@ interface ViewerInitResult {
 export function useSpeckleViewerInit({
   containerRef,
   modelUrl,
+  localProjectId,
   speckleData,
   audioOrchestrator,
   audioContext,
@@ -101,10 +105,11 @@ export function useSpeckleViewerInit({
   // Guards the one-time direct URL read in the init effect below (see comment there).
   const didUrlBootstrapCheckRef = useRef(false);
 
-  // Only matters while there is no model yet: once `modelUrl` is set, the end of
+  const hasModel = Boolean(localProjectId || modelUrl);
+  // Only matters while there is no model yet: once there is one, the end of
   // the bootstrap must not re-run the init effect (that would tear down and
   // re-create the viewer that is already loading the model).
-  const waitForBootstrap = !modelUrl && isBootstrappingModel;
+  const waitForBootstrap = !hasModel && isBootstrappingModel;
 
   // ============================================================================
   // Effect - Initialize Speckle Viewer
@@ -117,16 +122,16 @@ export function useSpeckleViewerInit({
 
     // `isBootstrappingModel` is set by the PARENT's mount effect, which runs
     // AFTER this child effect — so on the first run it is still `false`. Read the
-    // URL directly (client-only) to detect a `?model_id=` / `?home=` bootstrap and
+    // URL directly (client-only) to detect a `?model_id=` / `?home=` / `?project=` bootstrap and
     // avoid creating a throwaway sandbox viewer before the parent's effect runs.
     // Only on the first run: later runs trust `isBootstrappingModel`, so a failed
     // bootstrap still falls back to the sandbox viewer.
     if (!didUrlBootstrapCheckRef.current) {
       didUrlBootstrapCheckRef.current = true;
-      if (!modelUrl && typeof window !== 'undefined') {
+      if (!hasModel && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         // The share page always loads a model (its id is not in the URL).
-        if (params.get('model_id') || params.get('home') || isShareViewActive() || isViewerSpikeActive()) return;
+        if (params.get('model_id') || params.get('home') || params.get(LOCAL_PROJECT.QUERY_PARAM) || isShareViewActive()) return;
       }
     }
 
@@ -134,9 +139,10 @@ export function useSpeckleViewerInit({
     // a newer run owns the container, or it would publish a disposed viewer /
     // coordinator into the stores (two viewers racing over one canvas).
     let cancelled = false;
+    let stopFollowingModel: (() => void) | null = null;
 
     const initViewer = async () => {
-      if (modelUrl) {
+      if (hasModel) {
         setIsLoading(true);
         setLoadProgress(phaseProgress('preparing'));
       }
@@ -310,7 +316,8 @@ export function useSpeckleViewerInit({
 
         console.log('[useSpeckleViewerInit] Extensions created');
 
-        const completeAudioStack = (loadedWorldTree: boolean) => {
+        /** `publishModel` runs once the viewer is registered and before the tree version changes. */
+        const completeAudioStack = (loadedWorldTree: boolean, publishModel?: () => void) => {
           if (cancelled) return;
           console.log('[useSpeckleViewerInit] Viewer ready, initializing SpeckleAudioCoordinator...');
 
@@ -341,6 +348,7 @@ export function useSpeckleViewerInit({
           setIsViewerReady(true);
           setViewMode('default');
           setStoreViewer(viewer);
+          publishModel?.();
 
           if (loadedWorldTree) {
             const tree = viewer.getWorldTree();
@@ -359,11 +367,23 @@ export function useSpeckleViewerInit({
           console.log('[useSpeckleViewerInit] ✅ Initialization complete');
         };
 
-        // Dev-only `?spike=1`: a local fixture through LocalModelLoader instead of a Speckle model.
-        if (isViewerSpikeActive()) {
-          const { startViewerSpike } = await import('@/lib/model/viewer-spike');
-          await startViewerSpike(viewer);
-          completeAudioStack(true);
+        // A project of our own model store: loads the pending revision, then every later one in place.
+        if (localProjectId) {
+          stopFollowingModel = followModelRevisions(viewer, localProjectId, {
+            onFirstLoadProgress: (progress) => {
+              setIsLoading(true);
+              setLoadProgress(progress);
+            },
+            onFirstLoad: (manifest) => {
+              cameraController.setCameraView([], false);
+              completeAudioStack(true, () => publishFirstRevision(manifest));
+            },
+            onError: (message) => {
+              setIsLoading(false);
+              setLoadProgress(null);
+              notifyError(message, 'error');
+            },
+          });
           return;
         }
 
@@ -477,6 +497,7 @@ export function useSpeckleViewerInit({
     return () => {
       // Cleanup
       cancelled = true;
+      stopFollowingModel?.();
       const { areaDrawingManager, coordinator, viewer: v, playbackScheduler, resonanceRoomBoxes } =
         useSpeckleEngineStore.getState();
       if (resonanceRoomBoxes) {
@@ -504,7 +525,7 @@ export function useSpeckleViewerInit({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelUrl, onViewerLoaded, refreshKey, waitForBootstrap]);
+  }, [modelUrl, localProjectId, onViewerLoaded, refreshKey, waitForBootstrap]);
 
   // ============================================================================
   // Effect - Initialize Area Drawing Manager (after viewer is ready)

@@ -23,7 +23,6 @@ import { Viewer, CameraController, SelectionExtension, FilteringExtension } from
 import type * as THREE from 'three';
 // Custom hooks (Phase 1-4 refactor)
 import { useSpeckleViewerInit } from '@/components/scene/hooks/useSpeckleViewerInit';
-import { useViewerSpikeModelUrl } from '@/lib/model/viewer-spike-flag';
 import { useSpeckleFPS } from '@/components/scene/hooks/useSpeckleFPS';
 import { useEmergencyGuard } from '@/hooks/useEmergencyGuard';
 import { useSceneReloadPause } from '@/hooks/useSceneReloadPause';
@@ -75,7 +74,7 @@ import { phaseProgress } from '@/lib/speckle/model-load-progress';
 import { DesignIntentPrompt } from './DesignIntentPrompt';
 import { ModelVersionBanner } from '@/components/scene/model-version/ModelVersionBanner';
 import { ModelVersionReviewPanel } from '@/components/scene/model-version/ModelVersionReviewPanel';
-import { useModelVersionStore } from '@/store';
+import { useModelStore, useModelVersionStore } from '@/store';
 import { HOME_STAGE, SCENE_BOTTOM_BAR, STORAGE_KEYS, UI_RIGHT_SIDEBAR, VIEWER_RECOVERY } from '@/utils/constants';
 import type { SoundEvent, ReceiverData } from '@/types';
 import type { AuralizationConfig } from '@/types/audio';
@@ -421,9 +420,12 @@ export function SpeckleScene({
   const viewerReloadNonce = useModelVersionStore((s) => s.viewerReloadNonce);
   const isUploadingVersion = useModelVersionStore((s) => s.isUploadingVersion);
   const isPreparingLatest = useModelVersionStore((s) => s.isPreparingLatest);
-  const spikeModelUrl = useViewerSpikeModelUrl();
-  const baseModelUrl = spikeModelUrl ?? (viewer_url || speckleData?.url);
+  const baseModelUrl = viewer_url || speckleData?.url;
   const modelUrl = baseModelUrl && pinnedVersionId ? `${baseModelUrl}@${pinnedVersionId}` : baseModelUrl;
+
+  // A project with a model in our own store: the viewer follows its revisions in place.
+  const localProjectId = useModelStore((s) => (s.headRevision === null ? null : s.project?.project_id ?? null));
+  const localViewerReloadNonce = useModelStore((s) => s.viewerReloadNonce);
 
   // ============================================================================
   // Phase 1-4 Hook Invocations
@@ -433,19 +435,20 @@ export function SpeckleScene({
   const { isViewerReady, isLoading, loadProgress, error, worldTree } = useSpeckleViewerInit({
     containerRef,
     modelUrl,
+    localProjectId,
     speckleData,
     audioOrchestrator,
     audioContext,
     scaleForSounds,
     onViewerLoaded,
-    refreshKey: refreshKey + viewerReloadNonce,
+    refreshKey: refreshKey + viewerReloadNonce + localViewerReloadNonce,
     isBootstrappingModel,
     isDarkModeRef,
     isAcousticModeRef,
     showHoveringHighlightRef,
   });
 
-  const isSandbox = !modelUrl;
+  const isSandbox = !modelUrl && !localProjectId;
   usePlaceholderRoom({ isViewerReady, enabled: isSandbox });
   useSpeckleHomeAutoRotate({ isViewerReady, enabled: isSandbox });
 

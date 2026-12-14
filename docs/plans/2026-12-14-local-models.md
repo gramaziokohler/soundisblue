@@ -32,6 +32,16 @@ objects on hidden Rhino layers are imported and their layers start hidden in the
 geometric fallback" rule stays, so Extrusions and SubD without a cached mesh are skipped and listed, grouped by layer
 and type.
 
+**Results of the viewer spike (S0.2, go; `docs/reports/2026-12-14-local-models-viewer-spike.md`), binding for S2.1
+and S2.3:** the chunking rule counts objects too, `K = clamp(ceil(n_triangles / 150_000 + n_objects / 1_800), 1, 16)`
+(replaces the rule in §2.8); `apply-model-revision.ts` carries the report's five fixes: forced `applyVisibility` then
+re-select, `PendingSubtrees` to keep a loading bucket invisible, `incrementWorldTreeVersion()` as the last call, the
+world box rebuilt from the live batches, and the selection read from `SelectionExtension`.
+
+**Block instance on a hidden layer (default, set 2026-12-14):** a block member keeps its own layer, but when the
+instance (or an enclosing instance) sits on a hidden layer the expanded object is written with `visible: false` and
+starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
+
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 
 ## 2. Target architecture

@@ -138,7 +138,7 @@ interface PreflightDiffractionEdge {
   kind: 'obstacle' | 'boundary';
 }
 
-/** Job result of POST /api/simulation/preflight-speckle. */
+/** Job result of POST /api/simulation/preflight. */
 export interface PreflightJobResult {
   preflight_id: string;
   engine: SimulationEngine;

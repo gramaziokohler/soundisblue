@@ -30,6 +30,7 @@ from models.schemas import ProjectRevisionInfo
 from services.metadata_store import MetadataStore
 from services.model_import_worker import user_message
 from services.model_store import ModelStore
+from services.model_use import open_model_store
 from services.model_versions import StorageLimitError
 from services.paths import project_dir, upload_dir, upload_project_path
 from services.project_archive import Progress, ProjectArchiveError, export_project
@@ -67,7 +68,7 @@ def _run(name: str, work: Callable[..., dict], progress_file: str, result_file: 
     try:
         metadata = MetadataStore()
         metadata.init_db()
-        write_json(result_file, {"type": "done", "result": work(metadata, ModelStore(metadata), progress=progress)})
+        write_json(result_file, {"type": "done", "result": work(metadata, open_model_store(metadata), progress=progress)})
     except Exception as exc:
         tb = traceback.format_exc()
         print(f"[{name}] Error: {exc}\n{tb}", file=sys.stderr)

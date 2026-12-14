@@ -36,6 +36,7 @@ from workers._warm_pool import WarmPool
 
 from config.constants import (
     CPU_LIGHT_SLOTS,
+    MODEL_SIMULATION_VARIANT,
     WARM_CPU_PRELOAD,
     WARM_CPU_VARIANTS,
     WARM_CPU_WARM_UP,
@@ -47,7 +48,7 @@ from config.constants import (
 from services.sim_scheduler import available_memory_gb
 
 _TARGET_FNS = {
-    "pyroomacoustics_speckle": run_pyroomacoustics_simulation,
+    MODEL_SIMULATION_VARIANT: run_pyroomacoustics_simulation,
     "pyroomacoustics_geometry": run_pyroomacoustics_simulation_from_geometry,
     "pyroomacoustics_preflight": run_simulation_preflight,
     "hybrid_rays": run_hybrid_simulation,  # hybrid card with the wave part off (parts="rays"): no GPU

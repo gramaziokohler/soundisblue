@@ -1,7 +1,7 @@
 """
 Pyroomacoustics simulation workers.
 
-Both entry points (Speckle geometry and direct JSON geometry) run as a
+Both entry points (stored model geometry and direct JSON geometry) run as a
 subprocess via multiprocessing.Process.  They report progress via atomic JSON
 file writes to avoid GIL-starvation issues with multiprocessing.Queue, and
 share a single compute loop so the two geometry paths can't drift.
@@ -44,7 +44,7 @@ from scipy.io import wavfile
 from services.pyroomacoustics_directivity import add_source_with_directivity, directivity_result_entry
 from services.pyroomacoustics_room_builder import build_room, pra_supports_two_sided, room_offset
 from services.pyroomacoustics_service import PyroomacousticsService
-from services.simulation_geometry_loader import load_speckle_simulation_geometry
+from services.simulation_geometry_loader import load_simulation_geometry, model_source
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService
 from services.simulation_preflight_service import (
     ENGINE_PYROOMACOUSTICS,
@@ -367,7 +367,7 @@ def _run_pyroomacoustics_compute_loop(
     started: Optional[float] = None,
 ) -> None:
     """
-    Shared per-source compute pipeline used by both the Speckle worker and the
+    Shared per-source compute pipeline used by both the model worker and the
     direct-geometry worker. With ``parallel``, the emitter rooms run in up to
     PYROOMACOUSTICS_MAX_PROCESSES processes, and processes left over split the rays.
 
@@ -733,8 +733,9 @@ def run_pyroomacoustics_simulation(
     simulation_id: str,
     progress_file: str,
     result_file: str,
-    speckle_project_id: str,
-    speckle_version_id: str,
+    space_id: str,
+    project_id: str,
+    model_revision: int,
     layer_name: str,
     object_ids_filter: Optional[list],
     object_materials_dict: dict,
@@ -768,15 +769,15 @@ def run_pyroomacoustics_simulation(
     """
     Full pyroomacoustics simulation pipeline, runs in a subprocess.
 
-    Fetches Speckle geometry, then delegates to the shared compute loop.
+    Reads the stored model geometry, then delegates to the shared compute loop.
     Progress is reported via atomic JSON file writes; result/error is written
     to result_file on exit.
     """
     started = solve_started()
     try:
-        # ── Phase 1-2: Speckle geometry + per-face materials / scattering ────
-        inputs = load_speckle_simulation_geometry(
-            speckle_project_id, speckle_version_id, layer_name, object_ids_filter,
+        # ── Phase 1-2: model geometry + per-face materials / scattering ────
+        inputs = load_simulation_geometry(
+            space_id, project_id, model_revision, layer_name, object_ids_filter,
             object_materials_dict, object_scattering_dict,
             progress=lambda v, st: _write_progress(progress_file, v, st),
         )
@@ -809,24 +810,12 @@ def run_pyroomacoustics_simulation(
             sound_speed=sound_speed,
             rir_dir=Path(rir_output_dir),
             tmp_dir=Path(temp_dir),
-            entry_meta={
-                "speckle_source": {
-                    "project_id": speckle_project_id,
-                    "version_id": speckle_version_id,
-                    "layer_name": layer_name,
-                },
-            },
+            entry_meta=model_source(project_id, model_revision, layer_name),
             ray_tracing_entry_meta=(
                 {"n_rays": n_rays, "scattering_per_object": object_scattering_dict}
                 if ray_tracing else None
             ),
-            header_meta={
-                "speckle_source": {
-                    "project_id": speckle_project_id,
-                    "version_id": speckle_version_id,
-                    "layer_name": layer_name,
-                },
-            },
+            header_meta=model_source(project_id, model_revision, layer_name),
             parallel=parallel,
             engine=engine,
             diffraction=diffraction,
@@ -884,7 +873,7 @@ def run_pyroomacoustics_simulation_from_geometry(
     Direct-geometry pyroomacoustics pipeline, runs in a subprocess.
 
     Geometry source is a JSON payload (written by the router, coordinates
-    already in meters) instead of a Speckle fetch.  Faces whose group has no
+    already in meters) instead of a stored model.  Faces whose group has no
     material assignment are skipped — they are not built as walls.
 
     Progress is reported via atomic JSON file writes; result/error is written
@@ -910,8 +899,8 @@ def run_pyroomacoustics_simulation_from_geometry(
 
         # ── Phase 2: Group faces per material group (unassigned are dropped) ──
         # Faces are regrouped contiguously so each group becomes one "object"
-        # with a face range, exactly like Speckle geometry; faces outside any
-        # material-bearing group are dropped (same rule as the Speckle path).
+        # with a face range, exactly like a stored model; faces outside any
+        # material-bearing group are dropped (same rule as for a stored model).
         _write_progress(progress_file, 12, "Processing materials...")
         grouped_faces: list[list[int]] = []
         object_face_ranges: dict[str, list[int]] = {}

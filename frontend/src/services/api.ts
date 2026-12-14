@@ -26,13 +26,12 @@ import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
-import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
+import type { CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
 import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
   DirectivityInspectResult,
   DirectivityPreview,
   DirectivityRecord,
-  SoundDirectivity,
 } from '@/types/directivity';
 import type { SpeckleLatestReady,
   SpeckleModelVersionsResponse,
@@ -371,11 +370,11 @@ export function isLegacyJobTerminal(status: {
   return !!(status.completed || status.cancelled || status.error);
 }
 
-/** Geometry form fields shared by the PFFDTD run and voxel preview (pyroomacoustics fields, no scattering). */
-function pffdtdGeometryForm(request: SimulationGeometryRequest, meshSettings?: SimulationMeshSettings): FormData {
+/** Geometry form fields shared by every engine's run, the preflight and the voxel preview (scattering aside). */
+function simulationGeometryForm(request: SimulationGeometryRequest, meshSettings?: SimulationMeshSettings): FormData {
   const formData = new FormData();
-  formData.append('speckle_project_id', request.projectId);
-  formData.append('speckle_version_id', request.versionId);
+  formData.append('project_id', request.projectId);
+  formData.append('model_revision', String(request.modelRevision));
   formData.append('object_materials', JSON.stringify(request.objectMaterials));
   formData.append('custom_materials', JSON.stringify(request.customMaterials));
   formData.append('layer_name', request.layerName);
@@ -383,7 +382,6 @@ function pffdtdGeometryForm(request: SimulationGeometryRequest, meshSettings?: S
     formData.append('geometry_object_ids', JSON.stringify(request.geometryObjectIds));
   }
   formData.append('source_receiver_pairs', JSON.stringify(request.sourceReceiverPairs));
-  formData.append('model_id', request.modelId);  // resolves shared-soundscape directivity copies
   if (meshSettings) formData.append('mesh_settings', JSON.stringify(meshSettings));
   return formData;
 }
@@ -1588,8 +1586,8 @@ export const apiService = {
   },
 
   /** Binary balloon of a measured directivity for real-time playback (lib/audio/utils/source-directivity.ts). */
-  async fetchDirectivityBalloon(directivityId: string, modelId?: string): Promise<ArrayBuffer> {
-    const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : '';
+  async fetchDirectivityBalloon(directivityId: string, projectId?: string): Promise<ArrayBuffer> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     const response = await fetchWithErrorHandling(
       `${API_BASE_URL}/api/directivities/${encodeURIComponent(directivityId)}/balloon${query}`,
       undefined,
@@ -1600,8 +1598,8 @@ export const apiService = {
   },
 
   /** Polar preview of a measured directivity (`{analytical, p}` for analytical presets). */
-  async getDirectivityPreview(directivityId: string, modelId?: string): Promise<DirectivityPreview | AnalyticalDirectivityPreview> {
-    const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : '';
+  async getDirectivityPreview(directivityId: string, projectId?: string): Promise<DirectivityPreview | AnalyticalDirectivityPreview> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     const response = await fetchWithErrorHandling(
       `${API_BASE_URL}/api/directivities/${encodeURIComponent(directivityId)}/preview${query}`,
       undefined,
@@ -1612,21 +1610,11 @@ export const apiService = {
   },
 
   /**
-   * Run Pyroomacoustics simulation with Speckle geometry
-   *
-   * @param speckleProjectId - Speckle project ID
-   * @param speckleVersionId - Speckle version/commit ID
-   * @param objectMaterials - Map of Speckle object ID to material ID
-   * @param layerName - Name of the layer to extract geometry from (e.g., "Acoustics")
-   * @param simulationName - Name for the simulation
-   * @param settings - Simulation settings
-   * @param sourceReceiverPairs - Array of source-receiver position pairs
+   * Enqueue a simulation of the geometric engine on the project's stored model. Returns the job id (also as
+   * `simulation_id`); poll with getPyroomacousticsSimulationStatus().
    */
-  async runPyroomacousticsSimulationSpeckle(
-    speckleProjectId: string,
-    speckleVersionId: string,
-    objectMaterials: Record<string, string>,
-    layerName: string,
+  async runPyroomacousticsSimulation(
+    request: SimulationGeometryRequest,
     simulationName: string,
     settings: {
       max_order: number;
@@ -1638,32 +1626,12 @@ export const apiService = {
       enable_grid?: boolean;
       sound_speed?: number;
     } & GeometricEngineSettings,
-    sourceReceiverPairs: Array<{
-      source_position: number[];
-      receiver_position: number[];
-      source_id: string;
-      receiver_id: string;
-      source_directivity?: SoundDirectivity;
-      receiver_kind?: string;
-      grid_id?: string;
-      point_index?: number;
-    }>,
-    geometryObjectIds?: string[],
-    objectScattering?: Record<string, number>,
     meshSettings?: SimulationMeshSettings,
-    customMaterials?: Record<string, CustomMaterialCoefficients>,
-    /** Speckle model id — resolves shared-soundscape directivity copies on the backend. */
-    modelId?: string,
   ): Promise<{ simulation_id: string } & { job_id: string }> {
     try {
-      const formData = new FormData();
+      const formData = simulationGeometryForm(request, meshSettings);
       formData.append('simulation_name', simulationName);
-      formData.append('speckle_project_id', speckleProjectId);
-      formData.append('speckle_version_id', speckleVersionId);
-      formData.append('object_materials', JSON.stringify(objectMaterials));
-      formData.append('custom_materials', JSON.stringify(customMaterials ?? {}));
-      formData.append('layer_name', layerName);
-      if (modelId) formData.append('model_id', modelId);
+      formData.append('object_scattering', JSON.stringify(request.objectScattering));
       formData.append('max_order', settings.max_order.toString());
       formData.append('ray_tracing', settings.ray_tracing.toString());
       formData.append('air_absorption', settings.air_absorption.toString());
@@ -1671,11 +1639,10 @@ export const apiService = {
       if (settings.parallel !== undefined) {
         formData.append('parallel', settings.parallel.toString());
       }
-      formData.append('object_scattering', JSON.stringify(objectScattering || {}));
 
       // Apply what the chosen engine can actually run (e.g. drop HOA/diffraction on pra).
       // grid listeners in a ray-traced run: MONO / FOA, SH-moments tail, no diffraction (GRID_HEATMAP)
-      const gridRun = settings.ray_tracing && hasGridPairs(sourceReceiverPairs);
+      const gridRun = settings.ray_tracing && hasGridPairs(request.sourceReceiverPairs);
       const { settings: effective } = effectiveEngineSettings(settings, null, gridRun);
       formData.append('simulation_mode', effective.simulation_mode);
       formData.append('enable_grid', (settings.enable_grid ?? false).toString());
@@ -1685,32 +1652,17 @@ export const apiService = {
       // compas_acoustics engine settings (diffraction, HOA order, tail, air, seed, edge selection)
       for (const [key, value] of Object.entries(engineFormFields(effective))) formData.append(key, value);
 
-      // Send explicit geometry object IDs from the frontend to bypass layer-name filtering
-      if (geometryObjectIds && geometryObjectIds.length > 0) {
-        formData.append('geometry_object_ids', JSON.stringify(geometryObjectIds));
-      }
-
-      formData.append('source_receiver_pairs', JSON.stringify(sourceReceiverPairs));
-      if (meshSettings) formData.append('mesh_settings', JSON.stringify(meshSettings));
-
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/pyroomacoustics/run-simulation-speckle`,
-        {
-          method: 'POST',
-          body: formData
-        },
-        'Run Pyroomacoustics Speckle simulation'
+        `${API_BASE_URL}/api/pyroomacoustics/run-simulation`,
+        { method: 'POST', body: formData },
+        'Run simulation'
       );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Speckle simulation failed' }));
-        throw new Error(error.detail || 'Speckle simulation failed');
-      }
+      if (!response.ok) throw new Error(await responseErrorDetail(response, 'Simulation failed'));
 
       const json = await response.json();
       return { ...json, simulation_id: json.job_id };
     } catch (error) {
-      handleApiError(error, 'Run Pyroomacoustics Speckle simulation');
+      handleApiError(error, 'Run simulation');
     }
   },
 
@@ -1758,26 +1710,10 @@ export const apiService = {
    */
   async runSimulationPreflight(params: {
     engine: SimulationEngine;
-    projectId: string;
-    /** Loaded Speckle version id (a bare model id resolves to the latest version). */
-    versionId: string;
-    objectMaterials: Record<string, string>;
-    customMaterials: Record<string, CustomMaterialCoefficients>;
-    layerName: string;
-    geometryObjectIds?: string[];
-    objectScattering?: Record<string, number>;
-    sourceReceiverPairs: Array<{
-      source_position: number[];
-      receiver_position: number[];
-      source_id: string;
-      receiver_id: string;
-      source_directivity?: SoundDirectivity;
-    }>;
+    request: SimulationGeometryRequest;
     maxOrder?: number;
     rayTracing?: boolean;
     meshSettings: SimulationMeshSettings;
-    /** Speckle model id — resolves shared-soundscape directivity copies on the backend. */
-    modelId?: string;
     /** PFFDTD: output mode and free-positioning mode (run count / refusal of directional sources). */
     simulationMode?: string;
     freeMode?: string;
@@ -1787,16 +1723,10 @@ export const apiService = {
     /** PFFDTD: the card's grid and solver (GPU memory and runtime checks). */
     pffdtd?: { fmax: number; ppw: number; duration: number | null; precision: PffdtdPrecision };
   }): Promise<{ job_id: string }> {
-    const formData = new FormData();
+    const formData = simulationGeometryForm(params.request, params.meshSettings);
     formData.append('engine', params.engine);
     if (params.geometricEngine) formData.append('geometric_engine', params.geometricEngine);
     if (params.diffraction) formData.append('diffraction', params.diffraction);
-    formData.append('speckle_project_id', params.projectId);
-    formData.append('speckle_version_id', params.versionId);
-    formData.append('object_materials', JSON.stringify(params.objectMaterials));
-    formData.append('custom_materials', JSON.stringify(params.customMaterials));
-    formData.append('layer_name', params.layerName);
-    if (params.modelId) formData.append('model_id', params.modelId);
     if (params.simulationMode) formData.append('simulation_mode', params.simulationMode);
     if (params.freeMode) formData.append('free_mode', params.freeMode);
     if (params.pffdtd) {
@@ -1806,17 +1736,12 @@ export const apiService = {
       if (params.pffdtd.duration !== null) formData.append('duration', String(params.pffdtd.duration));
       formData.append('precision', params.pffdtd.precision);
     }
-    if (params.geometryObjectIds?.length) {
-      formData.append('geometry_object_ids', JSON.stringify(params.geometryObjectIds));
-    }
-    formData.append('object_scattering', JSON.stringify(params.objectScattering ?? {}));
-    formData.append('source_receiver_pairs', JSON.stringify(params.sourceReceiverPairs));
+    formData.append('object_scattering', JSON.stringify(params.request.objectScattering));
     if (params.maxOrder !== undefined) formData.append('max_order', String(params.maxOrder));
     if (params.rayTracing !== undefined) formData.append('ray_tracing', String(params.rayTracing));
-    formData.append('mesh_settings', JSON.stringify(params.meshSettings));
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/simulation/preflight-speckle`,
+      `${API_BASE_URL}/api/simulation/preflight`,
       { method: 'POST', body: formData },
       'Run geometry preflight'
     );
@@ -1983,13 +1908,13 @@ export const apiService = {
    * Enqueue a wave-based simulation on the PFFDTD worker. Returns the unified
    * job id; poll with getPffdtdSimulationStatus().
    */
-  async runPffdtdSimulationSpeckle(
+  async runPffdtdSimulation(
     request: SimulationGeometryRequest,
     simulationName: string,
     settings: PffdtdSettings,
     meshSettings?: SimulationMeshSettings,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('simulation_name', simulationName);
     formData.append('simulation_mode', settings.simulation_mode);
     formData.append('fmax', String(settings.fmax));
@@ -2002,7 +1927,7 @@ export const apiService = {
     formData.append('free_grid_spacing', String(settings.free_grid_spacing));
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/pffdtd/run-simulation-speckle`,
+      `${API_BASE_URL}/api/pffdtd/run-simulation`,
       { method: 'POST', body: formData },
       'Run wave-based simulation'
     );
@@ -2017,7 +1942,7 @@ export const apiService = {
    * Enqueue a hybrid (wave below the crossover, rays above) simulation. Polled and cancelled
    * like a wave-based one (getPffdtdSimulationStatus / cancelPffdtdSimulation).
    */
-  async runHybridSimulationSpeckle(
+  async runHybridSimulation(
     request: SimulationGeometryRequest,
     simulationName: string,
     settings: HybridSettings,
@@ -2025,13 +1950,13 @@ export const apiService = {
     meshSettings?: SimulationMeshSettings,
     room: HybridRoom | null = null,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('simulation_name', simulationName);
-    formData.append('object_scattering', JSON.stringify(request.objectScattering ?? {}));
+    formData.append('object_scattering', JSON.stringify(request.objectScattering));
     for (const [key, value] of Object.entries(hybridFormFields(settings, soundSpeed, room))) formData.append(key, value);
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/hybrid/run-simulation-speckle`,
+      `${API_BASE_URL}/api/hybrid/run-simulation`,
       { method: 'POST', body: formData },
       'Run hybrid simulation'
     );
@@ -2203,7 +2128,7 @@ export const apiService = {
     grid: { fmax: number; ppw: number; precision: PffdtdPrecision },
     meshSettings?: SimulationMeshSettings,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('fmax', String(grid.fmax));
     formData.append('ppw', String(grid.ppw));
     formData.append('precision', grid.precision);

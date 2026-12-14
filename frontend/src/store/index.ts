@@ -104,6 +104,7 @@ export type {
 } from './modelVersionStore';
 
 export {
+  selectRevisionOnScreen,
   useModelStore,
   selectTargetRevision,
   selectPendingRevision,

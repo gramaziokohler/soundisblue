@@ -291,6 +291,7 @@ def _run_job(env, upload_id: str, file_name: str) -> FakeJobStore:
     return jobs
 
 
+@pytest.mark.usefixtures("redis_for_child_processes")
 def test_the_worker_variant_imports_in_a_spawned_process(env):
     assert JOB_TYPE_QUEUE[JOB_TYPE_MODEL_IMPORT] == QUEUE_CPU_LIGHT
     file = RhinoFile()

@@ -73,7 +73,7 @@ export interface SimulationPreflightStoreState {
   previewConfigId: string | null;
   viewMode: PreflightViewMode;
   filters: PreflightFilters;
-  /** Dim the preview so the Speckle model stays readable behind it. */
+  /** Dim the preview so the model stays readable behind it. */
   ghost: boolean;
   focusedIssueId: string | null;
   hoveredIssueId: string | null;
@@ -132,18 +132,10 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
           try {
             const { job_id } = await apiService.runSimulationPreflight({
               engine,
-              projectId: request.projectId,
-              versionId: request.versionId,
-              objectMaterials: request.objectMaterials,
-              customMaterials: request.customMaterials,
-              layerName: request.layerName,
-              geometryObjectIds: request.geometryObjectIds,
-              objectScattering: request.objectScattering,
-              sourceReceiverPairs: request.sourceReceiverPairs,
+              request,
               maxOrder,
               rayTracing,
               meshSettings,
-              modelId: request.modelId,
               simulationMode,
               freeMode,
               geometricEngine,

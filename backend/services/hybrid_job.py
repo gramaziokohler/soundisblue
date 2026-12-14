@@ -1,6 +1,6 @@
 """Hybrid wave-based + geometric simulation (child process of the PFFDTD worker).
 
-One job, three stages, on one Speckle geometry and one set of source-listener pairs:
+One job, three stages, on one model geometry and one set of source-listener pairs:
 
 1. **Geometric part** — compas_acoustics (services/compas_acoustics_engine.py): image sources,
    ray tracing, optional edge diffraction; mono or first-order ambisonic.
@@ -58,7 +58,7 @@ from services.hybrid_single_part import run_rays_only, run_wave_only, wave_only_
 from services.pffdtd_scene_export import bounding_box
 from services.progress_lanes import HybridProgress
 from services.pyroomacoustics_room_builder import room_offset
-from services.simulation_geometry_loader import load_speckle_simulation_geometry
+from services.simulation_geometry_loader import load_simulation_geometry, model_source
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService
 from utils.acoustic_measurement import try_measure_ir
 from utils.audio_processing import trim_ir
@@ -236,8 +236,9 @@ def run_hybrid_simulation(
     simulation_id: str,
     progress_file: str,
     result_file: str,
-    speckle_project_id: str,
-    speckle_version_id: str,
+    space_id: str,
+    project_id: str,
+    model_revision: int,
     layer_name: str,
     object_ids_filter: Optional[list],
     object_materials_dict: dict,
@@ -245,14 +246,14 @@ def run_hybrid_simulation(
     object_scattering_dict: Optional[dict] = None,
     **options,
 ) -> None:
-    """Job entry (PFFDTD queue, variant "hybrid"): Speckle geometry, then ``run_hybrid_from_geometry``."""
+    """Job entry (PFFDTD queue, variant "hybrid"): the stored model's geometry, then ``run_hybrid_from_geometry``."""
     started = solve_started()
     try:
         reason = None if options.get("parts") == HYBRID_PARTS_RAYS else pffdtd_available()
         if reason:
             raise RuntimeError(reason)
-        inputs = load_speckle_simulation_geometry(
-            speckle_project_id, speckle_version_id, layer_name, object_ids_filter,
+        inputs = load_simulation_geometry(
+            space_id, project_id, model_revision, layer_name, object_ids_filter,
             object_materials_dict, object_scattering_dict or {},
             progress=lambda v, s: _write_progress(progress_file, min(v * 0.1, 8.0), s),
         )
@@ -264,7 +265,7 @@ def run_hybrid_simulation(
     run_hybrid_from_geometry(
         simulation_id, progress_file, result_file,
         {**geometry_dict(inputs), "face_scattering": inputs.face_scattering}, pairs_data,
-        header_meta={"speckle_source": {"project_id": speckle_project_id, "version_id": speckle_version_id, "layer_name": layer_name}},
+        header_meta=model_source(project_id, model_revision, layer_name),
         started=started,
         **options,
     )

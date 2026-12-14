@@ -23,12 +23,18 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 import middleware.session as session
-from config.constants import MODEL_MAX_FILE_BYTES, MODEL_UPLOAD_PART_BYTES, QUEUE_CPU_LIGHT
+from config.constants import (
+    MODEL_MAX_FILE_BYTES,
+    MODEL_SIMULATION_VARIANT,
+    MODEL_STORAGE_LIMIT_BYTES,
+    MODEL_UPLOAD_PART_BYTES,
+    QUEUE_CPU_LIGHT,
+)
 from routers import model_deps, projects, storage
-from services import model_import_worker, paths, project_events, project_service, upload_sessions
+from services import finished_simulations, model_import_worker, paths, project_events, project_service, upload_sessions
 from services.job_store import AsyncJobStore, WorkerJobStore
 from services.metadata_store import MetadataStore
-from services.model_store import ModelStore
+from services.model_use import open_model_store
 from services.project_events import ProjectEvents
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
@@ -47,7 +53,8 @@ class Env:
         self.metadata.init_db()
         self.server = fakeredis.FakeServer()
         self.queue = WorkerJobStore(client=self.redis())
-        self.store = ModelStore(self.metadata)
+        self.store = open_model_store(self.metadata, self.queue)
+        self.limit(MODEL_STORAGE_LIMIT_BYTES)
         self.events = self.new_events()
         self.app = self.build_app()
 
@@ -75,7 +82,8 @@ class Env:
     def limit(self, limit_bytes: int) -> None:
         """Another storage limit, in the API and in the worker."""
         self.store._limit_bytes = limit_bytes
-        self.monkeypatch.setattr(model_import_worker, "ModelStore", partial(ModelStore, limit_bytes=limit_bytes))
+        self.monkeypatch.setattr(
+            model_import_worker, "open_model_store", partial(open_model_store, jobs=self.queue, limit_bytes=limit_bytes))
 
     def work(self) -> dict:
         """Run the one queued import job as the CPU worker does; returns its result file."""
@@ -509,7 +517,8 @@ def test_mesh_responses_are_capped(alice, monkeypatch):
 
 
 # ── versions and storage ─────────────────────────────────────────────────
-def test_versions_restore_and_delete(alice, published):
+def test_versions_restore_and_delete(env, alice, published, monkeypatch):
+    monkeypatch.setattr(finished_simulations, "TEMP_FINISHED_SIMULATIONS_DIR", str(env.root / "finished"))
     project_id = alice.upload(ONE)["project_id"]
     alice.upload(EDITED, project_id)
     path = f"/api/projects/{project_id}/model/versions"
@@ -525,11 +534,15 @@ def test_versions_restore_and_delete(alice, published):
 
     alice.call("DELETE", f"{path}/3", 409)  # the latest
     assert alice.json("DELETE", f"{path}/2")["freed_bytes"] > 0
-    alice.call("POST", f"{path}/2/restore", 410)
-    alice.call("DELETE", f"{path}/2", 410)
+    alice.call("POST", f"{path}/2/restore", 404)  # no simulation ran on it: nothing of it is left
+    run = {"variant": MODEL_SIMULATION_VARIANT, "kwargs": {
+        "space_id": env.space("alice"), "project_id": project_id, "model_revision": 1}}
+    finished_simulations.write_record("job", "pyroomacoustics", "ws", run, None, {})
+    alice.json("DELETE", f"{path}/1")
+    alice.call("POST", f"{path}/1/restore", 410)
+    alice.call("DELETE", f"{path}/1", 410)
     assert published() == []  # the head did not move
-    assert [(v["version"], v["geometry_deleted"]) for v in alice.json("GET", path)] == [
-        (3, False), (2, True), (1, False)]
+    assert [(v["version"], v["geometry_deleted"]) for v in alice.json("GET", path)] == [(3, False), (1, True)]
 
 
 def test_each_import_publishes_once(alice, published):

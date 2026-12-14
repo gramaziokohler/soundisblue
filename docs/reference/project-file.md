@@ -49,7 +49,8 @@ file name of the original model. Its meshes count towards the storage limit, as 
 A simulation that ran on the exported head refers to revision 1 afterwards. One that ran on an older revision refers to
 −1 (`MODEL_REVISION_NOT_IN_PROJECT`): it is outdated, and what changed since cannot be told, because that revision is
 not in the file. No value still means unknown. This is the case for `simulated_revision` (number) and for
-`simulated_version_id` (text), until the latter is gone. Results JSON files are not changed.
+`simulated_version_id` (text), until the latter is gone. Results JSON files are not changed:
+`model_source.model_revision` in them is the number the revision had in the exported project.
 
 Before anything is written to `backend/data/` the import refuses
 

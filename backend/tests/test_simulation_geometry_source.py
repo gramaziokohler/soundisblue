@@ -1,7 +1,7 @@
 # backend/tests/test_simulation_geometry_source.py
-"""The model store behind the two readers that used Speckle: simulation inputs and the version impact report.
+"""The model store behind its two readers: simulation inputs and the version impact report.
 
-Both are compared with the Speckle path on the same fixture model (a stub service: no network, no token).
+The impact report is compared with the Speckle path on the same fixture model (a stub service: no network, no token).
 """
 
 import sys
@@ -167,22 +167,22 @@ def two_revisions(env):
 # ── simulation inputs ────────────────────────────────────────────────────
 
 
-def test_loader_equals_the_speckle_path(env, monkeypatch):
+def test_loader_returns_the_mesh_and_the_face_maps(env):
     env.commit(first_scene())
-    monkeypatch.setattr(loader, "SpeckleService", lambda: SpeckleStub({"v1": keyed_by_stable_id(first_scene())}))
     materials = {"room": "concrete", "panel": "foam", "gone": "glass"}
-    scattering = {"panel": "0.4", "gone": 0.1}
-    old_steps, new_steps = [], []
+    steps = []
+    inputs = env.load(1, "Acoustics", list(first_scene()), materials, {"panel": "0.4", "gone": 0.1},
+                      progress=lambda v, s: steps.append((v, s)))
 
-    old = loader.load_speckle_simulation_geometry(
-        "p", "v1", "Acoustics", list(first_scene()), materials, scattering, lambda v, s: old_steps.append((v, s)))
-    new = env.load(1, "Acoustics", list(first_scene()), materials, scattering,
-                   progress=lambda v, s: new_steps.append((v, s)))
-
-    assert new == old
-    assert (new.n_material_matched, new.n_material_skipped, new.units) == (2, 1, "m")
-    assert [v for v, _ in new_steps] == [v for v, _ in old_steps]
-    assert all(s and "Speckle" not in s for _, s in new_steps)
+    expected = keyed_by_stable_id(first_scene())
+    assert (inputs.vertices, inputs.faces) == (expected["vertices"], expected["faces"])
+    assert inputs.object_ids == expected["object_ids"]
+    assert inputs.object_face_ranges == expected["object_face_ranges"]
+    n = len(BOX_TRIANGLES)
+    assert inputs.face_materials == {**dict.fromkeys(range(n), "concrete"), **dict.fromkeys(range(n, 2 * n), "foam")}
+    assert inputs.face_scattering == dict.fromkeys(range(n, 2 * n), 0.4)
+    assert (inputs.n_material_matched, inputs.n_material_skipped, inputs.units) == (2, 1, "m")
+    assert [v for v, _ in steps] == [2, 5, 12] and all(text for _, text in steps)
 
 
 def test_materials_and_scattering_by_object_id(env):

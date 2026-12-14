@@ -1,7 +1,7 @@
 """
 Geometry preflight worker — runs in a CPU-worker child process.
 
-Loads the same inputs as the simulation (Speckle geometry + materials +
+Loads the same inputs as the simulation (stored model geometry + materials +
 source/receiver pairs + mesh settings), runs the shared
 ``SimulationMeshService.prepare``, analyses it and writes the preview payload
 to ``<payload_dir>/preflight_<id>.json``. Progress/result use the standard
@@ -19,7 +19,7 @@ from typing import Optional
 
 from models.schemas import MeshPrepSettings
 from services.pyroomacoustics_worker import _write_progress, _write_result
-from services.simulation_geometry_loader import load_speckle_simulation_geometry
+from services.simulation_geometry_loader import load_simulation_geometry
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService
 from services.simulation_preflight_service import (
     ENGINE_PFFDTD,
@@ -71,8 +71,9 @@ def run_simulation_preflight(
     progress_file: str,
     result_file: str,
     engine: str,
-    speckle_project_id: str,
-    speckle_version_id: str,
+    space_id: str,
+    project_id: str,
+    model_revision: int,
     layer_name: str,
     object_ids_filter,
     object_materials_dict: dict,
@@ -88,8 +89,8 @@ def run_simulation_preflight(
     diffraction: str = "off",
 ) -> None:
     try:
-        inputs = load_speckle_simulation_geometry(
-            speckle_project_id, speckle_version_id, layer_name, object_ids_filter,
+        inputs = load_simulation_geometry(
+            space_id, project_id, model_revision, layer_name, object_ids_filter,
             object_materials_dict, object_scattering_dict,
             progress=lambda v, s: _write_progress(progress_file, v, s),
         )

@@ -66,8 +66,9 @@ FastAPI API  (backend/main.py)
 
 **Simulate and auralise**
 - The Acoustics card posts to `/api/pyroomacoustics/`, `/api/pffdtd/`
-  or `/api/hybrid/run-simulation-speckle`.
-- The job reads the loaded Speckle version, prepares the mesh in
+  or `/api/hybrid/run-simulation`.
+- The job reads the model revision on screen from the model store,
+  prepares the mesh in
   `SimulationMeshService`, and writes a results JSON and IRs.
 - The browser convolves each sound with its IR (`AudioOrchestrator`)
   and crossfades when the simulation or listener changes.

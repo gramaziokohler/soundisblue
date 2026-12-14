@@ -39,13 +39,13 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
   const { index, config, request, pollIntervals, receivers, gridListenerSnapshot, onIRImported } = deps;
   const update = (patch: HybridPatch) => deps.update(index, patch as Partial<SimulationConfig>);
   const runSignature = captureGenerationSignature(config);
-  const { versionId } = request;
+  const { modelRevision } = request;
 
   update({ isRunning: true, progress: 0, status: 'Submitting...', error: null, waveAdjustment: null });
 
   let jobId: string;
   try {
-    ({ job_id: jobId } = await apiService.runHybridSimulationSpeckle(
+    ({ job_id: jobId } = await apiService.runHybridSimulation(
       request,
       config.display_name || 'Simulation',
       config.settings,
@@ -59,7 +59,7 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
   }
 
   update({ currentSimulationRunId: jobId });
-  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, versionId });
+  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, modelRevision });
 
   const stop = () => {
     const timer = pollIntervals.get(index);
@@ -126,7 +126,7 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
         state: 'completed',
         completedAt: Date.now(),
         ...runSignature,
-        simulatedVersionId: versionId,
+        simulatedRevision: modelRevision,
         simulationResults: `${hybridResultLine(hybridInfo)}\n${metricsText}`,
         hybridInfo,
         waveAdjustment: waveAdjustmentFrom(hybridInfo),

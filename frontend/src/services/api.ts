@@ -9,6 +9,21 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRECT_UPLOAD, SPECKLE_INGESTION } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type {
+  ModelImportJob,
+  ModelManifest,
+  ProjectInfo,
+  ProjectRevisionInfo,
+  ProjectUpdateRequest,
+  StorageFreeRequest,
+  StorageFreeResponse,
+  StorageUsageResponse,
+  UploadCompleteResponse,
+  UploadStartRequest,
+  UploadStartResponse,
+  UploadStatusResponse,
+} from '@/types';
+import { ApiError } from '@/utils/api-error';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
@@ -59,12 +74,12 @@ import type { StudyConfig, StudyEventBatch, StudySnapshotUpload, StudyMomentCrea
 function handleApiError(error: unknown, context: string): never {
   // Network errors (no connection, CORS, etc.)
   if (error instanceof TypeError && error.message === 'Failed to fetch') {
-    throw new Error(`Unable to connect to the server. Please check if the backend is running at ${API_BASE_URL}`);
+    throw new ApiError(`Unable to connect to the server. Please check if the backend is running at ${API_BASE_URL}`, null);
   }
 
   // Generic network/fetch errors
   if (error instanceof TypeError) {
-    throw new Error(`Network error: ${error.message}`);
+    throw new ApiError(`Network error: ${error.message}`, null);
   }
 
   // API errors with custom messages
@@ -117,6 +132,25 @@ async function fetchWithErrorHandling(
   } catch (error) {
     handleApiError(error, context);
   }
+}
+
+/** `fetchWithErrorHandling` for routes that answer `{detail}` on refusal: throws an ApiError with that text and the status. */
+async function requestOk(path: string, options: RequestInit | undefined, context: string): Promise<Response> {
+  const response = await fetchWithErrorHandling(path, options, context);
+  if (response.ok) return response;
+  const body: { detail?: unknown } | null = await response.json().catch(() => null);
+  // A validation error (422) has a list of problems as its detail, which is not a text for the user.
+  const detail = typeof body?.detail === 'string' ? body.detail : `${context} failed (HTTP ${response.status})`;
+  throw new ApiError(detail, response.status);
+}
+
+async function requestJson<T>(path: string, options: RequestInit | undefined, context: string): Promise<T> {
+  return (await requestOk(path, options, context)).json();
+}
+
+/** Options of a request with a JSON body. */
+function jsonBody(method: 'POST' | 'PATCH', body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
 async function shareLinkRequest(
@@ -294,7 +328,7 @@ async function getUnifiedJobStatus(jobId: string): Promise<UnifiedJobStatus> {
   );
   if (!response.ok) {
     const err = await response.json().catch(() => ({ detail: 'Failed to get job status' }));
-    throw new Error(err.detail || 'Failed to get job status');
+    throw new ApiError(err.detail || 'Failed to get job status', response.status);
   }
   return response.json();
 }
@@ -2827,6 +2861,131 @@ export const apiService = {
     } catch {
       return [];
     }
+  },
+
+  // ─── Local models: projects, uploads, geometry, versions, storage ──────────
+  // Every failure is an ApiError whose message is the server's text for the user.
+
+  /** The user's projects, the most recently changed first. */
+  async listProjects(): Promise<ProjectInfo[]> {
+    return requestJson(`${API_BASE_URL}/api/projects`, undefined, 'List projects');
+  },
+
+  async createProject(name: string): Promise<ProjectInfo> {
+    return requestJson(`${API_BASE_URL}/api/projects`, jsonBody('POST', { name }), 'Create project');
+  },
+
+  /** Rename, or set the units and up axis the next uploads are read with. */
+  async updateProject(projectId: string, changes: ProjectUpdateRequest): Promise<ProjectInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}`, jsonBody('PATCH', changes), 'Update project');
+  },
+
+  /** Delete a project and everything in it. There is no way back. */
+  async deleteProject(projectId: string): Promise<StorageFreeResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }, 'Delete project');
+  },
+
+  async startUpload(request: UploadStartRequest): Promise<UploadStartResponse> {
+    return requestJson(`${API_BASE_URL}/api/uploads`, jsonBody('POST', request), 'Start upload');
+  },
+
+  /** Which parts have arrived, and the latest import job. */
+  async getUpload(uploadId: string): Promise<UploadStatusResponse> {
+    return requestJson(`${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}`, undefined, 'Upload status');
+  },
+
+  /** Send part `part` (from 0): exactly `chunk_bytes` bytes, the last part the rest. */
+  async putUploadPart(uploadId: string, part: number, body: Blob, signal?: AbortSignal): Promise<UploadStatusResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}/parts/${part}`,
+      { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body, signal },
+      'Upload part',
+    );
+  },
+
+  /** Queue the import; call it again after `needs_space`. 409 while a job of this upload is active. */
+  async completeUpload(uploadId: string): Promise<UploadCompleteResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' }, 'Import model');
+  },
+
+  /** Poll a model import job (unified GET /api/jobs/{id}). */
+  async getModelImportJob(jobId: string): Promise<ModelImportJob> {
+    const job = await getUnifiedJobStatus(jobId);
+    return {
+      // The job store knows only these five states.
+      status: job.status as ModelImportJob['status'],
+      progress: job.progress,
+      status_text: job.status_text,
+      queue_position: job.queue_position,
+      queue_total: job.queue_total,
+      result: job.result ?? null,
+      error: job.error,
+    };
+  },
+
+  /** Cancel a model import job (best-effort, never throws). */
+  async cancelModelImport(jobId: string): Promise<void> {
+    await cancelUnifiedJob(jobId);
+  },
+
+  /** Manifest of a revision, the head by default. 404 without a model, 410 when its geometry was deleted. */
+  async getModelManifest(projectId: string, revision?: number, signal?: AbortSignal): Promise<ModelManifest> {
+    const query = revision === undefined ? '' : `?revision=${revision}`;
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model${query}`, { signal }, 'Load model');
+  },
+
+  /** Framed mesh blobs (`lib/model/mesh-format.ts`). May stop early: `createMeshFetcher` asks for the rest. */
+  async getModelMeshes(projectId: string, hashes: string[], signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await requestOk(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/meshes`,
+      { ...jsonBody('POST', { hashes }), signal },
+      'Load model geometry',
+    );
+    return response.arrayBuffer();
+  },
+
+  /** Kept versions of a project's model, newest first. */
+  async getProjectVersions(projectId: string): Promise<ProjectRevisionInfo[]> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions`, undefined, 'List versions');
+  },
+
+  /** Make an older version the latest; returns the new version. */
+  async restoreProjectVersion(projectId: string, version: number): Promise<ProjectRevisionInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions/${version}/restore`,
+      { method: 'POST' },
+      'Restore version',
+    );
+  },
+
+  /** Delete an older version; the latest one goes only with its project (409). */
+  async deleteProjectVersion(projectId: string, version: number): Promise<StorageFreeResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions/${version}`,
+      { method: 'DELETE' },
+      'Delete version',
+    );
+  },
+
+  /** Event stream of a project, read by `connectProjectEvents`. Its events are named. */
+  openProjectEvents(projectId: string): EventSource {
+    if (isShareViewActive()) throw new Error(SHARE_VIEW.BLOCKED_REQUEST);
+    return new EventSource(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/events`, { withCredentials: true });
+  },
+
+  /** Model storage used per project and version, the largest project first. */
+  async getStorageUsage(): Promise<StorageUsageResponse> {
+    return requestJson(`${API_BASE_URL}/api/storage`, undefined, 'Storage usage');
+  },
+
+  /** Delete versions and whole projects, all or nothing; with `dry_run` only say what that frees. */
+  async freeStorage(request: StorageFreeRequest): Promise<StorageFreeResponse> {
+    return requestJson(`${API_BASE_URL}/api/storage/free`, jsonBody('POST', request), 'Free storage');
   },
 
   async getActiveJobs(): Promise<ActiveJob[]> {

@@ -104,6 +104,16 @@ export type {
   LinkReconciliationItem,
 } from './modelVersionStore';
 
+export {
+  useModelStore,
+  selectTargetRevision,
+  selectPendingRevision,
+  findRevision,
+  revisionLabel,
+} from './modelStore';
+export { revisionImpactKey } from './modelReviewSlice';
+export { selectIsUploading } from './modelUploadSlice';
+
 export { useGridListenersStore };
 
 

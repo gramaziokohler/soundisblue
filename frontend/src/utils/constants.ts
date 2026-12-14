@@ -3646,6 +3646,35 @@ export const MODEL_TREE = {
   DEFAULT_ROOT_NAME: 'Model',
 } as const;
 
+// Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.
+export const MODEL_UPLOAD = {
+  /** Parts sent at once: leaves room for polling and the event stream (6 connections per host on HTTP/1.1). */
+  PART_CONCURRENCY: 3,
+  /** Extra attempts after a network error or a temporary server error. */
+  RETRIES: 4,
+  /** Wait before the first retry; doubles for each later one, up to the maximum. */
+  BASE_DELAY_MS: 1_000,
+  MAX_DELAY_MS: 10_000,
+  JOB_POLL_INTERVAL_MS: 1_000,
+} as const;
+
+// Event stream of a project (lib/model/project-events.ts; event names: backend PROJECT_EVENT_*).
+export const PROJECT_EVENTS = {
+  HEAD: 'model.head',
+  REVISION: 'model.revision',
+  /** Revisions arriving within this window are handed on as one, the newest. */
+  BURST_WINDOW_MS: 200,
+  /** Wait before the first reconnect; doubles for each later one, up to the maximum. */
+  BASE_DELAY_MS: 1_000,
+  MAX_DELAY_MS: 30_000,
+} as const;
+
+// Revisions this browser already opened, per project ("vN was loaded" shows once).
+export const MODEL_REVISIONS_SEEN = {
+  STORAGE_KEY: 'soundisblue-seen-model-revisions',
+  MAX_PER_PROJECT: 200,
+} as const;
+
 // Dev-only viewer spike of the local-models plan (lib/model/viewer-spike.ts, `?spike=1`).
 export const VIEWER_SPIKE = {
   QUERY_PARAM: 'spike',

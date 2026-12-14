@@ -108,7 +108,7 @@ FastAPI API  (backend/main.py)
 | State | Where | Lifetime |
 | --- | --- | --- |
 | Users, sessions, workspaces, shares, bug reports | SQLite `backend/data/app.db` | durable |
-| Saved scene, its audio, IRs, results | `backend/data/soundscapes/<workspace>/<model_id>/` | durable |
+| Saved scene, its audio, IRs, results | `backend/data/projects/<space_id>/<project_id>/` | durable |
 | Generated sounds, simulation results | `backend/temp/` | swept after 24 h |
 | Jobs, queues, ephemeral caches | Redis | not a database |
 | UI state (panels, wizard step, theme) | browser `localStorage` | per browser |

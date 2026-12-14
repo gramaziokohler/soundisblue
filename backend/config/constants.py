@@ -1393,7 +1393,7 @@ MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so ne
 # Object, block member and layer ids (services/model_import/stable_ids.py). Part of the model format: changing the
 # namespace gives every stored object a new id (docs/reference/model-format.md).
 MODEL_ID_NAMESPACE = "8d8e0f05-4be8-54b4-93ff-690841510427"  # uuid5(NAMESPACE_URL, "https://soundisblue.com/model-format/1")
-MODEL_ID_MATCH_ROUNDS = 50  # rounds of nearest-centre matching; what is left after them is paired in file order
+MODEL_ID_MATCH_MIN_SHARE = 0.01  # nearest-centre rounds stop below this share of new pairs; the rest pair in file order
 
 MODEL_DEFAULT_LAYER = "Model"        # objects of a file, or of a part of it, that has no layers
 MODEL_DEFAULT_OBJECT_NAME = "Object"

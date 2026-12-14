@@ -2,6 +2,7 @@
 """Derived object ids: what keeps its id when a file without ids is exported again."""
 
 import random
+import time
 import uuid
 
 import pytest
@@ -88,17 +89,18 @@ def test_one_of_two_duplicates_is_deleted():
     assert list(export(first, thing("g", "chair", "m1", x=10))) == [id_of(first, "m1")]
 
 
-def test_many_objects_with_one_name(monkeypatch):
+def test_many_objects_with_one_name():
     rng = random.Random(0)
     objects = [thing("g", "Object", f"m{i}", x=rng.random() * 1e3) for i in range(20_000)]
     first = export({}, *objects)
     nudged = export(first, *(Identity(o.key, o.mesh + "'", (o.center[0] + 1e-7, 0.0, 0.0)) for o in objects))
-    kept = sum(id_of_pair == f"{first[i].mesh}'" for i, id_of_pair in ((i, o.mesh) for i, o in nudged.items()))
+    kept = sum(i in first and o.mesh == f"{first[i].mesh}'" for i, o in nudged.items())
     assert kept > 19_900
 
 
-@pytest.mark.parametrize("rounds", [0, 50])
-def test_objects_at_one_place_are_all_matched(monkeypatch, rounds):
-    monkeypatch.setattr(stable_ids, "MODEL_ID_MATCH_ROUNDS", rounds)
-    first = export({}, *(thing("g", "o", f"m{i}") for i in range(200)))
-    assert set(export(first, *(thing("g", "o", f"n{i}") for i in range(200)))) == set(first)
+@pytest.mark.parametrize("moved_to", [0, 7])
+def test_objects_at_one_place_are_all_matched_in_time(moved_to):
+    first = export({}, *(thing("g", "o", f"m{i}") for i in range(10_000)))
+    started = time.perf_counter()
+    assert set(export(first, *(thing("g", "o", f"n{i}", x=moved_to) for i in range(10_000)))) == set(first)
+    assert time.perf_counter() - started < 5

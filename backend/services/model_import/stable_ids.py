@@ -14,7 +14,7 @@ from typing import Callable, Hashable, Iterable, Mapping, Sequence
 import numpy as np
 from scipy.spatial import cKDTree
 
-from config.constants import MODEL_ID_MATCH_ROUNDS, MODEL_ID_NAMESPACE
+from config.constants import MODEL_ID_MATCH_MIN_SHARE, MODEL_ID_NAMESPACE
 
 _NAMESPACE = uuid.UUID(MODEL_ID_NAMESPACE)
 
@@ -70,12 +70,13 @@ def assign_ids(objects: Sequence[Identity], previous: Mapping[str, Identity]) ->
 
     for key, new in new_by_key.items():
         old = old_by_key.get(key, [])
-        new, old = _pair_equal_meshes(new, old, objects, previous, ids)
+        new, old = _pair_equal(new, old, objects, previous, ids, lambda obj: obj.mesh)
+        new, old = _pair_equal(new, old, objects, previous, ids, lambda obj: obj.center)
         _pair_nearest(new, old, objects, previous, ids)
 
     taken = set(ids.values())
-    _pair_equal_meshes([i for i in range(len(objects)) if i not in ids], [o for o in previous if o not in taken],
-                       objects, previous, ids)
+    _pair_equal([i for i in range(len(objects)) if i not in ids], [o for o in previous if o not in taken],
+                objects, previous, ids, lambda obj: obj.mesh)
 
     # A previous id is never given to an object that does not continue it, even when the object there is gone.
     taken = set(previous)
@@ -89,21 +90,22 @@ def assign_ids(objects: Sequence[Identity], previous: Mapping[str, Identity]) ->
     return [ids[i] for i in range(len(objects))]
 
 
-def _pair_equal_meshes(
-    new: list[int], old: list[str], objects: Sequence[Identity], previous: Mapping[str, Identity], ids: dict[int, str]
+def _pair_equal(
+    new: list[int], old: list[str], objects: Sequence[Identity], previous: Mapping[str, Identity], ids: dict[int, str],
+    value: Callable[[Identity], Hashable],
 ) -> tuple[list[int], list[str]]:
-    """Pair objects with the same mesh, in order; returns the unpaired ones."""
-    by_mesh: dict[str, list[str]] = defaultdict(list)
+    """Pair objects for which ``value`` is the same, in order; returns the unpaired ones."""
+    by_value: dict[Hashable, list[str]] = defaultdict(list)
     for old_id in reversed(old):
-        by_mesh[previous[old_id].mesh].append(old_id)
+        by_value[value(previous[old_id])].append(old_id)
     left = []
     for i in new:
-        same = by_mesh.get(objects[i].mesh)
+        same = by_value.get(value(objects[i]))
         if same:
             ids[i] = same.pop()
         else:
             left.append(i)
-    remaining = {o for group in by_mesh.values() for o in group}
+    remaining = {o for group in by_value.values() for o in group}
     return left, [o for o in old if o in remaining]
 
 
@@ -111,13 +113,13 @@ def _pair_nearest(
     new: list[int], old: list[str], objects: Sequence[Identity], previous: Mapping[str, Identity], ids: dict[int, str]
 ) -> None:
     """Pair by bounding box centre until one side is used up. In each round every old object takes the closest of
-    the new ones that are nearest to it; what is left after the last round is paired in order."""
+    the new ones that are nearest to it. Rounds that pair almost nothing, because many objects share a centre, would
+    take forever: the rest is then paired in order."""
     def centers(items: list, of: Callable) -> np.ndarray:
         return np.array([of(item).center for item in items])
 
-    for _ in range(MODEL_ID_MATCH_ROUNDS):
-        if not new or not old:
-            return
+    while new and old:
+        possible = min(len(new), len(old))
         distance, nearest = cKDTree(centers(old, previous.__getitem__)).query(centers(new, objects.__getitem__))
         order = np.argsort(distance, kind="stable")
         targets, first = np.unique(nearest[order], return_index=True)
@@ -125,4 +127,6 @@ def _pair_nearest(
         ids.update((new[w], old[t]) for w, t in zip(winners.tolist(), targets.tolist()))
         new = np.delete(np.array(new), winners).tolist()
         old = np.delete(np.array(old), targets).tolist()
+        if len(winners) < possible * MODEL_ID_MATCH_MIN_SHARE:
+            break
     ids.update(zip(new, old))

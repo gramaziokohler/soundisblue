@@ -61,7 +61,8 @@ def _identities(objects: list[ModelObject], layers: list[ModelLayer]) -> list[Id
 
 
 def save_converted(folder: Path, model: ConvertedModel, blobs: Mapping[str, bytes]) -> None:
-    """Write the meshes first: the JSON file only appears when both are complete."""
+    """The JSON file goes first and comes back last: it only exists next to the meshes it describes."""
+    (folder / _MANIFEST).unlink(missing_ok=True)
     staged = folder / f"{_MESHES}.tmp"
     with open(staged, "wb") as f:
         for blob in blobs.values():

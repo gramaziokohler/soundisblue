@@ -16,6 +16,9 @@ from models.schemas import ModelLayer, ModelWarning
 from services.model_import.stable_ids import layer_id
 
 
+MESH_SOURCE_TYPE = "Mesh"  # ModelObject.source_type of every format but .3dm
+
+
 class ModelImportError(ValueError):
     """The file cannot be imported; the message is shown to the user."""
 
@@ -77,8 +80,8 @@ class ImportResult:
         if not len(triangles):
             return
         self.n_triangles += len(triangles)
-        _check_limit(self.n_triangles, MODEL_MAX_TRIANGLES, "triangle")
-        _check_limit(len(self.objects) + 1, MODEL_MAX_OBJECTS, "object")
+        check_limit(self.n_triangles, MODEL_MAX_TRIANGLES, "triangle")
+        check_limit(len(self.objects) + 1, MODEL_MAX_OBJECTS, "object")
         self.objects.append(ImportedObject(object_id, name, layer, positions, triangles, source_type, visible))
 
     def to_metres_z_up(self, options: ImportOptions) -> None:
@@ -95,7 +98,7 @@ class ImportResult:
             obj.positions = positions * self.scale_to_m + 0.0
 
 
-def _check_limit(count: int, limit: int, what: str) -> None:
+def check_limit(count: int, limit: int, what: str) -> None:
     if count > limit:
         plural = what if limit == 1 else f"{what}s"
         raise ModelImportError(

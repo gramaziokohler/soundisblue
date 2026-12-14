@@ -3,6 +3,7 @@
 
 import json
 import struct
+import time
 
 import numpy as np
 import pytest
@@ -89,6 +90,29 @@ def test_obj_relative_indices_count_back_from_their_line(read):
     assert [(o.name, o.positions[:, 0].min()) for o in read("obj", text).objects] == [("a", 0), ("b", 10)]
 
 
+def test_obj_whitespace_and_comments(read):
+    text = ("v\t0 0 0 # corner\n  v 1 0 0\nv  1 1 0\nv 0 1 0 0.5 0.5 0.5\n\to A # 1\n  f 1 2 3 # first\n"
+            "o B\nf\t1 3 \\\r\n 4\n")
+    assert described(read("obj", text)) == [("Model", "A # 1", 1), ("Model", "B", 1)]
+
+
+def test_obj_names_in_a_legacy_encoding_stay_apart(read):
+    text = "v 0 0 0\nv 1 0 0\nv 0 1 0\ng Wände\nf 1 2 3\ng Wönde\nf 1 2 3\n"
+    assert [name for _, name, _ in described(read("obj", text.encode("cp1252")))] == ["Wände", "Wönde"]
+
+
+@pytest.mark.parametrize("face", ["f 1 2 4", "f 0 1 2", "f -4 -1 -2"])
+def test_obj_face_with_a_missing_vertex_is_refused(read, face):
+    with pytest.raises(ModelImportError, match="damaged"):
+        read("obj", f"v 0 0 0\nv 1 0 0\nv 0 1 0\n{face}\n")
+
+
+def test_obj_with_many_groups_is_read_in_linear_time(read):
+    started = time.perf_counter()
+    assert len(read("obj", obj_text(*((f"g{i}", "o", i % 50) for i in range(20_000)))).objects) == 20_000
+    assert time.perf_counter() - started < 20  # about 2 s; it took minutes while each group scanned every vertex
+
+
 # ── .stl and .ply ────────────────────────────────────────────────────────
 def test_stl_is_one_object_with_equal_vertices_welded(read):
     result = read("stl", stl_box())
@@ -108,7 +132,13 @@ def test_weld_merges_only_exactly_equal_vertices():
 def test_ascii_stl_solids_form_one_object(read):
     solid = ("solid s\nfacet normal 0 0 1\nouter loop\nvertex {x} 0 0\nvertex {y} 0 0\nvertex {x} 1 0\n"
              "endloop\nendfacet\nendsolid s\n")
-    assert described(read("stl", solid.format(x=0, y=1) + solid.format(x=5, y=6))) == [("Model", "Model", 2)]
+    text = solid.format(x=0, y=1).replace("solid s", "solid Vertex part") + solid.format(x=5, y=6)
+    assert described(read("stl", text)) == [("Model", "Model", 2)]
+    assert described(read("stl", text.removesuffix("endsolid s\n"))) == [("Model", "Model", 2)]
+
+
+def test_binary_stl_with_bytes_after_the_last_triangle(read):
+    assert described(read("stl", stl_box() + b"\n")) == [("Model", "Model", 12)]
 
 
 def test_ply_is_one_object_and_is_not_welded(read):
@@ -178,9 +208,35 @@ def test_glb_with_normalized_positions_is_refused(read):
         read("glb", content)
 
 
+@pytest.mark.parametrize("mode", [0, 1, 2, 3])
+def test_glb_points_and_curves_are_ignored(read, mode):
+    attributes = {"attributes": {"POSITION": 0}}
+    meshes = [{"primitives": [{**attributes, "mode": mode}]}, {"primitives": [attributes, {**attributes, "mode": mode}]},
+              {"primitives": []}]
+    result = read("glb", glb([{"name": "curve", "mesh": 0}, {"name": "both", "mesh": 1}, {"mesh": 2}], meshes=meshes))
+    assert described(result) == [("Model", "both", 1)]
+
+
+def test_glb_with_triangle_fans_is_refused(read):
+    with pytest.raises(ModelImportError, match="fans"):
+        read("glb", glb([{"mesh": 0}], meshes=[{"primitives": [{"attributes": {"POSITION": 0}, "mode": 6}]}]))
+
+
+@pytest.mark.parametrize("field", ["POSITION", "indices"])
+def test_glb_with_sparse_accessors_is_refused(read, field):
+    plain = {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}
+    sparse = {**plain, "sparse": {"count": 1}}
+    primitive = {"attributes": {"POSITION": 0}, "indices": 1}
+    with pytest.raises(ModelImportError, match="sparse"):
+        read("glb", glb([{"mesh": 0}], meshes=[{"primitives": [primitive]}],
+                        accessors=[sparse, plain] if field == "POSITION" else [plain, sparse]))
+
+
 # ── refusals ─────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("extension, content, message", [
     ("ply", ply_text([(0, 0, 0)], []), "no faces"),
+    ("stl", "garbage", "no faces"),
+    ("obj", "v 0 0 x\n", "not a readable"),
     ("glb", b"glTF", "not a readable"),
     ("glb", b"x" * 40, "not a readable"),
     ("glb", struct.pack("<4sIII4s", b"glTF", 2, 24, 4, b"JSON") + b"[1 ]", "not a readable"),

@@ -109,7 +109,8 @@ The new objects are compared with those of the revision they replace. An object 
 tried in this order:
 
 1. same layer path and name, and the same mesh hash;
-2. same layer path and name, the nearest bounding box centre (several objects can share a name);
+2. same layer path and name, and the same, else the nearest, bounding box centre (several objects can share a
+   name);
 3. the same mesh hash under another name or layer: it was renamed or moved to another layer.
 
 An object that continues none gets the id of its key with the lowest number n ≥ 1 that gives an id used neither in
@@ -138,5 +139,6 @@ The text for the user, with the remedy, is `MODEL_IMPORT_REMEDIES` in the consta
 group. There is no fallback that meshes a surface on the server. Curves, points and annotations are ignored without a
 warning. A file without a single usable object is refused.
 
-A `.glb` with Draco, meshopt, GPU instancing or normalised integer positions is refused: the parser would return wrong
-vertices. Limits: 500 MB per file, 5,000,000 triangles, 50,000 objects, 1,000,000 visited block members.
+A `.glb` with Draco, meshopt, GPU instancing, normalised integer positions, sparse accessors or triangle fans is
+refused: the parser would return wrong vertices or drop faces. Its points and lines are ignored. A binary `.ply` that
+mixes triangles and other polygons cannot be read. Limits: 500 MB per file, 5,000,000 triangles, 50,000 objects, 1,000,000 visited block members.

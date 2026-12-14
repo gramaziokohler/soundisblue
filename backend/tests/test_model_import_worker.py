@@ -13,9 +13,8 @@ from config.constants import JOB_TYPE_MODEL_IMPORT, JOB_TYPE_QUEUE, MODEL_IMPORT
 from services import model_import_worker as worker
 from services import paths
 from services.metadata_store import MetadataStore
-from services.model_import import ModelImportError
+from services.model_import import ImportOptions, ModelImportError, converted
 from services.model_store import ModelStore
-from services.model_versions import StaleRevisionError
 from tests.fixtures.models.builders import RhinoFile, box_brep, obj_text, quad_mesh, shift
 from workers._subprocess_common import run_subprocess_job
 from workers.cpu_runner import CpuRunner
@@ -139,17 +138,20 @@ def test_derived_ids_survive_a_new_export(env):
 
 def test_ids_follow_a_head_that_moved_during_the_import(env, monkeypatch):
     env.send(obj_text(("g", "a", 0)))
+    first = env.manifest().objects[0]
     original, calls = env.store.commit, []
 
     def commit(*args, **kwargs):
         calls.append(kwargs["base_revision"])
-        if len(calls) == 1:
-            raise StaleRevisionError(2)
+        if len(calls) == 1:  # another upload replaces object "a" by one that has another id
+            other = first.model_copy(update={"id": "other"})
+            original(*args, **{**kwargs, "objects": [other], "blobs": {}, "source_file": None})
         return original(*args, **kwargs)
 
     monkeypatch.setattr(env.store, "commit", commit)
-    assert env.send(obj_text(("g", "b", 0)))["revision"] == 2
-    assert calls == [1, 1]
+    assert env.send(obj_text(("g", "b", 0)))["revision"] == 3
+    assert calls == [1, 2]
+    assert env.manifest().objects[0].id == "other"  # the id of revision 2, not of the one it started from
 
 
 def test_project_options_are_used(env):
@@ -230,6 +232,20 @@ def test_a_retry_after_the_upload_expired(env, full):
     paths.upload_model_path(SPACE, full, "hall.obj").unlink()
     with pytest.raises(ModelImportError, match="no longer"):
         worker.commit_converted_upload(env.metadata, env.store, SPACE, env.project, full)
+
+
+def test_a_kill_while_saving_never_leaves_a_mixed_conversion(env, full, monkeypatch):
+    folder = paths.upload_dir(SPACE, full)
+    options = ImportOptions()
+    model, blobs = converted.load_converted(folder, options)
+
+    def killed(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(converted, "write_json", killed)
+    with pytest.raises(KeyboardInterrupt):
+        converted.save_converted(folder, model, dict(list(blobs.items())[:1]))
+    assert converted.load_converted(folder, options) is None
 
 
 # ── the job, in a spawned process ────────────────────────────────────────

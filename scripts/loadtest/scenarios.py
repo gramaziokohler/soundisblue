@@ -28,8 +28,7 @@ from payloads import (
     library_search_payload,
     llm_prompt_payload,
     pyroom_box_payload,
-    soundscape_model_id,
-    soundscape_save_payload,
+    scene_save_payload,
     sound_generation_payload,
 )
 
@@ -72,23 +71,25 @@ async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
         await asyncio.sleep(random.uniform(*BROWSE_PAUSE_RANGE_S))
 
 
-# ─── 4. Soundscape save / load round-trip ────────────────────────────────────
-async def soundscape_loop(vu: VirtualUser, stop_at: float) -> None:
-    model_id = soundscape_model_id(vu.user_id)
-    revision: int | None = None
+# ─── 4. Scene save / load round-trip ─────────────────────────────────────────
+async def scene_loop(vu: VirtualUser, stop_at: float) -> None:
+    """Saves and loads the scene of a project made for this run, and deletes it at the end."""
+    created = await vu.post("/api/projects", json={"name": f"Load test {vu.user_id}"})
+    if created is None or created.status_code != 201:
+        return
+    project = f"/api/projects/{created.json()['project_id']}"
+    revision = created.json()["save_revision"]
     iteration = 0
-    while time.time() < stop_at:
-        iteration += 1
-        saved = await vu.post("/api/speckle/soundscape/save",
-                              json=soundscape_save_payload(vu.user_id, iteration, revision))
-        if saved is not None and saved.status_code == 200:
-            revision = saved.json().get("revision", revision)
-        elif saved is not None and saved.status_code == 409:
-            revision = None  # stale — next save re-syncs from the load below
-        loaded = await vu.get(f"/api/speckle/soundscape/{model_id}")
-        if loaded is not None and loaded.status_code == 200 and revision is None:
-            revision = loaded.json().get("revision")
-        await asyncio.sleep(SOUNDSCAPE_SAVE_INTERVAL_S + random.uniform(0, 3))
+    try:
+        while time.time() < stop_at:
+            iteration += 1
+            await vu.put(f"{project}/scene", json=scene_save_payload(iteration, revision))
+            loaded = await vu.get(f"{project}/scene")
+            if loaded is not None and loaded.status_code == 200:
+                revision = loaded.json()["save_revision"]
+            await asyncio.sleep(SOUNDSCAPE_SAVE_INTERVAL_S + random.uniform(0, 3))
+    finally:
+        await vu.delete(project)
 
 
 # ─── 5. Jobs ─────────────────────────────────────────────────────────────────

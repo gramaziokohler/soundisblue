@@ -2,7 +2,7 @@
 Concurrent multi-user load test for Sound is blue.
 
 Simulates N virtual users, each with its own identity/workspace, opening the
-page, heart-beating presence, browsing, saving/loading a soundscape and
+page, heart-beating presence, browsing, saving/loading a project's scene and
 running acoustic / text-to-audio / LLM jobs — all at the same time.
 
 Usage (PowerShell, from repo root):
@@ -44,7 +44,7 @@ from scenarios import (
     run_llm_stream,
     run_pyroom_job,
     run_sound_jobs,
-    soundscape_loop,
+    scene_loop,
 )
 
 
@@ -84,7 +84,7 @@ async def user_session(vu: VirtualUser, cfg: RunConfig, arrive_s: float,
         await open_page(vu)
         stop_at = time.time() + cfg.duration_s
         job_window = cfg.duration_s / 2  # start jobs in the first half so they can finish
-        tasks = [presence_loop(vu, stop_at), browse_loop(vu, stop_at), soundscape_loop(vu, stop_at)]
+        tasks = [presence_loop(vu, stop_at), browse_loop(vu, stop_at), scene_loop(vu, stop_at)]
         tasks += [_delayed(random.uniform(0, job_window), run_pyroom_job(vu)) for _ in range(pyroom)]
         if sounds:
             tasks.append(_delayed(random.uniform(0, job_window), run_sound_jobs(vu, sounds)))

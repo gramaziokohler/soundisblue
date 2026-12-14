@@ -9,8 +9,7 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRECT_UPLOAD, SPECKLE_INGESTION } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
-import type {
-  ModelImportJob,
+import type { ModelImportJob,
   ModelManifest,
   ProjectInfo,
   ProjectRevisionInfo,
@@ -23,33 +22,29 @@ import type {
   UploadStartResponse,
   UploadStatusResponse,
 } from '@/types';
-import { ApiError } from '@/utils/api-error';
+import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
 import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
-import type {
-  AnalyticalDirectivityPreview,
+import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
   DirectivityInspectResult,
   DirectivityPreview,
   DirectivityRecord,
   SoundDirectivity,
 } from '@/types/directivity';
-import type {
-  SpeckleProjectModelsResponse,
-  SpeckleLatestReady,
+import type { SpeckleLatestReady,
   SpeckleModelVersionsResponse,
   SpeckleIngestionStatus,
   SpeckleUploadProgress,
 } from '@/types/speckle-models';
 import type { ModelVersionImpactReport, ModelVersionImpactRequest } from '@/types/modelVersionImpact';
-import type { SoundscapeSavePayload, SoundscapeSaveResponse, SoundscapeLoadResponse, SoundscapeStats } from '@/types/soundscape';
+import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse } from '@/types/soundscape';
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
 import type { PreflightJobResult, PreflightPayload, SimulationEngine, SimulationMeshSettings } from '@/types/simulationPreflight';
-import type {
-  PffdtdAnimationJobResult,
+import type { PffdtdAnimationJobResult,
   PffdtdFreeGridPoints,
   PffdtdFreeIRFailure,
   PffdtdFreeIRResponse,
@@ -141,6 +136,7 @@ async function requestOk(path: string, options: RequestInit | undefined, context
   const body: { detail?: unknown } | null = await response.json().catch(() => null);
   // A validation error (422) has a list of problems as its detail, which is not a text for the user.
   const detail = typeof body?.detail === 'string' ? body.detail : `${context} failed (HTTP ${response.status})`;
+  if (isSceneConflict(body?.detail)) throw new SceneConflictError(body.detail.message, body.detail.save_revision);
   throw new ApiError(detail, response.status);
 }
 
@@ -149,7 +145,7 @@ async function requestJson<T>(path: string, options: RequestInit | undefined, co
 }
 
 /** Options of a request with a JSON body. */
-function jsonBody(method: 'POST' | 'PATCH', body: unknown): RequestInit {
+function jsonBody(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
@@ -1022,7 +1018,7 @@ export const apiService = {
   // Delete a single SED-extracted segment audio file (one variant of an
   // audio-analysis sound card). Returns true when the file was removed, false
   // when it was already gone (404).
-  async deleteSedSegmentAudio(url: string): Promise<boolean> {
+  async deleteSedSegmentAudio(url: string, projectId?: string): Promise<boolean> {
     try {
       const filename = (() => {
         try {
@@ -1034,7 +1030,7 @@ export const apiService = {
       if (!filename) return false;
 
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}`,
+        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
         { method: 'DELETE' },
         'Delete audio segment'
       );
@@ -2273,29 +2269,6 @@ export const apiService = {
   // Speckle API Methods
 
   /**
-   * Get all Speckle models with detailed metadata.
-   * Returns the full response envelope including project_id, models, and auth_token.
-   */
-  async getSpeckleModels(ownWorkspace = false): Promise<SpeckleProjectModelsResponse> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/models${ownWorkspace ? '?own_workspace=true' : ''}`,
-        undefined,
-        'Get Speckle models'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to get Speckle models' }));
-        throw new Error(error.detail || 'Failed to get Speckle models');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Get Speckle models');
-    }
-  },
-
-  /**
    * Non-blocking readiness probe of a model's latest version. Starts the
    * background materialization of a fresh bundle upload when needed and
    * reports `preparing` until the version is viewer-loadable.
@@ -2385,99 +2358,6 @@ export const apiService = {
 
   // Soundscape Data Persistence
 
-  /**
-   * Save soundscape data (configs, events, audio files) to Speckle + local storage.
-   * @param payload - Soundscape save payload with data and audio URLs
-   */
-  async saveSoundscapeToSpeckle(payload: SoundscapeSavePayload): Promise<SoundscapeSaveResponse> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/save`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-        'Save soundscape to Speckle'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to save soundscape' }));
-        const detail = error.detail;
-        // Optimistic-concurrency conflict (shared workspace): surface the
-        // current revision so the caller can refetch instead of clobbering.
-        if (response.status === 409 && detail && typeof detail === 'object') {
-          const conflict = new Error(detail.message || 'This workspace changed since you last loaded it.');
-          (conflict as Error & { conflictRevision?: number }).conflictRevision = detail.revision;
-          throw conflict;
-        }
-        if (Array.isArray(detail)) {
-          const msgs = detail.map((d: any) => `${d.loc?.join('.') ?? '?'}: ${d.msg}`).join('; ');
-          throw new Error(msgs || 'Failed to save soundscape');
-        }
-        throw new Error(typeof detail === 'string' ? detail : 'Failed to save soundscape');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Save soundscape to Speckle');
-    }
-  },
-
-  /**
-   * Copy sound scenes from a saved model into another model of the active
-   * workspace (owner-only). The source must be saved first — the backend reads
-   * its soundscape.json. Throws an Error with `.conflictRevision` on 409.
-   */
-  async sendScenesToModel(sourceModelId: string, request: SendScenesRequest): Promise<SendScenesResponse> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(sourceModelId)}/send-scenes`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      },
-      'Send scenes to model'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to send scenes' }));
-      const detail = error.detail;
-      if (response.status === 409 && detail && typeof detail === 'object') {
-        const conflict = new Error(detail.message || 'This workspace changed since you last loaded it.');
-        (conflict as Error & { conflictRevision?: number }).conflictRevision = detail.revision;
-        throw conflict;
-      }
-      throw new Error(typeof detail === 'string' ? detail : 'Failed to send scenes');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * Load soundscape data for a Speckle model (local-first, Speckle fallback).
-   * @param modelId - Speckle model ID
-   */
-  async loadSoundscapeFromSpeckle(modelId: string, workspaceId?: string | null): Promise<SoundscapeLoadResponse> {
-    try {
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}${qs}`,
-        undefined,
-        'Load soundscape from Speckle'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to load soundscape' }));
-        throw new Error(error.detail || 'Failed to load soundscape');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Load soundscape from Speckle');
-    }
-  },
-
   /** Anonymous: the filtered soundscape behind a public share link. */
   async loadSharedSoundscape(shareId: string): Promise<PublicShareResponse> {
     const response = await fetchWithErrorHandling(
@@ -2510,150 +2390,6 @@ export const apiService = {
   /** Owner: revoke the share link (the URL then 404s). */
   async revokeShareLink(modelId: string): Promise<ShareLinkInfo> {
     return shareLinkRequest(modelId, '', 'DELETE', 'Revoke share link');
-  },
-
-  /**
-   * Probe whether a saved soundscape exists for a model in a workspace.
-   * Lightweight — does not load/restore files or auto-join. Used by the
-   * invite flow to detect a collision with the recipient's own soundscape.
-   */
-  async soundscapeExists(modelId: string, workspaceId?: string | null): Promise<{ found: boolean; workspace_id: string | null }> {
-    try {
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/exists${qs}`,
-        undefined,
-        'Check soundscape exists'
-      );
-      if (!response.ok) return { found: false, workspace_id: workspaceId ?? null };
-      return response.json();
-    } catch {
-      return { found: false, workspace_id: workspaceId ?? null };
-    }
-  },
-
-  /**
-   * Upload a blob audio file to the soundscape folder on the server.
-   * Used for library/uploaded sounds that only have browser blob URLs.
-   *
-   * @param modelId - Speckle model ID (used as folder name)
-   * @param soundId - Sound event ID (used to derive filename)
-   * @param audioBlob - The audio data as a Blob
-   * @returns Object with the saved filename and sound_id
-   */
-  async uploadSoundscapeAudio(
-    modelId: string,
-    soundId: string,
-    audioBlob: Blob,
-  ): Promise<{ filename: string; sound_id: string }> {
-    try {
-      const formData = new FormData();
-      formData.append('sound_id', soundId);
-      formData.append('audio', audioBlob, `${soundId}.wav`);
-
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/upload-audio`,
-        {
-          method: 'POST',
-          body: formData,
-        },
-        'Upload soundscape audio'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to upload audio' }));
-        throw new Error(error.detail || 'Failed to upload audio');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Upload soundscape audio');
-    }
-  },
-
-  /**
-   * Save a sound scene's reference image with the project (model media dir).
-   *
-   * @param modelId - Speckle model ID (or the sandbox id)
-   * @param image - PNG / JPEG / WebP image
-   * @returns The saved filename, resolved later against the load's `audio_base_url`
-   */
-  async uploadSceneImage(modelId: string, image: Blob): Promise<{ filename: string }> {
-    try {
-      const formData = new FormData();
-      formData.append('image', image, 'scene-image');
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/upload-image`,
-        { method: 'POST', body: formData },
-        'Upload scene image',
-      );
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to upload image' }));
-        throw new Error(error.detail || 'Failed to upload image');
-      }
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Upload scene image');
-    }
-  },
-
-  /**
-   * List locally saved Home (sandbox) projects for this workspace
-   * (`ownWorkspace`: the caller's own workspace, for scene-send targets).
-   */
-  async listHomeProjects(ownWorkspace = false): Promise<{
-    projects: Array<{ model_id: string; name: string; saved_at: string }>;
-  }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/soundscape/home-projects${ownWorkspace ? '?own_workspace=true' : ''}`,
-      undefined,
-      'List home projects'
-    );
-    return response.json();
-  },
-
-  /**
-   * Delete a project's saved history (soundscape data, audio, IRs, analysis).
-   * @param modelId - Speckle model ID
-   */
-  async deleteSoundscapeHistory(modelId: string): Promise<{ success: boolean }> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}`,
-        { method: 'DELETE' },
-        'Delete soundscape history'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to delete history' }));
-        throw new Error(error.detail || 'Failed to delete history');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Delete soundscape history');
-    }
-  },
-
-  /**
-   * Get file statistics for a saved soundscape (counts, sizes, dates).
-   * @param modelId - Speckle model ID
-   */
-  async getSoundscapeStats(modelId: string): Promise<SoundscapeStats> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/stats`,
-        undefined,
-        'Get soundscape stats'
-      );
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to get stats' }));
-        throw new Error(error.detail || 'Failed to get stats');
-      }
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Get soundscape stats');
-    }
   },
 
   async getServiceVersions(llm_model?: string): Promise<ServiceVersions> {
@@ -2885,6 +2621,50 @@ export const apiService = {
   async deleteProject(projectId: string): Promise<StorageFreeResponse> {
     return requestJson(
       `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }, 'Delete project');
+  },
+
+  /** The project's saved scene. `soundscape_data` is null when nothing has been saved yet. */
+  async loadScene(projectId: string): Promise<SceneLoadResponse> {
+    return requestJson(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene`, undefined, 'Load project');
+  },
+
+  /** Save the scene. Rejects with SceneConflictError when `baseRevision` is not the project's last save. */
+  async saveScene(projectId: string, payload: ScenePayload, baseRevision: number): Promise<SceneSaveResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene`,
+      jsonBody('PUT', { ...payload, base_revision: baseRevision }),
+      'Save project',
+    );
+  },
+
+  /** Keep a sound that exists only in the browser; the scene refers to it by the returned file name. */
+  async uploadSceneAudio(projectId: string, soundId: string, audio: Blob): Promise<{ filename: string }> {
+    const form = new FormData();
+    form.append('sound_id', soundId);
+    form.append('audio', audio, `${soundId}.wav`);
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/audio`,
+      { method: 'POST', body: form }, 'Save sound');
+  },
+
+  /** Keep a sound scene's reference image (PNG / JPEG / WebP), served under the scene's `audio_base_url`. */
+  async uploadSceneImage(projectId: string, image: Blob): Promise<{ filename: string }> {
+    const form = new FormData();
+    form.append('image', image, 'scene-image');
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/image`,
+      { method: 'POST', body: form }, 'Save scene image');
+  },
+
+  /** Copy sound scenes of a project, as last saved, into another one. */
+  async sendScenes(projectId: string, request: SendScenesRequest): Promise<SendScenesResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/send-scenes`,
+      jsonBody('POST', request), 'Send scenes');
+  },
+
+  async getProjectStats(projectId: string): Promise<ProjectStats> {
+    return requestJson(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/stats`, undefined, 'Project info');
   },
 
   async startUpload(request: UploadStartRequest): Promise<UploadStartResponse> {

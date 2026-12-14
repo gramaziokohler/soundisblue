@@ -4,7 +4,7 @@ import packageJson from '../../../package.json';
 import { useErrorsStore, useUIStore } from '@/store';
 import { getStoredJobs } from '@/lib/job-tracker';
 import { getDiagnosticsSnapshot } from '@/lib/diagnostics/diagnosticsBuffer';
-import { BUG_REPORT } from '@/utils/constants';
+import { BUG_REPORT, LOCAL_PROJECT } from '@/utils/constants';
 import type { BugReportContext } from '@/types';
 
 /**
@@ -18,7 +18,7 @@ export function collectBugReportContext(): BugReportContext {
   const url = new URL(window.location.href);
   const context: BugReportContext = {
     page_url: url.toString(),
-    model_id: url.searchParams.get('model_id') ?? url.searchParams.get('home'),
+    model_id: url.searchParams.get(LOCAL_PROJECT.QUERY_PARAM),
     user_agent: navigator.userAgent,
     app_version: packageJson.version,
     ui_mode: useUIStore.getState().uiMode,

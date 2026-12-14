@@ -1,14 +1,13 @@
 # backend/routers/speckle.py
 # Speckle Project & Model Browsing Endpoints
 
-"""Router for Speckle model browsing: model list, latest-version readiness, version history, version impact, ingestion status."""
+"""Router for Speckle model browsing: latest-version readiness, version history, version impact, ingestion status."""
 
 import logging
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 from services.speckle_service import SpeckleService
-from services.scene_transfer_service import resolve_send_target_workspace
 from services.speckle_version_service import list_model_versions
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
 from models.schemas import (
@@ -17,9 +16,7 @@ from models.schemas import (
     SpeckleIngestionStatusResponse,
     SpeckleLatestReadyResponse,
     SpeckleModelVersionsResponse,
-    SpeckleProjectModelsResponse,
 )
-from utils.file_operations import list_saved_soundscape_models
 
 
 logger = logging.getLogger(__name__)
@@ -51,46 +48,6 @@ def _ensure_authenticated() -> None:
         speckle_service.get_or_create_project()
         if not speckle_service.project_id:
             raise HTTPException(status_code=503, detail="Speckle project not available")
-
-
-@router.get("/models", response_model=SpeckleProjectModelsResponse)
-async def get_project_models(req: Request, own_workspace: bool = False):
-    """
-    List all models in the current Speckle project with detailed metadata.
-
-    Returns model list including author, timestamps, preview URLs and
-    the latest version summary for each model.
-
-    Each model is also annotated with ``last_saved_at`` — the time this
-    workspace last saved a soundscape for that model (local SoundscapeStore
-    save), which is independent of Speckle's own ``updated_at``. With
-    ``own_workspace`` it is the caller's own workspace (scene-send targets),
-    not the shared one they are viewing.
-    """
-    _ensure_authenticated()
-
-    result = await run_in_threadpool(speckle_service.get_project_models_detailed)
-
-    if result is None:
-        raise HTTPException(status_code=500, detail="Failed to retrieve Speckle models")
-
-    # Annotate models the workspace has saved so the browser can surface them
-    # first. Best-effort: a filesystem hiccup must not fail the model listing.
-    try:
-        state = getattr(req, "state", None)
-        session_id = getattr(state, "session_id", "") or ""
-        if own_workspace:
-            session_id = resolve_send_target_workspace(session_id, getattr(state, "user_hash", None))
-        saved = list_saved_soundscape_models(session_id)
-        for model in result.get("models", []):
-            model["last_saved_at"] = saved.get(model.get("id"))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(f"Could not resolve saved soundscape models: {exc}")
-
-    # Attach auth_token so the frontend viewer can authenticate
-    result["auth_token"] = speckle_service.auth_token
-
-    return result
 
 
 @router.post("/models/{model_id}/ensure-ready")

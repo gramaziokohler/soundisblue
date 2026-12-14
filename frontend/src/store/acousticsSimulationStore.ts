@@ -61,7 +61,7 @@ const SIM_RUN_KEYS = [
   'state', 'completedAt', 'isRunning', 'progress', 'status', 'error',
   'simulationResults', 'currentSimulationId', 'currentSimulationRunId',
   'importedIRIds', 'importedIRMetadata', 'sourceReceiverIRMapping',
-  'simulationPositions', 'savedSettings', 'generatedSignature', 'simulatedVersionId',
+  'simulationPositions', 'savedSettings', 'generatedSignature', 'simulatedVersionId', 'simulatedRevision',
   'queuePosition', 'queueTotal', 'runProblems', 'hybridInfo', 'progressLanes', 'waveAdjustment',
 ] as const;
 /** Transient execution fields of cards without a backend run (import-irs). */

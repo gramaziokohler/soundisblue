@@ -91,6 +91,7 @@ import {
   type RegisterTemporalStoreOptions,
 } from './undoRedoRegistry';
 import { scheduleUndoSafeDeletion } from '@/lib/undo-safe-deletion';
+import { useModelStore } from './modelStore';
 import { useReceiversStore } from './receiversStore';
 import {
   activeSeconds,
@@ -4033,12 +4034,13 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             !target.url.startsWith('blob:')
           ) {
             const url: string = target.url;
+            const projectId = useModelStore.getState().project?.project_id;
             scheduleUndoSafeDeletion(`sed:${url}`, {
               isReferenced: () => {
                 const s = get();
                 return [...(s.soundscapeData ?? []), ...s.generatedSounds].some((e: any) => e?.url === url);
               },
-              run: () => apiService.deleteSedSegmentAudio(url),
+              run: () => apiService.deleteSedSegmentAudio(url, projectId),
             });
           }
         },

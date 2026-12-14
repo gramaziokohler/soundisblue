@@ -9,6 +9,13 @@
 
 import type { SoundscapeData } from './soundscape';
 
+/** A shared scene still names the Speckle model it was made on (step S2.8 serves it from the project). */
+export interface SharedSoundscapeData extends SoundscapeData {
+  project_id?: string;
+  version_id?: string;
+  auth_token?: string;
+}
+
 /** Kinds of item a share can include. */
 export type ShareItemKind = 'scene' | 'simulation' | 'listener';
 
@@ -33,7 +40,7 @@ export interface ShareConfig {
 
 /** GET /api/public/share/{share_id} — the filtered soundscape for anonymous viewers. */
 export interface PublicShareResponse {
-  soundscape_data: SoundscapeData;
+  soundscape_data: SharedSoundscapeData;
   /** Relative, share-scoped media routes (never `/soundscapes/<ws>/...`). */
   audio_base_url: string;
   ir_base_url: string;

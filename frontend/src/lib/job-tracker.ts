@@ -2,7 +2,7 @@
 
 import type { JobRecord, JobType } from '@/types';
 import { apiService } from '@/services/api';
-import { useUIStore } from '@/store/uiStore';
+import { useModelStore } from '@/store/modelStore';
 import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
 
 /**
@@ -44,10 +44,9 @@ export function releaseSimulationResult(simulationId: string): void {
   _claimedSimulationResults.delete(simulationId);
 }
 
-/** Model the current page is bound to (Speckle model or saved Home project). */
+/** Project the current page is bound to; undefined on Home. */
 function currentModelId(): string | undefined {
-  const ui = useUIStore.getState();
-  return ui.globalSpeckleData?.model_id ?? ui.homeProject?.modelId ?? undefined;
+  return useModelStore.getState().project?.project_id;
 }
 
 export function recordInflightJob(

@@ -17,10 +17,10 @@ import { SceneRenderStyleButton } from '@/components/scene/SceneRenderStyleButto
 import { BugReportButton } from '@/components/scene/BugReportButton';
 import { ModelPill } from '@/components/scene/model-version/ModelPill';
 import { BetaBadge } from '@/components/scene/BetaBadge';
-import { useSceneWorkflowStore, useUIStore, useWorkspaceStore, useTransportTimeStore, useShareViewStore, selectTransportWholeSeconds, selectHasSaveTarget, selectIsReadOnlyWorkspace, selectHasNewerSave } from '@/store';
+import { useSceneWorkflowStore, useUIStore, useTransportTimeStore, useShareViewStore, selectTransportWholeSeconds, useModelStore, selectHasProject } from '@/store';
 import { useHomeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { CircleHelp, Headphones } from 'lucide-react';
-import { APP_BRAND, MODEL_VERSION_WATCH, SCENE_BOTTOM_BAR, SHARE_VIEW, WORKSPACE_MESSAGES } from '@/utils/constants';
+import { APP_BRAND, SCENE_BOTTOM_BAR, SHARE_VIEW } from '@/utils/constants';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { setPreferredPlaybackTarget } from '@/lib/shortcuts/shortcut-targets';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
@@ -56,9 +56,6 @@ export interface SceneBottomBarProps {
   enableAutoSave: boolean;
   isSavingSoundscape: boolean;
   onSaveSoundscape?: () => void;
-  /** Shared workspace viewer: reload the owner's last saved soundscape. */
-  onLoadLatestSoundscape?: () => void;
-  isLoadingLatestSoundscape?: boolean;
 
   // Playback (center)
   hasTimeline: boolean;
@@ -76,9 +73,6 @@ export interface SceneBottomBarProps {
   audioOrchestrator: AudioOrchestrator | null;
   onResetZoom: () => void;
   onRefreshScene: () => void;
-  showUpdateBadge: boolean;
-  /** Waiting for the new model version to be loadable before the page reloads. */
-  isPreparingUpdate?: boolean;
   showObjectExplorer: boolean;
   onToggleExplorer: () => void;
   showLoadModelPanel: boolean;
@@ -98,8 +92,7 @@ export interface SceneBottomBarProps {
  *
  * Full-width frosted control strip docked to the bottom edge. Groups every
  * scene-level control by intent:
- *   left   — app: report a bug (Detailed mode), home + "beta" superscript, undo/redo, save (shown
- *            greyed with a "view only" hint in someone else's workspace)
+ *   left   — app: report a bug (Detailed mode), home + "beta" superscript, undo/redo, save
  *   center — playback of the selected scene: play/pause, stop, time, timeline,
  *            plus snap / zoom / export while the DAW is expanded (portaled by DAWDock);
  *            a low-output hint pops above it when playback is too quiet
@@ -120,10 +113,10 @@ export interface SceneBottomBarProps {
 export function SceneBottomBar(props: SceneBottomBarProps) {
   const {
     isViewerReady, isSandbox, isFirstPersonMode,
-    enableAutoSave, isSavingSoundscape, onSaveSoundscape, onLoadLatestSoundscape, isLoadingLatestSoundscape = false,
+    enableAutoSave, isSavingSoundscape, onSaveSoundscape,
     hasTimeline, isPlaying, durationMs, showTimeline, isPlayBlocked = false,
     onPlay, onPause, onStop, onToggleTimeline,
-    audioOrchestrator, onResetZoom, onRefreshScene, showUpdateBadge, isPreparingUpdate = false,
+    audioOrchestrator, onResetZoom, onRefreshScene,
     showObjectExplorer, onToggleExplorer, showLoadModelPanel, onToggleLoadModel, onUploadNewVersion, onSendScenes,
     showAdvancedSettings, onToggleSettings,
   } = props;
@@ -131,17 +124,10 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
   const switchUIMode = useSceneWorkflowStore((s) => s.switchUIMode);
   const soundsAndListenersVisible = useUIStore((s) => s.showSoundSpheres || s.showSceneListeners);
   const toggleSoundsAndListeners = useUIStore((s) => s.toggleSoundsAndListenersVisible);
-  // Bare Home page (no model, no saved project) never autosaves — flag edits.
-  const hasSaveTarget = useUIStore(selectHasSaveTarget);
-  // A no-model soundscape (Home project) shows the model pill instead of "Load model".
-  const hasHomeProject = useUIStore((s) => !!s.homeProject);
+  // Home (no project) never saves by itself: flag edits.
+  const hasProject = useModelStore(selectHasProject);
   const homeStageHasWork = useHomeStageHasWork();
-  const showUnsavedHint = !hasSaveTarget && homeStageHasWork;
-  // Someone else's workspace: only the owner saves, so autosave is off and the
-  // Save button is shown disabled (the user's own autosave preference is kept).
-  const isReadOnly = useWorkspaceStore(selectIsReadOnlyWorkspace);
-  // The owner saved since this soundscape was loaded (heartbeat revision moved on).
-  const hasNewerSave = useWorkspaceStore(selectHasNewerSave);
+  const showUnsavedHint = !hasProject && homeStageHasWork;
   // Public share view: a player only — no app navigation, history, model or settings.
   const canEdit = useCanEdit();
   const isApplyingIRs = useTransportTimeStore((s) => s.isApplyingIRs);
@@ -203,13 +189,12 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
         <BetaBadge />
         <div className="scene-bottom-bar__sep" />
         <UndoRedoToolbar />
-        {isViewerReady && onSaveSoundscape && (!enableAutoSave || isReadOnly) && (
+        {isViewerReady && onSaveSoundscape && !enableAutoSave && (
           <BarButton
             onClick={onSaveSoundscape}
-            disabled={isReadOnly}
-            active={isSavingSoundscape && !isReadOnly}
-            title={isReadOnly ? WORKSPACE_MESSAGES.VIEW_ONLY_SAVE_TITLE : isSavingSoundscape ? 'Saving…' : 'Save progress'}
-            label={isSavingSoundscape && !isReadOnly ? 'Saving…' : 'Save'}
+            active={isSavingSoundscape}
+            title={isSavingSoundscape ? 'Saving…' : 'Save progress'}
+            label={isSavingSoundscape ? 'Saving…' : 'Save'}
             icon={
               <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
@@ -218,26 +203,6 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
               </svg>
             }
           />
-        )}
-        {isViewerReady && onLoadLatestSoundscape && isReadOnly && (
-          <BarButton
-            onClick={onLoadLatestSoundscape}
-            disabled={isLoadingLatestSoundscape}
-            active={hasNewerSave}
-            dot={hasNewerSave}
-            title={hasNewerSave ? WORKSPACE_MESSAGES.LOAD_LATEST_NEWER_TITLE : WORKSPACE_MESSAGES.LOAD_LATEST_TITLE}
-            label={isLoadingLatestSoundscape ? WORKSPACE_MESSAGES.LOAD_LATEST_LOADING_LABEL : WORKSPACE_MESSAGES.LOAD_LATEST_LABEL}
-            icon={
-              <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <polyline points="23 4 23 10 17 10" />
-                <polyline points="1 20 1 14 7 14" />
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-              </svg>
-            }
-          />
-        )}
-        {isViewerReady && onSaveSoundscape && isReadOnly && (
-          <span className="bar-unsaved" role="status">{WORKSPACE_MESSAGES.VIEW_ONLY_HINT}</span>
         )}
         {isViewerReady && showUnsavedHint && (
           <span className="bar-unsaved" role="status">progress not saved</span>
@@ -422,26 +387,19 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             {canEdit && (
               <BarButton
                 onClick={onRefreshScene}
-                title={
-                  isPreparingUpdate
-                    ? MODEL_VERSION_WATCH.PREPARING_TITLE
-                    : showUpdateBadge ? 'New model version available — refresh scene' : 'Refresh scene'
-                }
-                disabled={isPreparingUpdate}
-                warning={showUpdateBadge}
-                dot={showUpdateBadge}
+                title="Refresh scene"
                 icon={<RefreshIcon size="0.8rem" />}
               />
             )}
             {/* The share view keeps the Object Explorer (read-only), never Load model. */}
-            {isSandbox && !hasHomeProject ? (canEdit && (
+            {isSandbox && !hasProject ? (canEdit && (
               <BarButton
-                id="load-speckle-model-button"
+                id="open-project-button"
                 onClick={onToggleLoadModel}
                 active={showLoadModelPanel}
                 primary
-                title="Load a Speckle model"
-                label="Load model"
+                title="Upload a model or open a project"
+                label="Open"
                 icon={
                   <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -467,7 +425,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
               />
             )}
             {/* Loaded model / no-model soundscape name → versions, upload, switch model */}
-            {canEdit && (!isSandbox || hasHomeProject) && (
+            {canEdit && (!isSandbox || hasProject) && (
               <ModelPill
                 onOpenModelBrowser={() => { if (!showLoadModelPanel) onToggleLoadModel(); }}
                 onUploadNewVersion={(file) => onUploadNewVersion?.(file)}

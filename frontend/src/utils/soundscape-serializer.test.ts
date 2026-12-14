@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restoreSoundscapeState } from './soundscape-serializer';
+import { buildSoundscapeSavePayload, restoreSoundscapeState } from './soundscape-serializer';
 import type { SoundscapeData } from '@/types/soundscape';
 
 /** A save written after cards were reordered without remapping prompt_index. */
@@ -94,5 +94,36 @@ describe('wave-based (PFFDTD) free positioning settings', () => {
   it('keeps the precision a save ran with: double unless it says single', () => {
     expect(restoredSettings({ simulation_mode: 'mono', precision: 'single' })).toMatchObject({ precision: 'single' });
     expect(restoredSettings({ simulation_mode: 'mono' })).toMatchObject({ precision: 'double' });
+  });
+});
+
+describe('what a scene keeps about its model', () => {
+  const saved = (): SoundscapeData => ({
+    ...staleSave(),
+    simulation_configs: [{
+      id: 'w1', display_name: 'Run', type: 'pffdtd', state: 'completed', settings: { simulation_mode: 'mono' }, simulated_revision: 7,
+    }],
+  }) as unknown as SoundscapeData;
+
+  const roundTrip = (scene: SoundscapeData) => {
+    const restored = restoreSoundscapeState(scene, '/audio');
+    return buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents,
+      { duration: 10, steps: 25, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false },
+      {}, {}, [], [], null, restored.simulationConfigs, null,
+    ).soundscape_data;
+  };
+
+  it('saves and restores the revision a simulation ran on', () => {
+    expect(restoreSoundscapeState(saved(), '/audio').simulationConfigs[0].simulatedRevision).toBe(7);
+    expect(roundTrip(saved()).simulation_configs?.[0].simulated_revision).toBe(7);
+  });
+
+  it('keeps every link to an object by its id', () => {
+    const scene = saved();
+    Object.assign(scene.sound_configs[0], {
+      entity_index: 0, entity_indices: [0, 1], entity_node_id: 'guid-a', entity_node_ids: ['guid-a', 'guid-b'],
+    });
+    expect(roundTrip(scene).sound_configs[0].entity_node_ids).toEqual(['guid-a', 'guid-b']);
   });
 });

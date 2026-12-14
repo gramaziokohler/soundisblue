@@ -1,8 +1,9 @@
 'use client';
 
-/** Modal shown when a model opens from a non-empty Home stage: import, save as project, start fresh or cancel. */
+/** Modal shown when a project is opened from a non-empty Home stage: import, save as a project, discard or cancel. */
 
 import React, { useEffect, useState } from 'react';
+import { ProjectNameForm } from '@/components/scene/ProjectNameForm';
 import { UI_BORDER_RADIUS } from '@/utils/constants';
 
 interface ImportSandboxSummary {
@@ -13,13 +14,11 @@ interface ImportSandboxSummary {
 
 interface ImportSandboxModalProps {
   open: boolean;
-  modelName: string;
+  projectName: string;
   summary: ImportSandboxSummary;
   busy?: boolean;
-  /** Name of the Homepage project the Home stage was loaded from, if any. */
-  activeProjectName?: string;
   onImport: () => void;
-  /** Save the Home work as a Homepage project (`name` for a new one), then open the model. */
+  /** Save the Home work as a project of its own, then open the chosen one. */
   onSaveAndOpen: (name: string) => void;
   onStartFresh: () => void;
   onCancel: () => void;
@@ -28,32 +27,28 @@ interface ImportSandboxModalProps {
 /**
  * ImportSandboxModal
  *
- * Shown when a model is uploaded or opened from the Home stage while it still
- * holds work. Lets the user import that work into the model, save it as a
- * Homepage project (then open the model), start fresh, or cancel the switch.
+ * Shown when a project is opened from the Home stage while that still holds work.
  *
  * Usage:
  * ```tsx
- * <ImportSandboxModal open={!!pending} modelName="Office" summary={{...}}
+ * <ImportSandboxModal open={!!pending} projectName="Office" summary={{...}}
  *   onImport={...} onStartFresh={...} onCancel={...} />
  * ```
  */
 export function ImportSandboxModal({
   open,
-  modelName,
+  projectName: openedName,
   summary,
   busy = false,
-  activeProjectName,
   onImport,
   onSaveAndOpen,
   onStartFresh,
   onCancel,
 }: ImportSandboxModalProps) {
-  // Naming step for a new Homepage project (skipped when one is already active).
+  // Naming step of "save as a project".
   const [naming, setNaming] = useState(false);
-  const [projectName, setProjectName] = useState('');
   useEffect(() => {
-    if (!open) { setNaming(false); setProjectName(''); }
+    if (!open) setNaming(false);
   }, [open]);
 
   useEffect(() => {
@@ -91,12 +86,12 @@ export function ImportSandboxModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="text-sm font-semibold text-foreground">Open “{modelName}”</p>
+        <p className="text-sm font-semibold text-foreground">Open “{openedName}”</p>
         <p className="text-xs mt-2 text-secondary-hover">
           {parts.length > 0
             ? `Your Home stage contains ${parts.join(', ')}.`
             : 'Your Home stage has unsaved work.'}{' '}
-          Import it into this model, or save it as a Homepage project to reopen later.
+          Import it into this project, or save it as a project of its own.
         </p>
         <p className="text-[11px] mt-1 text-secondary-hover opacity-80">
           Only sounds and listeners are imported (simulations and analysis stay on the Home stage).
@@ -110,44 +105,19 @@ export function ImportSandboxModal({
             className="w-full py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40"
             style={{ background: 'var(--color-primary)', color: 'var(--color-on-blue)', borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
           >
-            Import elements into the model
+            Import into this project
           </button>
           {naming ? (
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (projectName.trim()) onSaveAndOpen(projectName.trim());
-              }}
-            >
-              <input
-                autoFocus
-                type="text"
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                placeholder="Project name"
-                aria-label="Homepage project name"
-                className="flex-1 min-w-0 px-2 py-1 text-xs bg-transparent text-foreground outline-none"
-                style={{ border: '1px solid var(--color-border-strong)', borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
-              />
-              <button
-                type="submit"
-                disabled={busy || !projectName.trim()}
-                className="px-3 py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40"
-                style={{ background: 'var(--color-primary)', color: 'var(--color-on-blue)', borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
-              >
-                Save &amp; open
-              </button>
-            </form>
+            <ProjectNameForm confirmLabel="Save &amp; open" busy={busy} onSubmit={onSaveAndOpen} onCancel={() => setNaming(false)} />
           ) : (
             <button
               type="button"
               disabled={busy}
-              onClick={() => (activeProjectName ? onSaveAndOpen(activeProjectName) : setNaming(true))}
+              onClick={() => setNaming(true)}
               className="w-full py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40"
               style={{ background: 'var(--color-secondary-lighter)', color: 'var(--foreground)', borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
             >
-              {activeProjectName ? `Save progress to “${activeProjectName}”, then open` : 'Save as a Homepage project, then open'}
+              Save as its own project, then open
             </button>
           )}
           <div className="flex gap-2">

@@ -73,21 +73,10 @@ def llm_prompt_payload(user_index: int) -> dict:
     }
 
 
-# ─── Soundscape persistence ──────────────────────────────────────────────────
-def soundscape_model_id(user_id: str) -> str:
-    return f"loadtest-{user_id}"
-
-
-def soundscape_save_payload(user_id: str, iteration: int, base_revision: int | None) -> dict:
+# ─── Project scene ───────────────────────────────────────────────────────────
+def scene_save_payload(iteration: int, base_revision: int) -> dict:
     return {
-        "soundscape_data": {
-            "model_id": soundscape_model_id(user_id),
-            "model_name": f"Load test {user_id} (save #{iteration})",
-        },
-        "audio_urls": [],
-        "ir_urls": [],
-        "analysis_ids": [],
-        "scenario_ids": [],
+        "soundscape_data": {"model_id": "", "created_at": f"save #{iteration}"},
         "base_revision": base_revision,
     }
 

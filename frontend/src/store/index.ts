@@ -22,7 +22,6 @@ import {
 } from './acousticsSimulationStore';
 import { usePyroomAcousticsStore } from './pyroomAcousticsStore';
 import { useSoundscapeStore, soundscapeUndo, configValidationError, orchestrateInputsSignature } from './soundscapeStore';
-import { useTextGenerationStore } from './textGenerationStore';
 import { useAnalysisStore, analysisUndo } from './analysisStore';
 import { useSEDStore, sedUndo } from './sedStore';
 import { useAreaDrawingStore, areaDrawingUndo } from './areaDrawingStore';
@@ -78,7 +77,7 @@ export {
 } from './acousticLayerStore';
 
 export { useUIStore };
-export { selectHasSaveTarget } from './uiStore';
+export { hasOpenModel, selectHasProject, useHasOpenModel } from './openModel';
 
 export {
   useSceneWorkflowStore,
@@ -102,7 +101,6 @@ export { useAreaDrawingStore };
 export { useModelVersionStore, impactKey, findModelVersion, versionLabel } from './modelVersionStore';
 export type {
   ImpactEntry,
-  LinkReconciliationItem,
 } from './modelVersionStore';
 
 export {
@@ -132,8 +130,6 @@ export {
 };
 export { promptMatchesCard } from './soundscapeStore';
 
-export { useTextGenerationStore };
-
 export { useAnalysisStore };
 
 export { useSEDStore };
@@ -158,7 +154,7 @@ export type { PffdtdFreeObjectStatus } from './pffdtdFreeStore';
 
 export { useSoundFxStore };
 
-export { useWorkspaceStore, selectIsReadOnlyWorkspace, selectHasNewerSave } from './workspaceStore';
+export { useWorkspaceStore, selectIsReadOnlyWorkspace } from './workspaceStore';
 
 export {
   clearUndoHistory,

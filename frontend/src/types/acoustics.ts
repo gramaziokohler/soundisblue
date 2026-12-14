@@ -66,6 +66,8 @@ interface BaseSimulationConfig extends CardBaseConfig {
   savedObjectVisibility?: SavedObjectVisibility;
   /** Speckle version the completed result was simulated on (geometry-change / outdated detection). */
   simulatedVersionId?: string;
+  /** Model revision the completed result was simulated on; saved with the card. Set by the runs from step S2.6. */
+  simulatedRevision?: number;
 }
 
 /** Axis-aligned shoebox used by a Resonance (ShoeBox) card. */

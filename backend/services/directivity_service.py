@@ -265,16 +265,16 @@ def delete_library_entry(user_hash: str, directivity_id: str) -> bool:
     return True
 
 
-def copy_library_files_to_model(user_hash: Optional[str], session_id: str, model_id: str, ids: list[str]) -> int:
-    """Copy the balloons of library ids into the model folder (presets are never copied)."""
+def copy_library_files_to_project(user_hash: str, dest_dir: Path, ids: list[str]) -> int:
+    """Copy the balloons of library ids into a project's directivities folder (presets are never copied)."""
     copied = 0
     for directivity_id in ids:
         if not is_library_id(directivity_id):
             continue
-        dest = soundscape_file(session_id, model_id, directivity_id)
-        src = library_file(user_hash, directivity_id) if user_hash else None
-        if src is None or not src.exists():
-            continue  # a collaborator saving: the owner's copy is already next to the soundscape
+        dest = dest_dir / f"{_safe(directivity_id)}.npz"
+        src = library_file(user_hash, directivity_id)
+        if not src.exists():
+            continue  # deleted from the library: the project keeps its copy
         if dest.exists() and dest.stat().st_mtime >= src.stat().st_mtime:
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)

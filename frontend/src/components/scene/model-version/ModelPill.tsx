@@ -3,22 +3,22 @@
 /** Bottom-bar pill showing the open model or project name, which opens the model version menu. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useUIStore, useModelVersionStore, findModelVersion } from '@/store';
+import { useHasOpenModel, useModelStore, useModelVersionStore, findModelVersion, selectIsUploading } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { Spinner } from '@/components/ui/Spinner';
-import { MODEL_VERSION, SANDBOX_MODEL_ID, SCENE_BOTTOM_BAR } from '@/utils/constants';
+import { MODEL_VERSION, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { ModelVersionMenu } from './ModelVersionMenu';
 import { useModelPillInfo } from './useModelPillInfo';
 
 const ICON = SCENE_BOTTOM_BAR.ICON_SIZE;
 
 export interface ModelPillProps {
-  /** Open the model browser (Speckle models + file upload). */
+  /** Open the projects dialog (file upload, project list). */
   onOpenModelBrowser: () => void;
   /** Upload a file as a new version of the open model. */
   onUploadNewVersion: (file: File) => void;
-  /** Open the "Send scenes to another model" dialog. */
+  /** Open the "Send scenes to another project" dialog. */
   onSendScenes: () => void;
 }
 
@@ -42,10 +42,9 @@ function PillIcon({ kind }: { kind: 'model' | 'project' }) {
 /**
  * ModelPill
  *
- * Bottom-bar chip naming the open model (its file name, truncated) or the open
- * no-model soundscape. Hover shows the full details; click opens the model
- * menu (versions, upload a new version, open another model). Renders nothing
- * on the bare Home stage, where the bar keeps its "Load model" button.
+ * Bottom-bar chip naming the open project. Hover shows the full details; click opens the model
+ * menu (upload a new version, send scenes, open another project). Renders nothing
+ * on the bare Home stage, where the bar keeps its "Open" button.
  *
  * Usage:
  * ```tsx
@@ -53,11 +52,11 @@ function PillIcon({ kind }: { kind: 'model' | 'project' }) {
  * ```
  */
 export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes }: ModelPillProps) {
-  const globalSpeckleData = useUIStore((s) => s.globalSpeckleData);
-  const homeProject = useUIStore((s) => s.homeProject);
+  const project = useModelStore((s) => s.project);
+  const hasModel = useHasOpenModel();
   const versions = useModelVersionStore((s) => s.versions);
   const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
-  const isUploadingVersion = useModelVersionStore((s) => s.isUploadingVersion);
+  const isUploadingVersion = useModelStore(selectIsUploading);
   const info = useModelPillInfo();
 
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -65,10 +64,7 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
   const [menuAnchorRight, setMenuAnchorRight] = useState<number | null>(null);
   const [hoverAnchorRight, setHoverAnchorRight] = useState<number | null>(null);
 
-  const kind: 'model' | 'project' | null =
-    globalSpeckleData?.model_id && globalSpeckleData.model_id !== SANDBOX_MODEL_ID
-      ? 'model'
-      : homeProject ? 'project' : null;
+  const kind: 'model' | 'project' | null = project && (hasModel ? 'model' : 'project');
 
   const anchorRight = () => {
     const rect = pillRef.current?.getBoundingClientRect();
@@ -93,7 +89,7 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
   const loaded = findModelVersion(versions, loadedVersionId);
   const latest = versions[0] ?? null;
   const isOlder = !!loaded && !!latest && loaded.id !== latest.id;
-  const name = kind === 'model' ? info.fileName : homeProject?.name ?? 'Untitled soundscape';
+  const name = project?.name ?? '';
 
   return (
     <>
@@ -137,7 +133,7 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
           {kind === 'model' ? (
             <>
               {info.modelName && info.modelName !== name && (
-                <p className="mv-muted mt-1">Speckle model: {info.modelName}</p>
+                <p className="mv-muted mt-1">Model: {info.modelName}</p>
               )}
               {loaded && (
                 <p className="mv-muted mt-0.5">
@@ -153,11 +149,11 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
                     .join(' · ')}
                 </p>
               )}
-              <p className="mv-hint mt-1.5">Click to change version, upload, or open another model</p>
+              <p className="mv-hint mt-1.5">Click to upload a new version or open another project</p>
             </>
           ) : (
             <>
-              <p className="mv-muted mt-1">Soundscape without a model</p>
+              <p className="mv-muted mt-1">Project without a model</p>
               <p className="mv-hint mt-1.5">Click to attach a model</p>
             </>
           )}

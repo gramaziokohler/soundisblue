@@ -12,10 +12,13 @@ import uuid
 import soundfile as sf
 import librosa
 from pathlib import Path
-from fastapi import APIRouter, File, UploadFile, HTTPException, Form, Request
+from typing import Annotated
+from fastapi import APIRouter, File, Query, UploadFile, HTTPException, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from utils.audio_processing import ensure_mono
-from services.paths import GENERATED_SOUNDS_PARENT, find_session_audio, user_sounds_dir
+from services.paths import GENERATED_SOUNDS_PARENT, project_dir, user_sounds_dir
+from config.constants import PROJECT_AUDIO_SUBDIR, PROJECT_ID_PATTERN
+from routers.model_deps import SpaceId
 
 router = APIRouter()
 
@@ -179,21 +182,22 @@ async def extract_sed_segments(
 
 
 @router.delete("/api/extract-sed-segments/{filename}")
-async def delete_sed_segment(filename: str, request: Request):
+async def delete_sed_segment(
+    filename: str, request: Request, space_id: SpaceId, project_id: Annotated[str | None, Query(pattern=PROJECT_ID_PATTERN)] = None
+):
     """
     Delete a single extracted SED segment audio file.
 
     Called by the frontend when the user deletes a variant of an audio-analysis
     (SED-extracted) sound card. Removes the WAV from both candidate locations:
-      1. The persistent copy under data/soundscapes/<session_id>/audio/
-         (present after a soundscape save/load round-trip).
+      1. The copy saved with the project ``project_id``. Another project may hold a file of the same name.
       2. The live generated-sounds directory where extraction wrote it.
 
     Only files created by this extraction router (`sed_*.wav`) can be deleted
     here — ML-generated, uploaded, library and TTS files are never touched.
 
     Response:
-        { "deleted": ["/abs/path/..." ] }
+        { "deleted": ["sed_….wav"] }
     """
     # Guard against path traversal and non-SED files.
     if os.path.basename(filename) != filename:
@@ -205,11 +209,9 @@ async def delete_sed_segment(filename: str, request: Request):
 
     candidates: list[Path] = []
     if session_id:
-        # Live workspace generated dir + persisted model-scoped audio copies.
         candidates.append(Path(GENERATED_SOUNDS_PARENT) / session_id / filename)
-        found = find_session_audio(session_id, filename)
-        if found:
-            candidates.append(found)
+    if project_id:
+        candidates.append(project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR / filename)
     # Legacy global root (pre-workspace-scoping extractions).
     candidates.append(Path(GENERATED_SOUNDS_PARENT) / filename)
 
@@ -218,7 +220,7 @@ async def delete_sed_segment(filename: str, request: Request):
         try:
             if candidate.is_file():
                 candidate.unlink()
-                removed.append(str(candidate))
+                removed.append(candidate.name)  # not the path: it holds the private space id
         except Exception as e:
             print(f"[SED Extract] Failed to delete {candidate}: {e}")
 

@@ -7,6 +7,7 @@ root. They only build paths: nothing is created or read.
 
 import re
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from config.constants import (
     BACKEND_DIR,
@@ -15,6 +16,7 @@ from config.constants import (
     MODEL_FILE_EXTENSIONS,
     PROJECT_ARCHIVE_EXTENSION,
     PROJECT_ID_PATTERN,
+    PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
     SPACE_ID_PATTERN,
     TEMP_EXPORTS_DIR,
@@ -23,6 +25,7 @@ from config.constants import (
 )
 
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
+_PLAIN_NAME = re.compile(r'(?!\.{1,2}$)[^\x00-\x1f<>:"/\\|?*]{1,255}')
 GENERATED_SOUNDS_PARENT = str(BACKEND_DIR / "temp" / "static" / "sounds" / "generated")
 
 
@@ -79,6 +82,24 @@ def project_dir(space_id: str, project_id: str) -> Path:
         / _checked(space_id, SPACE_ID_PATTERN, "space id")
         / _checked(project_id, PROJECT_ID_PATTERN, "project id")
     )
+
+
+def is_plain_name(name: str) -> bool:
+    """True for a bare file name: no folder, drive or stream part, nothing Windows reads as another name."""
+    return bool(_PLAIN_NAME.fullmatch(name)) and not name.endswith((".", " "))
+
+
+def project_file_from_url(url: str, space_id: str) -> Path | None:
+    """File behind a ``/project-files/<space_id>/<project_id>/<folder>/<name>`` URL of the caller's own space.
+
+    None for any other URL, another space's included. The file need not exist.
+    """
+    parts = unquote(urlparse(url).path).split("/")
+    if len(parts) != 6 or f"/{parts[1]}" != PROJECT_FILES_URL_PREFIX or parts[2] != space_id:
+        return None
+    if not re.fullmatch(PROJECT_ID_PATTERN, parts[3]) or not all(is_plain_name(p) for p in parts[4:]):
+        return None
+    return project_dir(space_id, parts[3]) / parts[4] / parts[5]
 
 
 def model_dir(space_id: str, project_id: str) -> Path:

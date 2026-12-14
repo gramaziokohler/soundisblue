@@ -18,19 +18,20 @@ import { getCssColorString } from "@/utils/utils";
 import { CardSelect } from "@/components/ui/CardSelect";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SearchBar } from "@/components/ui/SearchBar";
-import { HoverTip, OptionalHoverTip } from "@/components/ui/HoverTip";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TtsLanguageInput } from "@/components/ui/TtsLanguageInput";
 import { apiService } from "@/services/api";
 import { chooseModel } from "@/lib/user-preferences-sync";
 import type { TokenStatus, LLMProviders } from "@/services/api";
-import type { SoundscapeStats } from "@/types/soundscape";
+import type { ProjectStats } from "@/types/soundscape";
+import { formatBytes } from "@/utils/formatBytes";
 import { useTextGenerationStore } from "@/store/textGenerationStore";
-import { useSoundscapeStore, useSceneWorkflowStore, useWorkspaceStore, selectIsReadOnlyWorkspace } from "@/store";
+import { useSoundscapeStore, useSceneWorkflowStore, useModelStore } from "@/store";
 import { setElevenLabsApiKey, isElevenLabsKeySet } from "@/services/elevenlabs";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
 import { useAudioControlsStore } from "@/store/audioControlsStore";
-import { useUIStore, selectHasSaveTarget, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
+import { useUIStore, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
 import { CollaborationPanel } from "@/components/layout/CollaborationPanel";
 import { ShareSettingsSection } from "@/components/layout/sidebar/settings/ShareSettingsSection";
 import { SimulationGeometrySettings } from "@/components/layout/sidebar/advanced/SimulationGeometrySettings";
@@ -60,8 +61,6 @@ import {
   DBFS_MIN,
   DBFS_MAX,
   DEFAULT_DIFFUSION_STEPS,
-  SANDBOX_MODEL_ID,
-  WORKSPACE_MESSAGES,
   SHARE_SETTINGS,
   COLOR_SCALES,
   COLOR_SCALE_IDS,
@@ -113,7 +112,8 @@ export interface AdvancedSettingsSectionProps {
   onGroundGridColorChange: (value: string) => void;
   listenerOrientation: { x: number; y: number; z: number };
   onListenerOrientationChange: (orientation: { x: number; y: number; z: number }) => void;
-  onDeleteHistory: () => void;
+  /** Delete the open project and go to Home. */
+  onDeleteProject: () => Promise<void>;
 }
 
 // ── Section key type ──────────────────────────────────────────────────────────
@@ -548,13 +548,13 @@ export function AdvancedSettingsSection({
   onGroundGridColorChange,
   listenerOrientation,
   onListenerOrientationChange,
-  onDeleteHistory,
+  onDeleteProject,
 }: AdvancedSettingsSectionProps) {
   const [activeSection, setActiveSection] = useState<SectionKey>(SECTION_KEYS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [soundscapeStats, setSoundscapeStats] = useState<SoundscapeStats | null>(null);
+  const [projectStats, setProjectStats] = useState<ProjectStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [highlightTarget, setHighlightTarget] = useState<AdvancedSettingsFocusTarget | null>(null);
   const ttsLanguageRef = useRef<HTMLInputElement>(null);
@@ -647,11 +647,10 @@ export function AdvancedSettingsSection({
   const showSpectrograms = useUIStore((s) => s.showSpectrograms);
   const setShowSpectrograms = useUIStore((s) => s.setShowSpectrograms);
   const enableAutoSave = useUIStore((s) => s.enableAutoSave);
-  // Autosave only applies to an opened model — the Home page always saves manually.
-  const hasSaveTarget = useUIStore(selectHasSaveTarget);
+  // Home has nowhere to save to: there, "Save" makes a project first.
+  const openProject = useModelStore((s) => s.project);
+  const openProjectId = openProject?.project_id ?? null;
   const setEnableAutoSave = useUIStore((s) => s.setEnableAutoSave);
-  // Someone else's workspace: only the owner saves (autosave + delete are off).
-  const isReadOnlyWorkspace = useWorkspaceStore(selectIsReadOnlyWorkspace);
   const colorTheme = useUIStore((s) => s.colorTheme);
   const irCacheBudgetMB = useUIStore((s) => s.irCacheBudgetMB);
   const setIRCacheBudgetMB = useUIStore((s) => s.setIRCacheBudgetMB);
@@ -668,16 +667,16 @@ export function AdvancedSettingsSection({
     : null;
 
   useEffect(() => {
-    if (activeSection !== 'history' || soundscapeStats !== null) return;
-    const modelId = useUIStore.getState().globalSpeckleData?.model_id ?? SANDBOX_MODEL_ID;
+    if (activeSection !== 'history' || !openProjectId) return;
+    let isCurrent = true;
     setStatsLoading(true);
-    apiService.getSoundscapeStats(modelId).then((stats) => {
-      setSoundscapeStats(stats);
-    }).catch(() => {}).finally(() => {
-      setStatsLoading(false);
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSection]);
+    apiService
+      .getProjectStats(openProjectId)
+      .then((stats) => { if (isCurrent) setProjectStats(stats); })
+      .catch(() => {}) // the section then says that nothing is saved
+      .finally(() => { if (isCurrent) setStatsLoading(false); });
+    return () => { isCurrent = false; };
+  }, [activeSection, openProjectId]);
 
   return (
     <div className="flex flex-col gap-1.5 w-full">
@@ -1056,19 +1055,15 @@ export function AdvancedSettingsSection({
             <div className="flex flex-col gap-2">
               {isVisible('auto-save') && (
                 <ToggleField
-                  checked={enableAutoSave && hasSaveTarget && !isReadOnlyWorkspace}
+                  checked={enableAutoSave && !!openProject}
                   onChange={setEnableAutoSave}
-                  disabled={!hasSaveTarget || isReadOnlyWorkspace}
-                  label={
-                    isReadOnlyWorkspace
-                      ? WORKSPACE_MESSAGES.VIEW_ONLY_AUTOSAVE_LABEL
-                      : hasSaveTarget ? 'Autosave' : 'Autosave (off on the Home page)'
-                  }
+                  disabled={!openProject}
+                  label={openProject ? 'Autosave' : 'Autosave (save as a project first)'}
                 />
               )}
               {isVisible('delete-history') && (
                 <div className="flex flex-col gap-1.5">
-                  {soundscapeStats?.found ? (
+                  {projectStats?.found ? (
                     <div
                       className="flex flex-col gap-1 p-1.5 rounded text-[10px] leading-tight"
                       style={{
@@ -1076,84 +1071,82 @@ export function AdvancedSettingsSection({
                         borderRadius: `${UI_BORDER_RADIUS.SM}px`,
                       }}
                     >
-                      {soundscapeStats.model_name && (
+                      {openProject && (
                         <div className="font-medium text-foreground">
-                          {soundscapeStats.model_name}
+                          {openProject.name}
                         </div>
                       )}
-                      {soundscapeStats.created_at && (
+                      {projectStats.created_at && (
                         <div className="text-secondary-hover">
-                          Saved {new Date(soundscapeStats.created_at).toLocaleDateString()}
-                          {soundscapeStats.last_modified && soundscapeStats.last_modified !== soundscapeStats.created_at
-                            ? ` \u00b7 Updated ${new Date(soundscapeStats.last_modified).toLocaleDateString()}`
+                          Saved {new Date(projectStats.created_at).toLocaleDateString()}
+                          {projectStats.last_modified && projectStats.last_modified !== projectStats.created_at
+                            ? ` \u00b7 Updated ${new Date(projectStats.last_modified).toLocaleDateString()}`
                             : ''}
                         </div>
                       )}
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
-                        {soundscapeStats.sound_configs > 0 && (
+                        {projectStats.sound_configs > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.sound_configs} config{soundscapeStats.sound_configs !== 1 ? 's' : ''}
+                            {projectStats.sound_configs} config{projectStats.sound_configs !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.sound_events > 0 && (
+                        {projectStats.sound_events > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.sound_events} sound{soundscapeStats.sound_events !== 1 ? 's' : ''}
+                            {projectStats.sound_events} sound{projectStats.sound_events !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.audio_files > 0 && (
+                        {projectStats.audio_files > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.audio_files} audio file{soundscapeStats.audio_files !== 1 ? 's' : ''} ({soundscapeStats.audio_size_formatted})
+                            {projectStats.audio_files} audio file{projectStats.audio_files !== 1 ? 's' : ''} ({formatBytes(projectStats.audio_size_bytes)})
                           </span>
                         )}
-                        {soundscapeStats.ir_files > 0 && (
+                        {projectStats.ir_files > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.ir_files} IR{soundscapeStats.ir_files !== 1 ? 's' : ''} ({soundscapeStats.ir_size_formatted})
+                            {projectStats.ir_files} IR{projectStats.ir_files !== 1 ? 's' : ''} ({formatBytes(projectStats.ir_size_bytes)})
                           </span>
                         )}
-                        {soundscapeStats.receivers > 0 && (
+                        {projectStats.receivers > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.receivers} receiver{soundscapeStats.receivers !== 1 ? 's' : ''}
+                            {projectStats.receivers} receiver{projectStats.receivers !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.simulation_configs > 0 && (
+                        {projectStats.simulation_configs > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.simulation_configs} simulation{soundscapeStats.simulation_configs !== 1 ? 's' : ''}
+                            {projectStats.simulation_configs} simulation{projectStats.simulation_configs !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.analysis_cards > 0 && (
+                        {projectStats.analysis_cards > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.analysis_cards} analysis card{soundscapeStats.analysis_cards !== 1 ? 's' : ''}
+                            {projectStats.analysis_cards} analysis card{projectStats.analysis_cards !== 1 ? 's' : ''}
                           </span>
                         )}
                       </div>
-                      {soundscapeStats.total_size_bytes > 0 && (
+                      {projectStats.total_size_bytes > 0 && (
                         <div className="text-secondary-hover">
-                          Total: {soundscapeStats.total_size_formatted}
+                          Total: {formatBytes(projectStats.total_size_bytes)}
                         </div>
                       )}
                     </div>
                   ) : statsLoading ? (
                     <p className="text-[10px] text-secondary-hover">Loading saved data info...</p>
                   ) : (
-                    <EmptyState message="No saved data found for this project." />
+                    <EmptyState message="Nothing saved yet." />
                   )}
-                  {showDeleteConfirm ? (
+                  {openProject && (showDeleteConfirm ? (
                     <ConfirmDialog
-                      message="Delete all saved history for this project?"
+                      message={`Delete “${openProject.name}” with its model, sounds and simulations? This cannot be undone.`}
                       confirmLabel="Delete"
                       variant="danger"
                       disabled={deleting}
                       onConfirm={() => {
                         setDeleting(true);
-                        onDeleteHistory();
+                        void onDeleteProject().finally(() => setDeleting(false));
                       }}
                       onCancel={() => setShowDeleteConfirm(false)}
                     />
                   ) : (
-                    <OptionalHoverTip label={isReadOnlyWorkspace ? WORKSPACE_MESSAGES.VIEW_ONLY_DELETE_TITLE : undefined}>
                       <button
                         onClick={() => setShowDeleteConfirm(true)}
-                        disabled={isReadOnlyWorkspace}
                         className="py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         style={{
                           background: 'color-mix(in srgb, var(--color-error) 15%, transparent)',
@@ -1162,10 +1155,9 @@ export function AdvancedSettingsSection({
                           borderRadius: `${UI_BORDER_RADIUS.SM}px`,
                         }}
                       >
-                        Delete project history
+                        Delete project
                       </button>
-                    </OptionalHoverTip>
-                  )}
+                  ))}
                 </div>
               )}
             </div>

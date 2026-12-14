@@ -50,7 +50,7 @@ export function AnalyzeModelContent({
   const modelTree = useModelStore((s) => s.tree);
 
   useEffect(() => {
-    if (!viewerRef?.current || !config.speckleData) return;
+    if (!viewerRef?.current || !config.usesOpenModel) return;
 
     const attemptLoad = () => {
       if (!viewerRef.current) return false;
@@ -137,14 +137,14 @@ export function AnalyzeModelContent({
     });
     return () => timeouts.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewerRef?.current, config.speckleData, worldTreeVersion, modelTree]);
+  }, [viewerRef?.current, config.usesOpenModel, worldTreeVersion, modelTree]);
 
   // Keep entityCount in sync when config changes externally
   useEffect(() => {
     setEntityCount(config.modelEntities.length);
   }, [config.modelEntities.length]);
 
-  const hasModel = config.speckleData !== undefined || config.modelEntities.length > 0;
+  const hasModel = !!config.usesOpenModel || config.modelEntities.length > 0;
 
   // Geometry entities the LLM will actually receive (hidden / non-isolated layers
   // excluded). The applied* arrays are reactive mirrors of the viewer filtering

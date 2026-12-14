@@ -28,11 +28,11 @@ import { isFreshHomeUrl } from '@/utils/homeStage';
 import { progressLanesFromPartial } from '@/utils/progressLanes';
 import { waveAdjustmentFrom } from '@/lib/acoustics/hybrid-wave-fit';
 import { isShareViewActive } from '@/store/shareViewStore';
-import { useUIStore } from '@/store/uiStore';
 import {
   FINISHED_SIMULATION_RECONCILE_INTERVAL_MS,
   JOB_NOT_FOUND_ERROR,
   JOB_RECOVERY_MAX_AGE_MS,
+  LOCAL_PROJECT,
 } from '@/utils/constants';
 import { cardEventId } from '@/utils/config-id';
 import { latestAcousticsJobPerCard, shouldApplyFinished, type CardRunState } from '@/utils/acousticsJobRecovery';
@@ -155,10 +155,9 @@ function buildRecoveredSimulationPositions(): PyroomAcousticsSimulationConfig['s
   };
 }
 
-/** Model the page was opened on (`?model_id=` or a saved Home project `?home=`). */
+/** Project the page shows (`?project=`); jobs name it as their model id. */
 function pageModelId(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('model_id') ?? params.get('home');
+  return new URLSearchParams(window.location.search).get(LOCAL_PROJECT.QUERY_PARAM);
 }
 
 /** A job submitted for another model belongs to that model's page, not this one. */
@@ -776,12 +775,6 @@ function finishedToJobRecord(rec: FinishedSimulation): JobRecord {
   return { jobId: rec.jobId, jobType: rec.jobType, timestamp: rec.completedMs, ...(rec.meta ? { meta: rec.meta } : {}) };
 }
 
-/** Model of the open page (URL first, then the loaded model / Home project). */
-function currentPageModelId(): string | null {
-  const ui = useUIStore.getState();
-  return pageModelId() ?? ui.globalSpeckleData?.model_id ?? ui.homeProject?.modelId ?? null;
-}
-
 let _reconciling = false;
 
 /**
@@ -793,7 +786,7 @@ let _reconciling = false;
  */
 export async function reconcileFinishedSimulations(): Promise<void> {
   if (_reconciling || isShareViewActive() || isFreshHomeUrl()) return;
-  const modelId = currentPageModelId();
+  const modelId = pageModelId();
   if (!modelId) return;
   _reconciling = true;
   try {
@@ -821,7 +814,7 @@ export async function reconcileFinishedSimulations(): Promise<void> {
 
 /** A tracked acoustics job whose hash expired: apply its finished record, or fail the card. */
 async function recoverExpiredAcousticsJob(record: JobRecord): Promise<void> {
-  const modelId = currentPageModelId();
+  const modelId = pageModelId();
   const finished = modelId
     ? (await apiService.getFinishedSimulations(modelId)).find((r) => r.jobId === record.jobId)
     : undefined;

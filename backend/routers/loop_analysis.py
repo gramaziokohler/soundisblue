@@ -15,29 +15,27 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 
 from services.job_store import job_store
-from services.paths import find_session_audio, user_sounds_dir
+from services.paths import project_file_from_url, user_sounds_dir
+from routers.model_deps import SpaceId
 from models.schemas import LoopAnalysisRequest, JobEnqueueResponse
 from config.constants import GENERATED_SOUNDS_DIR, JOB_TYPE_LOOP
 
 router = APIRouter()
 
 
-def _resolve_audio_path(sound_url: str, session_id: str | None) -> str:
-    """Resolve a sound URL (/static/sounds/generated/<sid>/<file>.wav) to a disk path.
-
-    Checks the session's generated-sounds dir, the shared dir, and the restored
-    soundscape audio dir in that order (mirrors reprocess.py + persistence load).
+def _resolve_audio_path(sound_url: str, session_id: str | None, space_id: str) -> str:
+    """Resolve a sound URL to a disk path: a sound saved with one of the caller's projects
+    (/project-files/…), else the generated one of that name (/static/sounds/generated/<sid>/<file>.wav).
     """
     filename = os.path.basename(sound_url)
     if not filename:
         raise HTTPException(status_code=400, detail="Invalid sound_url")
 
     candidates: list[str] = []
+    if saved := project_file_from_url(sound_url, space_id):
+        candidates.append(str(saved))
     if session_id:
         candidates.append(str(user_sounds_dir(session_id) / filename))
-        persisted = find_session_audio(session_id, filename)
-        if persisted:
-            candidates.append(str(persisted))
     candidates.append(os.path.join(GENERATED_SOUNDS_DIR, filename))
 
     for path in candidates:
@@ -48,11 +46,11 @@ def _resolve_audio_path(sound_url: str, session_id: str | None) -> str:
 
 
 @router.post("/api/analyze-loop", response_model=JobEnqueueResponse)
-async def analyze_loop(request: LoopAnalysisRequest, req: Request):
+async def analyze_loop(request: LoopAnalysisRequest, req: Request, space_id: SpaceId):
     analysis_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
 
-    audio_path = _resolve_audio_path(request.sound_url, session_id)
+    audio_path = _resolve_audio_path(request.sound_url, session_id, space_id)
 
     payload = {
         "variant": "loop",

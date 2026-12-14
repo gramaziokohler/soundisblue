@@ -1,6 +1,6 @@
 'use client';
 
-/** Kebab trigger, dropdown and menu items shared by the Load-model list cards. */
+/** Kebab trigger, dropdown and menu items of the project cards. */
 
 import React, { useEffect, useRef } from 'react';
 import { HoverTip } from '@/components/ui/HoverTip';
@@ -8,8 +8,8 @@ import { HoverTip } from '@/components/ui/HoverTip';
 /**
  * ModelCardMenu
  *
- * Kebab (vertical three-dot) trigger + dropdown shared by the Load-model list
- * cards (Speckle models and No-model projects). The trigger is absolutely
+ * Kebab (vertical three-dot) trigger + dropdown of the project
+ * cards. The trigger is absolutely
  * positioned in the card's top-right corner; the parent must be `relative`.
  *
  * Usage:
@@ -33,7 +33,6 @@ const MENU_ITEM_STYLE: React.CSSProperties = {
   width: '100%',
   padding: '8px 12px',
   fontSize: 12,
-  textDecoration: 'none',
   whiteSpace: 'nowrap',
   background: 'transparent',
   border: 'none',
@@ -131,15 +130,13 @@ export function ModelCardMenu({ onClose, children }: ModelCardMenuProps) {
 interface ModelCardMenuItemProps {
   icon: React.ReactNode;
   label: string;
-  /** Renders as an external link when set. */
-  href?: string;
   onClick?: () => void;
   /** Red destructive styling. */
   danger?: boolean;
 }
 
-/** Single menu row — a link when `href` is given, otherwise a button. */
-export function ModelCardMenuItem({ icon, label, href, onClick, danger = false }: ModelCardMenuItemProps) {
+/** Single menu row. */
+export function ModelCardMenuItem({ icon, label, onClick, danger = false }: ModelCardMenuItemProps) {
   const className = danger
     ? 'hover:bg-error-light'
     : 'hover:bg-secondary-lighter';
@@ -148,14 +145,6 @@ export function ModelCardMenuItem({ icon, label, href, onClick, danger = false }
     color: danger ? 'var(--color-error)' : 'var(--foreground)',
   };
 
-  if (href) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" role="menuitem" onClick={onClick} className={className} style={style}>
-        {icon}
-        {label}
-      </a>
-    );
-  }
   return (
     <button
       type="button"
@@ -187,12 +176,11 @@ const MENU_ICON_PROPS = {
   'aria-hidden': true,
 };
 
-export function ExternalLinkIcon() {
+export function RenameIcon() {
   return (
     <svg {...MENU_ICON_PROPS}>
-      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-      <polyline points="15 3 21 3 21 9" />
-      <line x1="10" y1="14" x2="21" y2="3" />
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
     </svg>
   );
 }

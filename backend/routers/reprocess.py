@@ -3,7 +3,8 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from services.audio_service import AudioService
-from services.paths import find_session_audio, user_sounds_dir
+from services.paths import project_file_from_url, user_sounds_dir
+from routers.model_deps import SpaceId
 from utils.audio_processing import compute_noise_trim_region_from_file
 from pydantic import BaseModel
 from config.constants import GENERATED_SOUNDS_DIR
@@ -26,7 +27,7 @@ class ReprocessRequest(BaseModel):
 
 
 @router.post("/api/reprocess-sounds")
-async def reprocess_sounds(request: ReprocessRequest, req: Request):
+async def reprocess_sounds(request: ReprocessRequest, req: Request, space_id: SpaceId):
     """
     Reprocess existing sounds to add or remove denoising.
     Takes a list of sound URLs and applies/removes noise reduction.
@@ -43,13 +44,8 @@ async def reprocess_sounds(request: ReprocessRequest, req: Request):
 
         for url in request.sound_urls:
             filename = os.path.basename(url)
-            file_path = os.path.join(sounds_dir, filename)
-
-            if not os.path.exists(file_path) and session_id:
-                # Persisted, model-scoped copy (post save/load).
-                persisted = find_session_audio(session_id, filename)
-                if persisted:
-                    file_path = str(persisted)
+            # A sound saved with a project is changed there, else the generated one of this session.
+            file_path = str(project_file_from_url(url, space_id) or os.path.join(sounds_dir, filename))
 
             if not os.path.exists(file_path):
                 print(f"Warning: File not found: {file_path}")

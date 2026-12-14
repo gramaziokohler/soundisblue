@@ -33,7 +33,7 @@ export interface ImpactEntry {
 }
 
 /** A linked sound whose object moved or disappeared when geometry (re)loaded. */
-export interface LinkReconciliationItem {
+interface LinkReconciliationItem {
   configId: string;
   configIndex: number;
   soundName: string;

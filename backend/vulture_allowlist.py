@@ -51,7 +51,6 @@ delete_generated_sounds
 delete_material
 delete_screenshots
 delete_sed_segment
-delete_soundscape
 directivity_balloon
 directivity_preview
 download_library_sound
@@ -71,7 +70,6 @@ get_job
 get_known_snapshots
 get_model_versions
 get_preflight
-get_project_models
 get_result_file
 get_sample_audio
 get_service_versions
@@ -80,7 +78,7 @@ get_share_ir
 get_share_link
 get_share_materials
 get_share_simulation_results
-get_soundscape_stats
+get_project_stats
 get_status
 get_study_config
 get_version_impact
@@ -96,12 +94,11 @@ leave_workspace
 list_dialects
 list_directivities
 list_finished_simulations
-list_home_projects_endpoint
 list_jobs
 list_materials
 list_screenshots
 list_workspaces
-load_soundscape
+load_scene
 orchestrate
 post_process_audio
 post_study_events
@@ -124,12 +121,11 @@ revoke_share_link
 run_simulation_geometry
 run_simulation_speckle
 save_screenshot
-save_soundscape
+save_scene
 scenarist
 search_library
-send_scenes_to_model
+send_scenes
 set_job_client_meta
-soundscape_exists
 speech_agent
 stable_audio_transform
 switch_workspace
@@ -143,7 +139,7 @@ update_workspace
 upload_and_process_file
 upload_impulse_response
 upload_scene_image
-upload_soundscape_audio
+upload_scene_audio
 voxel_preview
 
 # --- Pydantic fields, enum members and validators (models/schemas.py, routers/*.py): read by pydantic
@@ -225,7 +221,6 @@ iteration_trims
 iteration_variations
 last_saved_at
 listener_orientation
-local_folder
 loop_ids
 loopable
 material_assignments_enabled
@@ -290,7 +285,7 @@ show_scene_listeners
 show_sound_spheres
 show_spectrograms
 sim_running
-simulated_version_id
+simulated_revision
 simulation_instance_id
 simulation_positions
 snapped_position
@@ -357,7 +352,7 @@ _.row_factory  # sqlite3 connection (scripts/list_users.py, services/metadata_st
 _.system_instruction  # google-genai config object (services/llm_service.py)
 _.limit_output  # compas_acoustics method patched by the engine wrapper (services/compas_acoustics_engine.py)
 _.get_volume  # pyroomacoustics Room, stubbed in services/pyroomacoustics_room_builder.py
-_.fx_enabled  # pydantic event model (routers/soundscape.py)
+_.fx_enabled  # pydantic event model (services/project_scene_files.py)
 _.suggested_language_code  # pydantic response (routers/tts_voices.py)
 _.default_description  # pydantic response (routers/tts_voices.py)
 _.is_inside  # monkeypatched in tests/benchmarks/bras/test_bras_units.py

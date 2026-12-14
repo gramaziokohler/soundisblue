@@ -247,7 +247,7 @@ export function ContextSection({
     return analysisConfigs.some(
       (config) =>
         config.type === 'model-analysis' &&
-        (config as AnalyzeModelConfig).speckleData !== undefined,
+        !!(config as AnalyzeModelConfig).usesOpenModel,
     );
   }, [analysisConfigs, hasGlobalModelLoaded]);
 

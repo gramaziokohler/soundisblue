@@ -59,20 +59,29 @@ def saved_root(model_dir: Path) -> Path:
 
 def save_grids(model_dir: Path, simulation_ids) -> int:
     """Copy the grid folders of ``simulation_ids`` (those whose run mapped grid listeners and that are still in
-    temp) into the soundscape, and drop the saved folders of runs no card holds any more; the folders copied."""
+    temp) into the soundscape; the folders copied."""
     root = saved_root(model_dir)
-    keep = {_SAFE.sub("_", str(s)) for s in simulation_ids if s}
     copied = 0
-    for sim in keep:
+    for sim in _folder_names(simulation_ids):
         source = Path(GRID_HEATMAP_DIR) / sim
         if source.is_dir():
             shutil.copytree(source, root / sim, dirs_exist_ok=True)
             copied += 1
+    return copied
+
+
+def drop_other_grids(model_dir: Path, simulation_ids) -> None:
+    """Delete the saved grid folders of runs no card holds any more."""
+    root = saved_root(model_dir)
+    keep = _folder_names(simulation_ids)
     if root.is_dir():
         for folder in root.iterdir():
             if folder.is_dir() and folder.name not in keep:
                 shutil.rmtree(folder, ignore_errors=True)
-    return copied
+
+
+def _folder_names(simulation_ids) -> set[str]:
+    return {_SAFE.sub("_", str(s)) for s in simulation_ids if s}
 
 
 def restore_grids(model_dir: Path) -> int:

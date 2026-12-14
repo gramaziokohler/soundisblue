@@ -542,22 +542,7 @@ export const SHARE_SETTINGS = {
 
 // Shared workspaces — only the owner's changes are saved; other members are view-only.
 export const WORKSPACE_MESSAGES = {
-  VIEW_ONLY_HINT: "View only — changes aren't saved",
-  VIEW_ONLY_SAVE_TITLE: 'Only the workspace owner can save',
   VIEW_ONLY_PANEL_NOTE: "You're a viewer. You can explore and edit, but only the owner's changes are saved.",
-  VIEW_ONLY_AUTOSAVE_LABEL: 'Autosave (view-only workspace)',
-  VIEW_ONLY_DELETE_TITLE: 'Only the workspace owner can delete its history',
-  PRIVATE_MODEL_NOTICE:
-    "This model's soundscape belongs to someone else's private workspace. You're working on your own version in your workspace. Ask the owner for an invite link to see theirs.",
-  PRIVATE_MODEL_ACTION: 'Open Workspaces →',
-  JOINED_AS_VIEWER: "Joined the shared workspace as a viewer. Your changes won't be saved.",
-  JOINED_AS_OWNER: 'Opened your workspace.',
-  LOAD_LATEST_LABEL: 'Load latest',
-  LOAD_LATEST_LOADING_LABEL: 'Loading…',
-  LOAD_LATEST_TITLE: "Reload the owner's last saved version (replaces your unsaved view-only edits)",
-  LOAD_LATEST_NEWER_TITLE:
-    "The owner saved a newer version — load it (replaces your unsaved view-only edits)",
-  LOAD_LATEST_FAILED: "Couldn't load the latest saved version.",
 } as const;
 
 // Helper hint — transient bottom-right viewer hint positioned left of the scene control buttons.
@@ -1135,7 +1120,7 @@ export const AUDIO_PLAYBACK = {
 // ============================================================================
 
 // Model File Extensions
-export const MODEL_FILE_EXTENSIONS = ['.obj', '.stl', '.ifc', '.3dm', '.gltf', '.glb', '.fbx'];
+export const MODEL_FILE_EXTENSIONS = ['.3dm', '.obj', '.stl', '.glb', '.ply'];
 
 // Audio File Extensions
 export const AUDIO_FILE_EXTENSIONS = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.wma'];
@@ -1194,13 +1179,11 @@ export const SPECKLE_DIRECT_UPLOAD = {
   STALL_TIMEOUT_MS: 60000,
 } as const;
 
-// Loading-overlay labels for each client-side model upload stage.
-export const SPECKLE_UPLOAD_STAGE_LABELS = {
-  uploading: 'Uploading file to Speckle…',
-  queued: 'Queued on Speckle…',
-  processing: 'Processing on Speckle…',
-  materializing: 'Preparing model for the viewer…',
-  loading: 'Loading model…',
+// Loading-overlay labels of a model upload.
+export const MODEL_UPLOAD_LABELS = {
+  UPLOADING: 'Uploading model',
+  QUEUED: 'Waiting for the import',
+  IMPORTING: 'Importing model',
 } as const;
 
 // Opening an existing model (refresh / model switch): phased progress bar on the
@@ -1234,22 +1217,9 @@ export const MODEL_LOAD_PHASE_LABELS = {
   building: 'Building scene…',
 } as const;
 
-// Labels for Speckle's ModelIngestionProcessingPhase (shown while processing).
-export const SPECKLE_INGESTION_PHASE_LABELS: Record<string, string> = {
-  converting: 'Converting',
-  packing: 'Packing objects',
-  bundling: 'Bundling',
-  publishing: 'Publishing',
-};
-
-// Watches the open model for a newer published version (useModelVersionSession → banner).
+// Label of the version banner while a Speckle version is prepared (replaced in step S2.7).
 export const MODEL_VERSION_WATCH = {
-  POLL_INTERVAL_MS: 60000,      // Check the model's latest version every 60 s
-  // "Load new version": wait until the latest version is viewer-loadable, then reload the page.
-  READY_POLL_INTERVAL_MS: 3000, // Readiness probe interval while the backend materializes it
-  READY_MAX_ATTEMPTS: 120,      // ≈ 6 min before giving up
   PREPARING_TITLE: 'Preparing the new model version…',
-  NOT_READY_ERROR: 'The new model version is still not ready to load — try again in a moment.',
 } as const;
 
 /** Speckle model URL pinned to a version: `.../models/<modelId>@<versionId>` (group 1 = version). */
@@ -1278,7 +1248,6 @@ export const MODEL_VERSION = {
   /** Width of the material dropdowns in the review panel. */
   REVIEW_MATERIAL_SELECT_WIDTH_PX: 132,
   /** Model upload formats accepted by "Upload new version…". */
-  UPLOAD_ACCEPT: '.3dm,.obj,.ifc,.stl',
   /** Speckle web app base used by "Open in Speckle". */
   SPECKLE_APP_URL: 'https://app.speckle.systems',
 } as const;
@@ -1871,41 +1840,26 @@ export const IR_PREVIEW_PANEL = {
 } as const;
 
 // ============================================================================
-// Homepage sandbox (pre-Speckle local room)
-// ============================================================================
-/** Reserved soundscape id for homepage work that has no Speckle model. Not a URL param. */
-export const SANDBOX_MODEL_ID = 'local';
-
-// ============================================================================
 // Send scenes to another model (model pill menu → SendScenesModal)
 // ============================================================================
 export const SCENE_TRANSFER = {
-  MENU_LABEL: 'Send scenes to another model…',
-  MENU_HINT: 'Copy sound scenes into one of your own models',
-  TITLE: 'Send scenes to another model',
+  MENU_LABEL: 'Send scenes to another project…',
+  MENU_HINT: 'Copy sound scenes into one of your projects',
+  TITLE: 'Send scenes to another project',
   SCENES_LABEL: 'Scenes',
-  TARGET_LABEL: 'Target model',
+  TARGET_LABEL: 'Target project',
   KEEP_POSITIONS_LABEL: 'Keep sound positions',
-  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target model.',
-  FOOTNOTE: 'Saves this model first · object links are not kept · simulations, receivers and IRs stay here.',
-  FOOTNOTE_SHARED: 'Sends the owner’s saved scenes into your own workspace · object links are not kept · simulations, receivers and IRs stay here.',
+  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target project.',
+  FOOTNOTE: 'Saves this project first · object links are not kept · simulations, receivers and IRs stay here.',
   STILL_GENERATING: 'Still generating',
-  NO_SOUNDSCAPE_YET: 'no soundscape yet',
-  NO_TARGETS: 'No other model in this workspace.',
-  NO_TARGETS_SHARED: 'No model in your own workspace.',
+  NO_TARGETS: 'You have no other project.',
   SEND: 'Send',
   SENDING: 'Sending…',
   CANCEL: 'Cancel',
-  OPEN_MODEL: 'Open model',
-  SAVE_FAILED: 'Could not save this model, so its scenes were not sent.',
-  CONFLICT: 'This shared workspace changed since you loaded it. Reload, then send the scenes again.',
+  OPEN_PROJECT: 'Open project',
+  SAVE_FAILED: 'Could not save this project, so its scenes were not sent.',
   /** Max height (px) of each scrollable list in the dialog. */
   LIST_MAX_HEIGHT_PX: 180,
-  /** Poll interval / max wait (ms) for an in-flight save before the send saves the model. */
-  SAVE_POLL_MS: 100,
-  SAVE_WAIT_TIMEOUT_MS: 30000,
-  /** Save attempts when the content keeps changing while the model is being saved. */
-  SAVE_MAX_ATTEMPTS: 2,
 } as const;
 
 /**
@@ -3675,11 +3629,32 @@ export const MODEL_REVISIONS_SEEN = {
   MAX_PER_PROJECT: 200,
 } as const;
 
-// Opening a project of the local model store by URL (hooks/useProjectFromUrl.ts).
+// Opening a project of the local model store by URL (hooks/useProjectSession.ts).
 export const LOCAL_PROJECT = {
   QUERY_PARAM: 'project',
   NOT_FOUND: 'This project does not exist or belongs to someone else.',
   OPEN_FAILED: 'The project could not be opened',
+  CREATE_FAILED: 'The project could not be created',
+  RENAME_FAILED: 'The project could not be renamed',
+  MISSING_AUDIO: 'saved sound file(s) could not be found on the server and were skipped.',
+  DELETE_FAILED: 'The project could not be deleted',
+  ADDED_TO_LIST: 'was imported as a new project. Open it from the project list.',
+  DEFAULT_NAME: 'Untitled project',
   MODEL_LOAD_FAILED: 'The model could not be loaded',
   MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
+} as const;
+
+/** Saving the open project's scene (`lib/project/scene-saver.ts`). */
+export const SCENE_SAVE = {
+  /** Autosave waits this long after the last change. */
+  AUTOSAVE_DELAY_MS: 3000,
+  /** Saves tried when the content keeps changing while everything must be on the server. */
+  FLUSH_ATTEMPTS: 2,
+  FAILED: 'The project could not be saved',
+  MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
+  CONFLICT_TITLE: 'This project was saved somewhere else',
+  CONFLICT_TEXT:
+    'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',
+  CONFLICT_LOAD: 'Load the saved version',
+  CONFLICT_OVERWRITE: 'Keep mine and overwrite',
 } as const;

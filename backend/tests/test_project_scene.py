@@ -1,0 +1,527 @@
+# backend/tests/test_project_scene.py
+"""Saving and loading a project's scene: round trip, stale saves, copied media, scoping and file-name safety.
+
+The routes run on a temporary data root and database; ``temp`` stands in for backend/temp, where generated sounds,
+impulse responses and result files wait until a save copies them into the project.
+"""
+
+import json
+import threading
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import middleware.session as session
+from middleware.static_files import ProjectMediaFiles
+from config import constants
+from routers import model_deps, project_scene, sed_extract
+from services import grid_heatmap_store, paths, project_scene_files as files
+from services import directivity_service
+from services.metadata_store import MetadataStore, user_hash_for_email
+from services.project_scene_service import ProjectSceneService
+from services.scene_transfer_service import SceneTransferService
+from tests.test_transfer_scenes import source_data, target_data
+
+WAV = b"RIFF-sound"
+
+
+class Env:
+    def __init__(self, root, monkeypatch):
+        self.root = root
+        self.projects = root / "projects"
+        self.static = root / "static"
+        self.generated = self.static / "sounds" / "generated"
+        self.irs = self.static / "impulse_responses"
+        self.results = root / "simulations"
+        self.analysis = root / "analysis"
+        for folder in (self.projects, self.generated, self.irs, self.results, self.analysis):
+            folder.mkdir(parents=True)
+        monkeypatch.setattr(paths, "PROJECTS_DATA_DIR", str(self.projects))
+        monkeypatch.setattr(paths, "GENERATED_SOUNDS_PARENT", str(self.generated))
+        monkeypatch.setattr(files, "GENERATED_SOUNDS_PARENT", str(self.generated))
+        monkeypatch.setattr(files, "TEMP_STATIC_DIR", str(self.static))
+        monkeypatch.setattr(files, "IMPULSE_RESPONSE_DIR", str(self.irs))
+        monkeypatch.setattr(files, "PYROOMACOUSTICS_RIR_DIR", str(root / "pyroom_rir"))
+        monkeypatch.setattr(files, "PFFDTD_RIR_DIR", str(root / "pffdtd_rir"))
+        monkeypatch.setattr(files, "TEMP_SIMULATIONS_DIR", str(self.results))
+        monkeypatch.setattr(files, "TEMP_ANALYSIS_DIR", str(self.analysis))
+        monkeypatch.setattr(grid_heatmap_store, "GRID_HEATMAP_DIR", str(root / "grids"))
+        monkeypatch.setattr(grid_heatmap_store, "TEMP_SIMULATIONS_DIR", str(self.results))
+        monkeypatch.setattr(directivity_service, "DIRECTIVITY_DATA_DIR", str(root / "directivities"))
+
+        self.metadata = MetadataStore(str(root / "app.db"))
+        self.metadata.init_db()
+        monkeypatch.setattr(session, "metadata_store", self.metadata)
+        monkeypatch.setattr(session, "cf_configured", lambda: False)
+        monkeypatch.setattr(session, "AUTH_DEV_BYPASS", False)
+        monkeypatch.setattr(model_deps, "metadata_store", self.metadata)
+        self.scenes = ProjectSceneService(self.metadata)
+        project_scene.init_project_scene_router(self.scenes, SceneTransferService(self.scenes))
+        self.app = FastAPI()
+        self.app.add_middleware(session.SessionMiddleware)
+        self.app.include_router(project_scene.router)
+        self.client = self.user("owner")
+
+    def user(self, name: str) -> "User":
+        return User(self, name)
+
+
+class User:
+    """One browser: its own cookie, hence its own workspace id and private space."""
+
+    def __init__(self, env: Env, name: str):
+        self.env = env
+        self.http = TestClient(env.app)
+        token = f"{name}-token".ljust(32, "x")
+        self.http.cookies.set(constants.SESSION_COOKIE, token)
+        self.http.get("/api/projects/0000000000000000/scene")  # the middleware creates the identity
+        self.user_hash = user_hash_for_email(f"anon+{token}@local")
+        self.space_id = env.metadata.ensure_space_id(self.user_hash)
+        self.session_id = env.metadata.get_session(token)["workspace_id"]
+
+    def project(self, name: str = "Hall") -> str:
+        return self.env.metadata.create_project(self.space_id, name)["project_id"]
+
+    def folder(self, project_id: str):
+        return self.env.projects / self.space_id / project_id
+
+    def generated(self, name: str, content: bytes = WAV) -> str:
+        folder = self.env.generated / self.session_id
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(content)
+        return f"/static/sounds/generated/{self.session_id}/{name}"
+
+    def save(self, project_id: str, scene: dict | None = None, base_revision: int = 0, **extra):
+        body = {"soundscape_data": scene or scene_of(), "base_revision": base_revision, **extra}
+        return self.http.put(f"/api/projects/{project_id}/scene", json=body)
+
+    def load(self, project_id: str):
+        return self.http.get(f"/api/projects/{project_id}/scene")
+
+
+def scene_of(**fields) -> dict:
+    return {"model_id": "ignored", **fields}
+
+
+def event(**fields) -> dict:
+    return {"id": "e1", "display_name": "Hum", "position": [1.0, 2.0, 3.0], **fields}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    return Env(tmp_path, monkeypatch)
+
+
+# ── save and load ────────────────────────────────────────────────────────
+def test_a_scene_comes_back_as_it_was_saved(env):
+    user = env.client
+    pid = user.project("Hall")
+    url = user.generated("hum.wav")
+    scene = scene_of(
+        model_revision=3,
+        sound_configs=[{"index": 0, "prompt": "Hum", "entity_node_ids": ["object-1"]}],
+        sound_events=[event(audio_filename="hum.wav")],
+        receivers=[{"id": "r1", "name": "Seat", "position": [0.0, 0.0, 1.2]}],
+        simulation_configs=[{"id": "s1", "display_name": "Run", "type": "resonance", "simulated_revision": 2}],
+    )
+
+    saved = user.save(pid, scene, audio_urls=[url])
+    assert saved.status_code == 200
+    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 0}
+
+    loaded = user.load(pid).json()
+    data = loaded["soundscape_data"]
+    assert loaded["save_revision"] == 1 and loaded["missing_audio_filenames"] == []
+    assert data["model_id"] == pid and data["model_name"] == "Hall"
+    assert data["model_revision"] == 3 and data["simulation_configs"][0]["simulated_revision"] == 2
+    assert data["sound_configs"][0]["entity_node_ids"] == ["object-1"]
+    assert data["sound_events"][0]["position"] == [1.0, 2.0, 3.0]
+    assert data["receivers"][0]["name"] == "Seat"
+
+
+def test_a_project_without_a_model_saves_and_loads(env):
+    pid = env.client.project()
+    assert env.client.load(pid).json() == {
+        "soundscape_data": None,
+        "save_revision": 0,
+        "audio_base_url": f"/project-files/{env.client.space_id}/{pid}/audio",
+        "ir_base_url": f"/project-files/{env.client.space_id}/{pid}/ir_files",
+        "missing_audio_filenames": [],
+    }
+    assert env.client.save(pid).json()["save_revision"] == 1
+    assert env.client.load(pid).json()["soundscape_data"]["model_revision"] is None
+
+
+def test_the_space_id_appears_only_in_the_media_urls(env):
+    pid = env.client.project()
+    saved = env.client.save(pid)
+    assert env.client.space_id not in saved.text
+    body = env.client.load(pid).json()
+    del body["audio_base_url"], body["ir_base_url"]
+    assert env.client.space_id not in json.dumps(body)
+    assert env.client.space_id not in env.client.http.get(f"/api/projects/{pid}/stats").text
+
+
+def test_an_unreadable_scene_is_an_error_and_not_an_empty_project(env):
+    """Answering "nothing saved" would let the next autosave write an empty scene over the damaged file."""
+    pid = env.client.project()
+    env.client.save(pid)
+    (env.client.folder(pid) / "soundscape.json").write_text('{"model_id": ', encoding="utf-8")
+    answer = env.client.load(pid)
+    assert answer.status_code == 500 and "could not be read" in answer.json()["detail"]
+
+
+# ── stale saves ──────────────────────────────────────────────────────────
+def test_a_stale_save_is_refused_and_writes_nothing(env):
+    user = env.client
+    pid = user.project()
+    user.save(pid, scene_of(created_at="first"))
+    user.save(pid, scene_of(created_at="second"), base_revision=1)
+    before = sorted(p.relative_to(user.folder(pid)) for p in user.folder(pid).rglob("*"))
+
+    url = user.generated("late.wav")
+    stale = user.save(pid, scene_of(created_at="late"), base_revision=1, audio_urls=[url])
+
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["save_revision"] == 2
+    assert user.load(pid).json()["soundscape_data"]["created_at"] == "second"
+    assert user.load(pid).json()["save_revision"] == 2
+    assert sorted(p.relative_to(user.folder(pid)) for p in user.folder(pid).rglob("*")) == before
+
+
+def test_a_save_must_say_what_it_is_based_on(env):
+    pid = env.client.project()
+    body = {"soundscape_data": scene_of()}
+    assert env.client.http.put(f"/api/projects/{pid}/scene", json=body).status_code == 422
+
+
+def test_of_two_saves_at_once_one_wins(env, monkeypatch):
+    """Both pass the first check; the transaction lets only one through, and the file is the winner's."""
+    user = env.client
+    pid = user.project()
+    both_checked = threading.Barrier(2, timeout=10)
+    copy_media = env.scenes._copy_media
+
+    def wait_then_copy(*args):
+        both_checked.wait()
+        return copy_media(*args)
+
+    monkeypatch.setattr(env.scenes, "_copy_media", wait_then_copy)
+    answers = {}
+
+    def save(name):
+        answers[name] = user.save(pid, scene_of(created_at=name)).status_code
+
+    threads = [threading.Thread(target=save, args=(name,)) for name in ("a", "b")]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+
+    assert sorted(answers.values()) == [200, 409]
+    winner = next(name for name, status in answers.items() if status == 200)
+    loaded = user.load(pid).json()
+    assert loaded["save_revision"] == 1 and loaded["soundscape_data"]["created_at"] == winner
+    assert [p.name for p in user.folder(pid).glob("soundscape*")] == ["soundscape.json"]
+
+
+def test_a_project_deleted_during_a_save_leaves_no_folder(env, monkeypatch):
+    user = env.client
+    pid = user.project()
+    copy_media = env.scenes._copy_media
+
+    def delete_then_copy(*args):
+        env.metadata.delete_project(user.space_id, pid)
+        return copy_media(*args)
+
+    monkeypatch.setattr(env.scenes, "_copy_media", delete_then_copy)
+    assert user.save(pid, audio_urls=[user.generated("hum.wav")]).status_code == 404
+    assert not user.folder(pid).exists()
+
+
+# ── media ────────────────────────────────────────────────────────────────
+def test_a_save_copies_the_media_the_scene_needs(env):
+    user = env.client
+    pid = user.project()
+    (env.irs / user.session_id).mkdir()
+    (env.irs / user.session_id / "seat.wav").write_bytes(b"IR")
+    (env.results / "simulation_run-a_results.json").write_text("{}", encoding="utf-8")
+    (env.results / "pffdtd_run-b_results.json").write_text("{}", encoding="utf-8")
+    (env.analysis / "analysis_a1.json").write_text("{}", encoding="utf-8")
+    (env.analysis / "scenarios_s1.json").write_text("{}", encoding="utf-8")
+    (env.root / "grids" / "run-a").mkdir(parents=True)
+    (env.root / "grids" / "run-a" / "grid_g.npz").write_bytes(b"grid")
+    library = env.root / "directivities" / user.user_hash
+    library.mkdir(parents=True)
+    (library / "dir_x.npz").write_bytes(b"balloon")
+    scene = scene_of(simulation_configs=[
+        {"id": "s1", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": "run-a"},
+        {"id": "s2", "display_name": "Run", "type": "pffdtd", "current_simulation_id": "run-b"},
+        {"id": "s3", "display_name": "Run", "type": "pffdtd", "current_simulation_id": "run-gone"},
+    ])
+
+    saved = user.save(
+        pid, scene, audio_urls=[user.generated("hum 1.wav").replace(" ", "%20")],
+        ir_urls=["/static/impulse_responses/x/seat.wav"],
+        analysis_ids=["a1"], scenario_ids=["s1"], directivity_ids=["dir_x"],
+    )
+
+    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 1}
+    kept = {p.relative_to(user.folder(pid)).as_posix() for p in user.folder(pid).rglob("*") if p.is_file()}
+    assert kept == {
+        "soundscape.json", "audio/hum 1.wav", "ir_files/seat.wav",
+        "simulation_run-a_results.json", "pffdtd_run-b_results.json",
+        "analysis/analysis_a1.json", "analysis/scenarios_s1.json",
+        f"{constants.GRID_HEATMAP_SAVED_DIRNAME}/run-a/grid_g.npz",
+        "directivities/dir_x.npz",
+    }
+
+
+def test_a_load_puts_the_files_the_session_works_with_back_into_temp(env):
+    user = env.client
+    pid = user.project()
+    ir = env.irs / user.session_id / "seat.wav"
+    ir.parent.mkdir()
+    ir.write_bytes(b"IR")
+    analysis = env.analysis / "analysis_a1.json"
+    analysis.write_text("{}", encoding="utf-8")
+    user.save(pid, ir_urls=["seat.wav"], analysis_ids=["a1"])
+    ir.unlink(), analysis.unlink()  # the janitor
+
+    user.load(pid)
+    assert ir.read_bytes() == b"IR" and analysis.is_file()
+
+
+def test_a_sound_missing_from_the_project_is_recovered_or_reported(env):
+    user = env.client
+    pid = user.project()
+    user.generated("late.wav")  # generated, but its copy never reached the project
+    scene = scene_of(
+        sound_events=[event(audio_filename="late.wav"), event(id="e2", audio_filename="gone.wav")],
+        analysis_state={"configs": [{"type": "audio", "audio_filename": "gone-too.wav"}]},
+    )
+    user.save(pid, scene)
+
+    loaded = user.load(pid).json()
+    assert sorted(loaded["missing_audio_filenames"]) == ["gone-too.wav", "gone.wav"]
+    assert [e["audio_filename"] for e in loaded["soundscape_data"]["sound_events"]] == ["late.wav", ""]
+    assert loaded["soundscape_data"]["analysis_state"]["configs"][0]["audio_filename"] == ""
+    assert (user.folder(pid) / "audio" / "late.wav").read_bytes() == WAV
+
+
+def test_uploaded_audio_and_images_land_in_the_media_folder(env):
+    user = env.client
+    pid = user.project()
+    audio = user.http.post(
+        f"/api/projects/{pid}/scene/audio", data={"sound_id": "../../x y"},
+        files={"audio": ("../../evil.mp3", b"mp3")},
+    ).json()
+    image = user.http.post(
+        f"/api/projects/{pid}/scene/image", files={"image": ("p", b"png", "image/png")}
+    ).json()
+    folder = user.folder(pid) / "audio"
+    assert (folder / audio["filename"]).read_bytes() == b"mp3" and audio["filename"].endswith(".mp3")
+    assert (folder / image["filename"]).read_bytes() == b"png" and image["filename"].endswith(".png")
+    assert {p.name for p in folder.iterdir()} == {audio["filename"], image["filename"]}
+
+    wrong = user.http.post(f"/api/projects/{pid}/scene/image", files={"image": ("p", b"x", "text/html")})
+    assert wrong.status_code == 415
+    odd = user.http.post(
+        f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files={"audio": ("a.html", b"<script>")}
+    )
+    assert odd.status_code == 415
+
+
+def test_stats_count_what_is_in_the_folder(env):
+    user = env.client
+    pid = user.project()
+    assert user.http.get(f"/api/projects/{pid}/stats").json()["found"] is False
+    (env.results / "pffdtd_b_results.json").write_text("{}", encoding="utf-8")
+    user.save(
+        pid,
+        scene_of(
+            sound_events=[event(audio_filename="hum.wav")],
+            simulation_configs=[{"id": "s", "display_name": "Run", "type": "pffdtd", "current_simulation_id": "b"}],
+        ),
+        audio_urls=[user.generated("hum.wav")],
+    )
+    stats = user.http.get(f"/api/projects/{pid}/stats").json()
+    assert stats["found"] and stats["sound_events"] == 1 and stats["simulation_configs"] == 1
+    assert stats["audio_files"] == 1 and stats["audio_size_bytes"] == len(WAV)
+    assert stats["simulation_result_files"] == 1 and stats["last_modified"]
+
+
+# ── scoping and file names ───────────────────────────────────────────────
+def test_another_space_sees_no_project(env):
+    pid = env.client.project()
+    env.client.save(pid)
+    other = env.user("other")
+    target = other.project()
+    audio = {"audio": ("a.wav", b"x")}
+    assert other.load(pid).status_code == 404
+    assert other.save(pid, base_revision=1).status_code == 404
+    assert other.http.get(f"/api/projects/{pid}/stats").status_code == 404
+    assert other.http.post(
+        f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files=audio).status_code == 404
+    assert other.http.post(
+        f"/api/projects/{pid}/scene/image", files={"image": ("p", b"x", "image/png")}).status_code == 404
+    for source, destination in ((pid, target), (target, pid)):
+        sent = other.http.post(f"/api/projects/{source}/scene/send-scenes", json={
+            "target_project_id": destination, "usage_indices": [0], "base_revision": 0})
+        assert sent.status_code == 404
+    assert other.load("..%2f..").status_code == 404
+    assert not (env.projects / other.space_id / pid).exists()
+
+
+@pytest.mark.parametrize("name", ["../secret.wav", "..\\secret.wav", "%2e%2e%2fsecret.wav", "C:secret.wav"])
+def test_file_names_cannot_leave_their_folder(env, name):
+    user = env.client
+    pid = user.project()
+    # Around, but not in, the folders a save may take files from.
+    for folder in (env.static, env.generated, env.root, env.projects):
+        (folder / "secret.wav").write_bytes(b"secret")
+    (env.root / "secret_results.json").write_text("{}", encoding="utf-8")
+    scene = scene_of(
+        sound_events=[event(audio_filename=name)],
+        simulation_configs=[{"id": "s", "display_name": "Run", "type": "pffdtd", "current_simulation_id": "../../secret"}],
+    )
+
+    saved = user.save(
+        pid, scene, audio_urls=[f"/static/sounds/generated/{user.session_id}/a%2f{name}", f"/static/../{name}"],
+        ir_urls=[name], analysis_ids=["../x"], scenario_ids=["..\\x"], directivity_ids=["../x"],
+    )
+
+    assert saved.status_code == 200
+    assert saved.json()["audio_files_copied"] == 0
+    loaded = user.load(pid).json()
+    assert loaded["missing_audio_filenames"] == [name]
+    assert [p.name for p in env.projects.rglob("secret*")] == ["secret.wav"]  # the one put there above
+
+
+def test_a_sound_of_another_space_is_not_copied(env):
+    other = env.user("other")
+    theirs = other.project()
+    (other.folder(theirs) / "audio").mkdir(parents=True)
+    (other.folder(theirs) / "audio" / "hum.wav").write_bytes(WAV)
+    pid = env.client.project()
+    url = f"/project-files/{other.space_id}/{theirs}/audio/hum.wav"
+    assert env.client.save(pid, audio_urls=[url]).json()["audio_files_copied"] == 0
+
+
+def test_only_the_media_of_a_project_is_served(env):
+    user = env.client
+    pid = user.project()
+    user.save(pid, audio_urls=[user.generated("hum.wav")])
+    (user.folder(pid) / "model" / "source").mkdir(parents=True)
+    (user.folder(pid) / "model" / "source" / "latest.3dm").write_bytes(b"3dm")
+    app = FastAPI()
+    app.mount("/project-files", ProjectMediaFiles(directory=str(env.projects)))
+    web = TestClient(app)
+    base = user.load(pid).json()["audio_base_url"]
+    assert web.get(f"{base}/hum.wav").content == WAV
+    root = base.removesuffix("/audio")
+    for path in ("soundscape.json", "model/source/latest.3dm", "audio/..%2fsoundscape.json", "audio"):
+        assert web.get(f"{root}/{path}").status_code == 404, path
+
+
+def test_a_saved_sound_is_found_by_its_url_in_its_own_space_only(env):
+    user, other = env.client, env.user("other")
+    pid = user.project()
+    user.save(pid, audio_urls=[user.generated("sed_1.wav")])
+    saved = user.folder(pid) / "audio" / "sed_1.wav"
+    url = f"http://localhost:8000{user.load(pid).json()['audio_base_url']}/sed_1.wav"
+    assert paths.project_file_from_url(url, user.space_id) == saved
+    assert paths.project_file_from_url(url, other.space_id) is None
+    assert paths.project_file_from_url(url.replace("sed_1", "..%2f..%2fx"), user.space_id) is None
+    assert paths.project_file_from_url("/static/sounds/generated/x/sed_1.wav", user.space_id) is None
+
+
+def test_a_sound_segment_is_deleted_only_in_the_project_named(env, monkeypatch):
+    monkeypatch.setattr(sed_extract, "GENERATED_SOUNDS_PARENT", str(env.generated))
+    env.app.include_router(sed_extract.router)
+    user = env.client
+    first, second = user.project("First"), user.project("Second")
+    url = user.generated("sed_1.wav")
+    for pid in (first, second):
+        user.save(pid, audio_urls=[url])
+    deleted = user.http.delete("/api/extract-sed-segments/sed_1.wav", params={"project_id": second})
+    assert set(deleted.json()["deleted"]) == {"sed_1.wav"}  # names, never paths: those hold the space id
+    assert (user.folder(first) / "audio" / "sed_1.wav").is_file()
+    assert not (user.folder(second) / "audio" / "sed_1.wav").exists()
+    theirs = env.user("other").http.delete("/api/extract-sed-segments/sed_1.wav", params={"project_id": first})
+    assert theirs.status_code == 404
+
+
+def test_an_unchanged_file_is_not_copied_again(env, monkeypatch):
+    user = env.client
+    pid = user.project()
+    url = user.generated("hum.wav")
+    user.save(pid, audio_urls=[url])
+    copied = []
+    copy2 = files.shutil.copy2
+    monkeypatch.setattr(files.shutil, "copy2", lambda source, dest: copied.append(source.name) or copy2(source, dest))
+    assert user.save(pid, base_revision=1, audio_urls=[url]).json()["audio_files_copied"] == 1
+    assert copied == []
+    user.generated("hum.wav", b"reprocessed, longer")
+    user.save(pid, base_revision=2, audio_urls=[url])
+    assert copied == ["hum.wav"]
+    assert (user.folder(pid) / "audio" / "hum.wav").read_bytes() == b"reprocessed, longer"
+
+
+# ── scenes sent to another project ───────────────────────────────────────
+def send(user, source, target, **body):
+    return user.http.post(
+        f"/api/projects/{source}/scene/send-scenes",
+        json={"target_project_id": target, "usage_indices": [1], "base_revision": 1, **body},
+    )
+
+
+def with_scene(user, name, scene) -> str:
+    pid = user.project(name)
+    urls = [user.generated(e["audio_filename"], e["audio_filename"].encode()) for e in scene["sound_events"]]
+    assert user.save(pid, scene, audio_urls=urls).status_code == 200
+    return pid
+
+
+def test_sent_scenes_are_added_to_the_target(env):
+    user = env.client
+    source = with_scene(user, "Office", source_data())
+    target = with_scene(user, "Lobby", target_data())
+    (user.folder(target) / "audio" / "a0.wav").write_bytes(b"its own a0")
+
+    sent = send(user, source, target)
+
+    assert sent.status_code == 200
+    assert (sent.json()["scenes_sent"], sent.json()["sounds_sent"], sent.json()["events_sent"]) == (1, 2, 3)
+    merged = user.load(target).json()
+    assert merged["save_revision"] == 2  # an open tab of the target gets the 409 on its next save
+    data = merged["soundscape_data"]
+    assert data["model_id"] == target and data["model_name"] == "Lobby"
+    assert data["analysis_state"]["configs"][2]["display_name"] == "Morning"
+    new_events = data["sound_events"][1:]
+    assert all(e["position"] == [0.0, 0.0, 0.0] for e in new_events)
+    renamed = next(e["audio_filename"] for e in new_events if e["audio_filename"].startswith("a0_"))
+    assert (user.folder(target) / "audio" / renamed).read_bytes() == b"a0.wav"
+    assert (user.folder(target) / "audio" / "a0.wav").read_bytes() == b"its own a0"
+    assert user.load(source).json()["save_revision"] == 1
+
+
+def test_scenes_can_be_sent_to_a_project_that_was_never_saved(env):
+    user = env.client
+    source = with_scene(user, "Office", source_data())
+    target = user.project("New")
+    assert send(user, source, target, usage_indices=[3], keep_positions=True).status_code == 200
+    data = user.load(target).json()["soundscape_data"]
+    assert data["model_name"] == "New" and data["sound_events"][-1]["position"] == [5.0, 6.0, 7.0]
+
+
+def test_scenes_that_cannot_be_sent_change_nothing(env):
+    user = env.client
+    source = with_scene(user, "Office", source_data())
+    target = user.project("New")
+    stale = send(user, source, target, base_revision=0)
+    assert stale.status_code == 409 and stale.json()["detail"]["save_revision"] == 1
+    assert send(user, source, target, usage_indices=[]).status_code == 400
+    assert send(user, source, target, usage_indices=[99]).status_code == 400
+    assert send(user, source, source).status_code == 400
+    assert send(user, target, source, base_revision=0).status_code == 400  # nothing saved yet to send
+    assert user.load(target).json()["save_revision"] == 0

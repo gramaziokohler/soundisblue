@@ -54,6 +54,12 @@ describe('project client', () => {
     expect([options?.method ?? 'GET', url]).toEqual([method, `${API_BASE_URL}${path}`]);
   });
 
+  it('discards an upload, whose answer has no body', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await apiService.discardUpload('u1')).toBeUndefined();
+    expect(fetchMock.mock.calls[0]).toMatchObject([`${API_BASE_URL}/api/uploads/u1`, { method: 'DELETE' }]);
+  });
+
   it('maps an import job', async () => {
     fetchMock.mockResolvedValueOnce(json({
       job_id: 'j', type: 'model_import', status: 'running', progress: 10, status_text: 'Reading', queue_position: null,

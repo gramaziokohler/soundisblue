@@ -89,6 +89,13 @@ async def get_upload(upload_id: str, space_id: SpaceId) -> UploadStatusResponse:
     return await in_thread(_uploads.status, space_id, upload_id)
 
 
+@router.delete("/uploads/{upload_id}", status_code=204)
+async def discard_upload(upload_id: str, space_id: SpaceId) -> None:
+    """Delete an upload nobody will complete. A project that ``complete`` created for it stays."""
+    with http_errors():
+        await _uploads.discard(space_id, upload_id)
+
+
 @router.put("/uploads/{upload_id}/parts/{n}", response_model=UploadStatusResponse)
 async def put_upload_part(upload_id: str, n: int, request: Request, space_id: SpaceId) -> UploadStatusResponse:
     """Raw body: the bytes of part ``n``. Any order; a part can be sent again."""

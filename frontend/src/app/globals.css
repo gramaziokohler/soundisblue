@@ -770,6 +770,43 @@ canvas {
   color: var(--color-primary-hover);
 }
 
+/* Model storage: the usage line on Home (StorageUsageLine) and the list of StorageDialog */
+.storage-line {
+  display: block;
+  margin: 4px auto 0;
+  font-size: 11px;
+  color: var(--color-secondary-hover);
+  text-align: center;
+  cursor: pointer;
+}
+.storage-line:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.storage-line[data-level="warning"],
+.storage-line[data-level="full"] {
+  font-weight: 600;
+  color: var(--color-warning-text);
+}
+.storage-list {
+  max-height: min(360px, 45dvh);
+  overflow-y: auto;
+}
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+}
+.storage-row--version {
+  padding-left: 30px;
+}
+.storage-row__size {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-hover);
+}
+
 /* Exit (error-red) circle beside an active bubble — e.g. "Leave FPS view" */
 .bubble--exit {
   background: var(--sidebar-bg);

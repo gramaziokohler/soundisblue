@@ -7,6 +7,7 @@ import { FileUploadArea } from '@/components/controls/FileUploadArea';
 import { ProjectBrowser } from '@/components/scene/ProjectBrowser';
 import { ProjectImportButton } from '@/components/scene/ProjectImportButton';
 import { ProjectNameForm } from '@/components/scene/ProjectNameForm';
+import { StorageUsageLine } from '@/components/scene/StorageUsageLine';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { useCanEdit } from '@/hooks/useCanEdit';
@@ -94,6 +95,7 @@ export function ProjectsModal({
           onOpen={(chosen) => leaveWith(() => onOpenProject(chosen))}
           onOpenProjectDeleted={onOpenProjectDeleted}
         />
+        <StorageUsageLine />
       </div>
     </ModalShell>
   );

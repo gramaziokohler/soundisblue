@@ -104,6 +104,7 @@ import { SendScenesModal } from "@/components/scene/SendScenesModal";
 import { ProjectNameForm } from "@/components/scene/ProjectNameForm";
 import { ProjectsModal } from "@/components/scene/ProjectsModal";
 import { SaveConflictDialog } from "@/components/scene/SaveConflictDialog";
+import { StorageDialog } from "@/components/scene/StorageDialog";
 import { ModalShell } from "@/components/ui/ModalShell";
 
 /**
@@ -486,6 +487,7 @@ function HomeContent() {
   const [isNamingProject, setIsNamingProject] = useState(false);
   const [showSendScenesModal, setShowSendScenesModal] = useState(false);
   const showProjects = useUIStore((st) => st.showLoadModelPanel);
+  const isStorageOpen = useModelStore((st) => st.modelDialog === 'storage');
 
   // Fill Resonance cards that were restored without bounds once the model AABB is known.
   useEffect(() => {
@@ -2340,7 +2342,16 @@ function HomeContent() {
         onCancel={() => { void projects.resolveHomeWork({ kind: 'cancel' }); }}
       />
 
-      {showProjects && !isShareView && (
+      {/* One dialog at a time: the project list is read again when the storage dialog closes. */}
+      {isStorageOpen && !isShareView && (
+        <StorageDialog
+          onClose={() => useModelStore.getState().setModelDialog(null)}
+          onContinueUpload={projects.continueUpload}
+          onOpenProjectDeleted={projects.leaveDeletedProject}
+        />
+      )}
+
+      {showProjects && !isStorageOpen && !isShareView && (
         <ProjectsModal
           onClose={() => useUIStore.getState().setShowLoadModelPanel(false)}
           onUploadModel={(file) => { void projects.uploadModel(file); }}
@@ -2399,6 +2410,7 @@ function HomeContent() {
             isBootstrappingModel={isBootstrappingModel || projectState.isOpening}
             onUploadNewVersion={(file) => { void projects.uploadModel(file); }}
             onSendScenes={() => setShowSendScenesModal(true)}
+            onContinueUpload={() => { void projects.continueUpload(); }}
             onStartLinkingEntity={handleStartLinkingEntity}
             onRevealSoundInScene={handleRevealSoundInScene}
             // Audio system props

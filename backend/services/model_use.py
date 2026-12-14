@@ -7,8 +7,10 @@ and the project file jobs. The simulation jobs only read geometry and open a pla
   job's payload names the revision, so the answer is right whichever process asks. Redis not answering is an error,
   never "not in use": a commit or a deletion is then refused and can be tried again.
 - Simulated: a saved card ran on it, or a run finished that no card has saved yet.
+- Simulation counts, for the storage list: the saved cards alone.
 """
 
+from collections import Counter
 from functools import lru_cache
 from typing import Optional
 
@@ -42,4 +44,14 @@ def open_model_store(metadata: MetadataStore, jobs: Optional[WorkerJobStore] = N
         saved = {config.simulated_revision for config in scene.simulation_configs} if scene else set()
         return (saved | finished_simulations.simulated_revisions(project_id)) - {None}
 
-    return ModelStore(metadata, revisions_in_use=revisions_in_use, simulated_revisions=simulated_revisions, **options)
+    def simulation_counts(space_id: str, project_id: str) -> Optional[Counter[int]]:
+        try:
+            scene = scenes.read(space_id, project_id)
+        except SceneUnreadableError:
+            return None
+        ran_on = (config.simulated_revision for config in scene.simulation_configs) if scene else ()
+        return Counter(revision for revision in ran_on if revision is not None)
+
+    return ModelStore(
+        metadata, revisions_in_use=revisions_in_use, simulated_revisions=simulated_revisions,
+        simulation_counts=simulation_counts, **options)

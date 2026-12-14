@@ -184,6 +184,8 @@ interface SpeckleSceneProps {
   onUploadNewVersion?: (file: File) => void;
   /** Open the "Send scenes to another model" dialog (model pill menu). */
   onSendScenes?: () => void;
+  /** Go on with a model upload that stopped. */
+  onContinueUpload?: () => void;
 
   /** Start picking a Speckle object for a sound card (review panel "Re-link"). */
   onStartLinkingEntity?: (configIndex: number) => void;
@@ -240,6 +242,7 @@ export function SpeckleScene({
   isBootstrappingModel = false,
   onUploadNewVersion,
   onSendScenes,
+  onContinueUpload,
   onStartLinkingEntity,
   onRevealSoundInScene,
   className,
@@ -1142,7 +1145,7 @@ export function SpeckleScene({
       {/* Model versions: upload, failures and changes as strips over the viewer, the review panel and the dialogs */}
       {canEdit && (
         <>
-          <ModelNotices />
+          <ModelNotices onContinueUpload={onContinueUpload} />
           <ModelDialogs />
         </>
       )}

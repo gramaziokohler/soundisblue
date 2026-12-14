@@ -1984,7 +1984,8 @@ class ModelRevisionEvent(BaseModel):
 
 
 class StorageVersionUsage(BaseModel):
-    """``bytes``: all meshes of the version. ``freeable_bytes``: those no other version of the project uses."""
+    """``bytes``: all meshes of the version. ``freeable_bytes``: those no other version of the project uses.
+    ``n_simulations``: cards of the saved scene that ran on it; null when the scene cannot be read."""
     version: int
     revision: int
     created_at: str
@@ -1992,6 +1993,7 @@ class StorageVersionUsage(BaseModel):
     bytes: int
     freeable_bytes: int
     in_use: bool
+    n_simulations: Optional[int]
 
 
 class StorageProjectUsage(BaseModel):

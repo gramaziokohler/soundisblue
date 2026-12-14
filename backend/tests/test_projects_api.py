@@ -305,6 +305,41 @@ def test_uploads_are_private(alice, bob):
         alice.complete(bad, 404)
 
 
+def test_discard_removes_the_upload_only(env, alice, bob):
+    kept, upload_id = alice.send_parts(ONE), alice.send_parts(TWO)
+    folder = env.root / "uploads" / env.space("alice")
+    bob.call("DELETE", f"/api/uploads/{upload_id}", 404)
+    assert (folder / upload_id).is_dir()
+    assert alice.call("DELETE", f"/api/uploads/{upload_id}", 204).content == b""
+    assert [p.name for p in folder.iterdir()] == [kept]
+    for gone in (upload_id, "0" * 32, "x", "..%5c..%5cx"):
+        alice.call("DELETE", f"/api/uploads/{gone}", 404)
+    alice.put(upload_id, 0, part(TWO, 0), 404)
+    alice.complete(kept)
+    assert env.work()["type"] == "done"
+
+
+def test_discard_waits_for_the_job(env, alice):
+    upload_id = alice.send_parts(ONE)
+    alice.complete(upload_id)
+    assert "import" in alice.json("DELETE", f"/api/uploads/{upload_id}", 409)["detail"]  # queued
+    job = env.queue.lease([QUEUE_CPU_LIGHT], timeout=1)
+    alice.call("DELETE", f"/api/uploads/{upload_id}", 409)  # running
+    env.queue.fail(job.job_id, "boom")
+    alice.call("DELETE", f"/api/uploads/{upload_id}", 204)
+    assert not (env.root / "uploads" / env.space("alice") / upload_id).exists()
+
+
+def test_discard_after_needs_space(env, alice):
+    env.limit(10)
+    upload_id = alice.send_parts(ONE)
+    alice.complete(upload_id)
+    assert env.work()["result"]["status"] == "needs_space"
+    alice.call("DELETE", f"/api/uploads/{upload_id}", 204)
+    assert not [f for f in env.files() if f.startswith("uploads/")]
+    alice.complete(upload_id, 404)
+
+
 def test_a_full_space_or_disk_refuses_the_upload(env, alice, monkeypatch):
     project_id = alice.upload(ONE)["project_id"]
     env.limit(alice.json("GET", "/api/storage")["used_bytes"])
@@ -698,6 +733,26 @@ def test_dry_run_equals_what_is_freed(env, alice):
     assert usage["used_bytes"] - on_disk() == preview
     assert alice.json("GET", "/api/storage")["used_bytes"] == on_disk()
     alice.call("POST", "/api/storage/free", 422, json={})
+
+
+def test_storage_counts_the_saved_simulations_of_each_version(env, alice):
+    project_id = alice.upload(ONE)["project_id"]
+    alice.upload(TWO, project_id)
+    empty = alice.upload(ONE)["project_id"]
+    scene = paths.project_dir(env.space("alice"), project_id) / SOUNDSCAPE_JSON_FILENAME
+
+    def counts(project: str) -> dict:
+        usage = {p["project_id"]: p for p in alice.json("GET", "/api/storage")["projects"]}
+        return {v["version"]: v["n_simulations"] for v in usage[project]["versions"]}
+
+    assert counts(project_id) == {1: 0, 2: 0}
+    revisions = (1, 1, 2, None, -1)  # -1: an imported run whose version is not in the project
+    configs = [{"id": f"s{i}", "display_name": "Run", "type": "pyroomacoustics", "simulated_revision": r}
+               for i, r in enumerate(revisions)]
+    scene.write_text(json.dumps({"model_id": project_id, "simulation_configs": configs}), encoding="utf-8")
+    assert counts(project_id) == {1: 2, 2: 1}
+    scene.write_text("{", encoding="utf-8")
+    assert counts(project_id) == {1: None, 2: None} and counts(empty) == {1: 0}
 
 
 # ── events ───────────────────────────────────────────────────────────────

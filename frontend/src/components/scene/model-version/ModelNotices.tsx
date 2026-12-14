@@ -4,10 +4,11 @@
 
 import { CloseIcon } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { isWaitingForSpace, resumeStep } from '@/lib/model/upload-resume';
 import { uploadProblem } from '@/lib/project/upload-problem';
 import { describeUploadProgress } from '@/lib/project/upload-progress';
 import { revisionLabel, selectIsUploading, selectTargetRevision, useModelStore } from '@/store';
-import { LOCAL_PROJECT, STORAGE_FULL_STATUS } from '@/utils/constants';
+import { LOCAL_PROJECT } from '@/utils/constants';
 import { ModelVersionBanner } from './ModelVersionBanner';
 
 function CloseButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -42,12 +43,12 @@ function UpdateFailedNotice() {
 }
 
 /** The upload of a new version behind the model on screen, why one stopped, and what the import left out. */
-function UploadNotice() {
+function UploadNotice({ onContinueUpload }: ModelNoticesProps) {
   const upload = useModelStore((s) => s.upload);
   const projectId = useModelStore((s) => s.project?.project_id ?? null);
   const loadedRevision = useModelStore((s) => s.loadedRevision);
   if (!upload) return null;
-  const { cancelUpload, continueUpload, setModelDialog } = useModelStore.getState();
+  const { cancelUpload, setModelDialog } = useModelStore.getState();
 
   if (selectIsUploading({ upload })) {
     if (loadedRevision === null) return null; // the overlay shows it
@@ -66,19 +67,16 @@ function UploadNotice() {
 
   const problem = uploadProblem(upload);
   if (problem) {
-    const isStorageFull = upload.phase === 'needs_space' || upload.errorStatus === STORAGE_FULL_STATUS;
-    // A re-import the server refused has nothing to continue; an upload from Home has no project on screen yet.
-    const canContinue = upload.projectId !== null && upload.projectId === projectId && !(upload.isReimport && !upload.uploadId);
     return (
       <div className="mv-banner pointer-events-auto" role="alert">
         <span className="flex-1">{problem}</span>
-        {isStorageFull && (
+        {isWaitingForSpace(upload) && (
           <button type="button" className="mv-btn mv-btn--on-warning" onClick={() => setModelDialog('storage')}>
             Free space…
           </button>
         )}
-        {canContinue && (
-          <button type="button" className="mv-btn mv-btn--on-warning" onClick={() => void continueUpload()}>Try again</button>
+        {resumeStep(upload) && (
+          <button type="button" className="mv-btn mv-btn--on-warning" onClick={onContinueUpload}>Try again</button>
         )}
         <CloseButton label="Discard this upload" onClick={cancelUpload} />
       </div>
@@ -106,6 +104,11 @@ function UploadNotice() {
   );
 }
 
+interface ModelNoticesProps {
+  /** Go on with the upload that stopped, and open what it makes. */
+  onContinueUpload?: () => void;
+}
+
 /**
  * ModelNotices
  *
@@ -113,14 +116,14 @@ function UploadNotice() {
  *
  * Usage:
  * ```tsx
- * <ModelNotices />
+ * <ModelNotices onContinueUpload={continueUpload} />
  * ```
  */
-export function ModelNotices() {
+export function ModelNotices({ onContinueUpload }: ModelNoticesProps) {
   return (
     <div className="mv-notices">
       <UpdateFailedNotice />
-      <UploadNotice />
+      <UploadNotice onContinueUpload={onContinueUpload} />
       <ModelVersionBanner />
     </div>
   );

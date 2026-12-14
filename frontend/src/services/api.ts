@@ -2579,6 +2579,11 @@ export const apiService = {
       `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' }, 'Import model');
   },
 
+  /** Delete what has arrived of an upload. 409 while its import is queued or running. */
+  async discardUpload(uploadId: string): Promise<void> {
+    await requestOk(`${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }, 'Discard upload');
+  },
+
   /** Poll a model import job (unified GET /api/jobs/{id}). */
   async getModelImportJob(jobId: string): Promise<ModelImportJob> {
     return getProjectJob<ModelImportResult>(jobId);

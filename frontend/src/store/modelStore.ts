@@ -76,6 +76,8 @@ interface ModelRevisionActions {
   viewRevision: (revision: number) => void;
   /** Make an older version the latest and show it. Rejects with the reason when refused. */
   restoreVersion: (version: number) => Promise<void>;
+  /** Versions were deleted on the server: leave the one on screen if it is among them, and read the list again. */
+  versionsDeleted: (projectId: string, versions: readonly number[]) => void;
   /** Delete an older version; resolves with the bytes it freed, rejects when refused. */
   deleteVersion: (version: number) => Promise<number>;
 
@@ -243,13 +245,16 @@ export const useModelStore = create<ModelStoreState>()(
         const projectId = get().project?.project_id;
         if (!projectId) return 0;
         const { freed_bytes } = await apiService.deleteProjectVersion(projectId, version);
-        const { project, versions, viewedRevision, headRevision } = get();
-        if (project?.project_id !== projectId) return freed_bytes;
-        if (headRevision !== null && findRevision(versions, viewedRevision)?.version === version) {
-          get().viewRevision(headRevision);
-        }
-        void get().fetchVersions();
+        get().versionsDeleted(projectId, [version]);
         return freed_bytes;
+      },
+
+      versionsDeleted: (projectId, deleted) => {
+        const { project, versions, viewedRevision, headRevision } = get();
+        if (project?.project_id !== projectId) return;
+        const viewed = findRevision(versions, viewedRevision);
+        if (headRevision !== null && viewed && deleted.includes(viewed.version)) get().viewRevision(headRevision);
+        void get().fetchVersions();
       },
 
       beginUpdate: () => {

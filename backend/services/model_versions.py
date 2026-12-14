@@ -78,7 +78,8 @@ class ModelDiff:
 
 @dataclass(frozen=True)
 class VersionUsage:
-    """``bytes``: every blob of the version. ``freeable_bytes``: those no other version of the project uses."""
+    """``bytes``: every blob of the version. ``freeable_bytes``: those no other version of the project uses.
+    ``n_simulations``: saved simulation cards that ran on it; None when nobody can tell."""
     version: int
     revision: int
     created_at: str
@@ -86,6 +87,7 @@ class VersionUsage:
     bytes: int
     freeable_bytes: int
     in_use: bool
+    n_simulations: Optional[int]
 
 
 @dataclass(frozen=True)

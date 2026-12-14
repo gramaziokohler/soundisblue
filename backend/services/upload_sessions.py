@@ -231,6 +231,14 @@ class UploadSessions:
         return UploadCompleteResponse(
             job_id=job_id, position=view.position or 1, total=view.total or 1, project_id=upload.project_id)
 
+    async def discard(self, space_id: str, upload_id: str) -> None:
+        """Delete everything that has arrived. Not while its import job is queued or running: the job reads the files."""
+        async with self._lock(upload_id):
+            upload = await asyncio.to_thread(self._load, space_id, upload_id)
+            if upload.job_id and await self._is_active(upload.job_id):
+                raise UploadConflictError("This upload is being imported. Cancel the import first.")
+            await asyncio.to_thread(self._remove, upload)
+
     async def reimport(
         self, space_id: str, session_id: str, project_id: str, options: dict
     ) -> ModelReimportResponse:
@@ -323,6 +331,13 @@ class UploadSessions:
             upload.project_id = self._metadata.create_project(upload.space_id, name)["project_id"]
         upload.job_id = uuid.uuid4().hex
         upload.save()
+
+    @staticmethod
+    def _remove(upload: _Upload) -> None:
+        """``meta.json`` goes first: without it the upload does not exist any more. The janitor takes what a worker
+        that was just cancelled still holds open."""
+        (upload.folder / _META).unlink(missing_ok=True)
+        shutil.rmtree(upload.folder, ignore_errors=True)
 
     @staticmethod
     def _join(upload: _Upload) -> None:

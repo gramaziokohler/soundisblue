@@ -62,6 +62,8 @@ from services.model_versions import (
 # (space_id, project_id) -> revision numbers; a lookup of simulated revisions may answer None: nobody can tell
 RevisionLookup = Callable[[str, str], Iterable[int]]
 SimulatedLookup = Callable[[str, str], Optional[Iterable[int]]]
+# (space_id, project_id) -> revision -> number of saved simulations; None: nobody can tell
+SimulationCounts = Callable[[str, str], Optional[Mapping[int, int]]]
 
 
 class _Retry(Exception):
@@ -74,7 +76,7 @@ class ModelStore:
     ``revisions_in_use`` names the revisions queued or running jobs read, ``simulated_revisions`` those a saved
     simulation ran on. A process that commits or deletes gets both from ``model_use.open_model_store``. Without them
     no revision counts as in use, and each one counts as possibly simulated: a retired revision then keeps its
-    manifest, which is small and cannot be recreated.
+    manifest, which is small and cannot be recreated. ``simulation_counts`` only informs: ``usage`` shows it.
     """
 
     def __init__(
@@ -83,11 +85,13 @@ class ModelStore:
         *,
         revisions_in_use: Optional[RevisionLookup] = None,
         simulated_revisions: Optional[SimulatedLookup] = None,
+        simulation_counts: Optional[SimulationCounts] = None,
         limit_bytes: int = MODEL_STORAGE_LIMIT_BYTES,
     ):
         self._metadata = metadata
         self._revisions_in_use = revisions_in_use
         self._simulated_revisions = simulated_revisions
+        self._simulation_counts = simulation_counts
         self._limit_bytes = limit_bytes
 
     @contextmanager
@@ -351,10 +355,12 @@ class ModelStore:
     def _project_usage(self, space_id: str, project: dict) -> ProjectUsage:
         project_id = project["project_id"]
         files, in_use = ModelFiles(space_id, project_id), self._in_use(space_id, project_id)
+        simulations = self._simulation_counts(space_id, project_id) if self._simulation_counts else None
         sizes = BlobSizes(files)
         sizes.load(self._metadata.list_project_revisions(project_id))
         with self._write_lock():  # no manifest can be retired between the rows and the sizes
-            rows = live_rows(self._metadata.list_project_revisions(project_id))
+            all_rows = self._metadata.list_project_revisions(project_id)
+            rows = live_rows(all_rows)
             blobs = {v: sizes.union([r for r in rows if r["version"] == v]) for v in {r["version"] for r in rows}}
             source = files.source()
             source_bytes = source.stat().st_size if source else 0
@@ -364,7 +370,10 @@ class ModelStore:
                 version=row["version"], revision=row["revision"], created_at=row["created_at"],
                 file_name=row["file_name"], bytes=sum(blobs[row["version"]].values()),
                 freeable_bytes=sum(size for h, size in blobs[row["version"]].items() if users[h] == 1),
-                in_use=any(r["revision"] in in_use for r in rows if r["version"] == row["version"]))
+                in_use=any(r["revision"] in in_use for r in rows if r["version"] == row["version"]),
+                # Also runs on a revision of the version that a later push replaced.
+                n_simulations=None if simulations is None else sum(
+                    simulations.get(r["revision"], 0) for r in all_rows if r["version"] == row["version"]))
             for row in newest_per_version(rows)
         ]
         return ProjectUsage(project_id, project["name"], project["model_bytes"], source_bytes, versions)

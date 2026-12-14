@@ -265,8 +265,11 @@ export interface SpeckleStoreState {
   unIsolateUserObjects: (ids: string[]) => void;
   /** Reset all user visibility intent (hide + isolate + acoustic excludes). */
   resetUserVisibility: () => void;
-  /** Compute + apply the single target FilteringExtension state. Idempotent. */
-  applyVisibility: () => void;
+  /**
+   * Compute + apply the single target FilteringExtension state. Idempotent, unless `force`:
+   * render views that replaced old ones start unfiltered although the target did not change.
+   */
+  applyVisibility: (options?: { force?: boolean }) => void;
   /**
    * Copy of the user's hide / isolate / exclude intent for saving on a scene or
    * simulation card. Auto-hides (`_autoHiddenIds`) are subtracted so a card's
@@ -902,7 +905,7 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
         get().applyVisibility();
       },
 
-      applyVisibility: () => {
+      applyVisibility: (options) => {
         if (!_viewerRef) return;
         const ext = _viewerRef.getExtension(FilteringExtension);
         if (!ext) return;
@@ -942,6 +945,7 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
         // is what clears stale user object colors (COLORED, applied after HIDDEN)
         // that would otherwise keep the acoustic layer visible in dark mode.
         if (
+          !options?.force &&
           mode === _appliedViewMode &&
           arraysEqualSorted(isolated, _appliedIsolatedIds) &&
           arraysEqualSorted(hidden, _appliedHiddenIds)

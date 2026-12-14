@@ -29,6 +29,7 @@ import { CAMERA_CONFIG, SPECKLE_PINNED_VERSION_URL, SPECKLE_VIEWER_RETRY } from 
 import { getCssColorHex } from '@/utils/utils';
 import { isLoadableVersion, withModelVersion } from '@/utils/speckleLatestVersion';
 import { phaseProgress, trackSpeckleLoader } from '@/lib/speckle/model-load-progress';
+import { isViewerSpikeActive } from '@/lib/model/viewer-spike-flag';
 import type { ModelLoadProgress } from '@/types';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
 
@@ -125,7 +126,7 @@ export function useSpeckleViewerInit({
       if (!modelUrl && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         // The share page always loads a model (its id is not in the URL).
-        if (params.get('model_id') || params.get('home') || isShareViewActive()) return;
+        if (params.get('model_id') || params.get('home') || isShareViewActive() || isViewerSpikeActive()) return;
       }
     }
 
@@ -357,6 +358,14 @@ export function useSpeckleViewerInit({
 
           console.log('[useSpeckleViewerInit] ✅ Initialization complete');
         };
+
+        // Dev-only `?spike=1`: a local fixture through LocalModelLoader instead of a Speckle model.
+        if (isViewerSpikeActive()) {
+          const { startViewerSpike } = await import('@/lib/model/viewer-spike');
+          await startViewerSpike(viewer);
+          completeAudioStack(true);
+          return;
+        }
 
         // Sandbox path: never call UrlHelper / SpeckleLoader / GraphQL.
         if (!modelUrl) {

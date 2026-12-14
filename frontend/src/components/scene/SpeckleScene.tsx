@@ -23,6 +23,7 @@ import { Viewer, CameraController, SelectionExtension, FilteringExtension } from
 import type * as THREE from 'three';
 // Custom hooks (Phase 1-4 refactor)
 import { useSpeckleViewerInit } from '@/components/scene/hooks/useSpeckleViewerInit';
+import { useViewerSpikeModelUrl } from '@/lib/model/viewer-spike-flag';
 import { useSpeckleFPS } from '@/components/scene/hooks/useSpeckleFPS';
 import { useEmergencyGuard } from '@/hooks/useEmergencyGuard';
 import { useSceneReloadPause } from '@/hooks/useSceneReloadPause';
@@ -420,7 +421,8 @@ export function SpeckleScene({
   const viewerReloadNonce = useModelVersionStore((s) => s.viewerReloadNonce);
   const isUploadingVersion = useModelVersionStore((s) => s.isUploadingVersion);
   const isPreparingLatest = useModelVersionStore((s) => s.isPreparingLatest);
-  const baseModelUrl = viewer_url || speckleData?.url;
+  const spikeModelUrl = useViewerSpikeModelUrl();
+  const baseModelUrl = spikeModelUrl ?? (viewer_url || speckleData?.url);
   const modelUrl = baseModelUrl && pinnedVersionId ? `${baseModelUrl}@${pinnedVersionId}` : baseModelUrl;
 
   // ============================================================================

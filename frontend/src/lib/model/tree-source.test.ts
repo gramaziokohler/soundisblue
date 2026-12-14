@@ -96,33 +96,3 @@ describe('readers on the manifest tree', () => {
     expect(resolveEntityByNameLayer(flatWorldTree, 'o2', 'Walls::Shell')?.id).toBe('o2');
   });
 });
-
-describe('objects hidden by the model', () => {
-  const hidden = () => useSpeckleStore.getState().userHiddenIds.slice().sort();
-  const sync = (projectId: string, ids: string[]) =>
-    useSpeckleStore.getState().syncDefaultHiddenIds(projectId, ids);
-
-  afterEach(() => useSpeckleStore.getState().resetUserVisibility());
-
-  it('keeps an object the user showed again visible across updates, and hides new ones', () => {
-    sync('p1', ['o1']);
-    expect(hidden()).toEqual(['o1']);
-
-    useSpeckleStore.getState().showUserObjects(['o1']);
-    sync('p1', ['o1', 'o2']); // the tree was replaced; o2 is new
-    expect(hidden()).toEqual(['o2']);
-  });
-
-  it('hides again for another project', () => {
-    sync('p2', ['o1']);
-    useSpeckleStore.getState().showUserObjects(['o1']);
-    sync('p3', ['o1']);
-    expect(hidden()).toEqual(['o1']);
-  });
-
-  it('is not a user step', () => {
-    useSpeckleStore.temporal.getState().clear();
-    sync('p4', ['o1']);
-    expect(useSpeckleStore.temporal.getState().pastStates).toHaveLength(0);
-  });
-});

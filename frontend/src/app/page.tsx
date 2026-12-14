@@ -81,6 +81,7 @@ import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useJobRecovery, discoverRunningWorkspaceJobs, reconcileFinishedSimulations } from "@/hooks/useJobRecovery";
 import { useApplySavedObjectVisibility } from "@/hooks/useApplySavedObjectVisibility";
 import { useModelVersionSession } from "@/hooks/useModelVersionSession";
+import { useProjectFromUrl } from "@/hooks/useProjectFromUrl";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
 import { useStudyLogging } from "@/hooks/useStudyLogging";
 import { logStudyEvent } from "@/lib/study/studyLogger";
@@ -1197,6 +1198,8 @@ function HomeContent() {
   // producing a hydration mismatch (server: no loading overlay; client: overlay).
   // The bootstrap effect below flips it to `true` after mount.
   const [isBootstrappingModel, setIsBootstrappingModel] = useState(false);
+  // `?project=`: a project of the local model store (step S2.5 moves this into the bootstrap).
+  const { state: projectFromUrl } = useProjectFromUrl();
 
   // Homepage project save/reload modal.
   const [showHomeProjectModal, setShowHomeProjectModal] = useState(false);
@@ -4035,7 +4038,7 @@ function HomeContent() {
           <SpeckleScene
             speckleData={globalSpeckleData}
             onViewerLoaded={handleSpeckleViewerLoaded}
-            isBootstrappingModel={isBootstrappingModel}
+            isBootstrappingModel={isBootstrappingModel || projectFromUrl.isOpening}
             hasNewModelVersion={modelVersion.hasUpdate}
             onSwitchToLatest={handleSwitchToLatestVersion}
             onUploadNewVersion={handleUploadNewVersion}

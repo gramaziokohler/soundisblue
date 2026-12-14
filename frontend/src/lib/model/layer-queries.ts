@@ -1,6 +1,6 @@
 /**
  * Pure questions about the manifest tree (`model-tree.ts`): is a hierarchy that tree, where do its
- * layers start, which layer holds an object, and which objects start hidden.
+ * layers start, and which layer holds an object.
  */
 
 import type { ExplorerNode } from '@/hooks/useSpeckleTree';
@@ -37,18 +37,6 @@ export function findLayerByName(root: ExplorerNode, name: string): ExplorerNode 
     return null;
   };
   return search(root as ModelTreeNode); // only called on a manifest tree (isModelRootNode)
-}
-
-/** Ids of the objects that start hidden: their own flag, or that of any layer above them, is off. */
-export function getHiddenByDefaultIds(root: ModelTreeNode): string[] {
-  const ids: string[] = [];
-  const walk = (node: ModelTreeNode, hiddenAbove: boolean) => {
-    const hidden = hiddenAbove || !node.visible;
-    if (hidden && isObject(node)) ids.push(node.id);
-    for (const child of node.children) walk(child, hidden);
-  };
-  walk(root, false);
-  return ids;
 }
 
 export interface ObjectLayer {

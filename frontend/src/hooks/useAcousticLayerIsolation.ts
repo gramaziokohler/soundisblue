@@ -29,7 +29,6 @@ import { isShareViewActive } from '@/store/shareViewStore';
 import { computeGeometryFaceCounts, manifestFaceCounts } from '@/utils/face-count';
 import { findLayerByName, isModelRootNode } from '@/lib/model/layer-queries';
 import { getHierarchyTree, useHierarchyTree } from '@/lib/model/tree-source';
-import { useHideObjectsByDefault } from '@/hooks/useHideObjectsByDefault';
 
 /** Find a tree node whose own id matches (supports leaf + nested-node picks). */
 function findNodeById(nodes: any[], id: string): any | null {
@@ -81,7 +80,6 @@ export function useAcousticLayerIsolation(
   const tree = useHierarchyTree(worldTree);
   const manifest = useModelStore((s) => s.manifest);
   const localProjectId = manifest?.project_id ?? null;
-  useHideObjectsByDefault(worldTree);
 
   // A local model states its triangle counts; no geometry walk.
   useEffect(() => {

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { getRootNodesForModel } from '@/hooks/useSpeckleTree';
 import {
   findLayerByName,
-  getHiddenByDefaultIds,
   getMinLayerDepth,
   getObjectLayers,
   isModelRootNode,
@@ -43,21 +42,6 @@ describe('findLayerByName', () => {
       [testLayer('walls'), testLayer('a', { name: 'Acoustics' })],
     );
     expect(findLayerByName(root, 'Acoustics')).toBeNull();
-  });
-});
-
-describe('getHiddenByDefaultIds', () => {
-  it('takes hidden objects and everything under a hidden layer, at any depth', () => {
-    const root = tree(
-      [
-        testObject('shown', { layer: 'walls' }),
-        testObject('flagged', { layer: 'walls', visible: false }),
-        testObject('inHidden', { layer: 'off' }),
-        testObject('inSublayer', { layer: 'sub' }),
-      ],
-      [testLayer('walls'), testLayer('off', { visible: false }), testLayer('sub', { parent: 'off' })],
-    );
-    expect(getHiddenByDefaultIds(root).sort()).toEqual(['flagged', 'inHidden', 'inSublayer']);
   });
 });
 

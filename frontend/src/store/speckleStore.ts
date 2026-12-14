@@ -15,7 +15,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { temporal } from 'zundo';
-import { UNDO_HISTORY_LIMIT, undoEquality, runWithoutUndo, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
+import { UNDO_HISTORY_LIMIT, undoEquality, rebaseUndoHistory, runWithoutUndo, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
 import { FilteringExtension, CameraController, SelectionExtension, type Viewer } from '@speckle/viewer';
 import type { ArchitecturalObject } from '@/types/analysis';
 import type { SavedObjectVisibility } from '@/types/card';
@@ -124,15 +124,6 @@ export function getAcousticLayerAllIds(): string[] {
 
 export function setAcousticLayerAllIds(ids: string[]): void {
   _acousticLayerAllIds = ids;
-}
-
-/** Ids hidden because the model says so (`syncDefaultHiddenIds`), and the project they belong to. */
-let _defaultHiddenIds = new Set<string>();
-let _defaultHiddenProjectId: string | null = null;
-
-function resetDefaultHidden(): void {
-  _defaultHiddenIds = new Set<string>();
-  _defaultHiddenProjectId = null;
 }
 
 function resetAutoHidden(): void {
@@ -290,6 +281,12 @@ export interface SpeckleStoreState {
    * Live auto-hides are kept (the owning card re-derives them on top).
    */
   applyVisibilitySnapshot: (snapshot: SavedObjectVisibility) => void;
+  /**
+   * Follow a new model revision, in the live state and in the undo history: forget the `removed`
+   * ids (hide / isolate / exclude, selection) and start the `startHidden` ones hidden. Does not
+   * touch the viewer: call `applyVisibility` afterwards.
+   */
+  reconcileModelObjects: (removed: ReadonlySet<string>, startHidden: readonly string[]) => void;
 
   // Actions — mode
   setFilteringEnabled: (enabled: boolean) => void;
@@ -325,11 +322,6 @@ export interface SpeckleStoreState {
    * the user re-showed with the eye stays visible until the key changes. Not undoable.
    */
   syncAutoHiddenIds: (key: string | null, ids: string[]) => void;
-  /**
-   * User-hide the objects a model marks as hidden. Only ids that were not in the previous list of
-   * the same project are added, so an object the user showed again stays shown. Not undoable.
-   */
-  syncDefaultHiddenIds: (projectId: string, ids: string[]) => void;
 
   // Scenario hover/zoom helpers
   highlightObjectForHover: (objectId: string | string[]) => void;
@@ -397,7 +389,6 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           _userIsolatedIds = new Set();
           _acousticExplorerHiddenIds = new Set();
           resetAutoHidden();
-          resetDefaultHidden();
           _acousticLayerAllIds = [];
           _allModelGeometryIds = [];
           _selectionPreviewIds = null;
@@ -1030,6 +1021,35 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
         get().applyVisibility();
       },
 
+      reconcileModelObjects: (removed, startHidden) => {
+        const keep = (ids: Iterable<string>) => [...ids].filter((id) => !removed.has(id));
+        const reconcile = (intent: SpeckleVisibilitySnapshot): SpeckleVisibilitySnapshot => ({
+          userHiddenIds: [...new Set([...keep(intent.userHiddenIds), ...startHidden])],
+          userIsolatedIds: keep(intent.userIsolatedIds),
+          acousticExplorerHiddenIds: keep(intent.acousticExplorerHiddenIds),
+        });
+
+        const { selectedObjectIds, selectedEntity } = get();
+        const next = reconcile(speckleVisibilityPartialize(get()));
+        _userHiddenIds = new Set(next.userHiddenIds);
+        _userIsolatedIds = new Set(next.userIsolatedIds);
+        _acousticExplorerHiddenIds = new Set(next.acousticExplorerHiddenIds);
+        _autoHiddenIds = new Set(keep(_autoHiddenIds));
+        _autoTargetIds = new Set(keep(_autoTargetIds));
+        runWithoutUndo(() =>
+          set(
+            {
+              ...next,
+              selectedObjectIds: keep(selectedObjectIds),
+              selectedEntity: selectedEntity && removed.has(selectedEntity.objectId) ? null : selectedEntity,
+            },
+            false,
+            'speckle/reconcileModelObjects',
+          ),
+        );
+        rebaseUndoHistory<SpeckleVisibilitySnapshot>('speckle', reconcile);
+      },
+
       // ── Acoustic explorer hidden tracking ────────────────────────────────
       addAcousticExplorerHiddenId: (id) => {
         if (_acousticExplorerHiddenIds.has(id)) return;
@@ -1083,14 +1103,6 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           set({ acousticExplorerHiddenIds: [..._acousticExplorerHiddenIds] }, false, 'speckle/syncAutoHiddenIds');
         });
         get().applyVisibility();
-      },
-
-      syncDefaultHiddenIds: (projectId, ids) => {
-        const previous = projectId === _defaultHiddenProjectId ? _defaultHiddenIds : new Set<string>();
-        const added = ids.filter((id) => !previous.has(id));
-        _defaultHiddenProjectId = projectId;
-        _defaultHiddenIds = new Set(ids);
-        if (added.length > 0) runWithoutUndo(() => get().hideUserObjects(added));
       },
 
       // ── Mode ──────────────────────────────────────────────────────────────

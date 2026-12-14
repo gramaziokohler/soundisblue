@@ -3675,14 +3675,11 @@ export const MODEL_REVISIONS_SEEN = {
   MAX_PER_PROJECT: 200,
 } as const;
 
-// Dev-only viewer spike of the local-models plan (lib/model/viewer-spike.ts, `?spike=1`).
-export const VIEWER_SPIKE = {
-  QUERY_PARAM: 'spike',
-  MODEL_URL: 'local-model:spike',
-  FIXTURE_DIR: '/spike',
-  DEFAULT_FIXTURE: 'stress',
-  /** Swaps the next bucket; free in useGlobalShortcuts. */
-  SWAP_KEY: 'u',
-  /** How far a swap lifts the first object of its bucket. */
-  MOVE_STEP_M: 0.5,
+// Opening a project of the local model store by URL (hooks/useProjectFromUrl.ts).
+export const LOCAL_PROJECT = {
+  QUERY_PARAM: 'project',
+  NOT_FOUND: 'This project does not exist or belongs to someone else.',
+  OPEN_FAILED: 'The project could not be opened',
+  MODEL_LOAD_FAILED: 'The model could not be loaded',
+  MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
 } as const;

@@ -9,8 +9,9 @@ import { followModelRevisions } from './follow-model-revisions';
 import { testLayer, testManifest, testObject } from './manifest-test-fixtures';
 import { encodeBatch, encodeBlob, hashOf } from './mesh-test-encoding';
 import { apiService } from '@/services/api';
-import { useModelStore, useSpeckleStore } from '@/store';
+import { useModelStore, useShareViewStore, useSpeckleStore } from '@/store';
 import type { ModelManifest, ProjectInfo } from '@/types';
+import { ApiError } from '@/utils/api-error';
 
 const project = (id: string, head: number): ProjectInfo => ({
   project_id: id, name: id, save_revision: 1, model_revision: head, import_units: null, import_up_axis: null,
@@ -135,6 +136,50 @@ describe('followModelRevisions', () => {
     store().viewRevision(3);
     await settled(3);
     stop();
+  });
+
+  describe('in the share view', () => {
+    /** The server only serves this revision, as the public routes do. */
+    let head = 1;
+    beforeEach(() => {
+      head = 1;
+      useShareViewStore.getState().enterShareView('s1');
+      getManifest.mockImplementation(async () => manifest(head));
+      getMeshes.mockImplementation(async (_id, hashes) => {
+        if (hashes.some((hash) => hash !== hashOf(head))) throw new ApiError('Not part of this project.', 404);
+        return encodeBatch(hashes.map((hash) => [hash, blob]));
+      });
+      return () => useShareViewStore.setState({ isShareView: false, shareId: null });
+    });
+
+    it('loads the head of the moment, also when it is newer than the one announced', async () => {
+      head = 2;
+      const { fake, onError, stop } = follow();
+      await settled(2);
+      expect(fake.resources()).toHaveLength(1);
+      expect(getManifest).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it('starts over when a new version replaces the head during the download', async () => {
+      getManifest.mockImplementationOnce(async () => {
+        head = 2;
+        return manifest(1);
+      });
+      const { onError, stop } = follow();
+      await settled(2);
+      expect(onError).not.toHaveBeenCalled();
+      stop();
+    });
+
+    it('gives up when the meshes are refused and there is no newer version', async () => {
+      getMeshes.mockRejectedValue(new ApiError('Not part of this project.', 404));
+      const { onError, stop } = follow();
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+      expect(store().updateError).toBe('Not part of this project.');
+      stop();
+    });
   });
 
   it('lets go of the store when it is stopped, also in the middle of a download', async () => {

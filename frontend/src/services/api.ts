@@ -148,24 +148,6 @@ function jsonBody(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit 
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
-async function shareLinkRequest(
-  modelId: string,
-  suffix: string,
-  method: 'GET' | 'POST' | 'DELETE',
-  context: string,
-): Promise<ShareLinkInfo> {
-  const response = await fetchWithErrorHandling(
-    `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/share${suffix}`,
-    { method },
-    context,
-  );
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: context }));
-    throw new Error(error.detail || context);
-  }
-  return response.json();
-}
-
 // ─── Speckle file-ingestion polling ─────────────────────────────────────────
 //
 // `POST /api/upload/finalize` triggers Speckle's `startFileIngestion`, which creates the
@@ -2285,36 +2267,38 @@ export const apiService = {
 
   /** Anonymous: the filtered soundscape behind a public share link. */
   async loadSharedSoundscape(shareId: string): Promise<PublicShareResponse> {
-    const response = await fetchWithErrorHandling(
+    return requestJson(
       `${API_BASE_URL}${SHARE_VIEW.PUBLIC_API_PREFIX}/share/${encodeURIComponent(shareId)}`,
       undefined,
       'Load shared soundscape',
     );
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: SHARE_VIEW.LOAD_FAILED }));
-      throw new Error(error.detail || SHARE_VIEW.LOAD_FAILED);
-    }
-    return response.json();
   },
 
-  /** Owner: current share link of a model (share_id null = not shared). */
-  async getShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'GET', 'Load share link');
+  /** Owner: current share link of a project (share_id null = not shared). */
+  async getShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, undefined, 'Load share link');
   },
 
   /** Owner: create (or return the existing) share link. */
-  async createShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'POST', 'Create share link');
+  async createShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, { method: 'POST' }, 'Create share link');
   },
 
   /** Owner: revoke the old link and issue a new one. */
-  async regenerateShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '/regenerate', 'POST', 'Regenerate share link');
+  async regenerateShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share/regenerate`,
+      { method: 'POST' },
+      'Regenerate share link',
+    );
   },
 
   /** Owner: revoke the share link (the URL then 404s). */
-  async revokeShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'DELETE', 'Revoke share link');
+  async revokeShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, { method: 'DELETE' }, 'Revoke share link');
   },
 
   async getServiceVersions(llm_model?: string): Promise<ServiceVersions> {
@@ -2636,17 +2620,26 @@ export const apiService = {
     await cancelUnifiedJob(jobId);
   },
 
-  /** Manifest of a revision, the head by default. 404 without a model, 410 when its geometry was deleted. */
+  /**
+   * Manifest of a revision, the head by default. 404 without a model, 410 when its geometry was deleted.
+   * In the share view always the head of the shared project: visitors get no other revision.
+   */
   async getModelManifest(projectId: string, revision?: number, signal?: AbortSignal): Promise<ModelManifest> {
     const query = revision === undefined ? '' : `?revision=${revision}`;
     return requestJson(
-      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model${query}`, { signal }, 'Load model');
+      publicShareUrl('model') ?? `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model${query}`,
+      { signal },
+      'Load model',
+    );
   },
 
-  /** Framed mesh blobs (`lib/model/mesh-format.ts`). May stop early: `createMeshFetcher` asks for the rest. */
+  /**
+   * Framed mesh blobs (`lib/model/mesh-format.ts`). May stop early: `createMeshFetcher` asks for the rest.
+   * In the share view 404 when one of them is not in the project's head.
+   */
   async getModelMeshes(projectId: string, hashes: string[], signal?: AbortSignal): Promise<ArrayBuffer> {
     const response = await requestOk(
-      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/meshes`,
+      publicShareUrl('model/meshes') ?? `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/meshes`,
       { ...jsonBody('POST', { hashes }), signal },
       'Load model geometry',
     );

@@ -5,7 +5,6 @@
 import { create } from "zustand";
 import { devtools } from "zustand/middleware";
 import { apiService, type WorkspaceDetail, type WorkspaceInvite, type WorkspaceSummary } from "@/services/api";
-import { useUIStore } from "./uiStore";
 
 /**
  * Active workspace + collaboration state (shared sessions).
@@ -152,9 +151,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   createInvite: async (options) => {
     const ws = get().workspace;
     if (!ws) return null;
-    const modelId =
-      options?.modelId ?? useUIStore.getState().globalSpeckleData?.model_id ?? null;
-    const invite = await apiService.createWorkspaceInvite(ws.id, { ...options, modelId });
+    const invite = await apiService.createWorkspaceInvite(ws.id, options);
     const url = `${window.location.origin}${invite.url}`;
     set({ inviteUrl: url }, false, "workspace/invite");
     // Only the owner can list/revoke invites.

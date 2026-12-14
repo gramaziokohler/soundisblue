@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { Users, Link2, Check, Trash2, Crown, LogOut, X } from "lucide-react";
-import { useWorkspaceStore, useUIStore, notifyError } from "@/store";
+import { useWorkspaceStore, notifyError } from "@/store";
 import { apiService, type CurrentUser, type WorkspaceMember } from "@/services/api";
 import { UI_BORDER_RADIUS, WORKSPACE_MESSAGES } from "@/utils/constants";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -27,8 +27,6 @@ export function CollaborationPanel() {
   const workspace = useWorkspaceStore((s) => s.workspace);
   const presence = useWorkspaceStore((s) => s.presence);
   const invites = useWorkspaceStore((s) => s.invites);
-  const workspaces = useWorkspaceStore((s) => s.workspaces);
-  const switchTo = useWorkspaceStore((s) => s.switchTo);
   const createInvite = useWorkspaceStore((s) => s.createInvite);
   const loadInvites = useWorkspaceStore((s) => s.loadInvites);
   const revokeInvite = useWorkspaceStore((s) => s.revokeInvite);
@@ -46,7 +44,6 @@ export function CollaborationPanel() {
   const workspaceId = workspace?.id ?? null;
   const isOwner = workspace?.role === "owner";
   const multi = presence > 1;
-  const currentModelId = useUIStore((s) => s.globalSpeckleData?.model_id ?? null);
 
   useEffect(() => {
     void apiService.getCurrentUser().then(setMe).catch(() => {});
@@ -126,39 +123,6 @@ export function CollaborationPanel() {
         </div>
       )}
 
-      {/* Workspace switcher — personal workspace vs workspaces you joined.
-          Switching reloads the current model under the selected workspace, so
-          the model's own soundscape version is loaded for that workspace.
-          Hidden on Home: with no model open you are always in your own workspace. */}
-      {workspaces.length > 1 && currentModelId && (
-        <div className="flex flex-col gap-1">
-          <span className="text-[9px] uppercase tracking-wider text-secondary-hover">Workspaces</span>
-          {workspaces.map((w) => {
-            const active = w.id === workspace.id;
-            return (
-              <button
-                key={w.id}
-                type="button"
-                disabled={busy || active}
-                onClick={() => { if (!active) void switchTo(w.id); }}
-                className="flex items-center gap-1.5 px-1.5 py-1 text-[10px] text-left rounded transition-colors disabled:cursor-default"
-                style={{
-                  background: active ? "var(--color-primary-lighter)" : "transparent",
-                  color: active ? "var(--color-blue-text)" : "var(--color-secondary-hover)",
-                  borderRadius: `${UI_BORDER_RADIUS.SM}px`,
-                }}
-              >
-                <span className="truncate flex-1 min-w-0">{w.name}</span>
-                <Badge variant={w.role === "owner" ? "primary" : "neutral"} size="sm">
-                  {w.role}
-                </Badge>
-                {active && <Check size={11} />}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Members */}
       {members.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -233,11 +197,11 @@ export function CollaborationPanel() {
             style={{ background: "var(--color-primary)", color: "var(--color-on-blue)", borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
           >
             {copied ? <Check size={12} /> : <Link2 size={12} />}
-            {copied ? "Link copied" : busy ? "Creating\u2026" : currentModelId ? "Copy model invite link" : "Copy invite link"}
+            {copied ? "Link copied" : busy ? "Creating\u2026" : "Copy invite link"}
           </button>
         </div>
         <span className="text-[9px] text-secondary-hover">
-          {currentModelId ? "Recipients land on this model after joining, as viewers." : "Recipients join as viewers."}
+          Recipients join as viewers.
         </span>
         {inviteUrl && (
           <input

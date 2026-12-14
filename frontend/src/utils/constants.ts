@@ -535,8 +535,7 @@ export const SHARE_SETTINGS = {
   REGENERATE_CONFIRM: 'The current link stops working. Continue?',
   REVOKE: 'Stop sharing',
   REVOKE_CONFIRM: 'Anyone with the link loses access. Continue?',
-  OWNER_ONLY: 'Only the workspace owner can share this model.',
-  NO_MODEL: 'Open a saved model to share it.',
+  NO_PROJECT: 'Open a project to share it.',
   COPIED_RESET_MS: 1500,
 } as const;
 

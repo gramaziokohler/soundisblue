@@ -74,7 +74,8 @@ import { useProjectSession } from "@/hooks/useProjectSession";
 import { useSceneSave } from "@/hooks/useSceneSave";
 import { reconcileEntityLinks } from "@/lib/model/reconcile-entity-links";
 import { buildScenePayload } from "@/lib/project/scene-payload";
-import { clearScene, restoreScene } from "@/lib/project/scene-restore";
+import { clearScene } from "@/lib/project/scene-restore";
+import { openSharedProject } from "@/lib/project/open-shared-project";
 import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
 import { useStudyLogging } from "@/hooks/useStudyLogging";
@@ -85,7 +86,6 @@ import { isCardInActiveScene } from "@/lib/audio/utils/mute-solo";
 import { getCameraFrontSpiralPosition } from "@/lib/three/spiral-placement";
 import type { SoundGenerationConfig } from "@/types";
 import type { ProjectInfo } from "@/types";
-import type { SharedSoundscapeData } from "@/types/share";
 import { useShareLinkActivation } from "@/hooks/useShareLinkActivation";
 import type { ListenerExpandRequest } from "@/types/receiver";
 import { gridPointOf, parseGridPointId } from "@/utils/gridListenerPoints";
@@ -121,23 +121,6 @@ function collapseFloatingPanels() {
   ui.setExpandedSimulationTabIndex(null);
   // Panels holding their open state locally (bubble pop-ups, DAW auto-open latch).
   ui.requestFloatingPanelsCollapse();
-}
-
-/** Point the viewer at the Speckle model a shared scene was made on (until step S2.8). */
-function applySavedSpeckleModel(data: SharedSoundscapeData, setModelName: (name: string) => void) {
-  if (!data.project_id) return;
-  const speckleData = {
-    model_id: data.model_id,
-    version_id: data.version_id || '',
-    file_id: '',
-    url: `https://app.speckle.systems/projects/${data.project_id}/models/${data.model_id}`,
-    object_id: '',
-    display_name: data.model_name || data.model_id,
-    auth_token: data.auth_token || undefined,
-  };
-  useUIStore.getState().setGlobalSpeckleData(speckleData);
-  useUIStore.getState().setSpeckleModelUrl(speckleData.url);
-  if (speckleData.display_name) setModelName(speckleData.display_name);
 }
 
 /**
@@ -221,22 +204,12 @@ function HomeContent() {
     // Only read the URL on the client — window is not available during SSR
     if (typeof window === 'undefined') return;
     bootstrappedRef.current = true;
-    // Public share view: anonymous, read-only — only /api/public + Speckle.
+    // Public share view: anonymous, read-only — only /api/public.
     const shareId = useShareViewStore.getState().shareId;
     if (shareId) {
       collapseFloatingPanels();
       setIsBootstrappingModel(true);
-      clearScene();
-      apiService.loadSharedSoundscape(shareId).then((res) => {
-        const data = res.soundscape_data;
-        useShareViewStore.getState().setLinks(res.share_config?.links ?? []);
-        applySavedSpeckleModel(data, setModelFileName);
-        restoreScene(
-          data,
-          `${API_BASE_URL}${res.audio_base_url}`,
-          res.ir_base_url || undefined,
-          suppressOrchestrateBakeRef,
-        );
+      openSharedProject(shareId, suppressOrchestrateBakeRef).then(() => {
         // The player opens idle: no scene powered (simulations and listeners
         // already restore inactive), so the model shows at the reset view.
         const ui = useUIStore.getState();
@@ -472,7 +445,6 @@ function HomeContent() {
     selectedIRMetadata, setSelectedIRMetadata,
     irRefreshTrigger, triggerIRRefresh,
     audioRenderingMode, setAudioRenderingMode,
-    globalSpeckleData,
     isSavingSoundscape,
     isLeftSidebarExpanded, setIsLeftSidebarExpanded,
     speckleBounds, setSpeckleBounds,
@@ -564,24 +536,6 @@ function HomeContent() {
     } | undefined) ?? null;
   }, [acousticsSimulation.activeSimulationIndex, acousticsSimulation.simulationConfigs]);
 
-  // Callback when Speckle viewer is loaded — always frame the model exactly like
-  // the "Reset camera view" button (no camera POV is persisted across loads).
-  const handleSpeckleViewerLoaded = useCallback((viewer: import('@speckle/viewer').Viewer) => {
-    // Sandbox has no Speckle worldBox — the placeholder hook frames the room.
-    if (!useUIStore.getState().globalSpeckleData) {
-      return;
-    }
-    setTimeout(() => {
-      const cc = useSpeckleEngineStore.getState().cameraController;
-      if (cc?.setCameraView) {
-        cc.setCameraView([], true);
-        viewer.requestRender(8);
-      } else {
-        console.warn('[page:camera] CameraController not available for initial fit');
-      }
-    }, 800);
-  }, []);
-   
   // Sync audioRenderingMode with orchestrator only when IR state changes
   useEffect(() => {
     if (!audioOrchestrator.status) return;
@@ -2442,8 +2396,6 @@ function HomeContent() {
             )}
           >
           <SpeckleScene
-            speckleData={globalSpeckleData}
-            onViewerLoaded={handleSpeckleViewerLoaded}
             isBootstrappingModel={isBootstrappingModel || projectState.isOpening}
             onUploadNewVersion={(file) => { void projects.uploadModel(file); }}
             onSendScenes={() => setShowSendScenesModal(true)}

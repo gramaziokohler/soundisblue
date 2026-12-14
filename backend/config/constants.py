@@ -1055,6 +1055,7 @@ TEMP_PARENT_DIR = str(BACKEND_DIR / "temp")
 
 # Temporary Subdirectories (using absolute paths from BACKEND_DIR)
 TEMP_UPLOADS_DIR = str(BACKEND_DIR / "temp" / "uploads")
+TEMP_EXPORTS_DIR = str(BACKEND_DIR / "temp" / "exports")  # + /<space_id>/<export_id>.sibproj
 TEMP_LIBRARY_DIR = str(BACKEND_DIR / "temp" / "library_downloads")
 TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
 # One JSON record per finished acoustics simulation job (<workspace>/<job_id>.json),
@@ -1362,6 +1363,7 @@ PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
 SPACE_ID_PATTERN = r"^[0-9a-f]{32}$"   # uuid4 hex
 MESH_HASH_PATTERN = r"^[0-9a-f]{32}$"  # first 32 characters of the blob's sha256
 UPLOAD_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
+EXPORT_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
 
 MODEL_MESH_MAGIC = b"SBM1"  # first bytes of a mesh blob
 MODEL_MANIFEST_FORMAT = 1
@@ -1521,6 +1523,49 @@ JOB_QUEUED_MAX_AGE_S = int(os.environ.get("JOB_QUEUED_MAX_AGE_S", str(24 * 3600)
 JOB_QUEUED_EXPIRED_MESSAGE = "Expired: still queued after 24 h"
 WORKER_HEARTBEAT_INTERVAL_S = int(os.environ.get("WORKER_HEARTBEAT_INTERVAL_S", "10"))
 
+# ─── Project files (.sibproj, docs/reference/project-file.md) ────────────────
+# Written by services/project_archive.py, read by services/project_archive_reader.py. An export is refused above the
+# same caps as an import, so that every exported file can be imported.
+PROJECT_ARCHIVE_EXTENSION = ".sibproj"
+PROJECT_ARCHIVE_FORMAT = 1
+PROJECT_ARCHIVE_HEADER = "project.json"
+APP_PACKAGE_JSON = BACKEND_DIR.parent / "frontend" / "package.json"  # its version is the app's
+PROJECT_ARCHIVE_MAX_BYTES = 2 * 1024**3           # the file; the largest saved scene on 2026-12-14 has 528 MB
+PROJECT_ARCHIVE_MAX_UNPACKED_BYTES = 4 * 1024**3  # all entries together
+PROJECT_ARCHIVE_MAX_ENTRIES = 60_000              # MODEL_MAX_OBJECTS meshes, and 10,000 files of the scene
+PROJECT_ARCHIVE_MAX_DIRECTORY_BYTES = 32 * 1024**2  # the ZIP's list of entries, which is read into memory at once
+# One JSON file. Parsing takes up to 26 times its size in memory; the largest saved scene has 3.5 MB, the manifest of
+# MODEL_MAX_OBJECTS about 20 MB.
+PROJECT_ARCHIVE_MAX_JSON_BYTES = 64 * 1024**2
+# Zip bombs: an entry above MIN_BYTES may not be compressed better than this. Files that are (silence, rows of zeros)
+# are exported uncompressed.
+PROJECT_ARCHIVE_MAX_RATIO = 100
+PROJECT_ARCHIVE_RATIO_MIN_BYTES = 1024**2
+PROJECT_ARCHIVE_MAX_NAME_CHARS = 255  # one file or folder name, the limit of NTFS
+PROJECT_ARCHIVE_CHUNK_BYTES = 1024**2
+PROJECT_EXPORT_ATTEMPTS = 3       # files of the project vanished, or one was only half written, during the export
+PROJECT_EXPORT_MESH_BATCH = 1024  # meshes in memory at once
+PROJECT_EXPORT_SKIPPED_MAX = 20   # names listed in the job's result
+PROJECT_DOWNLOAD_NAME_MAX_CHARS = 100
+PROJECT_DOWNLOAD_NAME_FALLBACK = "project"
+# The ids of the exporting user's project inside the JSON files (file URLs hold both). The space id has to stay
+# unguessable, so the file carries these instead and the import fills in the new ids.
+PROJECT_ARCHIVE_SPACE_TOKEN = "@@sib-space@@"
+PROJECT_ARCHIVE_PROJECT_TOKEN = "@@sib-project@@"
+# Folders of a project that belong to its scene -> levels of folders below, and file types. Nothing else travels: the
+# project folder is served to the browser, so an imported file must never be a page or a script.
+PROJECT_SCENE_FOLDERS = {
+    "audio": (0, (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm", ".aif", ".aiff", ".mp4",
+                  ".png", ".jpg", ".jpeg", ".webp")),  # scene images are kept with the sounds
+    "ir_files": (0, (".wav",)),
+    "analysis": (0, (".json",)),
+    DIRECTIVITY_SOUNDSCAPE_SUBDIR: (0, (".npz",)),
+    GRID_HEATMAP_SAVED_DIRNAME: (1, (".npz", ".json")),
+}
+# Where an imported simulation ran when that revision is not in the project. Never a real revision and, unlike 0, not
+# falsy in the browser, where a missing value means "unknown, not outdated".
+MODEL_REVISION_NOT_IN_PROJECT = -1
+
 # Janitor (replaces the startup temp wipe — see utils/file_operations.py)
 TEMP_JANITOR_MAX_AGE_H = int(os.environ.get("TEMP_JANITOR_MAX_AGE_H", "24"))
 TEMP_JANITOR_INTERVAL_S = int(os.environ.get("TEMP_JANITOR_INTERVAL_S", "3600"))
@@ -1536,6 +1581,8 @@ JOB_TYPE_PFFDTD_ANIMATION = "pffdtd_animation"  # on-demand wave animation of a 
 JOB_TYPE_DIRECTIVITY_IMPORT = "directivity_import"  # parse + process a SOFA / BRAS balloon (CPU queue)
 JOB_TYPE_DIRECTIVITY_PRESET_BUILD = "directivity_preset_build"  # measured presets from the bundled SOFA
 JOB_TYPE_MODEL_IMPORT = "model_import"  # uploaded model file -> mesh blobs + manifest (CPU queue)
+JOB_TYPE_PROJECT_EXPORT = "project_export"  # project folder -> .sibproj (CPU queue)
+JOB_TYPE_PROJECT_IMPORT = "project_import"  # uploaded .sibproj -> new project (CPU queue)
 
 # IO job types (asyncio.create_task in the API process — no queue, no worker)
 JOB_TYPE_TTS = "tts"
@@ -1567,6 +1614,8 @@ JOB_TYPE_QUEUE = {
     JOB_TYPE_DIRECTIVITY_IMPORT: QUEUE_CPU_LIGHT,
     JOB_TYPE_DIRECTIVITY_PRESET_BUILD: QUEUE_CPU_LIGHT,
     JOB_TYPE_MODEL_IMPORT: QUEUE_CPU_LIGHT,
+    JOB_TYPE_PROJECT_EXPORT: QUEUE_CPU_LIGHT,
+    JOB_TYPE_PROJECT_IMPORT: QUEUE_CPU_LIGHT,
 }
 CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 

@@ -49,13 +49,14 @@ from services.io_jobs import sweep_orphaned_io_jobs
 from services.metadata_store import metadata_store
 from services.model_store import ModelStore
 from services.project_events import ProjectEvents
+from services.project_exports import ProjectExports
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
 from services.study_log_store import study_log_store
 
 # Import routers
-from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, soundscape, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, storage
+from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, soundscape, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, storage
 
 # Import constants
 from config.constants import (
@@ -146,6 +147,7 @@ projects.init_projects_router(
     UploadSessions(metadata_store, model_store, job_store),
     project_events,
 )
+project_archive.init_project_archive_router(ProjectExports(metadata_store, job_store))
 storage.init_storage_router(model_store)
 
 # --- Ensure all directories exist before mounting static files ---
@@ -358,6 +360,7 @@ app.include_router(study.router)
 app.include_router(workspaces.router)
 app.include_router(upload.router)
 app.include_router(projects.router)
+app.include_router(project_archive.router)
 app.include_router(storage.router)
 # app.include_router(analysis.router)
 app.include_router(generation.router)

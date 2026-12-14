@@ -10,11 +10,14 @@ from pathlib import Path
 
 from config.constants import (
     BACKEND_DIR,
+    EXPORT_ID_PATTERN,
     MESH_HASH_PATTERN,
     MODEL_FILE_EXTENSIONS,
+    PROJECT_ARCHIVE_EXTENSION,
     PROJECT_ID_PATTERN,
     PROJECTS_DATA_DIR,
     SPACE_ID_PATTERN,
+    TEMP_EXPORTS_DIR,
     TEMP_UPLOADS_DIR,
     UPLOAD_ID_PATTERN,
 )
@@ -117,3 +120,17 @@ def upload_model_path(space_id: str, upload_id: str, file_name: str) -> Path:
     if extension not in MODEL_FILE_EXTENSIONS:
         raise ValueError(f"invalid model file extension: {extension!r}")
     return upload_dir(space_id, upload_id) / f"model{extension}"
+
+
+def upload_project_path(space_id: str, upload_id: str) -> Path:
+    """Assembled upload of a project file."""
+    return upload_dir(space_id, upload_id) / f"project{PROJECT_ARCHIVE_EXTENSION}"
+
+
+def export_path(space_id: str, export_id: str) -> Path:
+    """Exported project file, ``temp/exports/<space_id>/<export_id>.sibproj`` (the janitor removes it after 24 h)."""
+    return (
+        Path(TEMP_EXPORTS_DIR)
+        / _checked(space_id, SPACE_ID_PATTERN, "space id")
+        / f"{_checked(export_id, EXPORT_ID_PATTERN, 'export id')}{PROJECT_ARCHIVE_EXTENSION}"
+    )

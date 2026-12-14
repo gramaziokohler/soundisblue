@@ -330,11 +330,12 @@ class ModelStore:
         return self.free(space_id, versions=[(project_id, version)])
 
     # ── storage ──────────────────────────────────────────────────────────
-    def check_not_full(self, space_id: str) -> None:
-        """StorageLimitError when nothing more fits, before the user spends time on an upload."""
+    def check_not_full(self, space_id: str, needed_bytes: int = 1) -> None:
+        """StorageLimitError when ``needed_bytes`` more do not fit, before anybody spends time on them. Only the
+        commit decides: others can commit in between."""
         used = self._metadata.space_model_bytes(space_id)
-        if used >= self._limit_bytes:
-            raise StorageLimitError(1, used, self._limit_bytes)
+        if needed_bytes > 0 and used + needed_bytes > self._limit_bytes:
+            raise StorageLimitError(needed_bytes, used, self._limit_bytes)
 
     def usage(self, space_id: str) -> StorageUsage:
         """Model storage of the space, per project (largest first) and per version."""

@@ -20,6 +20,7 @@ from config.constants import MODEL_MAX_OBJECTS
 from config.constants import MODEL_REVISION_MAX
 from config.constants import MODEL_UNITS_TO_M
 from config.constants import MODEL_UP_AXES
+from config.constants import PROJECT_ARCHIVE_FORMAT
 from config.constants import PROJECT_NAME_MAX_CHARS
 from config.constants import PROJECT_ID_PATTERN
 from config.constants import CUSTOM_MATERIAL_CATEGORY
@@ -64,6 +65,7 @@ from config.constants import SIM_MESH_MERGE_COPLANAR_DEFAULT
 from config.constants import SIM_MESH_VISIBILITY_QUALITY_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_MAX
+from pydantic import AfterValidator
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
@@ -1863,6 +1865,12 @@ class UploadStartRequest(BaseModel):
     size: int = Field(..., gt=0, description="Bytes of the whole file")
     project_id: Optional[str] = Field(None, pattern=PROJECT_ID_PATTERN)
 
+    @model_validator(mode="after")
+    def _project_file_makes_a_new_project(self) -> "UploadStartRequest":
+        if self.kind == "project" and self.project_id is not None:
+            raise ValueError("a project file is always imported as a new project")
+        return self
+
 
 class UploadStartResponse(BaseModel):
     """Parts 0 to ``n_parts`` - 1 have exactly ``chunk_bytes`` bytes each, the last one the rest of the file."""
@@ -1881,6 +1889,7 @@ class UploadStatusResponse(UploadStartResponse):
 
 
 class UploadCompleteResponse(JobEnqueueResponse):
+    """``project_id`` of a project file is that of the project the job is going to create: 404 until it is done."""
     project_id: str
 
 
@@ -1891,28 +1900,41 @@ class ProjectCreateRequest(BaseModel):
     name: ProjectName
 
 
+def _known_units(value: str) -> str:
+    if value not in MODEL_UNITS_TO_M:
+        raise ValueError(f"must be one of {', '.join(MODEL_UNITS_TO_M)}")
+    return value
+
+
+def _known_up_axis(value: str) -> str:
+    if value not in MODEL_UP_AXES:
+        raise ValueError(f"must be one of {', '.join(MODEL_UP_AXES)}")
+    return value
+
+
+ImportUnits = Annotated[str, AfterValidator(_known_units)]
+ImportUpAxis = Annotated[str, AfterValidator(_known_up_axis)]
+
+
+class ProjectArchiveHeader(BaseModel):
+    """``project.json`` of a project file (docs/reference/project-file.md)."""
+    format: Literal[PROJECT_ARCHIVE_FORMAT] = PROJECT_ARCHIVE_FORMAT
+    app_version: str = Field(..., max_length=100)
+    exported_at: str = Field(..., max_length=100)
+    name: ProjectName
+    model_revision: Optional[int] = Field(..., ge=1, le=MODEL_REVISION_MAX, description="Null: no model")
+    import_units: Optional[ImportUnits] = None
+    import_up_axis: Optional[ImportUpAxis] = None
+
+
 class ProjectUpdateRequest(BaseModel):
     """``PATCH /api/projects/{project_id}``: only the fields that are sent change. The import options count from the
     next upload on; null means "as the file says"."""
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName = ""  # never applied: an update without a name leaves it alone, and null is refused
-    import_units: Optional[str] = None
-    import_up_axis: Optional[str] = None
-
-    @field_validator("import_units")
-    @classmethod
-    def _known_units(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in MODEL_UNITS_TO_M:
-            raise ValueError(f"must be one of {', '.join(MODEL_UNITS_TO_M)}")
-        return value
-
-    @field_validator("import_up_axis")
-    @classmethod
-    def _known_up_axis(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and value not in MODEL_UP_AXES:
-            raise ValueError(f"must be one of {', '.join(MODEL_UP_AXES)}")
-        return value
+    import_units: Optional[ImportUnits] = None
+    import_up_axis: Optional[ImportUpAxis] = None
 
 
 class ModelMeshesRequest(BaseModel):

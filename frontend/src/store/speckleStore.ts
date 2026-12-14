@@ -126,6 +126,15 @@ export function setAcousticLayerAllIds(ids: string[]): void {
   _acousticLayerAllIds = ids;
 }
 
+/** Ids hidden because the model says so (`syncDefaultHiddenIds`), and the project they belong to. */
+let _defaultHiddenIds = new Set<string>();
+let _defaultHiddenProjectId: string | null = null;
+
+function resetDefaultHidden(): void {
+  _defaultHiddenIds = new Set<string>();
+  _defaultHiddenProjectId = null;
+}
+
 function resetAutoHidden(): void {
   _autoHiddenIds = new Set<string>();
   _autoHideKey = null;
@@ -316,6 +325,11 @@ export interface SpeckleStoreState {
    * the user re-showed with the eye stays visible until the key changes. Not undoable.
    */
   syncAutoHiddenIds: (key: string | null, ids: string[]) => void;
+  /**
+   * User-hide the objects a model marks as hidden. Only ids that were not in the previous list of
+   * the same project are added, so an object the user showed again stays shown. Not undoable.
+   */
+  syncDefaultHiddenIds: (projectId: string, ids: string[]) => void;
 
   // Scenario hover/zoom helpers
   highlightObjectForHover: (objectId: string | string[]) => void;
@@ -383,6 +397,7 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           _userIsolatedIds = new Set();
           _acousticExplorerHiddenIds = new Set();
           resetAutoHidden();
+          resetDefaultHidden();
           _acousticLayerAllIds = [];
           _allModelGeometryIds = [];
           _selectionPreviewIds = null;
@@ -1068,6 +1083,14 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           set({ acousticExplorerHiddenIds: [..._acousticExplorerHiddenIds] }, false, 'speckle/syncAutoHiddenIds');
         });
         get().applyVisibility();
+      },
+
+      syncDefaultHiddenIds: (projectId, ids) => {
+        const previous = projectId === _defaultHiddenProjectId ? _defaultHiddenIds : new Set<string>();
+        const added = ids.filter((id) => !previous.has(id));
+        _defaultHiddenProjectId = projectId;
+        _defaultHiddenIds = new Set(ids);
+        if (added.length > 0) runWithoutUndo(() => get().hideUserObjects(added));
       },
 
       // ── Mode ──────────────────────────────────────────────────────────────

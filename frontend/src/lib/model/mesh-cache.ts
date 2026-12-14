@@ -3,12 +3,11 @@
  * positions in place and drops the arrays after batching), so callers always get fresh copies.
  */
 
-export interface MeshData {
-  /** Flat xyz coordinates. */
-  positions: Float32Array;
-  /** Flat triangle indices, three per triangle. */
-  indices: Uint32Array;
-}
+import { decodeMeshBlob, parseMeshBatch, planMeshRequests, type MeshData } from '@/lib/model/mesh-format';
+import type { ModelObject } from '@/lib/model/model-types';
+
+/** Downloads one batch of blobs: the body of `POST …/model/meshes` for these hashes. */
+export type MeshBatchFetcher = (hashes: string[]) => Promise<ArrayBuffer>;
 
 export class MeshCache {
   private readonly meshes = new Map<string, MeshData>();
@@ -33,8 +32,26 @@ export class MeshCache {
     return { positions: mesh.positions.slice(), indices: mesh.indices.slice() };
   }
 
-  /** Drop every mesh whose hash is not in `keep` (meshes of replaced revisions). */
-  prune(keep: ReadonlySet<string>): void {
+  /**
+   * Download the meshes of `objects` that are not cached yet, one batch at a time. Batches that
+   * arrived before a failure stay cached.
+   */
+  async load(objects: readonly ModelObject[], fetchBatch: MeshBatchFetcher): Promise<void> {
+    const missing = objects.filter((object) => !this.meshes.has(object.mesh));
+    for (const hashes of planMeshRequests(missing)) {
+      const blobs = parseMeshBatch(await fetchBatch(hashes));
+      for (const hash of hashes) {
+        const blob = blobs.get(hash);
+        if (!blob) throw new Error(`Mesh ${hash} is missing from the response`);
+        this.meshes.set(hash, decodeMeshBlob(blob));
+      }
+    }
+  }
+
+  /** Eviction rule: keep the meshes of the loaded objects, drop the rest. */
+  retain(objects: Iterable<Pick<ModelObject, 'mesh'>>): void {
+    const keep = new Set<string>();
+    for (const object of objects) keep.add(object.mesh);
     for (const hash of this.meshes.keys()) {
       if (!keep.has(hash)) this.meshes.delete(hash);
     }

@@ -3628,6 +3628,24 @@ export const MODEL_CHUNK = {
   MAX_CHUNKS: 16,
 } as const;
 
+// Binary mesh formats of local models (lib/model/mesh-format.ts; backend utils/model_mesh.py).
+export const MODEL_MESH = {
+  MAGIC: 'SBM1',
+  /** Raw bytes of a mesh hash in a batch response (32 hex characters). */
+  HASH_BYTES: 16,
+  /** A batch download is split so that no response exceeds this. */
+  BATCH_MAX_BYTES: 64 * 1024 * 1024,
+} as const;
+
+// Node types and root naming of a local model's tree (lib/model/).
+export const MODEL_TREE = {
+  ROOT_TYPE: 'Speckle.Core.Models.Collection',
+  LAYER_TYPE: 'Speckle.Core.Models.Collections.Layer',
+  OBJECT_TYPE: 'Objects.Geometry.Mesh',
+  ROOT_ID_PREFIX: 'model:',
+  DEFAULT_ROOT_NAME: 'Model',
+} as const;
+
 // Dev-only viewer spike of the local-models plan (lib/model/viewer-spike.ts, `?spike=1`).
 export const VIEWER_SPIKE = {
   QUERY_PARAM: 'spike',

@@ -16,32 +16,30 @@ import {
   SpeckleGeometryConverter,
   type WorldTree,
 } from '@speckle/viewer';
-import type { MeshCache, MeshData } from '@/lib/model/mesh-cache';
+import type { MeshCache } from '@/lib/model/mesh-cache';
+import type { MeshData } from '@/lib/model/mesh-format';
+import type { ModelObject } from '@/lib/model/model-types';
+import { MODEL_TREE } from '@/utils/constants';
 
-export interface LocalModelObject {
-  /** Stable object id (Rhino GUID): viewer node id and applicationId. */
-  id: string;
-  name: string;
-  /** Content hash of the object's mesh in the MeshCache. */
-  hash: string;
-}
+/** What the viewer needs of an object; `id` becomes its viewer node id and applicationId. */
+type LoadableObject = Pick<ModelObject, 'id' | 'name' | 'mesh'>;
 
 interface TypedChunk {
   id: string;
   references: number;
-  data: Float32Array | Uint32Array;
+  data: Float64Array | Uint32Array;
   processed?: boolean;
 }
 
 /** Speckle mesh with typed chunks, positions in metres. */
-function toSpeckleMesh(object: LocalModelObject, mesh: MeshData) {
+function toSpeckleMesh(object: LoadableObject, mesh: MeshData) {
   const vertices: TypedChunk[] = [{ id: `${object.id}:v`, references: 1, data: mesh.positions }];
   const faces: TypedChunk[] = [{ id: `${object.id}:f`, references: 1, data: mesh.indices, processed: true }];
   return {
     id: object.id,
     applicationId: object.id,
     name: object.name,
-    speckle_type: 'Objects.Geometry.Mesh',
+    speckle_type: MODEL_TREE.OBJECT_TYPE,
     units: 'm',
     vertices,
     faces,
@@ -56,7 +54,7 @@ export class LocalModelLoader extends Loader {
   constructor(
     private readonly tree: WorldTree,
     resourceId: string,
-    private readonly objects: readonly LocalModelObject[],
+    private readonly objects: readonly LoadableObject[],
     private readonly meshes: MeshCache,
   ) {
     super(resourceId);
@@ -73,15 +71,15 @@ export class LocalModelLoader extends Loader {
   async load(): Promise<boolean> {
     // Copy every mesh first: a missing one must fail before the tree is touched.
     const raws = this.objects.map((object) => {
-      const mesh = this.meshes.copy(object.hash);
-      if (!mesh) throw new Error(`Mesh ${object.hash} of object ${object.id} is not cached`);
+      const mesh = this.meshes.copy(object.mesh);
+      if (!mesh) throw new Error(`Mesh ${object.mesh} of object ${object.id} is not cached`);
       return toSpeckleMesh(object, mesh);
     });
     if (this.isCancelled) return false;
 
     const root = this.tree.parse({
       id: this.resource,
-      raw: { id: this.resource, speckle_type: 'Speckle.Core.Models.Collection' },
+      raw: { id: this.resource, speckle_type: MODEL_TREE.ROOT_TYPE },
       atomic: true,
       children: [],
     });

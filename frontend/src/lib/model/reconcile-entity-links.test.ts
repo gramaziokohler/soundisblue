@@ -95,6 +95,14 @@ describe('reconcileEntityLinks', () => {
     expect(report()).toBeNull();
   });
 
+  it('leaves a just loaded sound where it was saved on the surface of its object', () => {
+    linkTo(chair());
+    const sounds = useSoundscapeStore.getState().soundscapeData;
+    reconcileEntityLinks(show({ chair: [1, 1.5, 1] })); // a 1 m box around it: the sound at 1, 1, 1 is on its face
+    expect(useSoundscapeStore.getState().soundscapeData).toBe(sounds);
+    expect(card().entities?.[0].position).toEqual([1, 1.5, 1]);
+  });
+
   it('changes nothing for the same geometry', () => {
     linkTo(chair([1, 1, 1]));
     const before = useSoundscapeStore.getState().soundConfigs;

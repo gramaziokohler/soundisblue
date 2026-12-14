@@ -12,6 +12,8 @@ import type { SoundEntity } from '@/types';
 
 /** Moves smaller than this (metres, per axis) are rounding. */
 const MOVED_M = 1e-4;
+/** A sound sits on the surface of its object: this far outside its box still counts as on it (metres). */
+const ON_OBJECT_M = 0.05;
 
 type Point = [number, number, number];
 type LinkReport = NonNullable<ReturnType<typeof useModelStore.getState>['linkReconciliation']>;
@@ -21,6 +23,13 @@ const centerOf = (entity: SoundEntity): Point | undefined => {
   const p = entity.bounds?.center ?? entity.position;
   return p && [p[0], p[1], p[2]];
 };
+
+/** Is a sound where its object is? */
+function isOnObject(position: readonly number[] | undefined, bounds: SoundEntity['bounds']): boolean {
+  const { min, max } = bounds ?? {};
+  return !!position && !!min && !!max &&
+    position.every((v, axis) => v >= min[axis] - ON_OBJECT_M && v <= max[axis] + ON_OBJECT_M);
+}
 
 /** The entity as the loaded model has it; null when its object is gone, itself when nothing changed. */
 function refresh(entity: SoundEntity, objectIds: ReadonlySet<string>, viewerTree: unknown) {
@@ -67,6 +76,7 @@ export function reconcileEntityLinks(viewerTree: unknown): void {
     const kept: SoundEntity[] = [];
     const gone: string[] = [];
     const centers = new Map<number, Point>(); // of the moved ones, by entity index
+    const justLoaded: SoundEntity[] = []; // links that held only the object's id until now
     let farthest = { objectName: '', movedM: -1 };
 
     config.entities.forEach((entity, position) => {
@@ -80,6 +90,7 @@ export function reconcileEntityLinks(viewerTree: unknown): void {
       if (now.entity !== entity) for (const key of entityIdentities(entity)) changes.set(key, now.entity);
       if (now.center) {
         centers.set(entity.index ?? position, now.center);
+        if (!centerOf(entity)) justLoaded.push(now.entity);
         if (now.movedM > farthest.movedM) farthest = { objectName: now.entity.name ?? '', movedM: now.movedM };
       }
     });
@@ -104,6 +115,8 @@ export function reconcileEntityLinks(viewerTree: unknown): void {
     const [anyCenter] = centers.values();
     if (!anyCenter) return;
     for (const sound of sounds) {
+      // The scene was saved with the sound on its object, and there it still is: not to be moved to the centre.
+      if (justLoaded.some((entity) => isOnObject(sound.position, entity.bounds))) continue;
       const center = sound.entity_index === undefined ? anyCenter : centers.get(sound.entity_index) ?? anyCenter;
       useSoundscapeStore.getState().updateSoundPosition(sound.id, center);
     }

@@ -27,8 +27,10 @@ interface ProjectSessionOptions {
   saver: SceneSaver;
   flushBeforeLeaving: () => Promise<boolean>;
   suppressOrchestrateBakeRef: MutableFlag;
-  /** The stores hold another scene than before: the mounted panels have to follow. */
+  /** A project was opened in this page. */
   onSceneReplaced: (project: ProjectInfo) => void;
+  /** The Home stage's cards were added to the project that was opened. */
+  onHomeWorkImported: () => void;
 }
 
 interface ProjectSession {
@@ -61,7 +63,7 @@ function reportFailure(text: string, error: unknown): void {
 
 /** Mount once, in `page.tsx`. Another project is opened by loading its address: nothing of this page stays. */
 export function useProjectSession({
-  saver, flushBeforeLeaving, suppressOrchestrateBakeRef, onSceneReplaced,
+  saver, flushBeforeLeaving, suppressOrchestrateBakeRef, onSceneReplaced, onHomeWorkImported,
 }: ProjectSessionOptions): ProjectSession {
   const [isOpening, setIsOpening] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
@@ -145,7 +147,7 @@ export function useProjectSession({
           await openHere(project.project_id);
           window.history.replaceState(null, '', address);
           mergeHomeElements(home, suppressOrchestrateBakeRef);
-          onSceneReplaced(project);
+          onHomeWorkImported();
           resetUndoAfterLoad();
           await saver.save();
           // Jobs of this project that another tab or an earlier visit started.
@@ -154,7 +156,7 @@ export function useProjectSession({
         });
       }
     },
-    [pendingOpen, exclusively, saver, openHere, suppressOrchestrateBakeRef, onSceneReplaced],
+    [pendingOpen, exclusively, saver, openHere, suppressOrchestrateBakeRef, onHomeWorkImported],
   );
 
   const createEmptyProject = useCallback(

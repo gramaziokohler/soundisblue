@@ -187,12 +187,12 @@ function HomeContent() {
     collapseFloatingPanels();
     const ui = useUIStore.getState();
     if (project.model_revision === null) ui.setIsInSoundsStep(true);
-    // Sync the mounted Sidebar to the restored usage parent, then collapse.
-    setStepAdvanceTrigger((t) => t + 1);
-    ui.setLeftSidebarExpandCommand(false);
   }, []);
+  // The mounted Sidebar goes to the sounds that came along from Home.
+  const handleHomeWorkImported = useCallback(() => setStepAdvanceTrigger((t) => t + 1), []);
   const { state: projectState, methods: projects } = useProjectSession({
     saver, flushBeforeLeaving, suppressOrchestrateBakeRef, onSceneReplaced: handleSceneReplaced,
+    onHomeWorkImported: handleHomeWorkImported,
   });
 
   // Loading the Home stage starts from a clean layout: sidebars collapsed and
@@ -789,8 +789,6 @@ function HomeContent() {
 
       // Resolve and register each entity in the config
       for (const ent of config.entities) {
-        // Resolve the stable object ID to the current Speckle tree ID (appId, then
-        // name+layer fallback). Speckle content hashes change on every commit.
         const objectId = resolveEntityObjectId(ent);
         if (!objectId) continue;
 
@@ -799,7 +797,8 @@ function HomeContent() {
         linkObjectToSound(objectId, cardIndex, true);
       }
     });
-  }, [soundGen.generatedSounds, soundGen.soundConfigs, soundGen.soundscapeData, linkObjectToSound, resolveEntityObjectId]);
+    // worldTreeVersion: a viewer that has just loaded a model has none of the link colours yet.
+  }, [soundGen.generatedSounds, soundGen.soundConfigs, soundGen.soundscapeData, linkObjectToSound, resolveEntityObjectId, worldTreeVersion]);
 
   // ============================================================================
   // Effect - Apply Pre-Gen Entity Selection After Generation
@@ -841,8 +840,6 @@ function HomeContent() {
     soundGen.soundConfigs.forEach((config, index) => {
       if (!config.entities?.length) return;
       for (const ent of config.entities) {
-        // Resolve the stable id to the current Speckle tree ID (appId → tree id,
-        // then name+layer fallback).
         const objectId = resolveEntityObjectId(ent);
         if (!objectId || linkedObjectIds.has(objectId)) continue;
         // Register as pending (no generated sound yet) → light pink

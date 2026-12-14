@@ -20,6 +20,22 @@ was checked against its definition. Vulture treats a bare name or `_.name` as a 
 
 # --- FastAPI route handlers: registered by the @router.<verb> / @app.<verb> decorator, never called by name
 analyze_3dmodel
+complete_upload
+create_project
+delete_project
+delete_version
+free_storage
+get_model
+get_model_meshes
+get_storage
+get_upload
+list_projects
+list_versions
+project_event_stream
+put_upload_part
+restore_version
+start_upload
+update_project
 analyze_loop
 analyze_sound_events
 calibrate_audio

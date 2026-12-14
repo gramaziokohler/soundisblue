@@ -4,7 +4,7 @@
 """Pydantic request and response schemas shared by the backend routers and services."""
 
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from typing import Optional
 
 from config.constants import ACOUSTICS_ENGINE_DEFAULT
@@ -14,7 +14,13 @@ from config.constants import CA_RAY_ENERGY_THRESHOLD_DB_DEFAULT
 from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
 from config.constants import MESH_HASH_PATTERN
+from config.constants import MODEL_FILE_NAME_MAX_CHARS
 from config.constants import MODEL_MANIFEST_FORMAT
+from config.constants import MODEL_MAX_OBJECTS
+from config.constants import MODEL_REVISION_MAX
+from config.constants import MODEL_UNITS_TO_M
+from config.constants import MODEL_UP_AXES
+from config.constants import PROJECT_NAME_MAX_CHARS
 from config.constants import PROJECT_ID_PATTERN
 from config.constants import CUSTOM_MATERIAL_CATEGORY
 from config.constants import CUSTOM_MATERIAL_CENTER_FREQS
@@ -59,8 +65,10 @@ from config.constants import SIM_MESH_VISIBILITY_QUALITY_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_MAX
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import FiniteFloat
+from pydantic import StringConstraints
 from pydantic import field_validator
 from pydantic import model_validator
 
@@ -1851,15 +1859,127 @@ class ProjectRevisionInfo(BaseModel):
 class UploadStartRequest(BaseModel):
     """``POST /api/uploads``: a model file for a project (new when ``project_id`` is empty), or a project file."""
     kind: Literal["model", "project"]
-    file_name: str = Field(..., min_length=1)
+    file_name: str = Field(..., min_length=1, max_length=MODEL_FILE_NAME_MAX_CHARS)
     size: int = Field(..., gt=0, description="Bytes of the whole file")
     project_id: Optional[str] = Field(None, pattern=PROJECT_ID_PATTERN)
 
 
 class UploadStartResponse(BaseModel):
+    """Parts 0 to ``n_parts`` - 1 have exactly ``chunk_bytes`` bytes each, the last one the rest of the file."""
     upload_id: str
     chunk_bytes: int
+    n_parts: int
+
+
+class UploadStatusResponse(UploadStartResponse):
+    """Where an upload stands. ``job_id`` and ``project_id`` are set by ``complete``."""
+    file_name: str
+    size: int
+    received: list[int] = Field(..., description="Parts that are stored, ascending")
+    project_id: Optional[str]
+    job_id: Optional[str] = Field(..., description="The latest import job, which may be over")
 
 
 class UploadCompleteResponse(JobEnqueueResponse):
     project_id: str
+
+
+ProjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROJECT_NAME_MAX_CHARS)]
+
+
+class ProjectCreateRequest(BaseModel):
+    name: ProjectName
+
+
+class ProjectUpdateRequest(BaseModel):
+    """``PATCH /api/projects/{project_id}``: only the fields that are sent change. The import options count from the
+    next upload on; null means "as the file says"."""
+    model_config = ConfigDict(extra="forbid")
+
+    name: ProjectName = ""  # never applied: an update without a name leaves it alone, and null is refused
+    import_units: Optional[str] = None
+    import_up_axis: Optional[str] = None
+
+    @field_validator("import_units")
+    @classmethod
+    def _known_units(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in MODEL_UNITS_TO_M:
+            raise ValueError(f"must be one of {', '.join(MODEL_UNITS_TO_M)}")
+        return value
+
+    @field_validator("import_up_axis")
+    @classmethod
+    def _known_up_axis(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in MODEL_UP_AXES:
+            raise ValueError(f"must be one of {', '.join(MODEL_UP_AXES)}")
+        return value
+
+
+class ModelMeshesRequest(BaseModel):
+    hashes: list[Annotated[str, Field(pattern=MESH_HASH_PATTERN)]] = Field(
+        ..., min_length=1, max_length=MODEL_MAX_OBJECTS)
+
+
+class ModelHeadEvent(BaseModel):
+    """First event of ``GET /api/projects/{project_id}/events``; both null: the project has no model yet."""
+    revision: Optional[int]
+    source_kind: Optional[ModelSourceKind]
+
+
+class ModelRevisionEvent(BaseModel):
+    """The head moved. The counts compare it with the revision it replaced, ``n_changed`` by mesh only; they are null
+    when that revision's manifest is gone."""
+    revision: int
+    source_kind: ModelSourceKind
+    n_added: Optional[int]
+    n_changed: Optional[int]
+    n_removed: Optional[int]
+
+
+class StorageVersionUsage(BaseModel):
+    """``bytes``: all meshes of the version. ``freeable_bytes``: those no other version of the project uses."""
+    version: int
+    revision: int
+    created_at: str
+    file_name: Optional[str]
+    bytes: int
+    freeable_bytes: int
+    in_use: bool
+
+
+class StorageProjectUsage(BaseModel):
+    """``model_bytes`` is everything that counts for the project, its kept source file (``source_bytes``) included."""
+    project_id: str
+    name: str
+    model_bytes: int
+    source_bytes: int
+    versions: list[StorageVersionUsage]
+
+
+class StorageUsageResponse(BaseModel):
+    used_bytes: int
+    limit_bytes: int
+    projects: list[StorageProjectUsage]
+
+
+class StorageVersionRef(BaseModel):
+    project_id: str = Field(..., pattern=PROJECT_ID_PATTERN)
+    version: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+
+
+class StorageFreeRequest(BaseModel):
+    """What to delete, all or nothing. ``dry_run`` only returns the bytes this would free: versions share meshes, so
+    the figures of single versions do not add up."""
+    versions: list[StorageVersionRef] = Field(default_factory=list)
+    project_ids: list[Annotated[str, Field(pattern=PROJECT_ID_PATTERN)]] = Field(default_factory=list)
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "StorageFreeRequest":
+        if not self.versions and not self.project_ids:
+            raise ValueError("name at least one version or project")
+        return self
+
+
+class StorageFreeResponse(BaseModel):
+    freed_bytes: int

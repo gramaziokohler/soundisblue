@@ -9,11 +9,13 @@ wrong and need a change in §3: SubD has no cached mesh in `rhino3dm`; `trimesh`
 pre-scan to keep OBJ `o` / `g`; `trimesh` does not fail on a Draco GLB, it returns zero vertices.
 
 Prototype: `backend/services/model_import/` (`normalize.py`, `rhino3dm_reader.py`, `trimesh_reader.py`,
-`__init__.read_model`), tests in `backend/tests/test_model_import_spike.py`. Nothing in the app calls it yet.
+`__init__.read_model`), tests in `backend/tests/test_model_import_spike.py` and, against real files,
+`backend/tests/test_model_import_samples.py` (skipped unless `MODEL_SAMPLES_DIRS` points at them). Nothing in the
+app calls it yet.
 
 ## Evidence base
 
-The user's two requested `.3dm` files have not been supplied. Used instead:
+The user supplied real files after the first pass (see [Supplied files](#supplied-files)). Also used:
 
 - synthetic files built with `rhino3dm` and `trimesh`;
 - 17 Rhino-written `.3dm` files already on this PC, read only, labelled here by size and counts only (no file, layer
@@ -25,19 +27,47 @@ The user's two requested `.3dm` files have not been supplied. Used instead:
 | Assumption | Verdict | Evidence |
 | --- | --- | --- |
 | Cached render meshes of Brep | **Confirmed** | `BrepFace.GetMesh(MeshType.Any)`; 40,000+ Breps in the real files have all face meshes; a few have only some |
-| Cached render meshes of Extrusion | **Confirmed**, often absent | `Extrusion.GetMesh`; `Any`, `Default` and `Render` agree. R7 has 6,686 skipped Extrusions after block expansion |
-| Cached render meshes of SubD | **Wrong** | `rhino3dm.SubD` has no mesh accessor at all. No real file on this PC contains a SubD |
+| Cached render meshes of Extrusion | **Confirmed**, sometimes absent | `Extrusion.GetMesh`; `Any`, `Default` and `Render` agree. All cached in the supplied files; R7 has 6,686 skipped after block expansion |
+| Cached render meshes of SubD | **Wrong** | `rhino3dm.SubD` has no mesh accessor at all. No real file checked contains a SubD |
 | Block definitions and transforms | **Confirmed** | `InstanceDefinitions.FindId`, `GetObjectIds`, `InstanceReferenceGeometry.ParentIdefId` / `Xform`. Nested (33 in R8) and mirrored (1,890 in R10) instances occur; no missing member in any file |
 | Nested layer paths and layer GUIDs | **Confirmed** | `Layer.FullPath` (`A::B`), `Id`, `ParentLayerId` |
 | `Settings.ModelUnitSystem` | **Confirmed** | Millimetres and metres read back correctly |
-| Object GUIDs equal across two saves | **Confirmed** for `rhino3dm`; **likely** for Rhino | Synthetic re-save: all equal. R1 and R2, apparently two saves of one model: 352 of 356 GUIDs shared. Their relationship is inferred, not confirmed |
+| Object GUIDs equal across two saves | **Confirmed**, including Rhino | Two different saves of one room (`…_updated.3dm`, `…_benchmark.3dm`): all 185 objects of the first are in the second, same type and bounding box |
 | `trimesh` keeps OBJ `o` / `g` apart | **Wrong by default** | Default load merges everything into one mesh. With `split_objects`, `split_groups`, `group_material=False` it splits, but joins the two names as `o_g`, ambiguous when names contain `_`. Fixed by replacing names with tokens first |
 | GLB node paths | **Confirmed**, with a caveat | `scene.graph.transforms.parents`; names are not always the file's names (below) |
 | Y-up → Z-up `(x, −z, y)` | **Confirmed** | Test: glTF height ends up on Z |
 | Draco GLB gives a clear error | **Wrong** without our own check | `trimesh` logs a warning and returns all-zero vertices. The reader now reads the GLB JSON header and refuses |
 | Face-less PLY gives a clear error | **Confirmed** with our check | `trimesh` returns a `PointCloud`; the reader raises "no faces" |
+| File without render meshes gives a clear error | **Confirmed** | `shoebox.3dm`: 6 Breps, none meshed; refused with the Shaded / Save Small message |
+| A shaded file with Breps and blocks imports | **Confirmed** (not checked by eye) | `HIL.3dm`: 5,424 Breps, 7,961 block references, 20,904 objects out, 1 warning |
+| Rhino's OBJ export keeps layers as `g` | **Confirmed**, no `o` lines | Three `# Rhino` exports: `g <layer>` only, Z up. All objects of a layer arrive as one object |
 | `pip check` clean | **Wrong** before and after | Three conflicts (`gradio`, `tetgen`) existed before the install; the two new packages add none |
 | Import works in a spawned CPU job | **Confirmed** | `multiprocessing` spawn (test) and `workers._subprocess_common.run_subprocess_job` with a stand-in job store (no Redis) |
+
+## Supplied files
+
+Read only, from the user's own drive; not copied into the repository.
+
+| File | Size | Units | Layers (depth) | Hidden layers: own flag / incl. parent | Objects by type, `cached` = has a render mesh | Objects after block expansion | Triangles | Time | Peak |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `HIL.3dm` | 228 MB | m | 59 (2) | 2 / 24 | 5,424 Brep cached, 1,662 Extrusion cached, 758 Mesh, 7,961 block references, 55 point / curve / light | 20,904 | 3,972,038 | 17.7 s | 0.8 GB |
+| `shoebox.3dm` | 91 kB | mm | 1 (1) | 0 / 0 | 6 Brep **none** | 0 (refused) | 0 | - | - |
+| `20250519_3D_RaumHILD24-1_simplified_2.3dm` | 22 MB | m | 21 (3) | 0 / 0 | 115 Mesh, 11 curves | 115 | 599,581 | 1.4 s | 0.2 GB |
+| `20250519_3D_RaumHILD24-1_updated.3dm` | 22 MB | m | 22 (3) | 0 / 0 | 63 Brep cached, 19 Extrusion cached, 103 Mesh | 185 | 598,301 | 1.5 s | 0.2 GB |
+| `20250519_3D_RaumHILD24-1_benchmark.3dm` | 22 MB | m | 29 (3) | 8 / 19 | 63 Brep cached, 21 Extrusion cached, 103 Mesh, 5 points | 187 | 598,325 | 1.2 s | 0.2 GB |
+
+Objects on hidden layers, of the top-level surface and block objects: `HIL.3dm` 167 of 14,930 (1 %), benchmark file
+**118 of 187 (63 %)**, all others none.
+
+- `_simplified.3dm`, `_simplified_2.3dm` and `_simplified_4.3dm` are byte-identical (same SHA-256), so they are copies
+  and say nothing about re-saving.
+- From `_simplified_2` to `_updated` (an edited model): 88 of 126 GUIDs survive, 66 of them with an unchanged bounding
+  box. Edited objects can keep their id, and objects that were rebuilt get a new one.
+- `shoebox.3dm` behaves as a "Save Small" file would. The file does not say how it was saved, so it may also be a
+  model that was never shown shaded. Both get the same error.
+- None of the files contains a SubD.
+- The room's `.stl` and `.obj` exports import with the same extent (13.72 × 9.73 × 4.14 m, Z up, one object each).
+  STL keeps 3 vertices per triangle (`_simple.stl`: 36 for 12).
 
 ## Time and memory
 
@@ -81,8 +111,9 @@ An OBJ at the 500 MB limit would need about 4 GB and 80 s if both grow linearly 
 
 ## Decisions for the user
 
-- **Hidden layers.** §3 ignores layer visibility. In R10, 5,516 of 15,739 top-level surface and block objects
-  (35 %) sit on an invisible layer; in R5, 419 of 17,210. Importing them may show geometry the author switched off.
+- **Hidden layers.** §3 ignores layer visibility and the prototype still does. Share of top-level surface and
+  block objects on an invisible layer (parents counted): benchmark file 118 of 187 (63 %), R10 5,516 of 15,739
+  (35 %), R5 469 of 17,210, `HIL.3dm` 167 of 14,930. Importing them may show geometry the author switched off.
 - **Missing extrusion meshes.** With no geometric fallback, a file like R7 loses thousands of objects. The warning
   list must group by layer or type to stay readable.
 
@@ -95,15 +126,14 @@ An OBJ at the 500 MB limit would need about 4 GB and 80 s if both grow linearly 
   `_MAX_BLOCK_DEPTH`, `_UNSUPPORTED_GLB`, the default OBJ name `"Object"`, the file-type list in `read_model`.
 - **S1.3, not done here:** `stable_ids.py`, forced units and up axis, size / triangle / object limits, progress.
 
-## Open until real files arrive
+## Still open
 
 | Question | Why open |
 | --- | --- |
-| Does a "Save Small" file have no cached meshes, and is our error the right one? | No file on this PC is known to be Save Small |
-| Does the user's shaded file with Breps and a block import completely? | Not supplied; analogues above work |
-| Do object GUIDs survive two saves in Rhino? | Only inferred from R1 / R2 |
-| What does a real SubD file contain? | No SubD on this PC |
-| How do Rhino's own OBJ and GLB exports map layers to `g` and nodes? | No such export was checked |
+| Is a file saved with "Save Small" refused the same way? | `shoebox.3dm` is mesh-less, but how it was saved is unknown |
+| What does a real SubD file contain? | No SubD in any file checked |
+| Does Rhino's OBJ export write `o` lines with other export options? | The three exports seen have `g` only |
+| How does Rhino's GLB export map layers to nodes? | No GLB export was supplied |
 | Do the results match what Rhino shows (placement of blocks, mirrored parts)? | Needs a visual check once a loader exists (S0.2 / S2) |
 
 ## Validation
@@ -189,7 +219,7 @@ GUIDs R1 vs R2: 356 / 356 objects, 352 shared (352 same type)
 GUIDs R5 vs R8: 17528 / 32913 objects, 17465 shared (17465 same type)
 
 $ $PY hidden_layers.py ...
-R5: 419 of 17210 top-level surface/block objects sit on an invisible layer
+R5: 469 of 17210 top-level surface/block objects sit on an invisible layer   (rerun: parents counted)
 R10: 5516 of 15739 top-level surface/block objects sit on an invisible layer
 ```
 
@@ -202,4 +232,26 @@ obj [130.5 MB]: 21.6s peak=1103MB objects=600 triangles=4036800 blob_bytes=98568
 stl [201.8 MB]: 3.4s peak=2287MB objects=1 triangles=4036800 blob_bytes=339091200 units=mm
 ply [77.5 MB]: 2.3s peak=1489MB objects=1 triangles=4036800 blob_bytes=98568000 units=mm
 glb [25.4 MB]: 2.4s peak=388MB objects=600 triangles=4036800 blob_bytes=98568000 units=m
+```
+
+### Supplied files
+
+```text
+$ $PY supplied.py large=<HIL.3dm> shoebox=<shoebox.3dm> s2=... s=... s4=... upd=... bench=...
+large sha=20970a6c434a units=Meters layers=59 depth=2 hidden_layers=2 hidden_incl_parent=24 idefs=169
+shoebox sha=0330e52a80fe units=Millimeters layers=1 ... types={'Brep:none': 6}
+s2 sha=6cc8bacc130e   s sha=6cc8bacc130e   s4 sha=6cc8bacc130e
+upd sha=9839a37ebab8   bench sha=34356beb249c
+GUIDs s2 vs upd: 126 / 185, shared 88 (same type 88, same bbox 66/88)
+GUIDs upd vs bench: 185 / 192, shared 185 (same type 185, same bbox 185/185)
+
+$ $PY measure.py <backend> large=<HIL.3dm> shoebox=<shoebox.3dm> ...
+large [227.6 MB]: 17.7s peak=770MB objects=20904 triangles=3972038 warnings={'partial_render_mesh:Brep': 1}
+shoebox [0.1 MB]: ERROR ModelImportError: No usable meshes. In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.
+s2 [22.2 MB]: 1.4s peak=173MB objects=115 triangles=599581
+upd [22.3 MB]: 1.5s peak=175MB objects=185 triangles=598301
+bench [22.2 MB]: 1.2s peak=175MB objects=187 triangles=598325
+
+$ $PY -m pytest tests/test_model_import_samples.py -q -rs                          3 skipped
+$ MODEL_SAMPLES_DIRS=<folders> $PY -m pytest tests/test_model_import_samples.py -q   3 passed in 14.27s
 ```

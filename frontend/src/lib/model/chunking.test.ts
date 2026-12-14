@@ -22,8 +22,8 @@ describe('chunking', () => {
     expect(chunkCount(720_000, 40_000)).toBe(16);
   });
 
-  it('gives the fixtures of the viewer spike their bucket counts', () => {
-    // [objects, segments] of scripts/gen-model-spike-fixtures.mjs; segments² × 2 triangles per object.
+  it('keeps the bucket counts measured in the viewer spike', () => {
+    // [objects, segments] of the fixtures in the spike report; segments² × 2 triangles per object.
     const fixtures = [[600, 16], [360, 5], [2400, 16], [20_000, 6], [40_000, 5], [40_000, 3]];
     expect(fixtures.map(([n, s]) => chunkCount(n * s * s * 2, n))).toEqual([3, 1, 10, 16, 16, 16]);
   });

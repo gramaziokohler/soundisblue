@@ -34,10 +34,16 @@ export class MeshCache {
 
   /**
    * Download the meshes of `objects` that are not cached yet, one batch at a time. Batches that
-   * arrived before a failure stay cached.
+   * arrived before a failure stay cached. `onProgress` gets the number of objects whose mesh is here.
    */
-  async load(objects: readonly ModelObject[], fetchBatch: MeshBatchFetcher): Promise<void> {
+  async load(
+    objects: readonly ModelObject[],
+    fetchBatch: MeshBatchFetcher,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<void> {
+    const report = () => onProgress?.(objects.filter((object) => this.meshes.has(object.mesh)).length, objects.length);
     const missing = objects.filter((object) => !this.meshes.has(object.mesh));
+    report();
     for (const hashes of planMeshRequests(missing)) {
       const blobs = parseMeshBatch(await fetchBatch(hashes));
       for (const hash of hashes) {
@@ -45,6 +51,7 @@ export class MeshCache {
         if (!blob) throw new Error(`Mesh ${hash} is missing from the response`);
         this.meshes.set(hash, decodeMeshBlob(blob));
       }
+      report();
     }
   }
 

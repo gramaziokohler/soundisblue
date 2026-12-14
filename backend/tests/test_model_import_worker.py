@@ -17,7 +17,6 @@ from services.model_import import ImportOptions, ModelImportError, converted
 from services.model_store import ModelStore
 from tests.fixtures.models.builders import RhinoFile, box_brep, obj_text, quad_mesh, shift
 from workers._subprocess_common import run_subprocess_job
-from workers.cpu_runner import CpuRunner
 
 SPACE = "a" * 32
 
@@ -272,6 +271,10 @@ class FakeJobStore:
 
 
 def _child(root: str, variant: str, kwargs: dict, progress_file: str, result_file: str) -> None:
+    # Not at the top of the file: it loads TensorFlow, and pytest then aborts on Linux when a later test file loads
+    # torch's compiler (CI run 49312027977).
+    from workers.cpu_runner import CpuRunner
+
     use_root(Path(root))
     target, resolved = CpuRunner._resolve(None, SimpleNamespace(payload={"variant": variant, "kwargs": kwargs}))
     target(**resolved, progress_file=progress_file, result_file=result_file)

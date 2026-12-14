@@ -1,8 +1,5 @@
 # backend/tests/test_simulation_geometry_source.py
-"""The model store behind its two readers: simulation inputs and the version impact report.
-
-The impact report is compared with the Speckle path on the same fixture model (a stub service: no network, no token).
-"""
+"""The model store behind its two readers: simulation inputs and the version impact report."""
 
 import sys
 from pathlib import Path
@@ -12,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 
-from models.schemas import ModelLayer, ModelObject, ModelSource, ModelVersionImpactResponse  # noqa: E402
+from models.schemas import ModelLayer, ModelObject, ModelRevisionImpactResponse, ModelSource  # noqa: E402
 from services import model_version_stats, paths, simulation_geometry_loader as loader  # noqa: E402
 from services.metadata_store import MetadataStore  # noqa: E402
 from services.model_store import ModelStore  # noqa: E402
@@ -31,7 +28,6 @@ LAYERS = [
     ModelLayer(id="l-pan", name="Panels", path="Acoustics/Panels", parent="l-ac"),
     ModelLayer(id="l-fur", name="Furniture", path="Furniture"),
 ]
-LAYER_PATHS = {layer.id: layer.path for layer in LAYERS}
 
 BOX_TRIANGLES = [
     [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
@@ -70,44 +66,14 @@ def second_scene() -> Scene:
     return scene
 
 
-def speckle_geometry(scene: Scene) -> dict:
-    """The scene as ``SpeckleService.get_model_geometry`` returns it: content hashes as ids, GUIDs on the side."""
-    vertices, faces, ranges, layers, raw_ids = [], [], {}, {}, []
-    for name, layer, (positions, triangles) in scene.values():
-        raw_id = f"hash-{name}-{mesh_hash(encode(positions, triangles))}"
-        raw_ids.append(raw_id)
-        ranges[raw_id] = [len(faces), len(faces) + len(triangles) - 1]
-        layers[raw_id] = LAYER_PATHS[layer].replace("/", "::")
+def geometry_of(scene: Scene) -> dict:
+    """The scene in the dict shape of ``ModelStore.read_geometry``."""
+    vertices, faces, ranges = [], [], {}
+    for object_id, (_, _, (positions, triangles)) in scene.items():
+        ranges[object_id] = [len(faces), len(faces) + len(triangles) - 1]
         faces += (triangles + len(vertices)).tolist()
         vertices += positions.tolist()
-    return {
-        "vertices": vertices, "faces": faces, "object_ids": raw_ids,
-        "object_names": [name for name, *_ in scene.values()], "object_application_ids": list(scene),
-        "object_face_ranges": ranges, "object_layers": layers, "units": "m",
-    }
-
-
-def keyed_by_stable_id(scene: Scene) -> dict:
-    """The same geometry with the model store's ids, in the same dict shape."""
-    geometry = speckle_geometry(scene)
-    stable = dict(zip(geometry["object_ids"], scene))
-    return {
-        **geometry,
-        "object_ids": list(scene),
-        "object_face_ranges": {stable[k]: v for k, v in geometry["object_face_ranges"].items()},
-        "object_layers": {stable[k]: v for k, v in geometry["object_layers"].items()},
-    }
-
-
-class SpeckleStub:
-    def __init__(self, versions: dict[str, dict]):
-        self._versions = versions
-
-    def authenticate(self) -> bool:
-        return True
-
-    def get_model_geometry(self, project_id, version_id_or_object_id, layer_name=None, object_ids_filter=None):
-        return self._versions.get(version_id_or_object_id)
+    return {"vertices": vertices, "faces": faces, "object_ids": list(scene), "object_face_ranges": ranges}
 
 
 class Env:
@@ -174,7 +140,7 @@ def test_loader_returns_the_mesh_and_the_face_maps(env):
     inputs = env.load(1, "Acoustics", list(first_scene()), materials, {"panel": "0.4", "gone": 0.1},
                       progress=lambda v, s: steps.append((v, s)))
 
-    expected = keyed_by_stable_id(first_scene())
+    expected = geometry_of(first_scene())
     assert (inputs.vertices, inputs.faces) == (expected["vertices"], expected["faces"])
     assert inputs.object_ids == expected["object_ids"]
     assert inputs.object_face_ranges == expected["object_face_ranges"]
@@ -278,38 +244,33 @@ def test_impact_between_two_revisions(two_revisions):
     assert objects["panel"]["raw_ids"] == ["panel"] and objects["panel"]["application_id"] == "panel"
 
 
-def test_geometry_part_equals_the_speckle_report(two_revisions):
-    """Same scenes through both entry points; labels are the only thing the Speckle report does not tell."""
-    env = two_revisions
-    speckle = ModelVersionImpactService(SpeckleStub(
-        {"v1": speckle_geometry(first_scene()), "v2": speckle_geometry(second_scene())}))
+OUTSIDE = {"id": "out", "status": "outside"}
+IN_PANEL = {"id": "solid", "status": "inside_object", "object_name": "Panel", "object_key": "panel"}
+
+
+@pytest.mark.parametrize("region, before, after, in_region, placements", [
+    (WHOLE_MODEL, (5, 283.28, 240), (5, 283.88, 240), {"panel", "door", "bench"}, [OUTSIDE, IN_PANEL]),
+    (ACOUSTICS, (2, 273.2, 240), (4, 279.08, 240), {"panel", "door"}, [OUTSIDE, IN_PANEL]),
+    (Region(whole_model=False, ids={"panel", "bench"}, layers=[]), (2, 9.2, 12), (1, 5.2, 0.4), {"panel", "bench"},
+     [{"id": "in", "status": "outside"}, OUTSIDE, IN_PANEL]),
+])
+def test_region_totals_changes_and_placements(two_revisions, region, before, after, in_region, placements):
+    """The values are those the report over Speckle versions gave for the same two scenes."""
     points = [{"id": "in", "position": [5, 5, 1.5]}, {"id": "out", "position": [50, 5, 1.5]},
               {"id": "solid", "position": [3, 2.1, 1.5]}]
-    for region in (WHOLE_MODEL, ACOUSTICS, Region(whole_model=False, ids={"panel", "bench"}, layers=[])):
-        old = speckle.compute_impact("p", "v1", "v2", TOLERANCE, region, points)
-        new = env.report(region, points)
-        assert new["region"] == old["region"] and new["placements"] == old["placements"]
-        for key in ("panel", "door", "bench"):
-            a, b = by_key(old)[key], by_key(new)[key]
-            assert {k: a[k] for k in ("status", "in_region", "change")} == {
-                k: b[k] for k in ("status", "in_region", "change")}
-        ModelVersionImpactResponse(**old)
-
-
-def test_speckle_report_is_unchanged():
-    service = ModelVersionImpactService(SpeckleStub(
-        {"v1": speckle_geometry(first_scene()), "v2": speckle_geometry(second_scene())}))
-    report = service.compute_impact("p", "v1", "v2", TOLERANCE, ACOUSTICS, [{"id": "r", "position": [50, 5, 1]}])
-    assert {k: (o["status"], o["in_region"]) for k, o in by_key(report).items()} == {
-        "panel": ("changed", True), "door": ("added", True), "bench": ("removed", False),
-        "desk": ("below_tolerance", False)}
-    assert set(report) == {"from_version_id", "to_version_id", "tolerance", "counts", "region_counts", "objects",
-                           "region", "placements"}
-    assert set(report["objects"][0]) == {"key", "name", "layer", "application_id", "raw_ids", "status", "in_region",
-                                         "change"}
-    assert report["region"]["before"]["object_count"] == 2 and report["region"]["after"]["object_count"] == 4
-    assert report["placements"] == [{"id": "r", "status": "outside"}]
-    assert service.compute_impact("p", "v1", "nope", TOLERANCE, ACOUSTICS, []) is None
+    report = two_revisions.report(region, points)
+    for totals, (count, area, volume) in ((report["region"]["before"], before), (report["region"]["after"], after)):
+        assert totals == {"object_count": count, "area_m2": pytest.approx(area),
+                          "bounding_volume_m3": pytest.approx(volume)}
+    assert report["placements"] == placements
+    objects = {k: by_key(report)[k] for k in ("panel", "door", "bench")}
+    assert {k: o["status"] for k, o in objects.items()} == {"panel": "changed", "door": "added", "bench": "removed"}
+    assert {k for k, o in objects.items() if o["in_region"]} == in_region
+    assert objects["panel"]["change"] == {
+        "over_tolerance": True, "kind": "moved", "moved_m": pytest.approx(0.5), "extent_change_m": pytest.approx(0),
+        "area_change_ratio": pytest.approx(0), "scale": pytest.approx(1), "rotation_deg": pytest.approx(0)}
+    assert objects["door"]["change"] is None and objects["bench"]["change"] is None
+    ModelRevisionImpactResponse(**report)
 
 
 def test_object_that_enters_or_leaves_the_region_is_a_change(two_revisions):

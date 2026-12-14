@@ -206,97 +206,8 @@ class ImpulseResponseListResponse(BaseModel):
 
 
 # ============================================================================
-# Speckle Model Schemas
+# Model version impact
 # ============================================================================
-
-class SpeckleUploadPrepareRequest(BaseModel):
-    """Request a presigned Speckle blob URL for a direct browser upload (POST /api/upload/prepare)."""
-    file_name: str
-
-
-class SpeckleUploadPrepareResponse(BaseModel):
-    """Presigned blob URL the browser PUTs the model file to, plus Speckle's file id."""
-    upload_url: str
-    file_id: str
-
-
-class SpeckleUploadFinalizeRequest(BaseModel):
-    """Start ingestion of a file the browser uploaded to blob storage (POST /api/upload/finalize)."""
-    file_id: str
-    etag: str
-    file_name: str
-    # Existing model to add the file to as a new version (else matched by file name)
-    model_id: Optional[str] = None
-
-
-class SpeckleIngestionStatusResponse(BaseModel):
-    """Live status of an async Speckle file ingestion (GET /api/speckle/ingestion/{id})."""
-    status: Optional[str] = None
-    # queued | processing | materializing | success | failed
-    stage: str
-    progress_message: Optional[str] = None
-    # 0–1 fraction while processing; None when Speckle reports no percentage
-    progress: Optional[float] = None
-    # converting | packing | bundling | publishing
-    phase: Optional[str] = None
-    attempt: Optional[int] = None
-    version_id: Optional[str] = None
-    object_id: Optional[str] = None
-    error: Optional[str] = None
-
-
-class SpeckleModelAuthor(BaseModel):
-    """Author info for a Speckle model"""
-    id: str
-    name: str
-    avatar: Optional[str] = None
-
-
-class SpeckleVersionSummary(BaseModel):
-    """Summary of a single Speckle model version"""
-    id: str
-    message: Optional[str] = None
-    source_application: Optional[str] = None
-    referenced_object: Optional[str] = None
-    created_at: Optional[str] = None
-    author_name: Optional[str] = None
-
-
-class SpeckleModelDetail(BaseModel):
-    """Detailed info for a Speckle model"""
-    id: str
-    name: str
-    display_name: str
-    description: Optional[str] = None
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-    preview_url: Optional[str] = None
-    author: Optional[SpeckleModelAuthor] = None
-    versions_count: int = 0
-    latest_version: Optional[SpeckleVersionSummary] = None
-    last_saved_at: Optional[str] = None
-
-
-class SpeckleProjectModelsResponse(BaseModel):
-    """Response containing detailed list of models in a Speckle project"""
-    project_id: str
-    models: list[SpeckleModelDetail]
-    total_count: int
-    auth_token: Optional[str] = None
-
-
-class SpeckleLatestReadyResponse(BaseModel):
-    """POST /api/speckle/models/{model_id}/prepare-latest — non-blocking readiness probe.
-
-    ``ready``: ``version_id`` / ``object_id`` are the viewer-loadable latest version.
-    ``preparing``: the latest version is a fresh bundle upload still being
-    materialized in the background (ids are null) — probe again.
-    """
-    status: Literal["ready", "preparing"]
-    version_id: Optional[str] = None
-    object_id: Optional[str] = None
-    created_at: Optional[str] = None
-
 
 class ModelVersionTolerance(BaseModel):
     """Changes at or below these thresholds do not invalidate results."""
@@ -328,44 +239,11 @@ class ModelVersionObjectChange(BaseModel):
     rotation_deg: float
 
 
-class ModelVersionObjectImpact(BaseModel):
-    key: str
-    name: str
-    layer: Optional[str] = None
-    application_id: Optional[str] = None
-    raw_ids: list[str]
-    status: str  # "changed" | "added" | "removed" | "below_tolerance"
-    in_region: bool
-    change: Optional[ModelVersionObjectChange] = None
-
-
-class ModelVersionRegionTotals(BaseModel):
-    object_count: int
-    area_m2: float
-    bounding_volume_m3: float
-
-
-class ModelVersionRegionImpact(BaseModel):
-    before: ModelVersionRegionTotals
-    after: ModelVersionRegionTotals
-
-
 class ModelVersionPlacement(BaseModel):
     id: str
     status: str  # "outside" | "inside_object"
     object_name: Optional[str] = None
     object_key: Optional[str] = None
-
-
-class ModelVersionImpactResponse(BaseModel):
-    from_version_id: str
-    to_version_id: str
-    tolerance: ModelVersionTolerance
-    counts: dict[str, int]
-    region_counts: dict[str, int]
-    objects: list[ModelVersionObjectImpact]
-    region: ModelVersionRegionImpact
-    placements: list[ModelVersionPlacement]
 
 
 class ModelRevisionImpactRequest(BaseModel):
@@ -377,14 +255,24 @@ class ModelRevisionImpactRequest(BaseModel):
     points: list[ModelVersionPlacementPoint] = []
 
 
-class ModelRevisionObjectImpact(ModelVersionObjectImpact):
+class ModelRevisionObjectImpact(BaseModel):
     """``previous_*`` are null when the name or the layer stayed the same."""
+    key: str
+    name: str
+    layer: Optional[str] = None
+    application_id: Optional[str] = None
+    raw_ids: list[str]
+    status: str  # "changed" | "added" | "removed" | "below_tolerance"
+    in_region: bool
+    change: Optional[ModelVersionObjectChange] = None
     previous_name: Optional[str]
     previous_layer: Optional[str]
 
 
-class ModelRevisionRegionTotals(ModelVersionRegionTotals):
+class ModelRevisionRegionTotals(BaseModel):
+    object_count: int
     area_m2: Optional[float] = Field(..., description="Null for a revision whose geometry was deleted")
+    bounding_volume_m3: float
 
 
 class ModelRevisionRegionImpact(BaseModel):
@@ -928,7 +816,7 @@ class SoundscapeData(BaseModel):
 
 
 class LegacySoundscapeData(SoundscapeData):
-    """A scene saved on a Speckle model. Only for scripts/transfer_scenes.py (step S3.1 removes both)."""
+    """A scene saved on a Speckle model. Only for scripts/transfer_scenes.py (step S3.2 removes both)."""
     project_id: str = ""
     version_id: str = ""
     auth_token: str = ""

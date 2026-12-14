@@ -1,9 +1,8 @@
 # backend/services/model_version_impact_service.py
 # What changed between two versions of a model, and what it impacts.
 #
-# Two sources until Speckle goes (plan 2026-12-14-local-models, S3.1): compute_impact reads Speckle versions,
-# compute_revision_impact the app's own model store. Both build the per-object statistics of
-# model_version_stats.py and share everything after that.
+# The versions are revisions of the app's own model store; their per-object statistics come from
+# model_version_stats.py.
 #
 # Objects are matched across versions by their stable key. Identical content is
 # unchanged; otherwise the object's centroid, axis-aligned extents, surface area
@@ -37,7 +36,6 @@ from services.model_version_stats import (
     ObjectStats,
     VersionStats,
     stats_from_manifest,
-    stats_from_speckle_geometry,
 )
 from services.model_versions import GeometryDeletedError
 
@@ -79,8 +77,7 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 class ModelVersionImpactService:
     """Compares two model versions; caches per-version object statistics (versions are immutable)."""
 
-    def __init__(self, speckle_service=None, *, model_store: Optional[ModelStore] = None):
-        self._speckle = speckle_service
+    def __init__(self, model_store: ModelStore):
         self._store = model_store
         self._cache: "OrderedDict[Hashable, VersionStats]" = OrderedDict()
         self._lock = threading.Lock()
@@ -100,14 +97,6 @@ class ModelVersionImpactService:
             self._cache[key] = stats
             while len(self._cache) > MODEL_VERSION_STATS_CACHE_SIZE:
                 self._cache.popitem(last=False)
-        return stats
-
-    def _version_stats(self, project_id: str, version_id: str) -> Optional[VersionStats]:
-        key = (project_id, version_id)
-        stats = self._cached(key)
-        if stats is None:
-            geometry = self._speckle.get_model_geometry(project_id, version_id)
-            stats = self._remember(key, stats_from_speckle_geometry(geometry)) if geometry else None
         return stats
 
     def _revision_stats(self, space_id: str, project_id: str, revision: int) -> VersionStats:
@@ -242,29 +231,6 @@ class ModelVersionImpactService:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def compute_impact(
-        self,
-        project_id: str,
-        from_version_id: str,
-        to_version_id: str,
-        tolerance: Tolerance,
-        region: Region,
-        points: List[Dict],
-    ) -> Optional[Dict]:
-        """
-        Changes ``from → to`` between two Speckle versions, with their impact. Returns ``None`` when either
-        version's geometry cannot be read.
-        """
-        old = self._version_stats(project_id, from_version_id)
-        new = self._version_stats(project_id, to_version_id)
-        if old is None or new is None:
-            return None
-        return {
-            "from_version_id": from_version_id,
-            "to_version_id": to_version_id,
-            **self._report(old, new, tolerance, region, points),
-        }
-
     def compute_revision_impact(
         self,
         space_id: str,
@@ -278,7 +244,7 @@ class ModelVersionImpactService:
         """
         Changes ``from → to`` between two revisions of the model store, with their impact.
 
-        Beyond the Speckle report, an entry names the ``previous_name`` / ``previous_layer`` of a renamed or
+        An entry names the ``previous_name`` / ``previous_layer`` of a renamed or
         relayered object (None: the same). With the same mesh its ``change`` is None, and it only counts as
         changed when the layer move takes it into or out of the region.
 
@@ -295,7 +261,7 @@ class ModelVersionImpactService:
             "from_revision": from_revision,
             "to_revision": to_revision,
             "measured": old.measured and new.measured,
-            **self._report(old, new, tolerance, region, points, report_labels=True),
+            **self._report(old, new, tolerance, region, points),
         }
 
     def _report(
@@ -305,9 +271,7 @@ class ModelVersionImpactService:
         tolerance: Tolerance,
         region: Region,
         points: List[Dict],
-        report_labels: bool = False,
     ) -> Dict:
-        """Everything both sources share. ``report_labels`` adds renames and layer moves."""
         entries: List[Dict] = []
         counts = {s: 0 for s in (STATUS_CHANGED, STATUS_ADDED, STATUS_REMOVED, STATUS_BELOW_TOLERANCE)}
         region_counts = dict(counts)
@@ -318,9 +282,8 @@ class ModelVersionImpactService:
             if in_region:
                 region_counts[status] += 1
             entry = self._object_entry(obj, status, in_region, change)
-            if report_labels:
-                entry["previous_name"] = before.name if before and before.name != obj.name else None
-                entry["previous_layer"] = before.layer if before and before.layer != obj.layer else None
+            entry["previous_name"] = before.name if before and before.name != obj.name else None
+            entry["previous_layer"] = before.layer if before and before.layer != obj.layer else None
             entries.append(entry)
 
         for key, new_obj in new.objects.items():
@@ -330,7 +293,7 @@ class ModelVersionImpactService:
                 record(new_obj, STATUS_ADDED, in_region, None)
                 continue
             same_content = old_obj.content == new_obj.content
-            relabelled = report_labels and (old_obj.name, old_obj.layer) != (new_obj.name, new_obj.layer)
+            relabelled = (old_obj.name, old_obj.layer) != (new_obj.name, new_obj.layer)
             if same_content and not relabelled:
                 continue
             was_in_region = region.contains(old_obj)
@@ -338,7 +301,7 @@ class ModelVersionImpactService:
             if not same_content and old.measured and new.measured:
                 change = self._compare(old_obj, new_obj, tolerance)
             geometry_changed = change["over_tolerance"] if change else not same_content
-            crossed = report_labels and was_in_region != in_region
+            crossed = was_in_region != in_region
             status = STATUS_CHANGED if geometry_changed or crossed else STATUS_BELOW_TOLERANCE
             record(new_obj, status, in_region or was_in_region, change, old_obj)
         for key, old_obj in old.objects.items():

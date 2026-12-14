@@ -56,7 +56,6 @@ directivity_preview
 download_library_sound
 duplicate_scenario
 extract_sed_segments
-finalize_model_upload
 foley_artist
 free_grid_points
 free_ir
@@ -68,7 +67,6 @@ get_gpu_memory
 get_grid_heatmap
 get_job
 get_known_snapshots
-get_model_versions
 get_preflight
 get_result_file
 get_sample_audio
@@ -83,7 +81,6 @@ get_share_simulation_results
 get_project_stats
 get_status
 get_study_config
-get_version_impact
 get_voxel_preview
 get_voxel_preview_points
 grid_point_ir
@@ -108,8 +105,6 @@ post_study_moment
 post_study_moment_note
 post_study_snapshot
 run_preflight
-prepare_model_latest_version
-prepare_model_upload
 presence_heartbeat
 queue_status
 read_root
@@ -138,7 +133,6 @@ update_material
 update_preferences
 update_tokens
 update_workspace
-upload_and_process_file
 upload_impulse_response
 upload_scene_image
 upload_scene_audio
@@ -214,14 +208,12 @@ ir_gain
 ir_gain_db
 ir_import_mode
 ir_normalize_enabled
-is_latest
 is_uploaded
 is_whole_model
 isolated_ids
 iteration_links
 iteration_trims
 iteration_variations
-last_saved_at
 listener_orientation
 loop_ids
 loopable
@@ -256,7 +248,6 @@ placementMode
 placements
 pointOrientations
 pose_sampling
-progress_message
 queue_total
 receiver_kind
 record_animation
@@ -302,16 +293,12 @@ speckle_acoustic_selection
 speckle_geometry_object_ids
 speckle_layer_name
 speckle_material_assignments
-speckle_object_id
 speckle_scattering_assignments
-speckle_token_set
 state_diff
 suggested_language_code
 tab_session_id
 tts_language
 ui_mode
-upload_url
-versions_count
 voice_count
 voice_style
 volume_dbfs

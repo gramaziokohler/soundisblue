@@ -1,14 +1,13 @@
-"""Per-object statistics of one model version (centroid, extents, area, plane normal), from a Speckle geometry or from
-a model store manifest. Input of the version comparison in ``model_version_impact_service.py``."""
+"""Per-object statistics of one model version (centroid, extents, area, plane normal), from a model store
+manifest. Input of the version comparison in ``model_version_impact_service.py``."""
 
 from dataclasses import dataclass, field
 from typing import Dict, Hashable, Mapping, Optional, Sequence
 
 import numpy as np
 
-from config.constants import MODEL_VERSION_PLANAR_EIGEN_SHARE, SPECKLE_LAYER_SEPARATOR
+from config.constants import MODEL_VERSION_PLANAR_EIGEN_SHARE
 from models.schemas import ModelLayer, ModelManifest
-from utils.geometry import canonical_object_id
 
 
 @dataclass
@@ -39,44 +38,6 @@ class VersionStats:
     faces: np.ndarray
     objects: Dict[str, ObjectStats]
     measured: bool = True  # False: only names, layers, mesh hashes and bounds are known
-
-
-def stats_from_speckle_geometry(geometry: dict) -> VersionStats:
-    """Objects keyed by applicationId, else by the raw Speckle hash; a shared applicationId merges them."""
-    verts, faces = _mesh_arrays(geometry)
-    ranges = geometry.get("object_face_ranges") or {}
-    layers = geometry.get("object_layers") or {}
-    names = geometry.get("object_names") or []
-    app_ids = geometry.get("object_application_ids") or []
-
-    objects: Dict[str, ObjectStats] = {}
-    for i, raw_id in enumerate(geometry.get("object_ids") or []):
-        app_id = app_ids[i] if i < len(app_ids) else None
-        key = app_id or raw_id
-        face_range = ranges.get(raw_id)
-        if not face_range:
-            continue
-        obj = objects.get(key)
-        if obj is None:
-            layer = layers.get(raw_id)
-            obj = ObjectStats(
-                key=key,
-                name=names[i] if i < len(names) else key,
-                layer=layer,
-                app_id=app_id,
-                layer_keys=_speckle_layer_keys(layer),
-            )
-            objects[key] = obj
-        obj.raw_ids.add(raw_id)
-        obj.aliases.update({raw_id, canonical_object_id(raw_id)})
-        if app_id:
-            obj.aliases.update({app_id, canonical_object_id(app_id)})
-        obj.face_indices.extend(range(face_range[0], face_range[1] + 1))
-
-    for obj in objects.values():
-        obj.content = frozenset(obj.raw_ids)  # a raw id is a content hash
-        _measure(obj, verts, faces[obj.face_indices])
-    return VersionStats(vertices=verts, faces=faces, objects=objects)
 
 
 def stats_from_manifest(
@@ -115,12 +76,6 @@ def _mesh_arrays(geometry: dict) -> tuple[np.ndarray, np.ndarray]:
         np.asarray([] if vertices is None else vertices, dtype=np.float64).reshape(-1, 3),
         np.asarray([] if faces is None else faces, dtype=np.int64).reshape(-1, 3),
     )
-
-
-def _speckle_layer_keys(path: Optional[str]) -> frozenset:
-    """``A::B`` -> A, B and A::B."""
-    segments = (path or "").split(SPECKLE_LAYER_SEPARATOR)
-    return frozenset(segments) | {SPECKLE_LAYER_SEPARATOR.join(segments[:n + 1]) for n in range(len(segments))}
 
 
 def _manifest_layer_keys(layers: Dict[str, ModelLayer], layer_id: str) -> frozenset:

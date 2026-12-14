@@ -59,7 +59,7 @@ from services.directivity_service import ensure_presets_built
 from services.study_log_store import study_log_store
 
 # Import routers
-from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, speckle, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -104,8 +104,6 @@ from config.constants import (
     STATIC_FILES_DIRECTORY,
     IMPULSE_RESPONSE_DIR,
     TEMP_SIMULATIONS_DIR,
-    SOUNDSCAPE_DATA_DIR,
-    SOUNDSCAPE_DATA_URL_PREFIX,
     PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
     PFFDTD_RIR_DIR,
@@ -308,13 +306,6 @@ app.mount(
     name="temp"
 )
 
-# Mount soundscapes directory (persistent, outside temp/)
-app.mount(
-    SOUNDSCAPE_DATA_URL_PREFIX,
-    NoStoreStaticFiles(directory=SOUNDSCAPE_DATA_DIR),
-    name="soundscapes"
-)
-
 # Saved media of projects
 app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DIR), name="project_files")
 
@@ -358,7 +349,6 @@ app.include_router(directivities.router)
 app.include_router(bug_reports.router)
 app.include_router(study.router)
 app.include_router(workspaces.router)
-app.include_router(upload.router)
 app.include_router(projects.router)
 app.include_router(project_scene.router)
 app.include_router(project_archive.router)
@@ -379,7 +369,6 @@ app.include_router(pyroomacoustics.router)
 app.include_router(simulation_preflight.router)
 app.include_router(acoustics_engines.router)
 app.include_router(hybrid.router)
-app.include_router(speckle.router)
 app.include_router(share.router)
 app.include_router(share.owner_router)
 app.include_router(client_diagnostics.router)

@@ -25,7 +25,7 @@ from config.constants import (
 )
 
 
-def _replace(tmp: str, path: str, retries: int) -> bool:
+def replace_file(tmp: str, path: str, retries: int) -> bool:
     """Move ``tmp`` onto ``path``; False if ``path`` stayed locked for every attempt (``tmp`` removed)."""
     for attempt in range(retries):
         try:
@@ -50,10 +50,10 @@ def _write_tmp(path: str, payload: Any) -> str:
 
 def write_json(path: str, payload: Any) -> None:
     """Write ``payload`` to ``path`` atomically; raises PermissionError if ``path`` stays locked."""
-    if not _replace(_write_tmp(path, payload), path, ATOMIC_JSON_RESULT_RETRIES):
+    if not replace_file(_write_tmp(path, payload), path, ATOMIC_JSON_RESULT_RETRIES):
         raise PermissionError(f"{path} stayed locked by another process")
 
 
 def write_progress_json(path: str, payload: Any) -> bool:
     """Write ``payload`` to ``path`` atomically if it can be replaced soon; False when this report was dropped."""
-    return _replace(_write_tmp(path, payload), path, ATOMIC_JSON_PROGRESS_RETRIES)
+    return replace_file(_write_tmp(path, payload), path, ATOMIC_JSON_PROGRESS_RETRIES)

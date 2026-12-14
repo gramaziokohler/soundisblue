@@ -13,6 +13,10 @@ from config.constants import MODEL_REVISION_MAX
 from models.schemas import (
     ModelManifest,
     ModelMeshesRequest,
+    ModelReimportRequest,
+    ModelReimportResponse,
+    ModelRevisionImpactRequest,
+    ModelRevisionImpactResponse,
     ProjectCreateRequest,
     ProjectInfo,
     ProjectRevisionInfo,
@@ -25,6 +29,7 @@ from models.schemas import (
 )
 from routers.model_deps import SpaceId, http_errors, in_thread
 from services.model_store import ModelStore
+from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
 from services.project_events import ProjectEvents
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
@@ -35,15 +40,17 @@ _service: ProjectService
 _store: ModelStore
 _uploads: UploadSessions
 _events: ProjectEvents
+_impact: ModelVersionImpactService
 
 Version = Annotated[int, Path(ge=1, le=MODEL_REVISION_MAX)]
 
 
 def init_projects_router(
-    service: ProjectService, store: ModelStore, uploads: UploadSessions, events: ProjectEvents
+    service: ProjectService, store: ModelStore, uploads: UploadSessions, events: ProjectEvents,
+    impact: ModelVersionImpactService,
 ) -> None:
-    global _service, _store, _uploads, _events
-    _service, _store, _uploads, _events = service, store, uploads, events
+    global _service, _store, _uploads, _events, _impact
+    _service, _store, _uploads, _events, _impact = service, store, uploads, events, impact
 
 
 # ── projects ─────────────────────────────────────────────────────────────
@@ -136,6 +143,35 @@ async def restore_version(project_id: str, version: Version, space_id: SpaceId) 
 async def delete_version(project_id: str, version: Version, space_id: SpaceId) -> StorageFreeResponse:
     """Delete an older version; the latest one goes only with its project (409)."""
     return StorageFreeResponse(freed_bytes=await in_thread(_store.delete_version, space_id, project_id, version))
+
+
+@router.post("/projects/{project_id}/model/impact", response_model=ModelRevisionImpactResponse)
+async def get_revision_impact(
+    project_id: str, body: ModelRevisionImpactRequest, space_id: SpaceId
+) -> dict:
+    """What changed between two revisions above the tolerance, and which listeners and sounds it affects.
+
+    A thread is enough: the first report on a model of 21,000 objects and 4 million triangles takes 16 s, later ones up
+    to 5 s, because each revision is measured once.
+    """
+    region = body.region
+    return await in_thread(
+        _impact.compute_revision_impact, space_id, project_id, body.from_revision, body.to_revision,
+        Tolerance(**body.tolerance.model_dump()),
+        Region(whole_model=True, ids=set(), layers=[]) if region is None else Region(
+            whole_model=region.whole_model, ids=set(region.ids), layers=region.layers),
+        [point.model_dump() for point in body.points])
+
+
+@router.post("/projects/{project_id}/model/reimport", response_model=ModelReimportResponse)
+async def reimport_model(
+    project_id: str, body: ModelReimportRequest, request: Request, space_id: SpaceId
+) -> ModelReimportResponse:
+    """Queue another import of the file uploaded last, with other units or another up axis, as a new version. 404 when
+    the project keeps no uploaded file. Poll the job like that of an upload."""
+    with http_errors():
+        return await _uploads.reimport(
+            space_id, request.state.session_id, project_id, body.model_dump(exclude_unset=True))
 
 
 # ── events ───────────────────────────────────────────────────────────────

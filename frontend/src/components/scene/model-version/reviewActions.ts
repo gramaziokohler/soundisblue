@@ -5,7 +5,7 @@
  */
 
 import * as THREE from 'three';
-import { useAcousticMaterialStore, useModelVersionStore, useSpeckleStore } from '@/store';
+import { useAcousticMaterialStore, useModelStore, useSpeckleStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { openMaterialsExplorer } from '@/components/layout/sidebar/acoustics/openMaterialsExplorer';
@@ -40,7 +40,7 @@ export function focusObjectsForMaterial(rawIds: string[]): void {
   }
   openMaterialsExplorer();
   if (!useAcousticMaterialStore.getState().isActive) {
-    useModelVersionStore.getState().requestRevealSimulation(null);
+    useModelStore.getState().requestRevealSimulation(null);
   }
 }
 

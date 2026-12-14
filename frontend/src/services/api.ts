@@ -18,6 +18,10 @@ import type { ModelImportJob,
   ProjectInfo,
   ProjectRevisionInfo,
   ProjectUpdateRequest,
+  ModelReimportRequest,
+  ModelReimportResponse,
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
   StorageFreeRequest,
   StorageFreeResponse,
   StorageUsageResponse,
@@ -38,11 +42,9 @@ import type { AnalyticalDirectivityPreview,
   DirectivityRecord,
 } from '@/types/directivity';
 import type { SpeckleLatestReady,
-  SpeckleModelVersionsResponse,
   SpeckleIngestionStatus,
   SpeckleUploadProgress,
 } from '@/types/speckle-models';
-import type { ModelVersionImpactReport, ModelVersionImpactRequest } from '@/types/modelVersionImpact';
 import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse } from '@/types/soundscape';
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
@@ -2234,48 +2236,6 @@ export const apiService = {
   },
 
   /**
-   * Version history of a model, newest first (one entry per user-visible
-   * version; ids are always viewer-loadable). Read-only.
-   */
-  async getModelVersions(modelId: string): Promise<SpeckleModelVersionsResponse> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/versions`,
-      undefined,
-      'Get model versions'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to get model versions' }));
-      throw new Error(error.detail || 'Failed to get model versions');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * What changed between two versions of the open model above tolerance, scoped
-   * to the acoustic region, plus listeners / free sounds now misplaced.
-   */
-  async getModelVersionImpact(request: ModelVersionImpactRequest): Promise<ModelVersionImpactReport> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/version-impact`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      },
-      'Compare model versions'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to compare model versions' }));
-      throw new Error(error.detail || 'Failed to compare model versions');
-    }
-
-    return response.json();
-  },
-
-  /**
    * Ensure a model's latest version is loadable by the pinned viewer.
    *
    * Re-materializes bundle-only / pre-fix legacy versions into a viewer-safe
@@ -2698,6 +2658,27 @@ export const apiService = {
       `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions/${version}`,
       { method: 'DELETE' },
       'Delete version',
+    );
+  },
+
+  /**
+   * What changed between two revisions above the tolerance, scoped to the acoustic region, and which listeners and
+   * free sounds are misplaced now. The first report on a very large model takes about 15 s.
+   */
+  async getModelRevisionImpact(projectId: string, request: ModelRevisionImpactRequest): Promise<ModelRevisionImpactReport> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/impact`,
+      jsonBody('POST', request),
+      'Compare versions',
+    );
+  },
+
+  /** Import the file uploaded last again, read with other units or another up axis, as a new version. */
+  async reimportModel(projectId: string, options: ModelReimportRequest): Promise<ModelReimportResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/reimport`,
+      jsonBody('POST', options),
+      'Import again',
     );
   },
 

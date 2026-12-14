@@ -19,11 +19,15 @@ export interface ProjectInfo {
   updated_at: string;
 }
 
-/** Only the fields that are sent change; null resets an import option. */
-export interface ProjectUpdateRequest {
-  name?: string;
+/** How the project's file is read. Only the fields that are sent change; null means "as the file says". */
+export interface ModelReimportRequest {
   import_units?: string | null;
   import_up_axis?: ModelSource['up_axis'] | null;
+}
+
+/** Only the fields that are sent change. */
+export interface ProjectUpdateRequest extends ModelReimportRequest {
+  name?: string;
 }
 
 /** One kept version; `version` is the number shown to the user, `revision` the internal one. */
@@ -77,6 +81,11 @@ export interface UploadCompleteResponse {
   project_id: string;
 }
 
+/** The import of the kept file is an upload whose parts have all arrived. */
+export interface ModelReimportResponse extends UploadCompleteResponse {
+  upload_id: string;
+}
+
 /** Skipped or changed things of one kind, with what the user can do about them. */
 interface ModelImportWarning {
   code: string;
@@ -85,7 +94,7 @@ interface ModelImportWarning {
   remedy: string;
 }
 
-interface ModelImportCommitted {
+export interface ModelImportCommitted {
   status: 'committed';
   project_id: string;
   revision: number;

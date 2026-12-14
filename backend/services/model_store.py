@@ -458,8 +458,11 @@ class ModelStore:
         revision: int,
         layer_name: Optional[str] = None,
         object_ids_filter: Optional[list] = None,
+        *,
+        as_arrays: bool = False,
     ) -> dict:
-        """One mesh of the revision's objects, in metres: the shape the simulations expect."""
+        """One mesh of the revision's objects, in metres: the shape the simulations expect. ``as_arrays``: vertices and
+        faces as numpy arrays, not lists."""
         self.require_geometry(space_id, project_id, revision)
         manifest = self.read_manifest(space_id, project_id, revision)
         objects = select_objects(manifest, layer_name, object_ids_filter)
@@ -469,7 +472,7 @@ class ModelStore:
             if self._revision_row(self._project(space_id, project_id), revision)["geometry_deleted"]:
                 raise GeometryDeletedError(f"the geometry of revision {revision} was just deleted") from None
             raise
-        return build_geometry(manifest, objects, blobs)
+        return build_geometry(manifest, objects, blobs, as_arrays=as_arrays)
 
 
 def _next_version(rows: list[dict], session_id: Optional[str]) -> int:

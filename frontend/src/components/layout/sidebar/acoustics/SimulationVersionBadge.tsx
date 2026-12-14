@@ -4,13 +4,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useModelVersionStore, versionLabel } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useSimulationVersionImpact } from '@/hooks/useVersionImpact';
+import { revisionLabel, useModelStore } from '@/store';
+import { useSimulationModelState } from '@/hooks/useVersionImpact';
 import { MODEL_VERSION } from '@/utils/constants';
-import { describeObjectChange, formatRelativeChange, isRegionOutdated, regionChanges } from '@/utils/modelVersionImpact';
+import { describeObjectChange, formatArea, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
 import type { SimulationConfig } from '@/types/acoustics';
-import type { ModelVersionObjectStatus } from '@/types/modelVersionImpact';
+import type { ModelVersionObjectStatus } from '@/types';
 
 interface SimulationVersionBadgeProps {
   config: SimulationConfig;
@@ -37,9 +36,9 @@ const DOT_CLASS: Record<ModelVersionObjectStatus, string> = {
  * ```
  */
 export function SimulationVersionBadge({ config }: SimulationVersionBadgeProps) {
-  const impact = useSimulationVersionImpact(config);
-  const versions = useModelVersionStore((s) => s.versions);
-  const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
+  const { state, impact } = useSimulationModelState(config);
+  const versions = useModelStore((s) => s.versions);
+  const loadedRevision = useModelStore((s) => s.loadedRevision);
   const badgeRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null);
@@ -51,11 +50,11 @@ export function SimulationVersionBadge({ config }: SimulationVersionBadgeProps) 
   }, []);
   useEffect(() => hide, [hide]);
 
-  const report = impact?.status === 'ready' ? impact.report : null;
-  if (!report || !isRegionOutdated(report) || !config.simulatedVersionId) return null;
+  const report = impact?.report;
+  if (state !== 'outdated' || !report || config.simulatedRevision === undefined) return null;
 
-  const ranOn = versionLabel(versions, config.simulatedVersionId);
-  const loaded = versionLabel(versions, loadedVersionId);
+  const ranOn = revisionLabel(versions, config.simulatedRevision);
+  const loaded = revisionLabel(versions, loadedRevision);
   const changes = regionChanges(report);
   const shown = changes.slice(0, MODEL_VERSION.REGION_GROUP_THRESHOLD);
   const hidden = changes.length - shown.length;
@@ -81,7 +80,7 @@ export function SimulationVersionBadge({ config }: SimulationVersionBadgeProps) 
         className="mv-badge"
         tabIndex={0}
         role="status"
-        aria-label={`Outdated: acoustic region changed since ${ranOn}`}
+        aria-label={`Model changed since this run on ${ranOn}`}
         onMouseEnter={() => show(MODEL_VERSION.HOVER_CARD_DELAY_MS / 2)}
         onMouseLeave={hide}
         onFocus={() => show(0)}
@@ -90,7 +89,7 @@ export function SimulationVersionBadge({ config }: SimulationVersionBadgeProps) 
         <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01" />
         </svg>
-        Outdated · {ranOn}
+        Model changed · {ranOn}
       </span>
 
       {anchor && typeof document !== 'undefined' && createPortal(
@@ -117,7 +116,7 @@ export function SimulationVersionBadge({ config }: SimulationVersionBadgeProps) 
           ))}
           {hidden > 0 && <p className="mv-hint" style={{ paddingTop: 2 }}>+{hidden} more — open Show changes for the full list.</p>}
           <p className="mv-hint" style={{ paddingTop: 6 }}>
-            Bounding volume {formatRelativeChange(before.bounding_volume_m3, after.bounding_volume_m3)} · surface {Math.round(before.area_m2)} → {Math.round(after.area_m2)} m²
+            Bounding volume {formatRelativeChange(before.bounding_volume_m3, after.bounding_volume_m3)} · surface {formatArea(before.area_m2)} → {formatArea(after.area_m2)}
           </p>
         </div>,
         document.body,

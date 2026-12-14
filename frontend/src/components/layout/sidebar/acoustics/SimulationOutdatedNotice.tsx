@@ -1,11 +1,11 @@
 'use client';
 
-/** Notice on a completed simulation card warning that its acoustic region changed since the model version it ran on. */
+/** Notice on a completed simulation card whose acoustic objects changed since the model version it ran on. */
 
-import { useAcousticMaterialStore, useModelVersionStore, findModelVersion, versionLabel } from '@/store';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useSimulationVersionImpact } from '@/hooks/useVersionImpact';
-import { assignedMaterialId, formatRelativeChange, isRegionOutdated, regionChanges } from '@/utils/modelVersionImpact';
+import { useAcousticMaterialStore, useModelStore, findRevision, revisionLabel } from '@/store';
+import { useCanEdit } from '@/hooks/useCanEdit';
+import { useSimulationModelState } from '@/hooks/useVersionImpact';
+import { assignedMaterialId, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
 import type { SimulationConfig } from '@/types/acoustics';
 import { geometryIdsFor } from '@/components/scene/model-version/reviewActions';
 
@@ -18,26 +18,47 @@ interface SimulationOutdatedNoticeProps {
 /**
  * SimulationOutdatedNotice
  *
- * Shown on a completed simulation card simulated on another model version.
- * When its acoustic region changed above tolerance the results stay playable,
- * with a warning and actions: re-run on the loaded version, review the
- * changes, or load the version it ran on to compare. Below tolerance it only
- * notes the version it ran on.
+ * Shown on a completed simulation card that ran on another version of the model. When its acoustic objects changed
+ * above tolerance the results stay playable, with a warning and actions: re-run on the loaded version, review the
+ * changes, or load the version it ran on to compare. Without such a change it only notes the version it ran on.
+ *
+ * Usage:
+ * ```tsx
+ * <SimulationOutdatedNotice config={config} onRerun={() => run(index)} />
+ * ```
  */
 export function SimulationOutdatedNotice({ config, onRerun }: SimulationOutdatedNoticeProps) {
-  const impact = useSimulationVersionImpact(config);
-  const versions = useModelVersionStore((s) => s.versions);
-  const loadedVersionId = useSpeckleEngineStore((s) => s.loadedModelVersionId);
+  const { state, impact, checkAgain } = useSimulationModelState(config);
+  const versions = useModelStore((s) => s.versions);
+  const loadedRevision = useModelStore((s) => s.loadedRevision);
   const materialAssignments = useAcousticMaterialStore((s) => s.materialAssignments);
+  const canEdit = useCanEdit();
 
-  const ranOnId = config.simulatedVersionId;
-  if (!impact || impact.status !== 'ready' || !impact.report || !ranOnId) return null;
-  const report = impact.report;
-  const ranOn = versionLabel(versions, ranOnId);
-  const loadedLabel = versionLabel(versions, loadedVersionId);
+  const ranOnRevision = config.simulatedRevision;
+  if (state === 'current' || state === 'checking' || ranOnRevision === undefined || loadedRevision === null) return null;
+  const ranOnVersion = findRevision(versions, ranOnRevision);
+  const ranOn = revisionLabel(versions, ranOnRevision);
+  const loadedLabel = revisionLabel(versions, loadedRevision);
+  const rerun = canEdit && (
+    <button type="button" className="mv-btn mv-btn--primary" onClick={onRerun}>Re-run on {loadedLabel}</button>
+  );
 
-  if (!isRegionOutdated(report)) {
+  if (state === 'unchanged') {
     return <p className="mv-hint">Simulated on {ranOn} · no acoustic change above tolerance since.</p>;
+  }
+  const report = impact?.report;
+  if (state === 'unknown' || !report) {
+    return (
+      <div className="card-stack">
+        <div className="mv-warning-box">
+          Simulated on {ranOn}. The model may have changed since this run: the two versions could not be compared.
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {rerun}
+          {impact && <button type="button" className="mv-btn" onClick={checkAgain}>Compare again</button>}
+        </div>
+      </div>
+    );
   }
 
   const changes = regionChanges(report);
@@ -52,26 +73,23 @@ export function SimulationOutdatedNotice({ config, onRerun }: SimulationOutdated
       ? `volume ${formatRelativeChange(before.bounding_volume_m3, after.bounding_volume_m3)}`
       : null,
   ].filter(Boolean).join(', ');
-  const store = useModelVersionStore.getState();
-  const canLoadOld = !!findModelVersion(versions, ranOnId);
+  const { openReview, viewRevision } = useModelStore.getState();
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="card-stack">
       <div className="mv-warning-box">
-        <p className="font-semibold" style={{ marginBottom: 2 }}>Outdated results</p>
+        <p className="font-semibold">Model changed since this run</p>
         Simulated on {ranOn}. Geometry changed above tolerance: {details}. You&apos;re hearing the {ranOn} acoustics.
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className="mv-btn mv-btn--primary" onClick={onRerun}>Re-run on {loadedLabel}</button>
-        <button
-          type="button"
-          className="mv-btn"
-          onClick={() => loadedVersionId && store.openReview(ranOnId, loadedVersionId)}
-        >
-          Show changes
-        </button>
-        {canLoadOld && (
-          <button type="button" className="mv-btn" onClick={() => store.switchToVersion(ranOnId, loadedVersionId)}>
+        {rerun}
+        {canEdit && (
+          <button type="button" className="mv-btn" onClick={() => openReview(ranOnRevision, loadedRevision)}>
+            Show changes
+          </button>
+        )}
+        {ranOnVersion && !ranOnVersion.geometry_deleted && (
+          <button type="button" className="mv-btn" onClick={() => viewRevision(ranOnRevision)}>
             Load {ranOn} to compare
           </button>
         )}

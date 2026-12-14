@@ -363,6 +363,7 @@ export type {
 // Projects, uploads, versions and storage of local models
 export type {
   ImportCommitted,
+  ModelImportCommitted,
   ModelImportJob,
   ModelImportNeedsSpace,
   ModelImportResult,
@@ -379,5 +380,15 @@ export type {
   UploadStartRequest,
   UploadStartResponse,
   UploadStatusResponse,
+  ModelReimportRequest,
+  ModelReimportResponse,
 } from './project';
-export type { ModelRevisionImpactReport, ModelRevisionImpactRequest } from './modelRevisionImpact';
+export type {
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
+  ModelRevisionObjectImpact,
+  ModelVersionObjectStatus,
+  ModelVersionPlacementPoint,
+  ModelVersionRegion,
+  ModelVersionTolerance,
+} from './modelRevisionImpact';

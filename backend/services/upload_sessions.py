@@ -36,12 +36,13 @@ from config.constants import (
     PROJECT_NAME_MAX_CHARS,
     PROJECTS_DATA_DIR,
 )
-from models.schemas import UploadCompleteResponse, UploadStartRequest, UploadStatusResponse
+from models.schemas import ModelReimportResponse, UploadCompleteResponse, UploadStartRequest, UploadStatusResponse
 from services.job_store import AsyncJobStore, JobNotFoundError
 from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.model_versions import ProjectNotFoundError
 from services.paths import upload_dir, upload_model_path, upload_project_path
+from services.project_service import set_import_options
 from utils.atomic_json import replace_file, write_json
 
 _META = "meta.json"
@@ -62,6 +63,13 @@ class UploadNotFoundError(UploadError):
 
     def __init__(self) -> None:
         super().__init__("This upload does not exist any more. Upload the file again.")
+
+
+class SourceNotKeptError(UploadError):
+    """The project has no uploaded file: no model yet, or it came out of a project file."""
+
+    def __init__(self) -> None:
+        super().__init__("This project has no uploaded model file to import again. Upload the file as a new version.")
 
 
 class UploadTypeError(UploadError):
@@ -223,7 +231,44 @@ class UploadSessions:
         return UploadCompleteResponse(
             job_id=job_id, position=view.position or 1, total=view.total or 1, project_id=upload.project_id)
 
+    async def reimport(
+        self, space_id: str, session_id: str, project_id: str, options: dict
+    ) -> ModelReimportResponse:
+        """Import the project's kept file again as a new version, read with ``options`` (the given ones of
+        ``import_units`` and ``import_up_axis``), which later uploads keep. From here on it is an upload like any
+        other, whose parts have all arrived."""
+        upload_id = await asyncio.to_thread(self._stage_kept_source, space_id, project_id, options)
+        job = await self.complete(space_id, session_id, upload_id)
+        return ModelReimportResponse(upload_id=upload_id, **job.model_dump())
+
     # ── steps ────────────────────────────────────────────────────────────
+    def _stage_kept_source(self, space_id: str, project_id: str, options: dict) -> str:
+        project = self._metadata.get_project(space_id, project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+        source = self._store.source_file(space_id, project_id)
+        if source is None:
+            raise SourceNotKeptError()
+        size = source.stat().st_size
+        check_disk(size)
+        upload = _Upload(
+            space_id, uuid.uuid4().hex, self._source_name(project, source), size, MODEL_UPLOAD_PART_BYTES, project_id)
+        upload.folder.mkdir(parents=True)
+        shutil.copyfile(source, upload.file)
+        upload.save()
+        set_import_options(self._metadata, project, options)
+        return upload.upload_id
+
+    def _source_name(self, project: dict, source: Path) -> str:
+        """The name the kept file was uploaded with: that of the newest upload, unless its version was removed."""
+        rows = self._metadata.list_project_revisions(project["project_id"])
+        for expected, row in zip(range(project["model_revision"] or 0, 0, -1), rows):
+            if row["revision"] != expected:
+                break  # a removed version: it may have been the upload
+            if row["source_kind"] == "upload" and row["file_name"]:
+                return row["file_name"]
+        return f"{project['name']}{source.suffix}"
+
     def _lock(self, upload_id: str) -> asyncio.Lock:
         lock = self._locks.get(upload_id)
         if lock is None:

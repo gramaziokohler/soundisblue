@@ -98,11 +98,6 @@ export { useCardFlowStore };
 
 export { useAreaDrawingStore };
 
-export { useModelVersionStore, impactKey, findModelVersion, versionLabel } from './modelVersionStore';
-export type {
-  ImpactEntry,
-} from './modelVersionStore';
-
 export {
   selectRevisionOnScreen,
   useModelStore,
@@ -112,6 +107,7 @@ export {
   revisionLabel,
 } from './modelStore';
 export { revisionImpactKey } from './modelReviewSlice';
+export type { RevisionImpactEntry } from './modelReviewSlice';
 export { selectIsUploading } from './modelUploadSlice';
 export { useProjectExportStore } from './projectExportStore';
 

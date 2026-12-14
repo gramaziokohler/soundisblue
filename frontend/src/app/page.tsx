@@ -40,7 +40,6 @@ import {
   notifyError,
   runWithoutUndo,
   clearUndoHistory,
-  useModelVersionStore,
   useModelStore,
   selectHasProject,
   hasOpenModel,
@@ -2436,7 +2435,6 @@ function HomeContent() {
                 title={VIEWER_RECOVERY.RENDER_ERROR_TITLE}
                 message={VIEWER_RECOVERY.RENDER_ERROR_MESSAGE}
                 onReload={() => {
-                  useModelVersionStore.getState().reloadViewer();
                   useModelStore.getState().reloadViewer();
                   reset();
                 }}

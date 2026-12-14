@@ -123,7 +123,7 @@ async function sendParts(
  * Queue the import. A 409 means that the job is active already: the answer of an earlier call was
  * lost, so the upload's status names the job.
  */
-async function completeUpload(api: ModelUploadApi, uploadId: string, signal?: AbortSignal): Promise<QueuedImport> {
+export async function completeUpload(api: ModelUploadApi, uploadId: string, signal?: AbortSignal): Promise<QueuedImport> {
   try {
     const job = await withRetry(() => api.completeUpload(uploadId), signal);
     return { jobId: job.job_id, projectId: job.project_id, position: job.position, total: job.total };

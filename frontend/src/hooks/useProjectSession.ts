@@ -9,7 +9,6 @@ import { useProjectEvents } from '@/hooks/useProjectEvents';
 import { adoptHomeStage, openSavedProject, projectIdFromUrl, projectUrl } from '@/lib/project/open-project';
 import { resetUndoAfterLoad, type MutableFlag } from '@/lib/project/scene-restore';
 import type { SceneSaver } from '@/lib/project/scene-saver';
-import { uploadProblem } from '@/lib/project/upload-problem';
 import { apiService } from '@/services/api';
 import { notifyError, selectIsUploading, useModelStore } from '@/store';
 import type { ProjectInfo } from '@/types';
@@ -173,12 +172,7 @@ export function useProjectSession({
       if (selectIsUploading(model)) return;
       const openId = model.project?.project_id;
       const result = await model.uploadModel(file, openId);
-      if (!result) {
-        const problem = uploadProblem(useModelStore.getState().upload);
-        if (problem) notifyError(problem, 'error');
-        return;
-      }
-      if (openId) return; // its viewer follows the new version
+      if (!result || openId) return; // `ModelNotices` says why it failed; an open project's viewer follows the new version
       if (useModelStore.getState().project) {
         // Another project was opened during the upload: the new one waits in the list.
         notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
@@ -199,11 +193,7 @@ export function useProjectSession({
       if (selectIsUploading(model)) return;
       const openId = model.project?.project_id;
       const result = await model.importProject(file);
-      if (!result) {
-        const problem = uploadProblem(useModelStore.getState().upload);
-        if (problem) notifyError(problem, 'error');
-        return;
-      }
+      if (!result) return; // `ModelNotices` says why it failed
       if (useModelStore.getState().project?.project_id !== openId) {
         // Another project was opened during the import: the new one waits in the list.
         notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');

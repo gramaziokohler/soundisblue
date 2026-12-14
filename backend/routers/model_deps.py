@@ -33,6 +33,7 @@ _RESPONSES: tuple[tuple[type[Exception], int, str | None], ...] = (
     (store_errors.StorageLimitError, 507, "Your model storage is full. Delete old versions or projects first."),
     (store_errors.ModelStoreBusyError, 503, _BUSY),
     (upload_errors.UploadNotFoundError, 404, None),
+    (upload_errors.SourceNotKeptError, 404, None),
     (upload_errors.UploadTypeError, 415, None),
     (upload_errors.UploadTooLargeError, 413, None),
     (upload_errors.UploadPartError, 400, None),

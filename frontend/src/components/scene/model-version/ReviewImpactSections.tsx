@@ -8,8 +8,8 @@ import { MaterialSelect, type MaterialOption } from '@/components/ui/MaterialSel
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { MODEL_VERSION } from '@/utils/constants';
-import { assignedMaterialId, describeObjectChange, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
-import type { ModelVersionImpactReport, ModelVersionObjectImpact, ModelVersionObjectStatus } from '@/types/modelVersionImpact';
+import { assignedMaterialId, describeObjectChange, formatArea, formatRelativeChange, layerLabel, regionChanges } from '@/utils/modelVersionImpact';
+import type { ModelRevisionImpactReport, ModelRevisionObjectImpact, ModelVersionObjectStatus } from '@/types';
 import { assignMaterialToObjects, focusObjectsForMaterial, geometryIdsFor } from './reviewActions';
 
 /** One impact row: icon, text (clickable when `onClick`), actions. */
@@ -53,7 +53,7 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 /** Counts grid: changed / added / removed / below tolerance. */
-export function ImpactCounts({ counts }: { counts: ModelVersionImpactReport['region_counts'] }) {
+export function ImpactCounts({ counts }: { counts: ModelRevisionImpactReport['region_counts'] }) {
   const cells: Array<[string, number, boolean]> = [
     ['Changed', counts.changed, false],
     ['Added', counts.added, false],
@@ -146,7 +146,7 @@ function MaterialControl({
 }
 
 interface RegionRow {
-  obj: ModelVersionObjectImpact;
+  obj: ModelRevisionObjectImpact;
   materialId: string | null;
 }
 
@@ -231,15 +231,8 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
   );
 }
 
-/** Last segment of a layer path ("Building::Level 1::Walls" → "Walls"). */
-function layerLabel(layer: string | null): string {
-  if (!layer) return 'No layer';
-  const parts = layer.split('::');
-  return parts[parts.length - 1] || layer;
-}
-
 /** Acoustic-region objects changed above tolerance, with their material (grouped when many). */
-export function RegionChangesSection({ report }: { report: ModelVersionImpactReport }) {
+export function RegionChangesSection({ report }: { report: ModelRevisionImpactReport }) {
   const materials = useReviewMaterials();
   const changes = useMemo(() => regionChanges(report), [report]);
   // Geometry leaf ids are what live assignments are keyed by (resolved once per report).
@@ -278,6 +271,9 @@ export function RegionChangesSection({ report }: { report: ModelVersionImpactRep
   return (
     <>
       <SectionTitle>Acoustic region</SectionTitle>
+      {!report.measured && (
+        <p className="mv-hint">The geometry of one of these versions was deleted: changes are listed, but not measured.</p>
+      )}
       {rows.length === 0 && <p className="mv-muted" style={{ padding: '2px 0 4px' }}>No surface changed above tolerance.</p>}
       {groups
         ? groups.map(([key, g]) => <RegionGroup key={key} label={g.label} title={g.title} rows={g.rows} materials={materials} />)
@@ -288,7 +284,7 @@ export function RegionChangesSection({ report }: { report: ModelVersionImpactRep
       <p className="mv-hint" style={{ paddingTop: 2 }}>
         Bounding volume {Math.round(before.bounding_volume_m3)} → {Math.round(after.bounding_volume_m3)} m³
         {' '}({formatRelativeChange(before.bounding_volume_m3, after.bounding_volume_m3)})
-        {' · '}surface {Math.round(before.area_m2)} → {Math.round(after.area_m2)} m²
+        {' · '}surface {formatArea(before.area_m2)} → {formatArea(after.area_m2)}
       </p>
     </>
   );

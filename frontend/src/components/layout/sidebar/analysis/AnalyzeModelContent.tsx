@@ -5,8 +5,9 @@
 import { useState, useRef, useEffect, useMemo, useCallback, type ChangeEvent } from 'react';
 import { toPng } from 'html-to-image';
 import type { AnalyzeModelConfig, AnalysisConfig } from '@/types/analysis';
-import { useSpeckleStore, useUIStore, runWithoutUndo, rebaseUndoHistory } from '@/store';
+import { useSpeckleStore, useUIStore, useModelStore, runWithoutUndo, rebaseUndoHistory } from '@/store';
 import { getRootNodesForModel } from '@/hooks/useSpeckleTree';
+import { getObjectLayers } from '@/lib/model/layer-queries';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { ContextMenu } from '@/components/ui/ContextMenu';
 import { HoverTip } from '@/components/ui/HoverTip';
@@ -46,6 +47,7 @@ export function AnalyzeModelContent({
   // World tree loading — populates modelEntities
   const hasLoadedTreeRef = useRef(false);
   const [entityCount, setEntityCount] = useState(config.modelEntities.length);
+  const modelTree = useModelStore((s) => s.tree);
 
   useEffect(() => {
     if (!viewerRef?.current || !config.speckleData) return;
@@ -65,6 +67,10 @@ export function AnalyzeModelContent({
       // Layer names whose entire subtree must be excluded from the entity list
       const _EXCLUDED_MODEL_LAYERS = new Set(['acoustics', 'soundscape']);
 
+      // A local model's viewer tree has no layers: take them from the manifest tree.
+      const manifestTree = useModelStore.getState().tree;
+      const objectLayers = manifestTree ? getObjectLayers(manifestTree) : null;
+
       const processNode = (node: any, excludeSubtree = false, parentLayer = '') => {
         if (!node) return;
         const hasRV = node.model?.renderView || node.renderView;
@@ -74,7 +80,9 @@ export function AnalyzeModelContent({
         const name = raw.name || node.model?.name || speckleType.split('.').pop() || 'Object';
 
         // Skip this node and its entire subtree if it belongs to an excluded layer
-        const isExcluded = excludeSubtree || _EXCLUDED_MODEL_LAYERS.has(name.toLowerCase().trim());
+        const local = objectLayers?.get(id);
+        const isExcluded = excludeSubtree || [name, ...(local?.lineage ?? [])]
+          .some((n) => _EXCLUDED_MODEL_LAYERS.has(n.toLowerCase().trim()));
 
         // Collection/Layer nodes set the layer context for their children
         const isContainer = speckleType.includes('Collection') || speckleType.includes('Layer');
@@ -90,7 +98,7 @@ export function AnalyzeModelContent({
             : null;
           entities.push({
             id, index: idx++, type: speckleType, name, speckle_type: speckleType,
-            layer: raw.layer || (isContainer ? '' : currentLayer),
+            layer: local?.name ?? (raw.layer || (isContainer ? '' : currentLayer)),
             raw, nodeId: id, bbox,
           });
         }
@@ -129,7 +137,7 @@ export function AnalyzeModelContent({
     });
     return () => timeouts.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewerRef?.current, config.speckleData, worldTreeVersion]);
+  }, [viewerRef?.current, config.speckleData, worldTreeVersion, modelTree]);
 
   // Keep entityCount in sync when config changes externally
   useEffect(() => {

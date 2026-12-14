@@ -12,6 +12,8 @@
  * count / 3). This mirrors the verified pattern in `.cursor/rules/speckle.mdc`.
  */
 
+import type { ModelObject } from '@/types';
+
 /**
  * Compute mesh-face (triangle) counts for the given geometry object ids.
  *
@@ -65,4 +67,11 @@ export function computeGeometryFaceCounts(
   }
 
   return counts;
+}
+
+/** Triangle count per object id, as the manifest of a local model states it (no geometry walk). */
+export function manifestFaceCounts(
+  objects: readonly Pick<ModelObject, 'id' | 'n_triangles'>[],
+): Record<string, number> {
+  return Object.fromEntries(objects.map((object) => [object.id, object.n_triangles]));
 }

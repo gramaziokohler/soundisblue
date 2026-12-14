@@ -187,7 +187,7 @@ describe('applyModelRevision', () => {
 });
 
 describe('startHiddenIds', () => {
-  it('follows nested layers, and hides known objects only for a layer that is new', () => {
+  it('follows nested layers, and hides a known object again for a layer that is new', () => {
     const outer = testLayer('outer', { visible: false });
     const inner = testLayer('inner', { parent: 'outer' });
     const before = manifest(1, [testObject('a', { layer: 'walls' }), testObject('b', { layer: 'inner' })], [
@@ -199,5 +199,24 @@ describe('startHiddenIds', () => {
       ...before.layers, testLayer('new', { visible: false }),
     ]);
     expect(startHiddenIds(after, before)).toEqual(['a']);
+  });
+
+  it('hides a known object the revision newly hides, and leaves one that already was', () => {
+    const layers = (wallsVisible: boolean) => [
+      testLayer('walls', { visible: wallsVisible }), testLayer('open'), testLayer('off', { visible: false }),
+    ];
+    const before = manifest(1, [
+      testObject('flag', { layer: 'open' }),
+      testObject('moved', { layer: 'open' }),
+      testObject('switched', { layer: 'walls' }),
+      testObject('already', { layer: 'off' }),
+    ], layers(true));
+    const after = manifest(2, [
+      testObject('flag', { layer: 'open', visible: false }),
+      testObject('moved', { layer: 'off' }),
+      testObject('switched', { layer: 'walls' }),
+      testObject('already', { layer: 'off' }),
+    ], layers(false));
+    expect(startHiddenIds(after, before)).toEqual(['flag', 'moved', 'switched']);
   });
 });

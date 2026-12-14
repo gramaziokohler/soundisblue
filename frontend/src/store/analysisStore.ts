@@ -60,6 +60,8 @@ import { promptMatchesCard, useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
+import { useModelStore } from './modelStore';
+import { getObjectLayers } from '@/lib/model/layer-queries';
 import { useFileUploadStore } from './fileUploadStore';
 import { remapLinkedCardIndices } from './cardIndexLinks';
 import { captureGenerationSignature } from '@/utils/generationSignature';
@@ -431,6 +433,9 @@ function extractSpeckleEntities(worldTree: any): any[] {
 
   let nodeIndex = 0;
   let processedCount = 0;
+  // A local model's viewer tree has no layers: take them from the manifest tree.
+  const modelTree = useModelStore.getState().tree;
+  const objectLayers = modelTree ? getObjectLayers(modelTree) : null;
 
   const processNode = (node: any, parentLayer: string = '', ancestorIds: string[] = []) => {
     if (!node) return;
@@ -532,7 +537,7 @@ function extractSpeckleEntities(worldTree: any): any[] {
         name,
         // Prefer the raw layer property; fall back to the propagated parent layer.
         // Container nodes themselves carry no layer label.
-        layer: raw.layer || (isContainer ? '' : currentLayer),
+        layer: objectLayers?.get(id)?.name ?? (raw.layer || (isContainer ? '' : currentLayer)),
         material,
         speckle_type: speckleType,
         raw,

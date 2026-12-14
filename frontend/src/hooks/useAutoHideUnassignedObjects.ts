@@ -18,6 +18,7 @@
 import { useEffect, useMemo } from 'react';
 import { useAcousticLayerStore, useAcousticMaterialStore, useSpeckleStore } from '@/store';
 import { buildAssignmentIdMaps, expandSavedAssignments } from '@/utils/speckle-assignment-ids';
+import { useHierarchyTree } from '@/lib/model/tree-source';
 
 interface UseAutoHideUnassignedObjectsOptions {
   /** Owning simulation card id, or null when the rule is inactive. */
@@ -43,9 +44,10 @@ export function useAutoHideUnassignedObjects({
 
   // Whole-tree walk — only needed (and only rebuilt) when reading persisted assignments.
   const needsIdMaps = savedAssignments !== null;
+  const tree = useHierarchyTree(worldTree);
   const idMaps = useMemo(
-    () => (needsIdMaps ? buildAssignmentIdMaps(worldTree, useSpeckleStore.getState().worldTreeVersion) : null),
-    [needsIdMaps, worldTree],
+    () => (needsIdMaps ? buildAssignmentIdMaps(tree, useSpeckleStore.getState().worldTreeVersion) : null),
+    [needsIdMaps, tree],
   );
   const assignedIds = useMemo<ReadonlyMap<string, string>>(
     () => savedAssignments === null || idMaps === null

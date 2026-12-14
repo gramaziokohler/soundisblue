@@ -10,6 +10,7 @@
  */
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { getMinLayerDepth } from '@/lib/model/layer-queries';
 
 /**
  * Explorer Node - represents a node in the Speckle object tree
@@ -425,47 +426,39 @@ function countGeometryObjectsInNode(node: any): number {
 }
 
 /**
- * Count the number of top-level selectable layers in a world tree.
- *
- * Mirrors the layer definition in useSpeckleSurfaceMaterials.collectLayerNodesRecursive:
- * a layer is a non-geometry container node at depth >= 2 (root -> model container -> layer)
- * that contains at least one geometry leaf. When this returns 1, the model is a single-layer
- * model and can be treated as the whole acoustic model (no layer filtering).
+ * Every selectable layer of a tree: a non-geometry container at or below the first layer depth
+ * (see `getMinLayerDepth`) that holds at least one geometry leaf. Nested layers count too.
  */
-function collectTopLevelLayerNodes(node: any, depth: number, out: ExplorerNode[]): void {
-  if (!node) return;
-  if (!isPureGeometryNode(node) && depth >= 2 && countGeometryObjectsInNode(node) > 0) {
-    out.push(node as ExplorerNode);
-  }
-  const children = node?.model?.children || node?.children || [];
-  for (const child of children) {
-    collectTopLevelLayerNodes(child, depth + 1, out);
-  }
+function collectSelectableLayers(tree: any): ExplorerNode[] {
+  const layers: ExplorerNode[] = [];
+  if (!tree) return layers;
+  const rootNodes = getRootNodesForModel(tree);
+  const minDepth = getMinLayerDepth(rootNodes);
+  const walk = (node: any, depth: number) => {
+    if (!node) return;
+    if (!isPureGeometryNode(node) && depth >= minDepth && countGeometryObjectsInNode(node) > 0) {
+      layers.push(node as ExplorerNode);
+    }
+    for (const child of node?.model?.children || node?.children || []) walk(child, depth + 1);
+  };
+  for (const node of rootNodes) walk(node, 0);
+  return layers;
 }
 
 /**
- * Count top-level selectable layers for the whole world tree.
+ * Count the selectable layers of a tree. 1 means a single-layer model, which can be treated as
+ * the whole acoustic model (no layer filtering).
  */
-export function countTopLevelLayers(worldTree: any): number {
-  if (!worldTree) return 0;
-  const layers: ExplorerNode[] = [];
-  for (const node of getRootNodesForModel(worldTree)) {
-    collectTopLevelLayerNodes(node, 0, layers);
-  }
-  return layers.length;
+export function countTopLevelLayers(tree: any): number {
+  return collectSelectableLayers(tree).length;
 }
 
 /**
- * Return the single top-level selectable layer when the model has exactly one,
- * otherwise null. Used to auto-define the acoustic layer for a whole-model
- * (single-layer) model so acoustic mode does not prompt the user to pick a layer.
+ * Return the single selectable layer when the model has exactly one, otherwise null. Used to
+ * auto-define the acoustic layer so acoustic mode does not prompt the user to pick a layer.
  */
-export function findSingleTopLevelLayer(worldTree: any): ExplorerNode | null {
-  if (!worldTree) return null;
-  const layers: ExplorerNode[] = [];
-  for (const node of getRootNodesForModel(worldTree)) {
-    collectTopLevelLayerNodes(node, 0, layers);
-  }
+export function findSingleTopLevelLayer(tree: any): ExplorerNode | null {
+  const layers = collectSelectableLayers(tree);
   return layers.length === 1 ? layers[0] : null;
 }
 

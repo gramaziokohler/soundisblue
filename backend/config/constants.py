@@ -1366,6 +1366,21 @@ UPLOAD_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
 MODEL_MESH_MAGIC = b"SBM1"  # first bytes of a mesh blob
 MODEL_MANIFEST_FORMAT = 1
 MODEL_FILE_EXTENSIONS = (".3dm", ".obj", ".stl", ".glb", ".ply")
+PROJECT_NAME_MAX_CHARS = 200
+MODEL_REVISION_MAX = 2**31 - 1  # largest revision or version number a request may name
+
+# Geometry download (POST /api/projects/{id}/model/meshes): bytes of one response, frame headers included. The
+# same figure as MODEL_MESH.BATCH_MAX_BYTES in the frontend, which splits its requests by it.
+MODEL_MESH_BATCH_BYTES = 64 * 1024**2
+MODEL_MESH_INDEX_CACHE_SIZE = 16  # revisions whose mesh list stays in memory; one has up to MODEL_MAX_OBJECTS
+
+# Push channel of a project (services/project_events.py): Redis pub/sub, relayed as server-sent events
+PROJECT_EVENTS_CHANNEL_PREFIX = "project-events:"
+PROJECT_EVENTS_HEARTBEAT_S = 15
+PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
+PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
+PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
+PROJECT_EVENT_REVISION = "model.revision"  # the head moved
 
 # Versions kept per project, and storage per space (mesh blobs + kept source files).
 MODEL_VERSIONS_KEEP = 10
@@ -1385,6 +1400,7 @@ MODEL_ORPHAN_MIN_AGE_S = 3600  # younger unreferenced files may belong to a comm
 # Import limits: above one of these the upload or the import job fails with the figure.
 MODEL_MAX_FILE_BYTES = 500 * 1024**2
 MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel
+MODEL_FILE_NAME_MAX_CHARS = 1000  # as sent; only the part after the last separator is kept, for display
 MODEL_MAX_TRIANGLES = 5_000_000
 MODEL_MAX_OBJECTS = 50_000
 MODEL_MAX_BLOCK_DEPTH = 32

@@ -19,6 +19,8 @@ Result file:   {"type": "done", "result": {"status": "committed", "project_id", 
                 "used_bytes", "limit_bytes"}}    (free at least needed + used - limit bytes)
             or {"type": "error", "message": "<text for the user>"}
 
+After a commit the job publishes ``model.revision`` (services/project_events.py), once per commit.
+
 ``needs_space`` keeps the conversion in the upload's folder. Once there is space, either enqueue the same job again or
 call ``commit_converted_upload``: neither reads the model file again. The folder is deleted after a commit only; after
 a failure it stays until the janitor takes it (24 h), so the job can be run again with other import options.
@@ -52,6 +54,7 @@ from services.model_versions import (
     StorageLimitError,
 )
 from services.paths import upload_dir, upload_model_path
+from services.project_events import ProjectEvents
 from utils.atomic_json import write_json, write_progress_json
 
 _UPLOAD_GONE = "The uploaded file is no longer on the server. Upload it again."
@@ -69,7 +72,10 @@ def run_model_import(
     try:
         metadata = MetadataStore()
         metadata.init_db()
-        result = import_upload(metadata, ModelStore(metadata), space_id, project_id, upload_id, file_name, progress)
+        store = ModelStore(metadata)
+        result = import_upload(metadata, store, space_id, project_id, upload_id, file_name, progress)
+        if result["status"] == "committed":
+            ProjectEvents().publish_revision(store, space_id, project_id, result["revision"])
         write_json(result_file, {"type": "done", "result": result})
     except Exception as exc:
         tb = traceback.format_exc()

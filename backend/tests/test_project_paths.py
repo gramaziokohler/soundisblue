@@ -166,7 +166,7 @@ def test_upload_payloads():
     for bad in ({"kind": "audio"}, {"size": 0}, {"project_id": "../x"}, {"file_name": ""}):
         with pytest.raises(ValidationError):
             schemas.UploadStartRequest(**{"kind": "model", "file_name": "a.obj", "size": 1, **bad})
-    started = schemas.UploadStartResponse(upload_id="u", chunk_bytes=constants.MODEL_UPLOAD_PART_BYTES)
+    started = schemas.UploadStartResponse(upload_id="u", chunk_bytes=constants.MODEL_UPLOAD_PART_BYTES, n_parts=1)
     assert started.chunk_bytes == 16 * 1024**2
     done = schemas.UploadCompleteResponse(job_id="j", position=1, total=1, project_id=PROJECT)
     assert done.model_dump() == {"job_id": "j", "position": 1, "total": 1, "project_id": PROJECT}

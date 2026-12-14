@@ -478,6 +478,16 @@ class MetadataStore:
         )
         return self.get_project(space_id, project_id)
 
+    def set_project_import_options(
+        self, space_id: str, project_id: str, units: Optional[str], up_axis: Optional[str]
+    ) -> None:
+        """Units and up axis the next imports force; None: as the file says."""
+        self._execute(
+            "UPDATE projects SET import_units = ?, import_up_axis = ?, updated_at = ? "
+            "WHERE project_id = ? AND space_id = ?",
+            (units, up_axis, _now(), project_id, space_id),
+        )
+
     def delete_project(self, space_id: str, project_id: str) -> Optional[dict]:
         """Delete a project's rows (revisions and shares too) and return it; its files are the caller's job."""
         with self.transaction():

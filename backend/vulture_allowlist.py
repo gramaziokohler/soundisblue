@@ -88,15 +88,12 @@ grid_point_paths
 healthz
 import_directivity
 inspect_directivity
-join_workspace
-leave_workspace
 list_dialects
 list_directivities
 list_finished_simulations
 list_jobs
 list_materials
 list_screenshots
-list_workspaces
 load_scene
 orchestrate
 post_process_audio
@@ -105,7 +102,6 @@ post_study_moment
 post_study_moment_note
 post_study_snapshot
 run_preflight
-presence_heartbeat
 queue_status
 read_root
 record_client_diagnostic
@@ -113,7 +109,6 @@ regenerate_share_link
 rename_directivity
 reprocess_sounds
 resolve_tts_language
-revoke_invite
 revoke_share_link
 run_simulation_geometry
 run_simulation
@@ -125,14 +120,12 @@ send_scenes
 set_job_client_meta
 speech_agent
 stable_audio_transform
-switch_workspace
 test_enqueue
 test_io
 update_analysis_object
 update_material
 update_preferences
 update_tokens
-update_workspace
 upload_impulse_response
 upload_scene_image
 upload_scene_audio

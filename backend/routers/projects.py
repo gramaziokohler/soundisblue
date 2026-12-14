@@ -104,10 +104,10 @@ async def put_upload_part(upload_id: str, n: int, request: Request, space_id: Sp
 
 
 @router.post("/uploads/{upload_id}/complete", response_model=UploadCompleteResponse)
-async def complete_upload(upload_id: str, request: Request, space_id: SpaceId) -> UploadCompleteResponse:
+async def complete_upload(upload_id: str, space_id: SpaceId) -> UploadCompleteResponse:
     """Queue the import (poll ``GET /api/jobs/{job_id}``). Call it again after the job said ``needs_space``."""
     with http_errors():
-        return await _uploads.complete(space_id, request.state.session_id, upload_id)
+        return await _uploads.complete(space_id, upload_id)
 
 
 # ── model ────────────────────────────────────────────────────────────────
@@ -171,14 +171,11 @@ async def get_revision_impact(
 
 
 @router.post("/projects/{project_id}/model/reimport", response_model=ModelReimportResponse)
-async def reimport_model(
-    project_id: str, body: ModelReimportRequest, request: Request, space_id: SpaceId
-) -> ModelReimportResponse:
+async def reimport_model(project_id: str, body: ModelReimportRequest, space_id: SpaceId) -> ModelReimportResponse:
     """Queue another import of the file uploaded last, with other units or another up axis, as a new version. 404 when
     the project keeps no uploaded file. Poll the job like that of an upload."""
     with http_errors():
-        return await _uploads.reimport(
-            space_id, request.state.session_id, project_id, body.model_dump(exclude_unset=True))
+        return await _uploads.reimport(space_id, project_id, body.model_dump(exclude_unset=True))
 
 
 # ── events ───────────────────────────────────────────────────────────────

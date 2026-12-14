@@ -3,7 +3,7 @@
 The way back in is an upload of kind ``project`` (``routers/projects.py``).
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
 from models.schemas import JobEnqueueResponse
@@ -21,12 +21,12 @@ def init_project_archive_router(exports: ProjectExports) -> None:
 
 
 @router.post("/projects/{project_id}/export", response_model=JobEnqueueResponse)
-async def export_project(project_id: str, request: Request, space_id: SpaceId) -> JobEnqueueResponse:
+async def export_project(project_id: str, space_id: SpaceId) -> JobEnqueueResponse:
     """Queue the export of what is saved now; a client with unsaved changes saves first. The result of the job
     (``GET /api/jobs/{job_id}``) has the ``export_id``."""
     await in_thread(_exports.check, space_id, project_id)
     with http_errors():
-        return await _exports.enqueue(space_id, request.state.session_id, project_id)
+        return await _exports.enqueue(space_id, project_id)
 
 
 @router.get("/projects/exports/{export_id}", response_class=FileResponse)

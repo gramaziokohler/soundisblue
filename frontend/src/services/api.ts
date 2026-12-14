@@ -180,7 +180,7 @@ interface UnifiedJobStatus {
   created?: number | null;
 }
 
-/** A workspace job as listed by `GET /api/jobs`, mapped to the frontend JobType. */
+/** A job as listed by `GET /api/jobs`, mapped to the frontend JobType. */
 export interface ActiveJob {
   jobId: string;
   jobType: JobType;
@@ -331,57 +331,6 @@ export interface TokenUpdate {
   anthropic_api_key?: string;
 }
 
-/** Identity resolved from the Cloudflare Access JWT (or anonymous fallback). */
-export interface CurrentUser {
-  email: string | null;
-  user_id: string | null;
-  display_name: string | null;
-  workspace_id: string | null;
-}
-
-/** Only the owner's changes are saved; every other member is view-only. */
-export type WorkspaceRole = 'owner' | 'viewer';
-
-export interface WorkspaceSummary {
-  id: string;
-  owner_hash: string;
-  name: string;
-  sharing_mode: 'private' | 'link';
-  revision: number;
-  role: WorkspaceRole;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WorkspaceMember {
-  user_hash: string;
-  email: string | null;
-  display_name: string | null;
-  role: WorkspaceRole;
-  joined_at: string;
-}
-
-export interface WorkspaceDetail extends WorkspaceSummary {
-  members?: WorkspaceMember[];
-  presence?: number;
-  /** Present on the join response: the model the invite was scoped to. */
-  model_id?: string | null;
-}
-
-/** Invite metadata for the management list. `id` is a hash, not the secret token. */
-export interface WorkspaceInvite {
-  id: string;
-  role: 'viewer';
-  created_by: string;
-  created_at: string;
-  expires_at: string | null;
-  revoked: boolean;
-  max_uses: number;
-  used_count: number;
-  /** The model this invite is scoped to (opened after joining), if any. */
-  model_id: string | null;
-}
-
 // ─── Preferences wire mapping (camelCase domain ↔ snake_case API) ──────────
 // Single source of truth for the key mapping; keep in sync with
 // `UserPreferences` in backend/models/schemas.py.
@@ -443,31 +392,6 @@ function prefsFromWire(raw: Record<string, unknown>): UserPreferences {
 
 // API Service Layer
 export const apiService = {
-  // ─── Identity ─────────────────────────────────────────────────────────────
-  /** Current identity (email from Cloudflare Access; anonymous fallback). */
-  async getCurrentUser(): Promise<CurrentUser> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/me`,
-      undefined,
-      'Get current user'
-    );
-    if (!response.ok) {
-      throw new Error('Failed to resolve identity');
-    }
-    return response.json();
-  },
-
-  async listWorkspaces(): Promise<WorkspaceSummary[]> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces`,
-      undefined,
-      'List workspaces'
-    );
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.workspaces ?? [];
-  },
-
   // ─── Per-user preferences (Advanced Settings) ───────────────────────────
   /** Fetch the current user's stored Advanced Settings (empty object when unset). */
   async getUserPreferences(): Promise<UserPreferences> {
@@ -592,171 +516,6 @@ export const apiService = {
       'Study moment note'
     );
     if (!response.ok) throw new Error(`Could not save the note (${response.status})`);
-  },
-
-  // ─── Workspaces / collaboration ─────────────────────────────────────────
-  async getWorkspace(workspaceId: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}`,
-      undefined,
-      'Get workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to load workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to load workspace');
-    }
-    return response.json();
-  },
-
-  async createWorkspace(name?: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      },
-      'Create workspace'
-    );
-    if (!response.ok) throw new Error('Failed to create workspace');
-    return response.json();
-  },
-
-  async switchWorkspace(workspaceId: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/switch`,
-      { method: 'POST' },
-      'Switch workspace'
-    );
-    if (!response.ok) throw new Error('Failed to switch workspace');
-    return response.json();
-  },
-
-  async updateWorkspace(workspaceId: string, patch: { name?: string; sharing_mode?: 'private' | 'link' }): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      },
-      'Update workspace'
-    );
-    if (!response.ok) throw new Error('Failed to update workspace');
-    return response.json();
-  },
-
-  async createWorkspaceInvite(
-    workspaceId: string,
-    options?: { expiresInS?: number; maxUses?: number; modelId?: string | null },
-  ): Promise<{ token: string; role: string; url: string; model_id: string | null; expires_at: string | null; max_uses: number }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expires_in_s: options?.expiresInS,
-          max_uses: options?.maxUses,
-          model_id: options?.modelId ?? null,
-        }),
-      },
-      'Create invite'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to create invite' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to create invite');
-    }
-    return response.json();
-  },
-
-  async listWorkspaceInvites(workspaceId: string): Promise<WorkspaceInvite[]> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
-      undefined,
-      'List invites'
-    );
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.invites ?? [];
-  },
-
-  async revokeWorkspaceInvite(workspaceId: string, inviteId: string): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites/${encodeURIComponent(inviteId)}`,
-      { method: 'DELETE' },
-      'Revoke invite'
-    );
-    if (!response.ok) throw new Error('Failed to revoke invite');
-  },
-
-  async leaveWorkspace(workspaceId: string): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/leave`,
-      { method: 'POST' },
-      'Leave workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to leave workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to leave workspace');
-    }
-  },
-
-  async removeWorkspaceMember(workspaceId: string, userHash: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userHash)}`,
-      { method: 'DELETE' },
-      'Remove member'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to remove member' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to remove member');
-    }
-    return response.json();
-  },
-
-  async transferWorkspaceOwnership(workspaceId: string, userHash: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/transfer`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_hash: userHash }),
-      },
-      'Transfer ownership'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to transfer ownership' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to transfer ownership');
-    }
-    return response.json();
-  },
-
-  async joinWorkspace(token: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/join`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      },
-      'Join workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to join workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to join workspace');
-    }
-    return response.json();
-  },
-
-  async workspaceHeartbeat(workspaceId: string): Promise<{ presence: number; revision: number; role?: WorkspaceRole }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/presence`,
-      { method: 'POST' },
-      'Workspace presence'
-    );
-    if (!response.ok) return { presence: 1, revision: 0 };
-    return response.json();
   },
 
   // Load Sample Audio
@@ -2203,8 +1962,8 @@ export const apiService = {
   },
 
   /**
-   * Publish a job's card mapping (model id, config ids, …) so other members of
-   * the shared workspace can reattach it to the right cards. Best-effort.
+   * Publish a job's card mapping (model id, config ids, …) so another tab or
+   * device of the same user can reattach it to the right cards. Best-effort.
    */
   async setJobClientMeta(jobId: string, meta: NonNullable<JobRecord['meta']>): Promise<void> {
     try {
@@ -2218,17 +1977,12 @@ export const apiService = {
         'Job meta',
       );
     } catch {
-      // Non-critical — only other members' recovery depends on it.
+      // Non-critical — only another tab's or device's recovery depends on it.
     }
   },
 
   /**
-   * List every job for the caller's workspace (scoped by session cookie).
-   * Used on page load to reattach to work started before the window closed,
-   * even when local storage has been cleared or the app is opened elsewhere.
-   */
-  /**
-   * Finished simulation jobs of a model in this workspace, newest first
+   * Finished simulation jobs of a model, newest first
    * (GET /api/finished-simulations). Kept past the job hash's 1 h TTL, so a
    * result is applied even when no tab was polling when it finished. Never throws.
    */
@@ -2469,6 +2223,11 @@ export const apiService = {
     return requestJson(`${API_BASE_URL}/api/storage/free`, jsonBody('POST', request), 'Free storage');
   },
 
+  /**
+   * List every job of the caller (scoped by session cookie).
+   * Used on page load to reattach to work started before the window closed,
+   * even when local storage has been cleared or the app is opened elsewhere.
+   */
   async getActiveJobs(): Promise<ActiveJob[]> {
     // Backend job type names differ from the frontend JobType union for pyroom
     // and the Stable Audio 3 lane (its own queue, but polled as a sound job).

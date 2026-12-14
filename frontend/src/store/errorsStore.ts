@@ -10,7 +10,7 @@
  *
  * Notifications are de-duplicated by `type + message`: the same message is only
  * ever recorded (and toasted) once, so a repeated failure such as
- * "Insufficient permission for this workspace" cannot stack up.
+ * "Insufficient permission for this project" cannot stack up.
  */
 
 import { create } from 'zustand';

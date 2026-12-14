@@ -215,10 +215,9 @@ class UploadSessions:
         async with self._lock(upload_id):
             return await asyncio.to_thread(self._store_part, space_id, upload_id, n, content)
 
-    async def complete(self, space_id: str, session_id: str, upload_id: str) -> UploadCompleteResponse:
+    async def complete(self, space_id: str, upload_id: str) -> UploadCompleteResponse:
         """Join the parts and queue the import, in a new project when none was named or the file is a project file.
-        After ``needs_space`` or a failed job the same call queues the job again. ``session_id``: whose job list
-        shows the job."""
+        After ``needs_space`` or a failed job the same call queues the job again."""
         async with self._lock(upload_id):
             upload = await asyncio.to_thread(self._load, space_id, upload_id)
             if upload.job_id and await self._is_active(upload.job_id):
@@ -226,7 +225,7 @@ class UploadSessions:
             await asyncio.to_thread(self._prepare, upload)
             # The id was saved first: whatever fails from here on, no second job can start beside this one.
             job_type, payload = _import_job(upload)
-            job_id = await self._jobs.enqueue(job_type, session_id, payload, job_id=upload.job_id)
+            job_id = await self._jobs.enqueue(job_type, space_id, payload, job_id=upload.job_id)
             view = await self._jobs.get(job_id)
         return UploadCompleteResponse(
             job_id=job_id, position=view.position or 1, total=view.total or 1, project_id=upload.project_id)
@@ -239,14 +238,12 @@ class UploadSessions:
                 raise UploadConflictError("This upload is being imported. Cancel the import first.")
             await asyncio.to_thread(self._remove, upload)
 
-    async def reimport(
-        self, space_id: str, session_id: str, project_id: str, options: dict
-    ) -> ModelReimportResponse:
+    async def reimport(self, space_id: str, project_id: str, options: dict) -> ModelReimportResponse:
         """Import the project's kept file again as a new version, read with ``options`` (the given ones of
         ``import_units`` and ``import_up_axis``), which later uploads keep. From here on it is an upload like any
         other, whose parts have all arrived."""
         upload_id = await asyncio.to_thread(self._stage_kept_source, space_id, project_id, options)
-        job = await self.complete(space_id, session_id, upload_id)
+        job = await self.complete(space_id, upload_id)
         return ModelReimportResponse(upload_id=upload_id, **job.model_dump())
 
     # ── steps ────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 /** Hook that opens, creates and fills projects: the page's project address, Home's work, and model uploads. */
 
 import { useCallback, useState } from 'react';
-import { discoverRunningWorkspaceJobs, reconcileFinishedSimulations } from '@/hooks/useJobRecovery';
+import { discoverRunningJobs, reconcileFinishedSimulations } from '@/hooks/useJobRecovery';
 import { homeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { useProjectEvents } from '@/hooks/useProjectEvents';
 import { adoptHomeStage, openSavedProject, projectIdFromUrl, projectUrl } from '@/lib/project/open-project';
@@ -154,7 +154,7 @@ export function useProjectSession({
           resetUndoAfterLoad();
           await saver.save();
           // Jobs of this project that another tab or an earlier visit started.
-          await discoverRunningWorkspaceJobs();
+          await discoverRunningJobs();
           await reconcileFinishedSimulations();
         });
       }

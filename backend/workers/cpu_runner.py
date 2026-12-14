@@ -68,7 +68,7 @@ class CpuRunner(MultiSlotSubprocessRunner):
     """Two lanes in one worker process:
 
     * ``slots`` simulation slots: card simulations from the simulation scheduler
-      (services/sim_scheduler.py: fair across workspaces, at most SIM_MAX_CONCURRENT at once),
+      (services/sim_scheduler.py: fair across users, at most SIM_MAX_CONCURRENT at once),
       then jobs left in the old shared ``queue:cpu``;
     * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity,
       model import, project files

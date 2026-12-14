@@ -296,7 +296,7 @@ function cardIndicesForConfigIds(configIds: string[]): number[] {
 
 /**
  * Show the cards of a recovered job (one this tab did not submit — after a
- * refresh, or another member's job in a shared workspace) as generating.
+ * refresh, or one started in another tab or on another device) as generating.
  * Keyed by `config_id` because card indices shift between save and reload.
  */
 export function markRecoveredGenerationCards(configIds: string[]): void {

@@ -11,8 +11,8 @@ import { useShareViewStore } from '@/store';
  *
  * Reuses the main orchestration page. The share view store is entered during
  * this first render — before any child mount effect runs — so the bootstrap
- * loads the public share instead of a workspace model and every editing
- * control is hidden (`hooks/useCanEdit.ts`).
+ * loads the public share instead of one of the user's own projects and every
+ * editing control is hidden (`hooks/useCanEdit.ts`).
  */
 export default function SharePage({ params }: { params: Promise<{ shareId: string }> }) {
   const { shareId } = use(params);

@@ -62,7 +62,7 @@ from config.constants import (
 )
 from models.schemas import JobEnqueueResponse
 from routers.simulation_deps import ModelRef, SimulationModel
-from routers.simulation_preflight import _workspace_dir
+from routers.simulation_preflight import _space_dir
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import any_directional, attach_directivity_specs, directional_run_count
 from services.gpu_arbiter import wave_gpu_budget
@@ -336,7 +336,7 @@ async def voxel_preview(
             fmax=fmax,
             ppw=ppw,
             precision=precision if precision in PFFDTD_PRECISIONS else None,
-            payload_dir=str(_workspace_dir(req)),
+            payload_dir=str(_space_dir(req)),
             mesh_settings=parse_mesh_settings(mesh_settings).model_dump(),
         ),
     }
@@ -350,10 +350,10 @@ def _preview_file(req: Request, preview_id: str, binary: bool) -> Path:
         uuid.UUID(preview_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid preview id")
-    json_path, bin_path = preview_paths(str(_workspace_dir(req)), preview_id)
+    json_path, bin_path = preview_paths(str(_space_dir(req)), preview_id)
     path = bin_path if binary else json_path
     if not path.exists():
-        raise HTTPException(status_code=404, detail="Voxel preview not found (expired or another workspace)")
+        raise HTTPException(status_code=404, detail="Voxel preview not found (expired or not yours)")
     return path
 
 

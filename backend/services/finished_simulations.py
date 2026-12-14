@@ -6,7 +6,7 @@ the browser tab dies, a reload filters the job out, or the run outlasts the
 client's bookkeeping, the result is otherwise lost although its IR files are on
 disk. The worker therefore writes one JSON record per finished simulation job:
 
-    temp/finished_simulations/<workspace>/<project_id>_r<revision>_<job_id>.json
+    temp/finished_simulations/<space_id>/<project_id>_r<revision>_<job_id>.json
     {"job_id", "job_type", "completed", "model_id", "simulated_revision", "meta", "result"}
 
 The name carries the model revision the run read (plain ``<job_id>.json`` for a run on inline geometry), so
@@ -75,7 +75,7 @@ def _safe_name(value: str) -> str:
     return "".join(ch for ch in value if ch.isalnum() or ch in "-_")
 
 
-def _workspace_dir(session_id: str) -> Path:
+def _space_dir(session_id: str) -> Path:
     return Path(TEMP_FINISHED_SIMULATIONS_DIR) / _safe_name(session_id)
 
 
@@ -102,15 +102,15 @@ def write_record(
         "result": result,
     }
     prefix = f"{_safe_name(model.project_id)}_r{model.revision}_" if model else ""
-    path = _workspace_dir(session_id) / f"{prefix}{_safe_name(job_id)}.json"
+    path = _space_dir(session_id) / f"{prefix}{_safe_name(job_id)}.json"
     os.makedirs(path.parent, exist_ok=True)
     write_json(str(path), record)
     return path
 
 
 def list_records(session_id: str, model_id: str) -> list[dict]:
-    """Records of one workspace's model, newest first. Unreadable files are skipped."""
-    folder = _workspace_dir(session_id)
+    """Records of one project of the space, newest first. Unreadable files are skipped."""
+    folder = _space_dir(session_id)
     if not session_id or not model_id or not folder.is_dir():
         return []
     records = []
@@ -127,8 +127,7 @@ def list_records(session_id: str, model_id: str) -> list[dict]:
 
 
 def simulated_revisions(project_id: str) -> set[int]:
-    """Model revisions of the project with a finished run on record, whichever workspace started it: its card may
-    not have saved the result yet."""
+    """Model revisions of the project with a finished run on record: its card may not have saved the result yet."""
     if not re.fullmatch(PROJECT_ID_PATTERN, project_id):
         return set()
     names = (path.name for path in Path(TEMP_FINISHED_SIMULATIONS_DIR).glob(f"*/{project_id}_r*_*.json"))

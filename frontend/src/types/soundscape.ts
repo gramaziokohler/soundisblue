@@ -337,7 +337,7 @@ export interface SoundscapeData {
   active_simulation_index?: number;
   /** Live acoustic region of the model (Object Explorer selection) — survives refresh. */
   acoustic_region?: SoundscapeAcousticSelection;
-  /** Snapshot of the custom materials assigned on any card (resolves for collaborators). */
+  /** Snapshot of the custom materials assigned on any card (resolves for share-link visitors and imported project files). */
   custom_materials?: CustomMaterialRecord[];
   /** Read-only snapshot of the library directivities assigned in this soundscape. */
   directivities?: DirectivityRecord[];

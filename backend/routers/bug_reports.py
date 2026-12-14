@@ -21,12 +21,12 @@ async def create_bug_report(payload: BugReportCreate, request: Request) -> BugRe
     if not payload.description.strip():
         raise HTTPException(status_code=400, detail="Please describe the problem")
     # Anonymous reports drop every identity field before they reach storage.
-    identity = {"user_hash": None, "user_email": None, "workspace_id": None}
+    identity = {"user_hash": None, "user_email": None, "space_id": None}
     if not payload.anonymous:
         identity = {
             "user_hash": getattr(request.state, "user_hash", None),
             "user_email": getattr(request.state, "user_email", None),
-            "workspace_id": getattr(request.state, "workspace_id", None) or None,
+            "space_id": getattr(request.state, "session_id", None) or None,
         }
     try:
         row = await asyncio.to_thread(bug_report_service.save, payload, **identity)

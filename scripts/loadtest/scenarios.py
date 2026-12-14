@@ -1,4 +1,4 @@
-"""What a virtual user does: page load, heartbeat, browsing, saves, jobs."""
+"""What a virtual user does: page load, browsing, saves, jobs."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from config import (
     JOB_POLL_INTERVAL_S,
     LLM_STREAM_TIMEOUT_S,
     MAX_STATIC_ASSETS,
-    PRESENCE_INTERVAL_S,
     PYROOM_TIMEOUT_S,
     SOUND_TIMEOUT_S,
     SOUNDSCAPE_SAVE_INTERVAL_S,
@@ -33,7 +32,7 @@ from payloads import (
 )
 
 _STATIC_ASSET = re.compile(r"""(?:src|href)=["'](/_next/static/[^"']+)["']""")
-_BOOTSTRAP_GETS = ("/api/workspaces", "/api/me/preferences", "/api/versions", "/api/tokens", "/api/jobs")
+_BOOTSTRAP_GETS = ("/api/projects", "/api/me/preferences", "/api/versions", "/api/tokens", "/api/jobs")
 _TERMINAL_JOB_STATES = {"completed", "error", "cancelled"}
 
 
@@ -48,20 +47,13 @@ async def open_page(vu: VirtualUser) -> None:
     me = await vu.get("/api/me")
     if me is not None and me.status_code == 200:
         data = me.json()
-        vu.workspace_id = data.get("workspace_id")
+        vu.account = data.get("user_id")
         vu.email = data.get("email")
         vu.metrics.user_identities[vu.user_id] = data
     await asyncio.gather(*(vu.get(p) for p in _BOOTSTRAP_GETS))
 
 
-# ─── 2. Presence heartbeat ───────────────────────────────────────────────────
-async def presence_loop(vu: VirtualUser, stop_at: float) -> None:
-    while time.time() < stop_at and vu.workspace_id:
-        await vu.post(f"/api/workspaces/{vu.workspace_id}/presence")
-        await asyncio.sleep(PRESENCE_INTERVAL_S)
-
-
-# ─── 3. Browsing ─────────────────────────────────────────────────────────────
+# ─── 2. Browsing ─────────────────────────────────────────────────────────────
 async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
     while time.time() < stop_at:
         if random.random() < 0.2:
@@ -71,7 +63,7 @@ async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
         await asyncio.sleep(random.uniform(*BROWSE_PAUSE_RANGE_S))
 
 
-# ─── 4. Scene save / load round-trip ─────────────────────────────────────────
+# ─── 3. Scene save / load round-trip ─────────────────────────────────────────
 async def scene_loop(vu: VirtualUser, stop_at: float) -> None:
     """Saves and loads the scene of a project made for this run, and deletes it at the end."""
     created = await vu.post("/api/projects", json={"name": f"Load test {vu.user_id}"})
@@ -92,7 +84,7 @@ async def scene_loop(vu: VirtualUser, stop_at: float) -> None:
         await vu.delete(project)
 
 
-# ─── 5. Jobs ─────────────────────────────────────────────────────────────────
+# ─── 4. Jobs ─────────────────────────────────────────────────────────────────
 async def _enqueue(vu: VirtualUser, job: JobSample, path: str, payload: dict) -> bool:
     resp = await vu.post(path, json=payload)
     if resp is None or resp.status_code != 200:

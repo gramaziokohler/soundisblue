@@ -539,11 +539,6 @@ export const SHARE_SETTINGS = {
   COPIED_RESET_MS: 1500,
 } as const;
 
-// Shared workspaces — only the owner's changes are saved; other members are view-only.
-export const WORKSPACE_MESSAGES = {
-  VIEW_ONLY_PANEL_NOTE: "You're a viewer. You can explore and edit, but only the owner's changes are saved.",
-} as const;
-
 // Helper hint — transient bottom-right viewer hint positioned left of the scene control buttons.
 export const UI_HELPER_HINT = {
   BOTTOM: 56,                 // px above the bottom edge (clears the Object Explorer toggle)
@@ -1080,7 +1075,7 @@ export const JOB_NOT_FOUND_ERROR = 'Job not found or expired';
 
 // While a simulation card is running or waits on a run id, the page re-checks the
 // backend's finished-simulation records this often, so a result is applied even
-// when the poll that submitted it died (closed/crashed tab, Load latest, remount).
+// when the poll that submitted it died (closed/crashed tab, remount).
 export const FINISHED_SIMULATION_RECONCILE_INTERVAL_MS = 20_000;
 
 export const DEFAULT_SOUND_CONFIG = {

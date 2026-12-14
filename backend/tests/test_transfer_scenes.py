@@ -1,7 +1,6 @@
 """
-Unit tests for services/scene_transfer_core.py (scene transfer merge logic),
-the audio planning of services/scene_transfer_service.py and the admin CLI
-scripts/transfer_scenes.py. No DB / Redis needed. Sending between projects:
+Unit tests for services/scene_transfer_core.py (scene transfer merge logic) and
+the audio planning of services/scene_transfer_service.py. No DB / Redis needed. Sending between projects:
 test_project_scene.py.
 
 Run: pytest backend/tests/test_transfer_scenes.py
@@ -13,7 +12,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))  # transfer_scenes CLI
 
 from models.schemas import SoundscapeData  # noqa: E402
 from services.scene_transfer_core import (  # noqa: E402
@@ -232,77 +230,6 @@ def test_rekey_event_id_shapes():
     assert rekey_event_id("sed-cid-x-3", "cid-x", "n1", 0) == "sed-n1-3"
     assert rekey_event_id("generated_4_1", None, "n1", 4) == "generated_n1_1"
     assert rekey_event_id("weird", None, "n1", 0) == "weird-n1"
-
-
-def test_run_end_to_end_writes_merge_backup_and_revision(tmp_path, monkeypatch):
-    """Full CLI run against a temp data root (no real data/, app.db or Redis)."""
-    import json
-    import zipfile
-
-    import transfer_scenes
-
-    root = tmp_path / "soundscapes"
-    data_dir = lambda ws: root / ws  # noqa: E731
-    model_dir = lambda ws, m: root / ws / m  # noqa: E731
-    audio_dir = lambda ws, m: root / ws / m / "audio"  # noqa: E731
-
-    src = source_data()
-    src_model = model_dir("wsA", "model-a")
-    (src_model / "analysis").mkdir(parents=True)
-    (src_model / "soundscape.json").write_text(json.dumps(src), encoding="utf-8")
-    (src_model / "analysis" / "scenarios_sc1.json").write_text("{}", encoding="utf-8")
-    (data_dir("wsA") / "audio").mkdir()  # legacy workspace-level audio dir
-    for e in src["sound_events"]:
-        (data_dir("wsA") / "audio" / e["audio_filename"]).write_bytes(e["audio_filename"].encode())
-
-    dst = target_data()
-    dst_model = model_dir("wsB", "model-b")
-    (dst_model / "audio").mkdir(parents=True)
-    (dst_model / "soundscape.json").write_text(json.dumps(dst), encoding="utf-8")
-    (dst_model / "audio" / "a0.wav").write_bytes(b"B's own different a0")
-
-    calls = []
-
-    class FakeStore:
-        def get_workspace(self, ws):
-            return {"id": ws, "name": ws}
-
-        def link_model(self, model_id, ws):
-            calls.append(("link", model_id, ws))
-
-        def bump_revision(self, ws):
-            calls.append(("bump", ws))
-            return 42
-
-    monkeypatch.setattr(transfer_scenes, "user_data_dir", data_dir)
-    monkeypatch.setattr(transfer_scenes, "user_audio_dir", audio_dir)
-    monkeypatch.setattr(transfer_scenes, "user_model_dir", model_dir)
-    monkeypatch.setattr(transfer_scenes, "find_session_audio", lambda ws, name: None)
-    monkeypatch.setattr(transfer_scenes, "metadata_store", FakeStore())
-    monkeypatch.setattr(transfer_scenes, "BACKUP_DIR", tmp_path / "backups")
-    monkeypatch.setattr(transfer_scenes, "target_is_active", lambda ws: False)
-    monkeypatch.setattr(
-        sys, "argv",
-        ["transfer_scenes.py", "--from-workspace", "wsA", "--from-project", "office",
-         "--to-workspace", "wsB", "--to-project", "Lobby", "--scenes", "0"],
-    )
-
-    assert transfer_scenes.main() == 0
-
-    merged = json.loads((dst_model / "soundscape.json").read_text(encoding="utf-8"))
-    SoundscapeData(**merged)
-    assert merged["auth_token"] == "SECRET-B" and merged["model_id"] == "model-b"
-    assert len(merged["sound_events"]) == 4  # B's 1 + Morning's 3
-    copied = {e["audio_filename"] for e in merged["sound_events"][1:]}
-    renamed = next(n for n in copied if n.startswith("a0_"))
-    assert (dst_model / "audio" / renamed).read_bytes() == b"a0.wav"  # clash renamed
-    assert (dst_model / "audio" / "a0.wav").read_bytes() == b"B's own different a0"  # B's file intact
-    assert (dst_model / "analysis" / "scenarios_sc1.json").is_file()
-    assert calls == [("link", "model-b", "wsB"), ("bump", "wsB")]
-    backups = list((tmp_path / "backups").glob("*.zip"))
-    assert len(backups) == 1
-    with zipfile.ZipFile(backups[0]) as zf:
-        assert json.loads(zf.read("soundscape.json"))["sound_events"] == dst["sound_events"]
 
 
 def test_plan_audio_reuses_identical_and_renames_clash(tmp_path):

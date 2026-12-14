@@ -1,6 +1,6 @@
 "use client";
 
-/** Advanced settings panel for LLM and audio models, API keys, colour theme, output device, collaboration and sharing. */
+/** Advanced settings panel for LLM and audio models, API keys, colour theme, output device and sharing. */
 
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactNode } from "react";
 import {
@@ -31,7 +31,6 @@ import { setElevenLabsApiKey, isElevenLabsKeySet } from "@/services/elevenlabs";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
 import { useAudioControlsStore } from "@/store/audioControlsStore";
 import { useUIStore, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
-import { CollaborationPanel } from "@/components/layout/CollaborationPanel";
 import { ShareSettingsSection } from "@/components/layout/sidebar/settings/ShareSettingsSection";
 import { SimulationGeometrySettings } from "@/components/layout/sidebar/advanced/SimulationGeometrySettings";
 import { OutputDeviceSelector } from "@/components/audio/OutputDeviceSelector";
@@ -117,7 +116,7 @@ export interface AdvancedSettingsSectionProps {
 
 // ── Section key type ──────────────────────────────────────────────────────────
 
-type SectionKey = 'display' | 'acoustic' | 'tokens' | 'llm' | 'rendering' | 'workspaces' | 'share' | 'history';
+type SectionKey = 'display' | 'acoustic' | 'tokens' | 'llm' | 'rendering' | 'share' | 'history';
 
 const SECTION_LABELS: Record<SectionKey, string> = {
   display: 'Display',
@@ -125,13 +124,12 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   tokens: 'API Tokens',
   llm: 'Models',
   rendering: 'Audio settings',
-  workspaces: 'Workspaces',
   share: SHARE_SETTINGS.SECTION_LABEL,
   history: 'History',
 };
 
 // 'tokens' is temporarily hidden from the nav (TokensSection code is kept for re-enabling).
-const SECTION_KEYS: SectionKey[] = ['display', 'acoustic', 'llm', 'rendering', 'workspaces', 'share', 'history'];
+const SECTION_KEYS: SectionKey[] = ['display', 'acoustic', 'llm', 'rendering', 'share', 'history'];
 
 // OpenAI (ChatGPT) and Anthropic (Claude) are temporarily hidden from the LLM picker.
 const LLM_MODEL_OPTIONS = [LLM_MODEL_GEMINI_FLASH, LLM_MODEL_GEMINI_PRO];
@@ -146,7 +144,6 @@ type SettingKey =
   | 'diffusion-steps' | 'negative-prompt' | 'noise-reduction' | 'trim-silence'
   | 'listener-orientation' | 'spectrograms'
   | 'base-spl' | 'output-device' | 'ambisonic-send' | 'ir-cache'
-  | 'collaboration'
   | 'share-link'
   | 'auto-save' | 'delete-history';
 
@@ -190,8 +187,6 @@ const SETTINGS: SettingEntry[] = [
   { section: 'rendering', key: 'spectrograms', terms: ['spectrograms', 'spectrogram'] },
   { section: 'rendering', key: 'ir-cache', terms: ['ir memory', 'impulse response', 'cache', 'memory', 'ram', 'performance'] },
   { section: 'rendering', key: 'base-spl', terms: ['base level', 'base spl', 'spl', 'volume', 'db', 'decibel'] },
-
-  { section: 'workspaces', key: 'collaboration', terms: ['workspaces', 'workspace', 'members', 'collaboration', 'collaborators', 'invite', 'sharing', 'share', 'link', 'owner', 'transfer', 'viewer', 'view only', 'leave'] },
 
   { section: 'share', key: 'share-link', terms: ['share', 'public link', 'embed', 'iframe', 'publish', 'read-only', 'link', 'viewer'] },
 
@@ -591,7 +586,7 @@ export function AdvancedSettingsSection({
   useEffect(() => {
     if (!advancedSettingsFocus) return;
     setSearchQuery('');
-    setActiveSection(advancedSettingsFocus.target === 'workspaces' ? 'workspaces' : 'llm');
+    setActiveSection('llm');
     setHighlightTarget(advancedSettingsFocus.target);
     const t = setTimeout(() => setHighlightTarget(null), 2500);
     return () => clearTimeout(t);
@@ -1015,10 +1010,6 @@ export function AdvancedSettingsSection({
                 />
               )}
             </div>
-          )}
-
-          {activeSection === 'workspaces' && (
-            <CollaborationPanel />
           )}
 
           {activeSection === 'share' && (

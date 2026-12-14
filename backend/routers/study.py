@@ -66,7 +66,7 @@ router = APIRouter(prefix="/api/study", tags=["study"], dependencies=[Depends(_r
 def _identity(request: Request) -> tuple[Optional[str], Optional[str]]:
     return (
         getattr(request.state, "user_hash", None),
-        getattr(request.state, "workspace_id", None) or None,
+        getattr(request.state, "session_id", None) or None,
     )
 
 

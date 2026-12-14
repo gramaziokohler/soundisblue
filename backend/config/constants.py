@@ -940,7 +940,7 @@ DIRECTIVITY_SOFA_DIRPAT_RESHAPE = 36  # the DIRPAT files flatten the mic grid wr
 DIRECTIVITY_DATA_DIR = str(BACKEND_DIR / "data" / "directivities")            # <user_hash>/<id>.npz
 DIRECTIVITY_PRESET_DIR = str(BACKEND_DIR / "data" / "directivities" / "presets")
 DIRECTIVITY_UPLOAD_DIR = str(BACKEND_DIR / "temp" / "uploads" / "directivities")
-DIRECTIVITY_SOUNDSCAPE_SUBDIR = "directivities"  # copies inside data/soundscapes/<ws>/<model>/
+DIRECTIVITY_SOUNDSCAPE_SUBDIR = "directivities"  # copies inside the project folder
 DIRECTIVITY_PRESET_BUILD_MARKER_TTL_S = 1800
 DIRECTIVITY_SAMPLE_RATE = AUDIO_SAMPLE_RATE
 DIRECTIVITY_IR_TAPS = 512               # 10.7 ms at 48 kHz; ISM cost grows with images x taps
@@ -1058,11 +1058,11 @@ TEMP_UPLOADS_DIR = str(BACKEND_DIR / "temp" / "uploads")
 TEMP_EXPORTS_DIR = str(BACKEND_DIR / "temp" / "exports")  # + /<space_id>/<export_id>.sibproj
 TEMP_LIBRARY_DIR = str(BACKEND_DIR / "temp" / "library_downloads")
 TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
-# One JSON record per finished acoustics simulation job (<workspace>/<job_id>.json),
+# One JSON record per finished acoustics simulation job (<space_id>/<project_id>_r<revision>_<job_id>.json),
 # written by the worker so a client can apply the result after the Redis job hash
 # expired (JOB_RESULT_TTL_S). Pruned by the temp janitor with the IR files it points to.
 TEMP_FINISHED_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "finished_simulations")
-PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<workspace id>/preflight_<id>.json
+PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<space_id>/preflight_<id>.json
 TEMP_STATIC_DIR = str(BACKEND_DIR / "temp" / "static")
 TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")
 
@@ -1321,10 +1321,6 @@ PFFDTD_IR_SERVER_IDLE_S = 900.0          # the resident process exits after this
 # Lives outside temp/ so it is NOT touched by the age-based temp janitor
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
-# Reserved model id of the unsaved Home sandbox (frontend utils/constants.ts SANDBOX_MODEL_ID)
-SANDBOX_MODEL_ID = "local"
-# Old projects without a model were saved under this model id prefix (scripts/transfer_scenes.py)
-HOME_PROJECT_PREFIX = "home-"
 
 # ============================================================================
 # Local models (docs/plans/2026-12-14-local-models.md)
@@ -1427,14 +1423,12 @@ MODEL_IMPORT_REMEDIES = {
 }
 
 # Scene reference images (composer image of a sound scene), saved with the project
-# in the model's media dir (data/soundscapes/<ws>/<model>/audio/, served with the audio).
+# in its audio folder (served with the audio).
 SCENE_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SCENE_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 SCENE_IMAGE_FILENAME_PREFIX = "scene-image"
 
-# Scene transfer (in-app "Send scenes to another model" + scripts/transfer_scenes.py)
-# Older saves kept audio per workspace (data/soundscapes/<ws>/audio/), not per model.
-SCENE_TRANSFER_LEGACY_AUDIO_DIR = "audio"
+# Scene transfer ("Send scenes" to another project)
 SCENE_TRANSFER_ATTEMPTS = 3  # merges again when the target is saved at the same moment
 # Hex chars appended to a copied audio filename that clashes with a different target file.
 SCENE_TRANSFER_RENAME_HEX_LEN = 6
@@ -1601,9 +1595,9 @@ JOB_TYPE_QUEUE = {
 CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 
 # ─── Simulation scheduler (services/sim_scheduler.py) ────────────────────────
-# Card simulations (pyroomacoustics job variants below) wait in one list per workspace,
-# SIM_QUEUE_PREFIX + <workspace>. A CPU worker's simulation slot takes the next one from the
-# workspace with the fewest simulations running (oldest first within a workspace), at most
+# Card simulations (pyroomacoustics job variants below) wait in one list per user,
+# SIM_QUEUE_PREFIX + <space_id>. A CPU worker's simulation slot takes the next one from the
+# user with the fewest simulations running (oldest first within one user's), at most
 # SIM_MAX_CONCURRENT at once on the host. Benchmark 2026-11-21 (8-core host): one simulation
 # saturates the machine at 4-8 processes; more at once barely raise throughput, delay every
 # result and can run out of memory.
@@ -1613,8 +1607,8 @@ HYBRID_RAYS_VARIANT = "hybrid_rays"
 MODEL_SIMULATION_VARIANT = "pyroomacoustics_model"  # a ray-tracing card on a stored model revision
 SIMULATION_VARIANTS = (MODEL_SIMULATION_VARIANT, "pyroomacoustics_geometry", HYBRID_RAYS_VARIANT)
 SIM_QUEUE_PREFIX = "simq:"
-SIM_WORKSPACES_KEY = "sim:workspaces"   # set of workspaces with queued simulations
-SIM_ACTIVE_KEY = "sim:active"           # hash job_id -> workspace of running simulations
+SIM_SPACES_KEY = "sim:spaces"           # set of space ids with queued simulations
+SIM_ACTIVE_KEY = "sim:active"           # hash job_id -> space id of running simulations
 SIM_LEASE_LOCK_KEY = "sim:lease-lock"
 SIM_LEASE_LOCK_MS = 10_000
 SIM_MAX_CONCURRENT = int(os.environ.get("SIM_MAX_CONCURRENT", "2"))
@@ -1674,20 +1668,13 @@ LOADTEST_USER_HEADER = "X-Loadtest-User"
 LOADTEST_EMAIL_DOMAIN = "loadtest.local"
 LOADTEST_USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
 
-# Opaque session cookie. Sessions are non-expiring (sliding): the cookie is
-# re-issued on every visit and the server-side row never expires.
+# Names an anonymous user (no Cloudflare Access, middleware/session.py). A signed-in user gets none.
 SESSION_COOKIE = "soundisblue_session"
-# Name used before the app was renamed. Read only as a fallback: the anonymous cookie's value is the
-# workspace id, so dropping it would orphan data/soundscapes/<uuid>/. Never written.
+# Name used before the app was renamed. Read only as a fallback: the cookie's value is who an anonymous user
+# is, so dropping it would cut older browsers off from their materials and settings. Never written.
 SESSION_COOKIE_LEGACY = "compas_session"
-SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 10  # ~10 years (browsers cap ~400d, re-issued on each visit)
+SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 10  # ~10 years (browsers cap it at ~400 days)
 SESSION_TOKEN_BYTES = 32
-
-# Workspace invites. Links expire by default (7 days) and can be limited in how
-# many times they may be redeemed (0 = unlimited). Owners can revoke any invite.
-INVITE_DEFAULT_TTL_S = int(os.environ.get("INVITE_DEFAULT_TTL_S", str(7 * 24 * 3600)))
-INVITE_MAX_USES_DEFAULT = int(os.environ.get("INVITE_MAX_USES_DEFAULT", "0"))  # 0 = unlimited
-INVITE_MAX_USES_HARD_CAP = 100
 
 # ============================================================================
 # Public read-only share links (/share/<share_id>)
@@ -1712,10 +1699,10 @@ SIMULATION_RESULTS_FILE_SUFFIX = "_results.json"
 SIMULATION_RESULTS_FILE_PREFIXES = tuple(dict.fromkeys(SHARE_RESULTS_FILE_PREFIXES.values()))
 
 # ============================================================================
-# SQLite metadata store (workspaces/users/membership/blob refs)
+# SQLite metadata store (users, projects, share links, per-user libraries)
 # ============================================================================
 # Metadata only — audio/media stays on the filesystem. Note this amends the
-# former "no database" rule; durable workspace data still lives under data/.
+# former "no database" rule.
 APP_DB_PATH = str(BACKEND_DIR / "data" / "app.db")
 
 # ============================================================================
@@ -1830,7 +1817,7 @@ STUDY_EXPORT_SUMMARY_WINDOW_S = 3600
 SPECKLE_SERVER_URL = "app.speckle.systems"
 # Everything needed to rebuild a model's soundscape from its Speckle version:
 # soundscape.json + audio/ + ir_files/ + analysis/ + results per model, the
-# directivity library, app.db (owners, workspaces, members) and the study data.
+# directivity library, app.db (users, projects, the owners of the archived scenes) and the study data.
 # Not backed up: temp/ (rebuilt on load from these copies) and data/models,
 # data/tfhub_modules (downloadable ML weights). Snapshots hardlink unchanged
 # files to the previous snapshot, so each one only costs the changed bytes.

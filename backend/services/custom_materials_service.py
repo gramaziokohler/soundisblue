@@ -7,8 +7,8 @@ every custom id in ``object_materials`` for a coefficient dict
 field. The solvers already accept such dicts (``pffdtd_scene_export.resolve_material``,
 ``pyroomacoustics_room_builder._absorption_bands``), so workers never read SQLite.
 
-The definitions come from the client (its library, or the soundscape snapshot
-of a shared workspace) and are validated with ``CustomMaterialCoefficients``.
+The definitions come from the client (its library, or the snapshot in the
+soundscape) and are validated with ``CustomMaterialCoefficients``.
 """
 
 from __future__ import annotations

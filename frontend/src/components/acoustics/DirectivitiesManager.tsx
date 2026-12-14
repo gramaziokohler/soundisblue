@@ -108,7 +108,7 @@ export function DirectivitiesManager() {
     <ModalShell title={DIRECTIVITY.MANAGE_LABEL} onClose={closeDialog} width={DIRECTIVITY.MANAGER_WIDTH}>
       <div className="flex flex-col gap-3">
         <p className="text-[11px] text-secondary-hover">
-          Imported balloons are private to your account and available in every workspace. Soundscapes you share keep
+          Imported balloons are private to your account and available in all your projects. Soundscapes you share keep
           a copy of the balloons their sounds use.
         </p>
 

@@ -15,7 +15,7 @@ def test_quiet_ir_keeps_its_decay(tmp_path, monkeypatch):
     source = tmp_path / "wave_ir.wav"
     sf.write(str(source), ir, fs, subtype="FLOAT")
 
-    _, saved = ImpulseResponseService().process_ir_file(str(source), "wave ir", workspace_id="ws", measure=False)
+    _, saved = ImpulseResponseService().process_ir_file(str(source), "wave ir", space_id="ws", measure=False)
 
     out, out_fs = sf.read(saved, dtype="float32")
     assert out_fs == fs and sf.info(saved).subtype == "FLOAT"
@@ -40,7 +40,7 @@ def test_band_limit_is_detected_and_listed(tmp_path, monkeypatch):
     for name, ir in (("wave", _band_limited_noise(fs, 1000.0)), ("broadband", broadband)):
         source = tmp_path / f"{name}.wav"
         sf.write(str(source), (0.01 * ir / np.abs(ir).max()).astype(np.float32), fs, subtype="FLOAT")
-        metas[name], _ = service.process_ir_file(str(source), name, workspace_id="ws", measure=False)
+        metas[name], _ = service.process_ir_file(str(source), name, space_id="ws", measure=False)
     assert 900.0 < metas["wave"].band_limit_hz < 1300.0
     assert metas["broadband"].band_limit_hz is None
     listed = {m.name: m for m in service.list_impulse_responses("ws")}

@@ -7,7 +7,7 @@ A Speckle version is immutable, so a model is rebuilt from the Speckle reference
     directivities/                     the per-user directivity library (+ presets)
     bug_reports/                       screenshots (rows live in app.db)
     study/                             study_log.db, audio/, moments/
-    app.db                             users, workspaces, members, shares, materials, ...
+    app.db                             users, projects, share links, materials, ...; whose archived scenes are whose
 
 ``temp/`` is not backed up: loading a soundscape copies its IRs back from ``ir_files/``.
 Neither are the ML weights (``data/models``, ``data/tfhub_modules``), which are downloadable.
@@ -288,7 +288,8 @@ def _copy_live(e: Entry, dst: Path) -> bool:
 
 
 def _write_catalog(snapshot: Path) -> list[dict]:
-    """models.json: which Speckle version each saved soundscape was built on (no tokens)."""
+    """models.json: which Speckle version each archived soundscape was built on (no tokens), and whose it is (the
+    tables of the old workspaces are kept for that)."""
     owners: dict[str, dict] = {}
     db = snapshot / "app.db"
     if db.is_file():

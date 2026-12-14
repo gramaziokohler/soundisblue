@@ -31,7 +31,7 @@ from config.constants import (
     QUEUE_CPU_LIGHT,
     SOUNDSCAPE_JSON_FILENAME,
 )
-from routers import model_deps, projects, storage
+from routers import projects, storage
 from services import finished_simulations, model_import_worker, paths, project_events, project_service, upload_sessions
 from services.job_store import AsyncJobStore, WorkerJobStore
 from services.metadata_store import MetadataStore
@@ -181,8 +181,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(session, "cf_configured", lambda: False)
     monkeypatch.setattr(session, "AUTH_DEV_BYPASS", False)
     env = Env(tmp_path, monkeypatch)
-    for module in (session, model_deps):
-        monkeypatch.setattr(module, "metadata_store", env.metadata)
+    monkeypatch.setattr(session, "metadata_store", env.metadata)
     monkeypatch.setattr(model_import_worker, "ProjectEvents", env.new_events)
     yield env
     env.metadata.close()
@@ -500,7 +499,7 @@ def test_without_an_identity_there_is_no_space(env, alice, monkeypatch):
         raise RuntimeError("no database")
 
     monkeypatch.setattr(env.metadata, "get_or_create_user", broken)
-    alice.call("GET", "/api/projects", 401)
+    alice.call("GET", "/api/projects", 503)
 
 
 # ── geometry ─────────────────────────────────────────────────────────────

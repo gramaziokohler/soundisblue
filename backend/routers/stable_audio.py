@@ -106,7 +106,7 @@ async def stable_audio_transform(
         if mode in (STABLE_AUDIO_MODE_INPAINT, STABLE_AUDIO_MODE_EXTEND) and not parsed_regions:
             raise HTTPException(status_code=400, detail="Inpaint/extend requires at least one region")
 
-        # Stage the uploaded source inside the workspace dir (worker reads it from disk).
+        # Stage the uploaded source inside the caller's folder (worker reads it from disk).
         source_dir = os.path.join(STABLE_AUDIO_SOURCE_DIR, session_id)
         os.makedirs(source_dir, exist_ok=True)
         source_token = uuid.uuid4().hex[:8]

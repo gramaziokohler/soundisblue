@@ -73,7 +73,7 @@ class ProjectSceneService:
             logger.error("Unreadable scene of project %s: %s", project_id, e)
             raise SceneUnreadableError() from e
 
-    def load_json(self, space_id: str, project_id: str, session_id: str) -> str:
+    def load_json(self, space_id: str, project_id: str) -> str:
         """The answer of ``GET …/scene``, serialised in the caller's thread: results make it megabytes long.
 
         Also puts the files the session reads from ``temp/`` back there.
@@ -84,8 +84,8 @@ class ProjectSceneService:
         scene = self.read(space_id, project_id)
         missing: list[str] = []
         if scene is not None:
-            missing = files.recover_audio(folder, scene, session_id)
-            files.restore_irs(folder, session_id)
+            missing = files.recover_audio(folder, scene, space_id)
+            files.restore_irs(folder, space_id)
             files.restore_analyses(folder)
             try:
                 restore_grids(folder)
@@ -102,12 +102,12 @@ class ProjectSceneService:
 
     # ── save ─────────────────────────────────────────────────────────────
     def save(
-        self, space_id: str, project_id: str, session_id: str, user_hash: str, request: SceneSaveRequest
+        self, space_id: str, project_id: str, user_hash: str, request: SceneSaveRequest
     ) -> SceneSaveResponse:
         self.check_revision(space_id, project_id, request.base_revision)
         # Copied before the transaction, which must stay short. Files only add up: if the save turns out to be
         # stale after all, they are extra copies that no scene refers to.
-        audio, irs = self._copy_media(space_id, project_id, session_id, user_hash, request)
+        audio, irs = self._copy_media(space_id, project_id, user_hash, request)
         revision = self.write(space_id, project_id, request.soundscape_data, request.base_revision)
         # Only now that the scene which no longer refers to them is the saved one.
         drop_other_grids(project_dir(space_id, project_id), _simulation_ids(request.soundscape_data))
@@ -144,12 +144,12 @@ class ProjectSceneService:
             tmp.unlink(missing_ok=True)
 
     def _copy_media(
-        self, space_id: str, project_id: str, session_id: str, user_hash: str, request: SceneSaveRequest
+        self, space_id: str, project_id: str, user_hash: str, request: SceneSaveRequest
     ) -> tuple[int, int]:
         """Copy what the scene refers to into the project; returns the numbers of sounds and impulse responses."""
         folder = project_dir(space_id, project_id)
-        audio = files.copy_audio(folder, request.audio_urls, session_id, space_id)
-        irs = files.copy_irs(folder, request.ir_urls, session_id)
+        audio = files.copy_audio(folder, request.audio_urls, space_id)
+        irs = files.copy_irs(folder, request.ir_urls, space_id)
         files.copy_results(folder, _simulation_ids(request.soundscape_data))
         files.copy_analyses(folder, request.analysis_ids, request.scenario_ids)
         try:

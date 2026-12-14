@@ -10,7 +10,7 @@ POST /simulation/preflight
 
 GET /simulation/preflight/{preflight_id}
   The preview payload (welded mesh + per-face flags + issues) written by the
-  job, scoped to the caller's workspace.
+  job, scoped to the caller's space.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ _ENGINES = ENGINES
 _SAFE_SEGMENT = re.compile(r"[^A-Za-z0-9_-]")
 
 
-def _workspace_dir(req: Request) -> Path:
+def _space_dir(req: Request) -> Path:
     session_id = getattr(getattr(req, "state", None), "session_id", None) or "anonymous"
     return Path(PREFLIGHT_PAYLOAD_DIR) / _SAFE_SEGMENT.sub("_", str(session_id))
 
@@ -109,7 +109,7 @@ async def run_preflight(
             max_order=max_order,
             ray_tracing=ray_tracing,
             mesh_settings=settings.model_dump(),
-            payload_dir=str(_workspace_dir(req)),
+            payload_dir=str(_space_dir(req)),
             geometric_engine=geometric_engine,
             simulation_mode=simulation_mode,
             diffraction=diffraction,
@@ -136,7 +136,7 @@ async def get_preflight(preflight_id: str, req: Request):
         uuid.UUID(preflight_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid preflight id")
-    path = preflight_payload_path(str(_workspace_dir(req)), preflight_id)
+    path = preflight_payload_path(str(_space_dir(req)), preflight_id)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="Preflight result not found (expired or another workspace)")
+        raise HTTPException(status_code=404, detail="Preflight result not found (expired or not yours)")
     return FileResponse(path=str(path), media_type="application/json")

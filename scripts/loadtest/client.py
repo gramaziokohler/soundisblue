@@ -52,7 +52,7 @@ class VirtualUser:
         self.user_id = f"vu-{index + 1:02d}"
         self.cfg = cfg
         self.metrics = metrics
-        self.workspace_id: Optional[str] = None
+        self.account: Optional[str] = None   # user_id of /api/me
         self.email: Optional[str] = None
         self._cookies: dict[str, str] = {}
 

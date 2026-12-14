@@ -41,7 +41,7 @@ def test_imported_ir_file_uses_the_stem(tmp_path, monkeypatch):
     sf.write(str(source), np.zeros(480, dtype=np.float32), 48000, subtype="FLOAT")
 
     meta, saved = ImpulseResponseService().process_ir_file(
-        str(source), "Source (11.00, 7.00, 1.50) – Listener 1", workspace_id="ws", measure=False,
+        str(source), "Source (11.00, 7.00, 1.50) – Listener 1", space_id="ws", measure=False,
     )
 
     assert meta.name == "Source (11.00, 7.00, 1.50) – Listener 1"

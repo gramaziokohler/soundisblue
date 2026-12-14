@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import middleware.session as session
 from middleware.static_files import ProjectMediaFiles
 from config import constants
-from routers import model_deps, project_scene, sed_extract
+from routers import project_scene, sed_extract
 from services import grid_heatmap_store, paths, project_scene_files as files
 from services import directivity_service
 from services.metadata_store import MetadataStore, user_hash_for_email
@@ -55,7 +55,6 @@ class Env:
         monkeypatch.setattr(session, "metadata_store", self.metadata)
         monkeypatch.setattr(session, "cf_configured", lambda: False)
         monkeypatch.setattr(session, "AUTH_DEV_BYPASS", False)
-        monkeypatch.setattr(model_deps, "metadata_store", self.metadata)
         self.scenes = ProjectSceneService(self.metadata)
         project_scene.init_project_scene_router(self.scenes, SceneTransferService(self.scenes))
         self.app = FastAPI()
@@ -68,7 +67,7 @@ class Env:
 
 
 class User:
-    """One browser: its own cookie, hence its own workspace id and private space."""
+    """One browser: its own cookie, hence its own private space."""
 
     def __init__(self, env: Env, name: str):
         self.env = env
@@ -78,7 +77,6 @@ class User:
         self.http.get("/api/projects/0000000000000000/scene")  # the middleware creates the identity
         self.user_hash = user_hash_for_email(f"anon+{token}@local")
         self.space_id = env.metadata.ensure_space_id(self.user_hash)
-        self.session_id = env.metadata.get_session(token)["workspace_id"]
 
     def project(self, name: str = "Hall") -> str:
         return self.env.metadata.create_project(self.space_id, name)["project_id"]
@@ -87,10 +85,10 @@ class User:
         return self.env.projects / self.space_id / project_id
 
     def generated(self, name: str, content: bytes = WAV) -> str:
-        folder = self.env.generated / self.session_id
+        folder = self.env.generated / self.space_id
         folder.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(content)
-        return f"/static/sounds/generated/{self.session_id}/{name}"
+        return f"/static/sounds/generated/{self.space_id}/{name}"
 
     def save(self, project_id: str, scene: dict | None = None, base_revision: int = 0, **extra):
         body = {"soundscape_data": scene or scene_of(), "base_revision": base_revision, **extra}
@@ -242,8 +240,8 @@ def test_a_project_deleted_during_a_save_leaves_no_folder(env, monkeypatch):
 def test_a_save_copies_the_media_the_scene_needs(env):
     user = env.client
     pid = user.project()
-    (env.irs / user.session_id).mkdir()
-    (env.irs / user.session_id / "seat.wav").write_bytes(b"IR")
+    (env.irs / user.space_id).mkdir()
+    (env.irs / user.space_id / "seat.wav").write_bytes(b"IR")
     (env.results / "simulation_run-a_results.json").write_text("{}", encoding="utf-8")
     (env.results / "pffdtd_run-b_results.json").write_text("{}", encoding="utf-8")
     (env.analysis / "analysis_a1.json").write_text("{}", encoding="utf-8")
@@ -279,7 +277,7 @@ def test_a_save_copies_the_media_the_scene_needs(env):
 def test_a_load_puts_the_files_the_session_works_with_back_into_temp(env):
     user = env.client
     pid = user.project()
-    ir = env.irs / user.session_id / "seat.wav"
+    ir = env.irs / user.space_id / "seat.wav"
     ir.parent.mkdir()
     ir.write_bytes(b"IR")
     analysis = env.analysis / "analysis_a1.json"
@@ -386,7 +384,7 @@ def test_file_names_cannot_leave_their_folder(env, name):
     )
 
     saved = user.save(
-        pid, scene, audio_urls=[f"/static/sounds/generated/{user.session_id}/a%2f{name}", f"/static/../{name}"],
+        pid, scene, audio_urls=[f"/static/sounds/generated/{user.space_id}/a%2f{name}", f"/static/../{name}"],
         ir_urls=[name], analysis_ids=["../x"], scenario_ids=["..\\x"], directivity_ids=["../x"],
     )
 

@@ -35,8 +35,8 @@ const IDLE_DETAIL = { stepPercent: 0, thinking: '', orchestrating: false } as co
  * Display state of a scene bubble: status, current step, global advancement
  * (0..1) across the four pipeline steps, and a one-line status text.
  *
- * A scene with no run in this tab (another member's browser in a shared
- * workspace, or a pipeline started before a refresh) is shown running while its
+ * A scene with no run in this tab (another tab or device of the user, or a
+ * pipeline started before a refresh) is shown running while its
  * reattached card jobs are busy (see `deriveObservedSceneStep`).
  *
  * Scenes run concurrently, so a running scene reads only its own live state:

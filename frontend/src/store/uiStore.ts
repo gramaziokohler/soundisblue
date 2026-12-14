@@ -74,7 +74,7 @@ interface ListenerFocus {
   version: number;
 }
 
-export type AdvancedSettingsFocusTarget = 'tts-language' | 'text-to-audio' | 'workspaces';
+export type AdvancedSettingsFocusTarget = 'tts-language' | 'text-to-audio';
 
 export interface UIStoreState {
   // ── Load tab ──────────────────────────────────────────────────────────────

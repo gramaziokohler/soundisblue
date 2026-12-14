@@ -1,4 +1,4 @@
-"""Identity endpoints — current user, profile, and workspace listing."""
+"""Identity endpoints: liveness probe and the current user."""
 
 from typing import Optional
 
@@ -25,7 +25,6 @@ class CurrentUser(BaseModel):
     email: Optional[str] = None
     user_id: Optional[str] = None
     display_name: Optional[str] = None
-    workspace_id: Optional[str] = None
 
 
 @router.get("/me", response_model=CurrentUser)
@@ -41,13 +40,4 @@ async def get_me(request: Request) -> CurrentUser:
         email=getattr(request.state, "user_email", None),
         user_id=user_hash,
         display_name=(user or {}).get("display_name"),
-        workspace_id=getattr(request.state, "workspace_id", None),
     )
-
-
-@router.get("/workspaces")
-async def list_workspaces(request: Request) -> dict:
-    user_hash = getattr(request.state, "user_hash", None)
-    if not user_hash:
-        return {"workspaces": []}
-    return {"workspaces": metadata_store.list_workspaces_for_user(user_hash)}

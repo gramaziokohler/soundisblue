@@ -182,11 +182,11 @@ const _handledJobIds = new Set<string>();
 const RUNNING_JOB_STATUSES = new Set(['queued', 'running']);
 
 /**
- * Reattach workspace jobs started after this page loaded — e.g. the owner of a
- * shared workspace started a generation while a viewer was already watching.
- * Only still-running jobs: finished ones arrive with the owner's saved soundscape.
+ * Reattach the running jobs of this project that another tab or an earlier
+ * visit started (e.g. a generation launched in a second tab or on another device).
+ * Only still-running jobs: finished ones arrive with the saved soundscape.
  */
-export async function discoverRunningWorkspaceJobs(): Promise<void> {
+export async function discoverRunningJobs(): Promise<void> {
   const modelId = pageModelId();
   // This tab's own submissions are polled by the stores that started them.
   const ownJobIds = new Set(getStoredJobs().map((j) => j.jobId));
@@ -207,9 +207,9 @@ function jobConfigIds(record: JobRecord): string[] {
 
 /**
  * Reads in-flight job records — from `localStorage` (survives a window close)
- * unioned with the backend's per-workspace job listing (survives cleared local
- * storage / another device, and lists jobs another member of a shared workspace
- * is running, with the card mapping their browser published) — checks their
+ * unioned with the backend's job listing (survives cleared local storage and
+ * lists jobs started on another device or tab, with the card mapping the
+ * submitting browser published) — checks their
  * current status, and either processes the result (if completed) or resumes
  * polling (if still running).
  *
@@ -249,9 +249,9 @@ export function useJobRecovery({ domainReady }: { domainReady: boolean }): {
       try {
         const local = getStoredJobs();
 
-        // Backend listing: catches jobs whose local record was cleared, that were
-        // started on another device, or that another member of this shared
-        // workspace is running. Their meta is the one the submitting browser published.
+        // Backend listing: catches jobs whose local record was cleared or
+        // that were started on another device or in another tab. Their meta is
+        // the one the submitting browser published.
         const remote = await apiService.getActiveJobs();
         const known = new Set(local.map((j) => j.jobId));
         const remoteRecords = remote.filter((j) => !known.has(j.jobId)).map(toJobRecord);
@@ -288,7 +288,7 @@ export function useJobRecovery({ domainReady }: { domainReady: boolean }): {
   }, [domainReady]);
 
   // While a card runs or waits on a run id, keep checking the finished records:
-  // the poll that submitted the job may be gone (crashed tab, Load latest, remount).
+  // the poll that submitted the job may be gone (crashed tab, remount).
   useEffect(() => {
     if (!domainReady || isShareViewActive()) return;
     const interval = setInterval(() => {

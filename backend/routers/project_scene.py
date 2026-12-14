@@ -47,10 +47,10 @@ def _scene_errors() -> Iterator[None]:
 
 
 @router.get("/scene", response_model=SceneLoadResponse)
-async def load_scene(project_id: str, request: Request, space_id: SpaceId) -> Response:
+async def load_scene(project_id: str, space_id: SpaceId) -> Response:
     """The saved scene, with the base URLs its sounds, images and impulse responses are served under."""
     with _scene_errors():
-        scene = await in_thread(_scenes.load_json, space_id, project_id, request.state.session_id)
+        scene = await in_thread(_scenes.load_json, space_id, project_id)
     return Response(scene, media_type="application/json")
 
 
@@ -62,9 +62,8 @@ async def save_scene(
 
     409 ``{message, save_revision}``, with nothing saved, when ``base_revision`` is not the last save.
     """
-    state = request.state
     with _scene_errors():
-        return await in_thread(_scenes.save, space_id, project_id, state.session_id, state.user_hash, body)
+        return await in_thread(_scenes.save, space_id, project_id, request.state.user_hash, body)
 
 
 @router.post("/scene/audio")

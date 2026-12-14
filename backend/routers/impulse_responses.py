@@ -76,10 +76,10 @@ async def upload_impulse_response(
             tmp_file.write(content)
             tmp_path = tmp_file.name
 
-        # Process IR file (workspace-scoped library dir); measuring it is CPU work, off the event loop
-        workspace_id = getattr(getattr(req, "state", None), "session_id", None)
+        # Process IR file (into the caller's space); measuring it is CPU work, off the event loop
+        space_id = getattr(getattr(req, "state", None), "session_id", None)
         metadata, output_path = await run_blocking(
-            ir_service.process_ir_file, tmp_path, name, workspace_id, known_metrics, measure,
+            ir_service.process_ir_file, tmp_path, name, space_id, known_metrics, measure,
         )
         
         # Clean up temp file
@@ -108,8 +108,8 @@ async def list_impulse_responses(req: Request):
         raise HTTPException(status_code=500, detail="IR service not initialized")
     
     try:
-        workspace_id = getattr(getattr(req, "state", None), "session_id", None)
-        irs = ir_service.list_impulse_responses(workspace_id)
+        space_id = getattr(getattr(req, "state", None), "session_id", None)
+        irs = ir_service.list_impulse_responses(space_id)
         return ImpulseResponseListResponse(impulse_responses=irs)
     except Exception as e:
         raise HTTPException(
@@ -133,8 +133,8 @@ async def delete_impulse_response(ir_id: str, req: Request):
         raise HTTPException(status_code=500, detail="IR service not initialized")
     
     try:
-        workspace_id = getattr(getattr(req, "state", None), "session_id", None)
-        deleted = ir_service.delete_impulse_response(ir_id, workspace_id)
+        space_id = getattr(getattr(req, "state", None), "session_id", None)
+        deleted = ir_service.delete_impulse_response(ir_id, space_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Impulse response '{ir_id}' not found")
         

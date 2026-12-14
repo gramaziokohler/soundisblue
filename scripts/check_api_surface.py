@@ -45,7 +45,8 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/public/share/{share_id}/materials": "share view: services/api.ts publicShareUrl('materials')",
     "/api/public/share/{share_id}/audio/{filename}": "share view: audio_base_url returned by GET /api/public/share/{share_id}",
     "/api/public/share/{share_id}/ir/{filename}": "share view: ir_base_url returned by GET /api/public/share/{share_id}",
-    "/api/speckle/soundscape/{model_id}/share/regenerate": "frontend/src/services/api.ts shareLinkRequest(modelId, '/regenerate')",
+    "/api/public/share/{share_id}/model": "share view: services/api.ts getModelManifest, publicShareUrl('model')",
+    "/api/public/share/{share_id}/model/meshes": "share view: services/api.ts getModelMeshes, publicShareUrl('model/meshes')",
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
     "/api/speckle/models/{model_id}/latest": NO_CALLER_FOUND + ": only a type comment in frontend/src/types/speckle-models.ts",

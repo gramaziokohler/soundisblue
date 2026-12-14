@@ -52,6 +52,7 @@ from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_scene_service import ProjectSceneService
 from services.project_service import ProjectService
+from services.share_service import ShareService
 from services.scene_transfer_service import SceneTransferService
 from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
@@ -146,8 +147,9 @@ tts.init_tts_router(tts_service_instance)
 model_store = open_model_store(metadata_store)
 project_events = ProjectEvents()
 simulation_deps.init_simulation_deps(model_store)
+project_service = ProjectService(metadata_store, model_store, project_events)
 projects.init_projects_router(
-    ProjectService(metadata_store, model_store, project_events),
+    project_service,
     model_store,
     UploadSessions(metadata_store, model_store, job_store),
     project_events,
@@ -156,6 +158,7 @@ projects.init_projects_router(
 project_archive.init_project_archive_router(ProjectExports(metadata_store, job_store))
 storage.init_storage_router(model_store)
 project_scene_service = ProjectSceneService(metadata_store)
+share.init_share_router(ShareService(metadata_store, project_service))
 project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---

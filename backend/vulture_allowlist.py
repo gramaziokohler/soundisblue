@@ -77,6 +77,8 @@ get_share_audio
 get_share_ir
 get_share_link
 get_share_materials
+get_share_model
+get_share_model_meshes
 get_share_simulation_results
 get_project_stats
 get_status

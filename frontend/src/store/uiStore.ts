@@ -101,15 +101,6 @@ export interface UIStoreState {
   audioRenderingMode: AudioRenderingMode;
   setAudioRenderingMode: (mode: AudioRenderingMode) => void;
 
-  // ── Speckle viewer ────────────────────────────────────────────────────────
-  speckleModelUrl: string | undefined;
-  setSpeckleModelUrl: (url: string | undefined) => void;
-
-  // ── Global model ──────────────────────────────────────────────────────────
-  /** The Speckle model behind a share link. Only the share view sets it (step S2.8 removes it). */
-  globalSpeckleData: any | null;
-  setGlobalSpeckleData: (data: any | null) => void;
-
   // ── Soundscape persistence ────────────────────────────────────────────────
   isSavingSoundscape: boolean;
   setIsSavingSoundscape: (saving: boolean) => void;
@@ -409,15 +400,6 @@ export const useUIStore = create<UIStoreState>()(
       audioRenderingMode: 'anechoic',
       setAudioRenderingMode: (mode) =>
         set({ audioRenderingMode: mode }, false, 'ui/setAudioRenderingMode'),
-
-      // ── Speckle viewer ──────────────────────────────────────────────────
-      speckleModelUrl: undefined,
-      setSpeckleModelUrl: (url) => set({ speckleModelUrl: url }, false, 'ui/setSpeckleModelUrl'),
-
-      // ── Global model ────────────────────────────────────────────────────
-      globalSpeckleData: null,
-      setGlobalSpeckleData: (data) =>
-        set({ globalSpeckleData: data }, false, 'ui/setGlobalSpeckleData'),
 
       // ── Soundscape persistence ───────────────────────────────────────────
       isSavingSoundscape: false,
@@ -722,7 +704,7 @@ export const useUIStore = create<UIStoreState>()(
       return s as UIStoreState;
     },
     partialize: (state: UIStoreState) => {
-      const { globalSpeckleData, speckleModelUrl, speckleBounds,
+      const { speckleBounds,
         hoveredIRSourceReceiver, activeGradientMap, onDemandGrids, selectedIRId, selectedIRMetadata,
         irRefreshTrigger, refreshBoundingBoxTrigger, roomScale,
         isSavingSoundscape, zoomToSoundCardTrigger, hoveredSoundCardIndex, soundFocus, listenerFocus,

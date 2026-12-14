@@ -1,4 +1,4 @@
-/** Hook holding the owner-side state of a model's public share link, with create, regenerate and revoke actions. */
+/** Hook holding the owner-side state of a project's public share link, with create, regenerate and revoke actions. */
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiService } from '@/services/api';
@@ -7,7 +7,7 @@ import { SHARE_VIEW } from '@/utils/constants';
 
 export interface UseShareLinkResult {
   shareId: string | null;
-  /** Absolute `/share/<id>` URL, or null when the model is not shared. */
+  /** Absolute `/share/<id>` URL, or null when the project is not shared. */
   shareUrl: string | null;
   busy: boolean;
   create: () => Promise<void>;
@@ -16,23 +16,23 @@ export interface UseShareLinkResult {
 }
 
 /**
- * Owner-side state of a model's public share link (Settings → Share).
+ * Owner-side state of a project's public share link (Settings → Share).
  *
  * Usage:
  * ```tsx
- * const { shareUrl, create, revoke } = useShareLink(modelId);
+ * const { shareUrl, create, revoke } = useShareLink(projectId);
  * ```
  */
-export function useShareLink(modelId: string | null): UseShareLinkResult {
+export function useShareLink(projectId: string | null): UseShareLinkResult {
   const [shareId, setShareId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setShareId(null);
-    if (!modelId) return;
+    if (!projectId) return;
     let cancelled = false;
     apiService
-      .getShareLink(modelId)
+      .getShareLink(projectId)
       .then((info) => {
         if (!cancelled) setShareId(info.share_id);
       })
@@ -40,14 +40,14 @@ export function useShareLink(modelId: string | null): UseShareLinkResult {
     return () => {
       cancelled = true;
     };
-  }, [modelId]);
+  }, [projectId]);
 
   const run = useCallback(
     async (request: (id: string) => Promise<{ share_id: string | null }>) => {
-      if (!modelId) return;
+      if (!projectId) return;
       setBusy(true);
       try {
-        const info = await request(modelId);
+        const info = await request(projectId);
         setShareId(info.share_id);
       } catch (err) {
         notifyError(err instanceof Error ? err.message : 'Share link request failed', 'warning');
@@ -55,7 +55,7 @@ export function useShareLink(modelId: string | null): UseShareLinkResult {
         setBusy(false);
       }
     },
-    [modelId],
+    [projectId],
   );
 
   const create = useCallback(() => run((id) => apiService.createShareLink(id)), [run]);

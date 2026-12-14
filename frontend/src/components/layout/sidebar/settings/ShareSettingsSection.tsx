@@ -13,11 +13,9 @@ import { useShareLink, shareEmbedCode } from "@/hooks/useShareLink";
 import {
   useAcousticsSimulationStore,
   useGridListenersStore,
+  useModelStore,
   useReceiversStore,
   useShareConfigStore,
-  useUIStore,
-  useWorkspaceStore,
-  selectIsReadOnlyWorkspace,
 } from "@/store";
 import type { ShareItemKind } from "@/types/share";
 import { SHARE_SETTINGS, UI_BORDER_RADIUS } from "@/utils/constants";
@@ -76,14 +74,13 @@ function ShareItemChecklist({
  * The selection is saved with the soundscape (autosave), so the share is live.
  */
 export function ShareSettingsSection() {
-  const modelId = useUIStore((s) => s.globalSpeckleData?.model_id ?? null);
-  const isReadOnly = useWorkspaceStore(selectIsReadOnlyWorkspace);
+  const projectId = useModelStore((s) => s.project?.project_id ?? null);
   const scenes = useSoundScenes();
   const simulationConfigs = useAcousticsSimulationStore((s) => s.simulationConfigs);
   const receivers = useReceiversStore((s) => s.receivers);
   const gridListeners = useGridListenersStore((s) => s.gridListeners);
   const share = useShareConfigStore();
-  const link = useShareLink(isReadOnly ? null : modelId);
+  const link = useShareLink(projectId);
   const [copied, setCopied] = useState<"link" | "embed" | null>(null);
   const [confirm, setConfirm] = useState<"regenerate" | "revoke" | null>(null);
 
@@ -103,8 +100,7 @@ export function ShareSettingsSection() {
     listener: items.listener.filter((i) => share.listenerIds.includes(i.id)),
   }), [items, share.sceneIds, share.simulationIds, share.listenerIds]);
 
-  if (!modelId) return <EmptyState message={SHARE_SETTINGS.NO_MODEL} />;
-  if (isReadOnly) return <EmptyState message={SHARE_SETTINGS.OWNER_ONLY} />;
+  if (!projectId) return <EmptyState message={SHARE_SETTINGS.NO_PROJECT} />;
 
   const copy = async (kind: "link" | "embed") => {
     if (!link.shareUrl) return;

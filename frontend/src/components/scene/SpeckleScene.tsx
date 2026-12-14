@@ -12,7 +12,7 @@ import { useTransportClock } from '@/hooks/useTransportClock';
 import { useSpeckleStore, useGridListenersStore, notifyError } from '@/store';
 import { useAcousticMaterialStore } from '@/store';
 import { useUIStore } from '@/store/uiStore';
-import { selectHasProject, selectIsUploading } from '@/store';
+import { hasOpenModel, selectHasProject, selectIsUploading } from '@/store';
 import { useAudioControlsStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
@@ -89,18 +89,6 @@ import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
  * - First-person mode navigation
  */
 interface SpeckleSceneProps {
-  /** Speckle viewer URL */
-  viewer_url?: string;
-  /** Alternative: pass full speckleData object from backend */
-  speckleData?: {
-    model_id: string;
-    version_id: string;
-    file_id: string;
-    url: string;
-    object_id: string;
-    auth_token?: string;
-  };
-
   // Audio system props
   audioOrchestrator: AudioOrchestrator | null;
   audioContext: AudioContext | null;
@@ -147,9 +135,6 @@ interface SpeckleSceneProps {
   // (onPlayAll/onPauseAll/onStopAll/isAnyPlaying are now read from audioControlsStore)
 
   // Resonance Audio (ShoeBox Acoustics) — boxes are owned by acousticsSimulationStore.
-
-  // Callback when viewer is loaded
-  onViewerLoaded?: (viewer: Viewer) => void;
 
   // Callback when bounds are computed from Speckle viewer (for sound sphere placement during generation)
   onBoundsComputed?: (bounds: { min: [number, number, number]; max: [number, number, number] }) => void;
@@ -216,8 +201,6 @@ interface SpeckleSceneProps {
  * Uses SpeckleAudioCoordinator to orchestrate all audio components.
  */
 export function SpeckleScene({
-  viewer_url,
-  speckleData,
   audioOrchestrator,
   audioContext,
   audioRenderingMode = 'anechoic',
@@ -239,7 +222,6 @@ export function SpeckleScene({
   onUpdateSoundPosition,
   onSelectSoundCard,
   isLinkingEntity = false,
-  onViewerLoaded,
   onBoundsComputed,
   isLeftSidebarExpanded = true,
   isRightSidebarExpanded = true,
@@ -351,7 +333,7 @@ export function SpeckleScene({
   const acousticAssignmentActive = useAcousticMaterialStore((s) => s.isActive);
   const prevAcousticActiveRef = useRef(false);
   useEffect(() => {
-    if (acousticAssignmentActive && !prevAcousticActiveRef.current && !userClosedExplorerRef.current && (viewer_url || speckleData?.url) && !isShareViewActive()) {
+    if (acousticAssignmentActive && !prevAcousticActiveRef.current && !userClosedExplorerRef.current && hasOpenModel() && !isShareViewActive()) {
       useUIStore.getState().setShowObjectExplorer(true);
     }
     prevAcousticActiveRef.current = acousticAssignmentActive;
@@ -377,7 +359,6 @@ export function SpeckleScene({
 
   // A new version uploads behind the model on screen; only a first model has the overlay to itself.
   const isUploadingFirstModel = useModelStore((s) => selectIsUploading(s) && s.loadedRevision === null);
-  const modelUrl = viewer_url || speckleData?.url;
 
   // A project with a model in our own store: the viewer follows its revisions in place.
   const localProjectId = useModelStore((s) => (s.headRevision === null ? null : s.project?.project_id ?? null));
@@ -390,13 +371,10 @@ export function SpeckleScene({
   // ── Viewer Init ──
   const { isViewerReady, isLoading, loadProgress, error, worldTree } = useSpeckleViewerInit({
     containerRef,
-    modelUrl,
     localProjectId,
-    speckleData,
     audioOrchestrator,
     audioContext,
     scaleForSounds,
-    onViewerLoaded,
     refreshKey: refreshKey + viewerReloadNonce,
     isBootstrappingModel,
     isDarkModeRef,
@@ -404,7 +382,7 @@ export function SpeckleScene({
     showHoveringHighlightRef,
   });
 
-  const isSandbox = !modelUrl && !localProjectId;
+  const isSandbox = localProjectId === null;
   usePlaceholderRoom({ isViewerReady, enabled: isSandbox });
   useSpeckleHomeAutoRotate({ isViewerReady, enabled: isSandbox });
 
@@ -615,16 +593,11 @@ export function SpeckleScene({
   // ── Ground Grid ──
   useSpeckleGroundGrid({ isViewerReady, isSandbox, isDragOver });
 
-  // Loading a Speckle model disables the ground grid by default (it can be
+  // Opening a model disables the ground grid by default (it can be
   // re-enabled from Advanced Settings → Display).
-  const prevModelUrlForGridRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (prevModelUrlForGridRef.current === modelUrl) return;
-    prevModelUrlForGridRef.current = modelUrl;
-    if (modelUrl) {
-      useUIStore.getState().setShowGroundGrid(false);
-    }
-  }, [modelUrl]);
+    if (localProjectId !== null) useUIStore.getState().setShowGroundGrid(false);
+  }, [localProjectId]);
 
   // ============================================================================
   // Effect - Save viewMode to localStorage for refresh survival.

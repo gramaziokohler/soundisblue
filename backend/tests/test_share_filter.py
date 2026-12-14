@@ -1,5 +1,5 @@
 """
-Unit tests for services/share_service.py filter_soundscape (public share
+Unit tests for services/share_filter.py (public share
 redaction). No DB / Redis needed.
 
 Run: pytest backend/tests/test_share_filter.py
@@ -15,7 +15,8 @@ import json  # noqa: E402
 
 import services.share_service as share_module  # noqa: E402
 from models.schemas import SoundscapeData  # noqa: E402
-from services.share_service import PublicShare, ShareService, filter_soundscape  # noqa: E402
+from services.share_filter import filter_results, filter_soundscape  # noqa: E402
+from services.share_service import PublicShare, ShareService  # noqa: E402
 
 
 def _ir(filename):
@@ -30,7 +31,7 @@ def source_data() -> dict:
     """Context 0, shared scene 1, private scene 2; two listeners, two sims."""
     return {
         "model_id": "m1",
-        "auth_token": "FULL-ACCESS",
+        "auth_token": "FULL-ACCESS",  # an old scene made on a Speckle model
         "analysis_state": {
             "active_tab": 0,
             "configs": [
@@ -101,7 +102,7 @@ def test_private_content_and_tokens_are_redacted():
     assert "private prompt" not in text
     assert "secret sound" not in text
     assert "secret" not in repr(out["analysis_state"]["configs"][0])
-    assert out["auth_token"] != "FULL-ACCESS"
+    assert "auth_token" not in out and "FULL-ACCESS" not in text
     assert "directivity" not in out["sound_configs"][0]
 
     configs = out["analysis_state"]["configs"]
@@ -109,6 +110,51 @@ def test_private_content_and_tokens_are_redacted():
     assert configs[2]["share_hidden"] is True
     assert configs[1]["textInput"] == "public prompt"
     assert out["sound_configs"][1]["parent_usage_original_index"] == 2
+
+
+def test_impulse_responses_keep_only_their_file_name():
+    data = source_data()
+    out, _, _ = filter_soundscape(data)
+    shared = out["simulation_configs"][0]["source_receiver_ir_mapping"]["p0"]["r-pub"]
+    assert (shared["filename"], shared["url"]) == ("ir-pub.wav", "")
+    # The owner's data is not mutated.
+    assert data["simulation_configs"][0]["source_receiver_ir_mapping"]["p0"]["r-pub"]["url"] == "/x/ir-pub.wav"
+
+
+def test_a_shared_simulation_names_only_shared_listeners():
+    data = source_data()
+    sim = data["simulation_configs"][0]
+    sim["imported_ir_ids"] = ["ir-pub.wav", "ir-priv.wav"]
+    sim["simulation_positions"] = {
+        "sources": {"s0": [0, 0, 0]},
+        "receivers": {"r-pub": [0, 0, 0], "r-priv": [1, 0, 0]},
+        "sound_to_pos_key": {"e0": "s0"},
+        "source_directivities": {"s0": {"id": "d1"}},
+        "grid_listeners": [{"id": "g-pub", "name": "Stalls"}, {"id": "g-priv", "name": "SECRET GRID"}],
+    }
+    data["grid_listeners"] = [{"id": "g-pub"}, {"id": "g-priv"}]
+    data["share_config"]["listenerIds"].append("g-pub")
+    out, _, _ = filter_soundscape(data)
+    shared = out["simulation_configs"][0]
+    assert shared["imported_ir_ids"] == ["ir-pub.wav"]
+    assert shared["simulation_positions"] == {
+        "sources": {"s0": [0, 0, 0]},
+        "receivers": {"r-pub": [0, 0, 0]},
+        "sound_to_pos_key": {"e0": "s0"},
+        "grid_listeners": [{"id": "g-pub", "name": "Stalls"}],
+    }
+    assert "r-priv" not in repr(out) and "g-priv" not in repr(out)
+    assert len(sim["simulation_positions"]["receivers"]) == 2  # the owner's data is not mutated
+
+
+def test_results_name_only_shared_listeners():
+    data = {
+        "results": [{"receiver_id": "r-priv"}, {"receiver_id": "g-pub-3"}],
+        "grid_heatmaps": [{"grid_id": "g-pub"}, {"grid_id": "g-priv"}],
+        "free": {"fixed_ids": ["r-priv"]},
+    }
+    assert filter_results(data, {"r-pub"}, {"g-pub"}) == {
+        "results": [{"receiver_id": "g-pub-3"}], "grid_heatmaps": [{"grid_id": "g-pub"}]}
 
 
 def test_owner_edit_chat_is_not_shared():
@@ -136,16 +182,17 @@ def test_simulation_results_are_allowlisted_and_pruned(tmp_path, monkeypatch):
         {"source_id": "p0", "receiver_id": "r-priv", "acoustic_parameters": {"t30": 2.0}},
     ]}))
     (model_dir / "simulation_run-priv_results.json").write_text(json.dumps({"results": []}))
-    monkeypatch.setattr(share_module, "user_model_dir", lambda _ws, _model: model_dir)
+    monkeypatch.setattr(share_module, "project_dir", lambda _space, _project: model_dir)
     monkeypatch.setattr(share_module, "TEMP_SIMULATIONS_DIR", str(tmp_path / "temp"))
 
     payload, _, _ = filter_soundscape(source_data())
     share = PublicShare(
         payload=payload,
+        space_id="a" * 32,
         result_runs={"run-pub": "pyroomacoustics"},
         receiver_ids={"r-pub"},
     )
-    service = ShareService()
+    service = ShareService(metadata=None, projects=None)
     monkeypatch.setattr(service, "get_public_share", lambda _share_id: share)
 
     data = service.simulation_results("share", "run-pub")

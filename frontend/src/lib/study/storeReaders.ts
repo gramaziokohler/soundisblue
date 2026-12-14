@@ -4,6 +4,7 @@ import {
   useAcousticsSimulationStore,
   useAudioControlsStore,
   useGridListenersStore,
+  useModelStore,
   useReceiversStore,
   useUIStore,
   peekUndoableSnapshots,
@@ -35,12 +36,11 @@ const RAD_TO_DEG = 180 / Math.PI;
 const round = (v: number, digits: number) => Math.round(v * 10 ** digits) / 10 ** digits;
 
 export function readStudyEnvelopeContext(): StudyEnvelopeContext {
-  const ui = useUIStore.getState();
-  const speckle = ui.globalSpeckleData as { model_id?: string } | null;
+  const { project, loadedRevision } = useModelStore.getState();
   return {
-    model_id: speckle?.model_id ?? null,
-    version_id: useSpeckleEngineStore.getState().loadedModelVersionId,
-    ui_mode: ui.uiMode,
+    model_id: project?.project_id ?? null,
+    version_id: loadedRevision === null ? null : String(loadedRevision),
+    ui_mode: useUIStore.getState().uiMode,
   };
 }
 
@@ -107,11 +107,10 @@ export function readStudySnapshotFingerprint(): unknown[] {
     else parts.push(snapshot);
   }
   parts.push(
-    useSpeckleEngineStore.getState().loadedModelVersionId,
+    useModelStore.getState().loadedRevision,
     useReceiversStore.getState().selectedReceiverId,
     useAcousticsSimulationStore.getState().activeSimulationIndex,
     useGridListenersStore.getState().gridListeners,
-    useUIStore.getState().globalSpeckleData,
   );
   return parts;
 }

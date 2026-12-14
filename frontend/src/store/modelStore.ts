@@ -27,6 +27,7 @@ import {
   type ModelReviewSlice,
 } from '@/store/modelReviewSlice';
 import { createModelUploadSlice, type ModelUploadSlice } from '@/store/modelUploadSlice';
+import { isShareViewActive } from '@/store/shareViewStore';
 import type { ModelManifest, ModelWarning, ProjectInfo, ProjectRevisionInfo } from '@/types';
 
 /** Live Rhino session on the open project. */
@@ -161,7 +162,7 @@ export const useModelStore = create<ModelStoreState>()(
 
       fetchVersions: async () => {
         const projectId = get().project?.project_id;
-        if (!projectId) return;
+        if (!projectId || isShareViewActive()) return; // the versions are the owner's
         const request = ++versionsRequest;
         const isCurrent = () => request === versionsRequest && get().project?.project_id === projectId;
         set({ versionsStatus: 'loading' }, false, 'model/fetchVersions');

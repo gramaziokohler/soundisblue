@@ -152,7 +152,7 @@ export type { PffdtdFreeObjectStatus } from './pffdtdFreeStore';
 
 export { useSoundFxStore };
 
-export { useWorkspaceStore, selectIsReadOnlyWorkspace } from './workspaceStore';
+export { useWorkspaceStore } from './workspaceStore';
 
 export {
   clearUndoHistory,

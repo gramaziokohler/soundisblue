@@ -135,15 +135,14 @@ overwriting them). If a build fails, the old files are put back. A failure is re
 
 ## Public share links
 
-`/share/<share_id>` is a read-only, embeddable player that works without a login. To enable it:
+`/share/<share_id>` is a read-only, embeddable player that works without a login. It shows a project's
+latest model, which the backend serves itself: no token is involved. Links made before projects answer 404.
+To enable it:
 
-1. Create a Speckle personal access token with only `streams:read`, on the account that owns the
-   models. Set `SPECKLE_SHARE_TOKEN=<token>` in the repo-root `.env.local`, then run
-   `soundisblue restart api`. Without it, share links answer 503. Do not reuse `SPECKLE_TOKEN`: the share page hands its token to every visitor, and the server token can write to Speckle.
-2. In Cloudflare Zero Trust → Access, add **self-hosted applications** on `soundisblue.com` for
+1. In Cloudflare Zero Trust → Access, add **self-hosted applications** on `soundisblue.com` for
    these paths, each with a **Bypass / Everyone** policy:
    - `share` (the page)
-   - `api/public` (the filtered soundscape plus its audio and IRs)
+   - `api/public` (the filtered soundscape, its audio and IRs, the model's manifest and meshes)
    - `_next` (JS/CSS bundles)
    - `assets` (`frontend/public/assets/`: audio worklets, the listener model, the app icon).
      Any `frontend/public` file the player loads must live under `assets/`, so this one
@@ -151,8 +150,9 @@ overwriting them). If a build fails, the old files are put back. A failure is re
      tab icon.
 
    Path applications take precedence over the root one, so everything else stays behind Access.
-   Do **not** bypass `/soundscapes` or `/static`: the share page never uses them.
-3. Embedding: `SHARE_FRAME_ANCESTORS` (frontend env, default `*`) sets
+   Do **not** bypass `/project-files`, `/soundscapes` or `/static`: the share page never uses them, and
+   their addresses hold private ids.
+2. Embedding: `SHARE_FRAME_ANCESTORS` (frontend env, default `*`) sets
    `Content-Security-Policy: frame-ancestors` on `/share/*`. Make sure nginx does not add
    `X-Frame-Options` on that path.
 

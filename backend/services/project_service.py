@@ -76,15 +76,17 @@ class ProjectService:
         self._events.publish_revision(self._store, space_id, project_id, revision.revision)
         return revision
 
-    def mesh_batch(self, space_id: str, project_id: str, hashes: Iterable[str]) -> bytes:
+    def mesh_batch(
+        self, space_id: str, project_id: str, hashes: Iterable[str], *, only_head: bool = False
+    ) -> bytes:
         """Frames of ``16-byte hash, uint32 little-endian length, blob`` in the order asked, each hash once.
 
         The batch stops before the blob that would take it past MODEL_MESH_BATCH_BYTES, but holds at least one: the
         caller asks again for what is missing. MissingBlobsError, with nothing read, when one of the hashes is in no
-        version of this project that still has its geometry.
+        version of this project that still has its geometry; with ``only_head``, when one is not in the latest.
         """
         wanted = list(dict.fromkeys(hashes))
-        sizes = self._sizes(space_id, project_id, wanted)
+        sizes = self._sizes(space_id, project_id, wanted, only_head)
         chosen, total = [], 0
         for mesh_hash in wanted:
             total += len(mesh_hash) // 2 + _LENGTH_BYTES + sizes[mesh_hash]
@@ -97,13 +99,15 @@ class ProjectService:
             parts += (bytes.fromhex(mesh_hash), len(blob).to_bytes(_LENGTH_BYTES, "little"), blob)
         return b"".join(parts)
 
-    def _sizes(self, space_id: str, project_id: str, hashes: list[str]) -> dict[str, int]:
+    def _sizes(self, space_id: str, project_id: str, hashes: list[str], only_head: bool) -> dict[str, int]:
         """Blob size per hash, from the project's manifests: the allow-list of what may be read. Newest first,
         because almost every request is about the head."""
-        self._project(space_id, project_id)
+        head = self._project(space_id, project_id)["model_revision"]
         found: dict[str, int] = {}
         missing = hashes
         for row in live_rows(self._metadata.list_project_revisions(project_id)):
+            if only_head and row["revision"] != head:
+                continue
             try:
                 sizes = self._revision_sizes(space_id, project_id, row["revision"])
             except RevisionNotFoundError:

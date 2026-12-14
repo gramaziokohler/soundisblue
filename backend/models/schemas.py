@@ -923,13 +923,12 @@ class SoundscapeData(BaseModel):
     # Reason per excluded iteration, keyed f"{sound_id}-{iteration_index}"
     exclusion_reasons: Optional[dict] = None
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
-    # (frontend types/share.ts ShareConfig). Read by services/share_service.py.
+    # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
 
 
 class LegacySoundscapeData(SoundscapeData):
-    """A scene saved on a Speckle model. Only for share links made before projects (steps S2.8, S3.1 remove it)
-    and for scripts/transfer_scenes.py."""
+    """A scene saved on a Speckle model. Only for scripts/transfer_scenes.py (step S3.1 removes both)."""
     project_id: str = ""
     version_id: str = ""
     auth_token: str = ""
@@ -1111,19 +1110,27 @@ class PyroomacousticsGeometryRequest(BaseModel):
 
 
 class ShareLinkResponse(BaseModel):
-    """Owner view of a model's public share link (None = not shared)."""
+    """Owner view of a project's public share link (None = not shared)."""
     share_id: Optional[str] = None
     created_at: Optional[str] = None
+
+
+class SharedProject(BaseModel):
+    """What a visitor learns about the project behind a link. ``model_revision`` is the head; None: no model."""
+    project_id: str
+    name: str
+    model_revision: Optional[int]
 
 
 class PublicShareResponse(BaseModel):
     """Filtered soundscape served to anonymous `/share/<share_id>` viewers.
 
-    `soundscape_data` keeps only the shared scenes / simulations / listeners;
-    its `auth_token` is the read-only SPECKLE_SHARE_TOKEN. Media base URLs point
-    at the share-scoped public routes, never at `/soundscapes/<ws>/...`.
+    `soundscape_data` keeps only the shared scenes / simulations / listeners.
+    Media base URLs point at the share-scoped public routes, never at
+    `/project-files/<space>/...`.
     """
-    soundscape_data: LegacySoundscapeData
+    project: SharedProject
+    soundscape_data: SoundscapeData
     audio_base_url: str
     ir_base_url: str
     share_config: dict

@@ -99,8 +99,8 @@ FastAPI API  (backend/main.py)
 
 **Open a share link**
 - `/share/<id>` calls `GET /api/public/share/{id}`: the saved scene
-  filtered by `share_service.filter_soundscape`, with a read-only
-  Speckle token.
+  filtered by `share_filter.filter_soundscape`. The project's latest
+  model comes from `/api/public/share/{id}/model` and `…/model/meshes`.
 - Audio and IRs come only from `/api/public/share/{id}/audio|ir/<file>`;
   the frontend refuses every other backend call.
 

@@ -14,8 +14,10 @@ import { createMeshFetcher } from '@/lib/model/mesh-fetcher';
 import type { ModelManifest } from '@/lib/model/model-types';
 import { phaseProgress } from '@/lib/speckle/model-load-progress';
 import { apiService } from '@/services/api';
+import { isShareViewActive } from '@/store/shareViewStore';
 import { selectPendingRevision, selectTargetRevision, useModelStore } from '@/store';
 import type { ModelLoadPhase, ModelLoadProgress } from '@/types';
+import { ApiError } from '@/utils/api-error';
 
 interface ModelFollower {
   onFirstLoadProgress: (progress: ModelLoadProgress) => void;
@@ -34,6 +36,16 @@ export function followModelRevisions(viewer: Viewer, projectId: string, follower
   /** Another project can be open already while this viewer waits for its disposal. */
   const isOpen = () => !view.closed && store().project?.project_id === projectId;
   const isTarget = (revision: number) => selectTargetRevision(store()) === revision;
+
+  /**
+   * Visitors of a share link get the meshes of the head only, and hear of no new one: when some are refused,
+   * the owner may have replaced the head during the download. Take the newer one; the next update loads it.
+   */
+  const lookForNewerSharedHead = async (error: unknown): Promise<void> => {
+    if (!isShareViewActive() || !(error instanceof ApiError) || error.status !== 404) return;
+    const head = await apiService.getModelManifest(projectId, undefined, abort.signal).catch(() => null);
+    if (head && isOpen()) store().receiveHead(projectId, head.revision);
+  };
 
   const update = async (revision: number): Promise<void> => {
     const isFirst = view.manifest === null;
@@ -64,6 +76,7 @@ export function followModelRevisions(viewer: Viewer, projectId: string, follower
         await applyModelRevision(view, manifest);
       }
     } catch (error) {
+      await lookForNewerSharedHead(error);
       if (!isOpen()) return;
       console.error(`[followModelRevisions] Revision ${revision} failed:`, error);
       store().failUpdate(revision, error instanceof Error ? error.message : String(error));

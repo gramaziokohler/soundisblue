@@ -29,6 +29,7 @@ from config.constants import (
     MODEL_STORAGE_LIMIT_BYTES,
     MODEL_UPLOAD_PART_BYTES,
     QUEUE_CPU_LIGHT,
+    SOUNDSCAPE_JSON_FILENAME,
 )
 from routers import model_deps, projects, storage
 from services import finished_simulations, model_import_worker, paths, project_events, project_service, upload_sessions
@@ -102,6 +103,11 @@ class Env:
 
     def queued(self) -> int:
         return self.redis().llen(QUEUE_CPU_LIGHT)
+
+    def simulated_on(self, revision: int, project_id: str) -> None:
+        """Alice's saved scene holds a run on this revision: deleting the version then keeps its manifest."""
+        scene = paths.project_dir(self.space("alice"), project_id) / SOUNDSCAPE_JSON_FILENAME
+        scene.write_text(json.dumps({"simulation_configs": [{"simulated_revision": revision}]}), encoding="utf-8")
 
     def files(self) -> set[str]:
         return {p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file()}
@@ -553,7 +559,7 @@ def impact_request(a: int, b: int, **changes) -> dict:
             **changes}
 
 
-def test_impact_between_two_revisions(alice):
+def test_impact_between_two_revisions(env, alice):
     project_id = alice.upload(TWO)["project_id"]
     alice.upload(EDITED, project_id)  # north moved by 1 m, a chair added
     path = f"/api/projects/{project_id}/model"
@@ -570,6 +576,7 @@ def test_impact_between_two_revisions(alice):
     scoped = alice.json("POST", f"{path}/impact", json=impact_request(1, 2, region=seats))
     assert scoped["region_counts"] == {"changed": 0, "added": 1, "removed": 0, "below_tolerance": 0}
 
+    env.simulated_on(1, project_id)
     alice.call("DELETE", f"{path}/versions/1")  # only the manifest is left
     degraded = alice.json("POST", f"{path}/impact", json=impact_request(1, 2))
     assert degraded["counts"] == report["counts"]
@@ -584,6 +591,7 @@ def test_impact_between_two_revisions(alice):
 def test_impact_without_the_older_geometry_is_not_measured(env, alice):
     project_id = alice.upload(TWO)["project_id"]
     alice.upload(EDITED, project_id)
+    env.simulated_on(1, project_id)
     alice.call("DELETE", f"/api/projects/{project_id}/model/versions/1")  # before anything was measured
     report = alice.json("POST", f"/api/projects/{project_id}/model/impact", json=impact_request(1, 2))
     assert report["measured"] is False and report["region"]["before"]["area_m2"] is None

@@ -42,6 +42,22 @@ world box rebuilt from the live batches, and the selection read from `SelectionE
 instance (or an enclosing instance) sits on a hidden layer the expanded object is written with `visible: false` and
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
+**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.4, S4.1;
+S2.5 in progress. Findings that change later steps:
+- The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
+  old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
+  re-upload in S5.3.
+- A `.3dm` without cached render meshes is refused with the remedy message (user, 2026-12-14). `.obj` and `.stl` have
+  their own reader; `trimesh` reads `.glb` and `.ply` only.
+- Object ids are Rhino GUIDs: an object that is copied and deleted in Rhino is a new object in the app and loses its
+  material, linked sound and hidden state (seen between two saves of one real model).
+- §6 step 3 also needs an nginx entry for the `/project-files` static mount.
+- The project file (`docs/reference/project-file.md`) replaces space and project ids by placeholders and travels
+  listed file types only; `project_archive_reader.py` uses two private names of Python's `zipfile` module
+  (`_EndRecData`, `_ECD_SIZE`): recheck on a Python upgrade.
+- Known limits to decide before the switch: an import job killed during the model commit leaves a project listed
+  without its model; files open while their project is deleted stay on disk on Windows with no project row.
+
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 
 ## 2. Target architecture

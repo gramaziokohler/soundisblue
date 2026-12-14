@@ -42,8 +42,8 @@ world box rebuilt from the live batches, and the selection read from `SelectionE
 instance (or an enclosing instance) sits on a hidden layer the expanded object is written with `visible: false` and
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
-**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.7, S4.1, S4.2;
-S2.8 reviewed, merging; S2.9 next. Findings that change later steps:
+**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.9, S4.1, S4.2
+(phases 0, 1, 2 and 4 complete at `82a3bc9`; master had no new commits to merge in). Next: S3.1. Findings that change later steps:
 - The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
   old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
   re-upload in S5.3.
@@ -75,6 +75,12 @@ S2.8 reviewed, merging; S2.9 next. Findings that change later steps:
   the user: the visitor's manifest holds the source file name, all layer names and hidden objects; an old or revoked
   link shows a toast and an empty stage. Left for S3.x: `model_shares` table without reader, `ensureSpeckleModelReady`
   and `prepareModelLatestVersion` without caller, owner routes the share page still tries (blocked in the client).
+- Storage (S2.9): added `DELETE /api/uploads/{upload_id}` (409 while its import runs) and `n_simulations` per version
+  in `GET /api/storage` (saved cards only; null when the scene is unreadable). The latest version of every project
+  cannot be deleted from the dialog. `needs_space` after conversion is covered by tests only: there is no runtime
+  override of `MODEL_STORAGE_LIMIT_BYTES`; try it in S5.3. One `GET /api/storage`: 14 ms with 10 small projects and 19
+  jobs, 76 ms with 519 jobs. To decide with the user: cancelling a Home upload after its import started leaves an
+  empty project; a cancelled import keeps its files until the 24 h cleanup.
 
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 

@@ -2,7 +2,7 @@
 status: active
 date: 2026-12-14
 branch: feat/local-models (step PRs target this branch; one final PR into master)
-baseline: re-measure in S0.1 (AGENTS.md states tsc 0, vitest 58 files / 370 tests, pytest 478 passed)
+baseline: measured 2026-12-14 at 3f69398 on the dev PC: tsc 0 errors; vitest 80 files / 572 tests passed; pytest 498 passed, 3 skipped (506 s)
 recovery-tag: pre-local-models-2026-12 (on master, created in S0.1)
 ---
 

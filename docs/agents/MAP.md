@@ -43,7 +43,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `scene_edit.py` — Scene edit chat endpoint.
 - `sed_analysis.py` — Sound Event Detection (SED) Analysis Router POST /api/analyze-sound-events Saves uploaded file, enqueues a "sed" job on the Redis job store…
 - `sed_extract.py` — SED Audio Segment Extraction Router Extracts, calibrates, and optionally denoises audio segments identified by YAMNet sound event detection.
-- `share.py` — Public read-only share links (`/share/<share_id>`).
+- `share.py` — Public read-only share links of projects (`/share/<share_id>`).
 - `simulation_deps.py` — The stored model a simulation request runs on: the same two form fields on every run, check and preview route.
 - `simulation_preflight.py` — Simulation geometry preflight endpoints (engine-agnostic).
 - `sounds.py` — Sound generation endpoints.
@@ -134,7 +134,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `scene_transfer_service.py` — Filesystem side of a sound-scene transfer between two saved scenes.
 - `sed_service.py` — Sound Event Detection (SED) Service Uses Google's YAMNet model to detect and classify sound events in audio files.
 - `sed_worker.py` — Sound Event Detection (SED) subprocess worker.
-- `share_service.py` — Public read-only share links: build the filtered soundscape a `/share/<id>` viewer receives, and decide which media files that viewer may f…
+- `share_service.py` — Public read-only share links of projects: build the filtered soundscape a `/share/<id>` viewer receives, and decide which media files and m…
 - `sim_scheduler.py` — Simulation scheduler: which card simulation runs next, and with how many processes.
 - `simulation_geometry_loader.py` — Loads the geometry of a simulation and expands per-object materials and scattering to per-face maps.
 - `simulation_mesh_service.py` — Service that prepares the simulation mesh (weld, orient, classify, merge) by mapping app settings onto compas_acoustics.

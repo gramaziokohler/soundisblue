@@ -131,8 +131,7 @@ CREATE TABLE IF NOT EXISTS model_workspaces (
     PRIMARY KEY (model_id, workspace_id)
 );
 
--- Public read-only share links (`/share/<share_id>`). One live (non-revoked)
--- share per (workspace, model); `share_id` is an unguessable capability id.
+-- Links to Speckle models, made before projects. No code reads them: they answer 404.
 CREATE TABLE IF NOT EXISTS model_shares (
     share_id      TEXT PRIMARY KEY,
     workspace_id  TEXT NOT NULL,
@@ -269,6 +268,8 @@ CREATE TABLE IF NOT EXISTS project_revisions (
     PRIMARY KEY (project_id, revision)
 );
 
+-- Public read-only links (`/share/<share_id>`), at most one active per project;
+-- `share_id` is an unguessable capability id.
 CREATE TABLE IF NOT EXISTS project_shares (
     share_id      TEXT PRIMARY KEY,
     project_id    TEXT NOT NULL,
@@ -388,7 +389,7 @@ class MetadataStore:
 
         Keep the block short (write files before it) and never ``await`` inside it: other coroutines run on the
         same thread and would write into this transaction. Methods that call ``commit()`` themselves
-        (``touch_session``, ``revoke_share``, …) do not belong in it; one that does is reported as RuntimeError.
+        (``touch_session``, …) do not belong in it; one that does is reported as RuntimeError.
         """
         with self._lock:
             if self._in_transaction:
@@ -1152,43 +1153,37 @@ class MetadataStore:
         self._execute("UPDATE invites SET revoked = 1 WHERE token_hash = ?", (hash_token(token),))
 
     # ── public share links ───────────────────────────────────────────────
-    def get_share(self, workspace_id: str, model_id: str) -> Optional[dict]:
+    # Not scoped by space: read the project with get_project() first, in the same transaction().
+    def get_project_share(self, project_id: str) -> Optional[dict]:
+        """The project's active link; it has at most one."""
         rows = self._query(
-            "SELECT * FROM model_shares WHERE workspace_id = ? AND model_id = ? AND revoked_at IS NULL "
-            "ORDER BY created_at DESC LIMIT 1",
-            (workspace_id, model_id),
+            "SELECT * FROM project_shares WHERE project_id = ? AND revoked_at IS NULL", (project_id,)
         )
         return dict(rows[0]) if rows else None
 
-    def get_or_create_share(self, workspace_id: str, model_id: str, created_by: str) -> dict:
-        existing = self.get_share(workspace_id, model_id)
-        if existing:
-            return existing
-        share_id = secrets.token_urlsafe(SHARE_ID_BYTES)
+    def get_or_create_project_share(self, project_id: str) -> dict:
+        with self.transaction():
+            share = self.get_project_share(project_id)
+            if share is None:
+                self._execute(
+                    "INSERT INTO project_shares (share_id, project_id, created_at) VALUES (?, ?, ?)",
+                    (secrets.token_urlsafe(SHARE_ID_BYTES), project_id, _now()),
+                )
+                share = self.get_project_share(project_id)
+            return share or {}
+
+    def revoke_project_share(self, project_id: str) -> None:
         self._execute(
-            "INSERT INTO model_shares (share_id, workspace_id, model_id, created_by, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (share_id, workspace_id, model_id, created_by, _now()),
+            "UPDATE project_shares SET revoked_at = ? WHERE project_id = ? AND revoked_at IS NULL",
+            (_now(), project_id),
         )
-        return self.get_share(workspace_id, model_id) or {}
-
-    def revoke_share(self, workspace_id: str, model_id: str) -> bool:
-        with self._lock:
-            conn = self._connect()
-            cur = conn.execute(
-                "UPDATE model_shares SET revoked_at = ? WHERE workspace_id = ? AND model_id = ? AND revoked_at IS NULL",
-                (_now(), workspace_id, model_id),
-            )
-            conn.commit()
-            return cur.rowcount > 0
-
-    def regenerate_share(self, workspace_id: str, model_id: str, created_by: str) -> dict:
-        self.revoke_share(workspace_id, model_id)
-        return self.get_or_create_share(workspace_id, model_id, created_by)
 
     def resolve_share(self, share_id: str) -> Optional[dict]:
+        """The project an active link shows; None for an unknown and for a revoked link."""
         rows = self._query(
-            "SELECT * FROM model_shares WHERE share_id = ? AND revoked_at IS NULL", (share_id,)
+            "SELECT p.* FROM project_shares s JOIN projects p ON p.project_id = s.project_id "
+            "WHERE s.share_id = ? AND s.revoked_at IS NULL",
+            (share_id,),
         )
         return dict(rows[0]) if rows else None
 

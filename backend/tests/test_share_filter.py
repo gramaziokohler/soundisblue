@@ -30,7 +30,7 @@ def source_data() -> dict:
     """Context 0, shared scene 1, private scene 2; two listeners, two sims."""
     return {
         "model_id": "m1",
-        "auth_token": "FULL-ACCESS",
+        "auth_token": "FULL-ACCESS",  # an old scene made on a Speckle model
         "analysis_state": {
             "active_tab": 0,
             "configs": [
@@ -101,7 +101,7 @@ def test_private_content_and_tokens_are_redacted():
     assert "private prompt" not in text
     assert "secret sound" not in text
     assert "secret" not in repr(out["analysis_state"]["configs"][0])
-    assert out["auth_token"] != "FULL-ACCESS"
+    assert "auth_token" not in out and "FULL-ACCESS" not in text
     assert "directivity" not in out["sound_configs"][0]
 
     configs = out["analysis_state"]["configs"]
@@ -109,6 +109,15 @@ def test_private_content_and_tokens_are_redacted():
     assert configs[2]["share_hidden"] is True
     assert configs[1]["textInput"] == "public prompt"
     assert out["sound_configs"][1]["parent_usage_original_index"] == 2
+
+
+def test_impulse_responses_keep_only_their_file_name():
+    data = source_data()
+    out, _, _ = filter_soundscape(data)
+    shared = out["simulation_configs"][0]["source_receiver_ir_mapping"]["p0"]["r-pub"]
+    assert (shared["filename"], shared["url"]) == ("ir-pub.wav", "")
+    # The owner's data is not mutated.
+    assert data["simulation_configs"][0]["source_receiver_ir_mapping"]["p0"]["r-pub"]["url"] == "/x/ir-pub.wav"
 
 
 def test_owner_edit_chat_is_not_shared():
@@ -136,16 +145,17 @@ def test_simulation_results_are_allowlisted_and_pruned(tmp_path, monkeypatch):
         {"source_id": "p0", "receiver_id": "r-priv", "acoustic_parameters": {"t30": 2.0}},
     ]}))
     (model_dir / "simulation_run-priv_results.json").write_text(json.dumps({"results": []}))
-    monkeypatch.setattr(share_module, "user_model_dir", lambda _ws, _model: model_dir)
+    monkeypatch.setattr(share_module, "project_dir", lambda _space, _project: model_dir)
     monkeypatch.setattr(share_module, "TEMP_SIMULATIONS_DIR", str(tmp_path / "temp"))
 
     payload, _, _ = filter_soundscape(source_data())
     share = PublicShare(
         payload=payload,
+        space_id="a" * 32,
         result_runs={"run-pub": "pyroomacoustics"},
         receiver_ids={"r-pub"},
     )
-    service = ShareService()
+    service = ShareService(metadata=None, projects=None)
     monkeypatch.setattr(service, "get_public_share", lambda _share_id: share)
 
     data = service.simulation_results("share", "run-pub")

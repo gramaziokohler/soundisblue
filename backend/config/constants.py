@@ -1721,10 +1721,6 @@ INVITE_MAX_USES_HARD_CAP = 100
 # ============================================================================
 # Public read-only share links (/share/<share_id>)
 # ============================================================================
-# Anonymous viewers never get the server SPECKLE_TOKEN. They load the model with
-# this separate read-only Speckle personal access token (scope: streams:read).
-# When unset, the public share endpoint answers 503.
-SPECKLE_SHARE_TOKEN = os.environ.get("SPECKLE_SHARE_TOKEN", "").strip()
 SHARE_ID_BYTES = 16  # secrets.token_urlsafe(16) -> 22-char unguessable id
 # Unauthenticated API prefix: the session middleware skips identity + cookies
 # here, and Cloudflare Access needs a Bypass application for it.
@@ -1734,8 +1730,10 @@ PUBLIC_SHARE_PREFIX = f"{PUBLIC_API_PREFIX}/share"
 SHARE_SCENE_CONFIG_TYPES = ("scenario", "text", "freeform")
 # Keys of a shared scene card that stay with the owner (the scene-edit chat history).
 SHARE_OWNER_ONLY_SCENE_KEYS = ("editChat",)
+# Mounts whose addresses hold a space or session id. No text that starts with one reaches a visitor.
+SHARE_PRIVATE_URL_PREFIXES = (PROJECT_FILES_URL_PREFIX, "/static", "/soundscapes")
 # Results JSON (acoustic metrics) a share viewer may read for a shared simulation:
-# <prefix><simulation_id><suffix>, in the model folder (saved) or TEMP_SIMULATIONS_DIR.
+# <prefix><simulation_id><suffix>, in the project folder (saved) or TEMP_SIMULATIONS_DIR.
 SHARE_RESULTS_FILE_PREFIXES = {"pyroomacoustics": "simulation_", "pffdtd": "pffdtd_"}
 SIMULATION_RESULTS_FILE_SUFFIX = "_results.json"
 # Every results JSON prefix a run can write (pyroomacoustics / CA "simulation_", PFFDTD and hybrid "pffdtd_");

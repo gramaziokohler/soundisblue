@@ -9,6 +9,7 @@ POST /api/analyze-sound-events
 
 import os
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, File, UploadFile, HTTPException, Form, Request
 
@@ -36,7 +37,8 @@ async def analyze_sound_events(
 
     # Save uploaded file before enqueuing (file stream must be consumed in this request)
     os.makedirs(TEMP_UPLOADS_DIR, exist_ok=True)
-    audio_path = os.path.join(TEMP_UPLOADS_DIR, f"sed_upload_{task_id}_{file.filename}")
+    # Only the extension of the client's name: the name itself could lead out of the folder.
+    audio_path = os.path.join(TEMP_UPLOADS_DIR, f"sed_upload_{task_id}{Path(file.filename or '').suffix}")
 
     try:
         content = await file.read()

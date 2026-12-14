@@ -10,6 +10,7 @@
 import { useSpeckleStore, useAcousticLayerStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { getRootNodesForModel, getGeometryLeafIdsFromNode, getExplorerNodeId } from '@/hooks/useSpeckleTree';
+import { getHierarchyTree } from '@/lib/model/tree-source';
 
 type TreeNode = {
   model?: { children?: TreeNode[]; raw?: { applicationId?: string } };
@@ -32,7 +33,8 @@ function findTreeNode(nodes: TreeNode[], id: string): TreeNode | null {
 function getRootNodes(): TreeNode[] {
   const { getViewerRef, modelFileName } = useSpeckleStore.getState();
   const worldTree = getViewerRef()?.getWorldTree?.();
-  return worldTree ? (getRootNodesForModel(worldTree, modelFileName) as TreeNode[]) : [];
+  const tree = getHierarchyTree(worldTree);
+  return tree ? (getRootNodesForModel(tree, modelFileName) as TreeNode[]) : [];
 }
 
 /** Selected ids → geometry leaf ids (a selected layer expands to every mesh under it). */

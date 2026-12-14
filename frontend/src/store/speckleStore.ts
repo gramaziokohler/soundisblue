@@ -15,7 +15,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { temporal } from 'zundo';
-import { UNDO_HISTORY_LIMIT, undoEquality, runWithoutUndo, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
+import { UNDO_HISTORY_LIMIT, undoEquality, rebaseUndoHistory, runWithoutUndo, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
 import { FilteringExtension, CameraController, SelectionExtension, type Viewer } from '@speckle/viewer';
 import type { ArchitecturalObject } from '@/types/analysis';
 import type { SavedObjectVisibility } from '@/types/card';
@@ -281,6 +281,12 @@ export interface SpeckleStoreState {
    * Live auto-hides are kept (the owning card re-derives them on top).
    */
   applyVisibilitySnapshot: (snapshot: SavedObjectVisibility) => void;
+  /**
+   * Follow a new model revision, in the live state and in the undo history: forget the `removed`
+   * ids (hide / isolate / exclude, selection) and start the `startHidden` ones hidden. Does not
+   * touch the viewer: call `applyVisibility` afterwards.
+   */
+  reconcileModelObjects: (removed: ReadonlySet<string>, startHidden: readonly string[]) => void;
 
   // Actions — mode
   setFilteringEnabled: (enabled: boolean) => void;
@@ -1013,6 +1019,35 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           'speckle/applyVisibilitySnapshot',
         );
         get().applyVisibility();
+      },
+
+      reconcileModelObjects: (removed, startHidden) => {
+        const keep = (ids: Iterable<string>) => [...ids].filter((id) => !removed.has(id));
+        const reconcile = (intent: SpeckleVisibilitySnapshot): SpeckleVisibilitySnapshot => ({
+          userHiddenIds: [...new Set([...keep(intent.userHiddenIds), ...startHidden])],
+          userIsolatedIds: keep(intent.userIsolatedIds),
+          acousticExplorerHiddenIds: keep(intent.acousticExplorerHiddenIds),
+        });
+
+        const { selectedObjectIds, selectedEntity } = get();
+        const next = reconcile(speckleVisibilityPartialize(get()));
+        _userHiddenIds = new Set(next.userHiddenIds);
+        _userIsolatedIds = new Set(next.userIsolatedIds);
+        _acousticExplorerHiddenIds = new Set(next.acousticExplorerHiddenIds);
+        _autoHiddenIds = new Set(keep(_autoHiddenIds));
+        _autoTargetIds = new Set(keep(_autoTargetIds));
+        runWithoutUndo(() =>
+          set(
+            {
+              ...next,
+              selectedObjectIds: keep(selectedObjectIds),
+              selectedEntity: selectedEntity && removed.has(selectedEntity.objectId) ? null : selectedEntity,
+            },
+            false,
+            'speckle/reconcileModelObjects',
+          ),
+        );
+        rebaseUndoHistory<SpeckleVisibilitySnapshot>('speckle', reconcile);
       },
 
       // ── Acoustic explorer hidden tracking ────────────────────────────────

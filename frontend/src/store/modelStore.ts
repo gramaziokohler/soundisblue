@@ -92,6 +92,8 @@ interface ModelRevisionActions {
   retryUpdate: () => void;
   /** The viewer is rebuilt from scratch (WebGL crash recovery): the target revision is pending again. */
   reloadViewer: () => void;
+  /** The viewer that showed this project is gone: nothing is on screen, whatever it was doing. */
+  detachViewer: (projectId: string) => void;
   setPluginSession: (session: PluginSession | null) => void;
 }
 
@@ -310,6 +312,11 @@ export const useModelStore = create<ModelStoreState>()(
           false,
           'model/reloadViewer',
         ),
+
+      detachViewer: (projectId) => {
+        if (get().project?.project_id !== projectId) return;
+        set({ loadedRevision: null, updateStatus: 'idle', updateError: null }, false, 'model/detachViewer');
+      },
 
       setPluginSession: (pluginSession) => set({ pluginSession }, false, 'model/setPluginSession'),
     }),

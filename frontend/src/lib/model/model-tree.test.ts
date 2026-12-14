@@ -1,22 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getExplorerNodeId, getGeometryLeafIdsFromNode, getRootNodesForModel } from '@/hooks/useSpeckleTree';
 import { buildModelTree, type ModelTreeNode } from '@/lib/model/model-tree';
-import type { ModelLayer, ModelManifest, ModelObject } from '@/types';
-
-const layer = (id: string, change: Partial<ModelLayer> = {}): ModelLayer => ({
-  id, name: id, path: id, parent: null, visible: true, ...change,
-});
-
-const object = (id: string, layerId: string, change: Partial<ModelObject> = {}): ModelObject => ({
-  id, name: id, layer: layerId, mesh: id, n_vertices: 3, n_triangles: 1,
-  bbox: [0, 0, 0, 1, 1, 0], source_type: 'Mesh', visible: true, ...change,
-});
-
-const manifest = (layers: ModelLayer[], objects: ModelObject[]): ModelManifest => ({
-  format: 1, project_id: 'p1', revision: 1, parent_revision: null, created_at: '2026-12-14T00:00:00Z',
-  source: { kind: 'upload', file_name: 'hall.3dm', format: '3dm', units: 'm', scale_to_m: 1, up_axis: 'z' },
-  layers, objects, warnings: [], stats: { n_objects: objects.length, n_triangles: objects.length, n_skipped: 0 },
-});
+import { testLayer as layer, testManifest, testObject as object } from '@/lib/model/manifest-test-fixtures';
 
 /** `id` for a leaf, `[id, children]` for a container; hidden nodes are marked with `!`. */
 type Outline = string | [string, Outline[]];
@@ -25,19 +10,19 @@ const outline = (node: ModelTreeNode): Outline => {
   return node.children.length > 0 ? [id, node.children.map(outline)] : id;
 };
 
-const SAMPLE = manifest(
+const SAMPLE = testManifest(
+  [
+    object('wall 10'),
+    object('wall 2', { visible: false }),
+    object('loose', { layer: 'acoustics' }),
+    object('ghost', { layer: 'hidden' }),
+    object('orphan', { layer: 'no-such-layer' }),
+  ],
   [
     layer('walls', { parent: 'acoustics' }),
     layer('acoustics'),
     layer('hidden', { visible: false }),
     layer('empty'),
-  ],
-  [
-    object('wall 10', 'walls'),
-    object('wall 2', 'walls', { visible: false }),
-    object('loose', 'acoustics'),
-    object('ghost', 'hidden'),
-    object('orphan', 'no-such-layer'),
   ],
 );
 
@@ -57,7 +42,7 @@ describe('buildModelTree', () => {
   });
 
   it('does not depend on the order of the manifest', () => {
-    const reversed = manifest([...SAMPLE.layers].reverse(), [...SAMPLE.objects].reverse());
+    const reversed = testManifest([...SAMPLE.objects].reverse(), [...SAMPLE.layers].reverse());
     expect(outline(buildModelTree(reversed))).toEqual(outline(root));
   });
 
@@ -68,7 +53,7 @@ describe('buildModelTree', () => {
   });
 
   it('keeps a layer whose parent is unknown', () => {
-    const tree = buildModelTree(manifest([layer('a', { parent: 'gone' })], []));
+    const tree = buildModelTree(testManifest([], [layer('a', { parent: 'gone' })]));
     expect(outline(tree)).toEqual(['model:p1', ['a']]);
   });
 

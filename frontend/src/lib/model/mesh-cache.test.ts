@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MeshCache } from '@/lib/model/mesh-cache';
 import { encodeBatch, encodeBlob, hashOf } from '@/lib/model/mesh-test-encoding';
-import type { ModelObject } from '@/types';
+import { testObject as object } from '@/lib/model/manifest-test-fixtures';
 
 const mesh = () => ({ positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]) });
 const blob = () => encodeBlob(Array.from(mesh().positions), [0, 1, 2]);
-
-const object = (hash: string): ModelObject => ({
-  id: hash, name: '', layer: 'l', mesh: hash, n_vertices: 3, n_triangles: 1,
-  bbox: [0, 0, 0, 1, 1, 0], source_type: 'Mesh', visible: true,
-});
 
 describe('MeshCache', () => {
   it('hands out copies, never the pristine arrays', () => {

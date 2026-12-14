@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bucketOf } from '@/lib/model/chunking';
 import { bucketsToReload, diffManifests } from '@/lib/model/model-diff';
-import type { ModelDiff, ModelManifest, ModelObject } from '@/types';
-
-const object = (id: string, change: Partial<ModelObject> = {}): ModelObject => ({
-  id, name: id, layer: 'walls', mesh: `mesh-${id}`, n_vertices: 3, n_triangles: 1,
-  bbox: [0, 0, 0, 1, 1, 0], source_type: 'Mesh', visible: true, ...change,
-});
-
-const manifest = (objects: ModelObject[]): ModelManifest => ({
-  format: 1, project_id: 'p', revision: 1, parent_revision: null, created_at: '2026-12-14T00:00:00Z',
-  source: { kind: 'upload', file_name: 'hall.3dm', format: '3dm', units: 'm', scale_to_m: 1, up_axis: 'z' },
-  layers: [], objects, warnings: [], stats: { n_objects: objects.length, n_triangles: objects.length, n_skipped: 0 },
-});
+import { testManifest as manifest, testObject as object } from '@/lib/model/manifest-test-fixtures';
+import type { ModelDiff } from '@/types';
 
 const EMPTY: ModelDiff = { added: [], removed: [], changed: [], renamed: [], relayered: [] };
 

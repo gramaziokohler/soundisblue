@@ -17,6 +17,7 @@ walls use conformal cut cells (2nd order) -- see pffdtd_backend/validation/REPOR
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
 import re
 import traceback
@@ -70,6 +71,7 @@ from services.pffdtd_job import pffdtd_available
 from services.pffdtd_preview_job import preview_paths
 from services.pyroomacoustics_service import PyroomacousticsService
 from utils.request_parsing import parse_mesh_settings, parse_source_receiver_pairs
+from utils.safe_path import file_in, is_plain_name
 
 router = APIRouter(prefix="/api")
 
@@ -161,30 +163,37 @@ async def get_result_file(
     """json / wav (``ir_filename``) / field: a plane or volume binary named in the results JSON ``field`` block."""
     if file_type not in ("wav", "json", "field"):
         raise HTTPException(status_code=400, detail="file_type must be 'wav', 'json' or 'field'")
+    if not is_plain_name(simulation_id):
+        raise HTTPException(status_code=400, detail="Invalid simulation id")
     if file_type == "field":
         if (not name or not _SAFE_NAME.match(name) or not name.startswith(f"{FILE_PREFIX}{simulation_id}_")
                 or not name.endswith(FIELD_FILE_SUFFIXES)):
             raise HTTPException(status_code=400, detail="Invalid field file name for this simulation")
-        file_path = FIELD_DIR / name
+        file_path = file_in(FIELD_DIR, name)
+        if file_path is None:
+            raise HTTPException(status_code=400, detail="Invalid field file name for this simulation")
         if not file_path.exists():
             raise HTTPException(status_code=404, detail="Field data not found (expired); re-run the simulation")
         return FileResponse(path=str(file_path), media_type="application/octet-stream", filename=name)
     if file_type == "json":
         filename = f"{FILE_PREFIX}{simulation_id}_results.json"
-        file_path = TEMP_DIR / filename
+        file_path = file_in(TEMP_DIR, filename)
         media_type = "application/json"
     else:
         if ir_filename:
-            if not ir_filename.startswith(f"{FILE_PREFIX}{simulation_id}_") or "/" in ir_filename or "\\" in ir_filename:
+            if not ir_filename.startswith(f"{FILE_PREFIX}{simulation_id}_"):
                 raise HTTPException(status_code=400, detail="Invalid IR filename for this simulation")
-            file_path = RIR_OUTPUT_DIR / ir_filename
+            file_path = file_in(RIR_OUTPUT_DIR, ir_filename)
+            filename = ir_filename
         else:
-            matches = sorted(RIR_OUTPUT_DIR.glob(f"{FILE_PREFIX}{simulation_id}_*.wav"))
+            matches = sorted(RIR_OUTPUT_DIR.glob(f"{FILE_PREFIX}{glob.escape(simulation_id)}_*.wav"))
             if not matches:
                 raise HTTPException(status_code=404, detail=f"No WAV files for simulation {simulation_id}")
             file_path = matches[0]
-        filename = file_path.name
+            filename = file_path.name
         media_type = "audio/wav"
+    if file_path is None:
+        raise HTTPException(status_code=400, detail="Invalid file name")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail=f"File not found: {filename}")
     return FileResponse(path=str(file_path), media_type=media_type, filename=filename)

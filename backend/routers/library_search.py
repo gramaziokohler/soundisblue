@@ -12,6 +12,7 @@ from pathlib import Path
 
 from services.bbc_service import search_sounds, download_sound
 from config.constants import MAX_SEARCH_RESULTS, TEMP_LIBRARY_DIR
+from utils.safe_path import file_in
 
 router = APIRouter(prefix="/api/library", tags=["library"])
 
@@ -109,7 +110,9 @@ async def download_library_sound(request: DownloadRequest):
             for c in request.description
         )[:100]
 
-        output_path = LIBRARY_DOWNLOADS_DIR / f"{safe_filename}_{request.location}.wav"
+        output_path = file_in(LIBRARY_DOWNLOADS_DIR, f"{safe_filename}_{request.location}.wav")
+        if output_path is None:
+            raise HTTPException(status_code=400, detail="Invalid sound location")
 
         success = await run_in_threadpool(download_sound, request.location, output_path)
 

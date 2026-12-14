@@ -13,6 +13,7 @@ POST /pyroomacoustics/run-simulation-geometry
 """
 from __future__ import annotations
 
+import glob
 import json
 import traceback
 import uuid
@@ -68,6 +69,7 @@ from services.directivity_service import attach_directivity_specs
 from services.job_store import job_store
 from services.pyroomacoustics_service import PyroomacousticsService
 from utils.request_parsing import parse_excluded_edges, parse_mesh_settings, parse_source_receiver_pairs
+from utils.safe_path import file_in, is_plain_name
 
 router = APIRouter(prefix="/api")
 
@@ -165,25 +167,29 @@ async def get_materials():
 async def get_result_file(simulation_id: str, file_type: str, ir_filename: Optional[str] = None):
     if file_type not in ("wav", "json", "jpg"):
         raise HTTPException(status_code=400, detail="file_type must be 'wav', 'json', or 'jpg'")
+    if not is_plain_name(simulation_id):
+        raise HTTPException(status_code=400, detail="Invalid simulation id")
 
     if file_type == "json":
         filename = f"simulation_{simulation_id}_results.json"
-        file_path = TEMP_DIR / filename
+        file_path = file_in(TEMP_DIR, filename)
         media_type = "application/json"
     else:
         if ir_filename:
             if not ir_filename.startswith(f"sim_{simulation_id}_"):
                 raise HTTPException(status_code=400, detail="Invalid IR filename for this simulation")
-            file_path = RIR_OUTPUT_DIR / ir_filename
+            file_path = file_in(RIR_OUTPUT_DIR, ir_filename)
             filename = ir_filename
         else:
-            ir_files = list(RIR_OUTPUT_DIR.glob(f"sim_{simulation_id}_*.wav"))
+            ir_files = list(RIR_OUTPUT_DIR.glob(f"sim_{glob.escape(simulation_id)}_*.wav"))
             if not ir_files:
                 raise HTTPException(status_code=404, detail=f"No WAV files found for simulation {simulation_id}")
             file_path = ir_files[0]
             filename = file_path.name
         media_type = "audio/wav"
 
+    if file_path is None:
+        raise HTTPException(status_code=400, detail="Invalid file name")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail=f"File not found: {filename}")
 

@@ -3638,6 +3638,7 @@ export const LOCAL_PROJECT = {
   RENAME_FAILED: 'The project could not be renamed',
   MISSING_AUDIO: 'saved sound file(s) could not be found on the server and were skipped.',
   DELETE_FAILED: 'The project could not be deleted',
+  ADDED_TO_LIST: 'was imported as a new project. Open it from the project list.',
   DEFAULT_NAME: 'Untitled project',
   MODEL_LOAD_FAILED: 'The model could not be loaded',
   MODEL_UPDATE_FAILED: 'The new model version could not be loaded; the previous one stays on screen',
@@ -3650,6 +3651,7 @@ export const SCENE_SAVE = {
   /** Saves tried when the content keeps changing while everything must be on the server. */
   FLUSH_ATTEMPTS: 2,
   FAILED: 'The project could not be saved',
+  MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
   CONFLICT_TITLE: 'This project was saved somewhere else',
   CONFLICT_TEXT:
     'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',

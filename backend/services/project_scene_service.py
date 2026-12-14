@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import BinaryIO, Iterable, Optional
 
 from config.constants import (
-    ATOMIC_JSON_RESULT_RETRIES,
     DIRECTIVITY_SOUNDSCAPE_SUBDIR,
     PROJECT_AUDIO_SUBDIR,
     PROJECT_FILES_URL_PREFIX,
     PROJECT_IR_SUBDIR,
+    SCENE_REPLACE_RETRIES,
     SCENE_IMAGE_FILENAME_PREFIX,
     SOUNDSCAPE_JSON_FILENAME,
 )
@@ -134,7 +134,7 @@ class ProjectSceneService:
             with self._metadata.transaction():
                 self.check_revision(space_id, project_id, base_revision)
                 revision = self._metadata.advance_save_revision(space_id, project_id)
-                if not replace_file(str(tmp), str(path), ATOMIC_JSON_RESULT_RETRIES):
+                if not replace_file(str(tmp), str(path), SCENE_REPLACE_RETRIES):
                     raise ModelStoreBusyError(f"{path.name} stayed locked by another process")
             return revision
         except ProjectNotFoundError:

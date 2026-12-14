@@ -22,9 +22,9 @@ interface SceneSaverDeps {
   fingerprint: () => string;
   /**
    * Save what the stores hold, based on `baseRevision`. Resolves with the new save revision and the
-   * fingerprint of what was sent (edits go on meanwhile). Rejects with SceneConflictError when stale.
+   * fingerprint of what was sent (edits go on meanwhile), null when not all of it arrived. Rejects with SceneConflictError when stale.
    */
-  send: (projectId: string, baseRevision: number) => Promise<{ saveRevision: number; fingerprint: string }>;
+  send: (projectId: string, baseRevision: number) => Promise<{ saveRevision: number; fingerprint: string | null }>;
   isAutosaveOn: () => boolean;
   onState: (state: SceneSaverState) => void;
   onError: (error: unknown) => void;

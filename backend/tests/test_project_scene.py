@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import middleware.session as session
 from middleware.static_files import ProjectMediaFiles
 from config import constants
-from routers import model_deps, project_scene
+from routers import model_deps, project_scene, sed_extract
 from services import grid_heatmap_store, paths, project_scene_files as files
 from services import directivity_service
 from services.metadata_store import MetadataStore, user_hash_for_email
@@ -423,7 +423,7 @@ def test_only_the_media_of_a_project_is_served(env):
         assert web.get(f"{root}/{path}").status_code == 404, path
 
 
-def test_a_saved_sound_is_found_by_its_url_or_name_in_its_own_space_only(env):
+def test_a_saved_sound_is_found_by_its_url_in_its_own_space_only(env):
     user, other = env.client, env.user("other")
     pid = user.project()
     user.save(pid, audio_urls=[user.generated("sed_1.wav")])
@@ -433,9 +433,38 @@ def test_a_saved_sound_is_found_by_its_url_or_name_in_its_own_space_only(env):
     assert paths.project_file_from_url(url, other.space_id) is None
     assert paths.project_file_from_url(url.replace("sed_1", "..%2f..%2fx"), user.space_id) is None
     assert paths.project_file_from_url("/static/sounds/generated/x/sed_1.wav", user.space_id) is None
-    assert paths.find_space_audio(user.space_id, "sed_1.wav") == saved
-    assert paths.find_space_audio(other.space_id, "sed_1.wav") is None
-    assert paths.find_space_audio(user.space_id, "sed_*.wav") is None
+
+
+def test_a_sound_segment_is_deleted_only_in_the_project_named(env, monkeypatch):
+    monkeypatch.setattr(sed_extract, "GENERATED_SOUNDS_PARENT", str(env.generated))
+    env.app.include_router(sed_extract.router)
+    user = env.client
+    first, second = user.project("First"), user.project("Second")
+    url = user.generated("sed_1.wav")
+    for pid in (first, second):
+        user.save(pid, audio_urls=[url])
+    deleted = user.http.delete("/api/extract-sed-segments/sed_1.wav", params={"project_id": second})
+    assert set(deleted.json()["deleted"]) == {"sed_1.wav"}  # names, never paths: those hold the space id
+    assert (user.folder(first) / "audio" / "sed_1.wav").is_file()
+    assert not (user.folder(second) / "audio" / "sed_1.wav").exists()
+    theirs = env.user("other").http.delete("/api/extract-sed-segments/sed_1.wav", params={"project_id": first})
+    assert theirs.status_code == 404
+
+
+def test_an_unchanged_file_is_not_copied_again(env, monkeypatch):
+    user = env.client
+    pid = user.project()
+    url = user.generated("hum.wav")
+    user.save(pid, audio_urls=[url])
+    copied = []
+    copy2 = files.shutil.copy2
+    monkeypatch.setattr(files.shutil, "copy2", lambda source, dest: copied.append(source.name) or copy2(source, dest))
+    assert user.save(pid, base_revision=1, audio_urls=[url]).json()["audio_files_copied"] == 1
+    assert copied == []
+    user.generated("hum.wav", b"reprocessed, longer")
+    user.save(pid, base_revision=2, audio_urls=[url])
+    assert copied == ["hum.wav"]
+    assert (user.folder(pid) / "audio" / "hum.wav").read_bytes() == b"reprocessed, longer"
 
 
 # ── scenes sent to another project ───────────────────────────────────────

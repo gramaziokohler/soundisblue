@@ -14,8 +14,8 @@ Start here when a request uses one of these words: open the file, find the symbo
 | card flow | wizard, sidebar steps | `frontend/src/store/cardFlowStore.ts` | `useCardFlowStore` |
 | sidebar | left panel, sections | `frontend/src/components/layout/Sidebar.tsx` | `Sidebar` |
 | soundscape store | sound configs, sound events | `frontend/src/store/soundscapeStore.ts` | `useSoundscapeStore` |
-| autosave | 3 s save | `frontend/src/app/page.tsx` | `autosaveTimerRef` |
-| save / load soundscape | soundscape.json, persistence | `backend/routers/soundscape.py` | `save_soundscape` |
+| autosave | 3 s save, save conflict | `frontend/src/lib/project/scene-saver.ts` | `createSceneSaver` |
+| save / load soundscape | project scene, soundscape.json, persistence | `backend/routers/project_scene.py` | `save_scene` |
 | serializer | saved scene shape | `frontend/src/utils/soundscape-serializer.ts` | — |
 | job recovery | in-flight jobs, resume after refresh | `frontend/src/hooks/useJobRecovery.ts` | `useJobRecovery` |
 | job store | queue, enqueue, Redis jobs | `backend/services/job_store.py` | `enqueue` |

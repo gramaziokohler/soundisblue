@@ -163,6 +163,17 @@ describe('failures and leaving', () => {
     expect(await saver.flush()).toBe(true);
   });
 
+  it('a save that could not send everything leaves the scene unsaved', async () => {
+    const { saver, send } = setup();
+    saver.open('p1', 0);
+    send.mockResolvedValueOnce({ saveRevision: 1, fingerprint: null as never });
+    expect(await saver.save()).toBe('saved');
+    expect(saver.hasUnsavedChanges()).toBe(true);
+    send.mockResolvedValueOnce({ saveRevision: 2, fingerprint: 'saved' });
+    expect(await saver.flush()).toBe(true);
+    expect(send.mock.calls.map(([, base]) => base)).toEqual([0, 1]);
+  });
+
   it('a save that ends after the project was closed changes nothing here', async () => {
     const { saver, local, hold, edit } = setup();
     saver.open('p1', 0);

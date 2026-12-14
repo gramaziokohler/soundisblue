@@ -35,13 +35,15 @@ const SCENE_STORES = [
 ] as const;
 
 async function sendScene(projectId: string, baseRevision: number) {
-  const uploaded = await uploadSceneMedia(projectId);
+  const { filenames, isComplete } = await uploadSceneMedia(projectId);
   // The uploads take time: never write what another project holds by now into this one.
   if (useModelStore.getState().project?.project_id !== projectId) throw new Error('The project was closed.');
-  const payload = buildScenePayload(uploaded);
+  const payload = buildScenePayload(filenames);
   const fingerprint = sceneFingerprint(); // of this very moment: later edits are saved by the next save
   const { save_revision } = await apiService.saveScene(projectId, payload, baseRevision);
-  return { saveRevision: save_revision, fingerprint };
+  if (!isComplete) notifyError(SCENE_SAVE.MEDIA_MISSING, 'warning');
+  // With a file missing on the server, the scene stays unsaved: the next save tries the file again.
+  return { saveRevision: save_revision, fingerprint: isComplete ? fingerprint : null };
 }
 
 interface SceneSave {

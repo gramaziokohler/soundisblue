@@ -177,6 +177,11 @@ export function useProjectSession({
         return;
       }
       if (openId) return; // its viewer follows the new version
+      if (useModelStore.getState().project) {
+        // Another project was opened during the upload: the new one waits in the list.
+        notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
+        return;
+      }
       await exclusively(LOCAL_PROJECT.OPEN_FAILED, async () => {
         const project = (await apiService.listProjects()).find((p) => p.project_id === result.project_id);
         if (!project) throw new Error(LOCAL_PROJECT.NOT_FOUND);

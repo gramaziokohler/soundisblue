@@ -1018,7 +1018,7 @@ export const apiService = {
   // Delete a single SED-extracted segment audio file (one variant of an
   // audio-analysis sound card). Returns true when the file was removed, false
   // when it was already gone (404).
-  async deleteSedSegmentAudio(url: string): Promise<boolean> {
+  async deleteSedSegmentAudio(url: string, projectId?: string): Promise<boolean> {
     try {
       const filename = (() => {
         try {
@@ -1030,7 +1030,7 @@ export const apiService = {
       if (!filename) return false;
 
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}`,
+        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
         { method: 'DELETE' },
         'Delete audio segment'
       );

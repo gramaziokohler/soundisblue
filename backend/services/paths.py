@@ -5,7 +5,6 @@ Those helpers raise ``ValueError`` for any id that is not in its exact format, s
 root. They only build paths: nothing is created or read.
 """
 
-import glob
 import re
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -17,7 +16,6 @@ from config.constants import (
     MODEL_FILE_EXTENSIONS,
     PROJECT_ARCHIVE_EXTENSION,
     PROJECT_ID_PATTERN,
-    PROJECT_AUDIO_SUBDIR,
     PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
     SPACE_ID_PATTERN,
@@ -102,14 +100,6 @@ def project_file_from_url(url: str, space_id: str) -> Path | None:
     if not re.fullmatch(PROJECT_ID_PATTERN, parts[3]) or not all(is_plain_name(p) for p in parts[4:]):
         return None
     return project_dir(space_id, parts[3]) / parts[4] / parts[5]
-
-
-def find_space_audio(space_id: str, filename: str) -> Path | None:
-    """A saved sound by name alone, in any project of the space: for callers that have no URL."""
-    root = Path(PROJECTS_DATA_DIR) / _checked(space_id, SPACE_ID_PATTERN, "space id")
-    if not is_plain_name(filename):
-        return None
-    return next((f for f in root.glob(f"*/{PROJECT_AUDIO_SUBDIR}/{glob.escape(filename)}") if f.is_file()), None)
 
 
 def model_dir(space_id: str, project_id: str) -> Path:

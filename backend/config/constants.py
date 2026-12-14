@@ -1072,6 +1072,7 @@ TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")
 ATOMIC_JSON_RETRY_DELAY_S = 0.02
 ATOMIC_JSON_PROGRESS_RETRIES = 5
 ATOMIC_JSON_RESULT_RETRIES = 20
+SCENE_REPLACE_RETRIES = 10  # at most about 1 s: other requests wait for the database meanwhile
 
 # ============================================================================
 # Directory Configuration - Audio

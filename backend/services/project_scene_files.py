@@ -40,15 +40,23 @@ _AUDIO_KEYS = ("audio_filename", "persisted_audio_filename")
 
 
 def _copy(source: Path, dest: Path) -> bool:
-    """Copy unless it is the same file; a copy that fails is logged, never fatal to the save or load."""
+    """Copy unless it is there already; a copy that fails is logged, never fatal to the save or load."""
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if source.resolve() != dest.resolve():
+        if not _is_same(source, dest):
             shutil.copy2(source, dest)
         return True
     except OSError as e:
         logger.warning("Could not copy %s: %s", source.name, e)
         return False
+
+
+def _is_same(source: Path, dest: Path) -> bool:
+    """The file itself, or an earlier copy of it: ``copy2`` keeps the time stamp. Autosave asks every few seconds."""
+    if not dest.exists():
+        return False
+    a, b = source.stat(), dest.stat()
+    return source.samefile(dest) or (a.st_size == b.st_size and a.st_mtime_ns == b.st_mtime_ns)
 
 
 # ── audio ────────────────────────────────────────────────────────────────

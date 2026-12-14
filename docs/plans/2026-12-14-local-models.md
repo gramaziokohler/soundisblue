@@ -2,7 +2,7 @@
 status: active
 date: 2026-12-14
 branch: feat/local-models (step PRs target this branch; one final PR into master)
-baseline: re-measure in S0.1 (AGENTS.md states tsc 0, vitest 58 files / 370 tests, pytest 478 passed)
+baseline: measured 2026-12-14 at 3f69398 on the dev PC: tsc 0 errors; vitest 80 files / 572 tests passed; pytest 498 passed, 3 skipped (506 s)
 recovery-tag: pre-local-models-2026-12 (on master, created in S0.1)
 ---
 
@@ -25,6 +25,12 @@ starts empty; formats .3dm, .obj, .stl, .glb, .ply; study logging code is remove
 production switches once, at the end; the 10 newest versions of each model are kept, with a
 version menu like today's; model storage is limited to 10 GB per user, all versions of all models together, and the app
 offers to delete old versions or models when an upload would exceed it.
+
+**Decisions made by the user after the parser spike (2026-12-14, `docs/reports/2026-12-14-local-models-parser-spike.md`):**
+objects on hidden Rhino layers are imported and their layers start hidden in the app (manifest layer field
+`visible`, default true; the object explorer starts those layers hidden; they count towards the limits); the "no
+geometric fallback" rule stays, so Extrusions and SubD without a cached mesh are skipped and listed, grouped by layer
+and type.
 
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 
@@ -296,7 +302,14 @@ Common rules:
 - Units and up axis can be forced per project (`import_units`, `import_up_axis`; UI "Import options" →
   `model/reimport`). This covers OBJ in centimetres and Y-up OBJ.
 - Quads and n-gons are fan-triangulated, degenerate triangles dropped, no welding. Curves, points and annotations are
-  ignored. Objects in Rhino's hidden mode are skipped; layer visibility is ignored.
+  ignored. Objects in Rhino's hidden mode are skipped. Objects on a hidden layer are imported, and the layer is
+  written with `visible: false` so the app starts it hidden.
+- **Corrections from the parser spike (S0.3), binding for S1.3:** SubD and bare surfaces are always skipped with a
+  warning (remedy for SubD: convert to a mesh in Rhino); a Brep with only some face meshes imports those faces with
+  `partial_render_mesh`; OBJ is loaded with `split_objects`, `split_groups`, `group_material=False` after replacing
+  `o` / `g` names with tokens; a GLB that uses Draco or meshopt is refused from its JSON header, and GLB ids key on
+  the names in the glTF JSON; a mirrored block or node flips the triangle winding; STL welds exactly equal vertices;
+  `.3dm` meshes with double-precision vertices are read with `Point3dAt`.
 - **Missing meshes: no geometric fallback.** The import succeeds with what has meshes; the UI lists the skipped
   objects with the remedy ("set a viewport to Shaded and save, not Save Small"). Zero usable objects fails the job
   with the same message. The plugin removes the problem, because RhinoCommon can mesh.

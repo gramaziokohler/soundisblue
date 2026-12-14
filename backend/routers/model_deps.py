@@ -13,6 +13,7 @@ from fastapi import Depends, HTTPException, Request
 from redis.exceptions import RedisError
 
 from services import model_versions as store_errors
+from services import project_exports as export_errors
 from services import upload_sessions as upload_errors
 from services.metadata_store import metadata_store
 
@@ -32,12 +33,12 @@ _RESPONSES: tuple[tuple[type[Exception], int, str | None], ...] = (
     (store_errors.StorageLimitError, 507, "Your model storage is full. Delete old versions or projects first."),
     (store_errors.ModelStoreBusyError, 503, _BUSY),
     (upload_errors.UploadNotFoundError, 404, None),
-    (upload_errors.UploadKindError, 501, None),
     (upload_errors.UploadTypeError, 415, None),
     (upload_errors.UploadTooLargeError, 413, None),
     (upload_errors.UploadPartError, 400, None),
     (upload_errors.UploadConflictError, 409, None),
     (upload_errors.DiskFullError, 503, None),
+    (export_errors.ExportNotFoundError, 404, None),
     (sqlite3.OperationalError, 503, _BUSY),
     (RedisError, 503, "The job queue is not reachable. Try again in a moment."),
 )

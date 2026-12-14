@@ -291,6 +291,10 @@ CREATE INDEX IF NOT EXISTS idx_model_shares_ws ON model_shares(workspace_id, mod
 """
 
 
+def new_project_id() -> str:
+    return secrets.token_hex(PROJECT_ID_BYTES)
+
+
 class MetadataStore:
     def __init__(self, db_path: str = APP_DB_PATH) -> None:
         self._db_path = db_path
@@ -447,12 +451,17 @@ class MetadataStore:
         return user["space_id"]
 
     # ── projects ─────────────────────────────────────────────────────────
-    def create_project(self, space_id: str, name: str) -> dict:
-        project_id = secrets.token_hex(PROJECT_ID_BYTES)
+    def create_project(
+        self, space_id: str, name: str, *, project_id: Optional[str] = None, save_revision: int = 0,
+        import_units: Optional[str] = None, import_up_axis: Optional[str] = None,
+    ) -> dict:
+        """``project_id``: one from ``new_project_id()`` that was given out before the project exists."""
+        project_id = project_id or new_project_id()
         now = _now()
         self._execute(
-            "INSERT INTO projects (project_id, space_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (project_id, space_id, name, now, now),
+            "INSERT INTO projects (project_id, space_id, name, save_revision, import_units, import_up_axis, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, space_id, name, save_revision, import_units, import_up_axis, now, now),
         )
         return self.get_project(space_id, project_id) or {}
 

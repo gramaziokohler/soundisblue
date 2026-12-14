@@ -80,13 +80,13 @@ def run_model_import(
     except Exception as exc:
         tb = traceback.format_exc()
         print(f"[model_import] Error: {exc}\n{tb}", file=sys.stderr)
-        write_json(result_file, {"type": "error", "message": _message(exc), "traceback": tb})
+        write_json(result_file, {"type": "error", "message": user_message(exc), "traceback": tb})
     finally:
         if metadata is not None:
             metadata.close()
 
 
-def _message(exc: Exception) -> str:
+def user_message(exc: Exception) -> str:
     """What the user reads."""
     if isinstance(exc, ProjectNotFoundError):
         return "The project no longer exists."

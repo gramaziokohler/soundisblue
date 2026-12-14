@@ -1,9 +1,10 @@
 """Chunked uploads: from the first request to the queued import job (plan §2.5, §2.13 of local models).
 
 ``temp/uploads/<space_id>/<upload_id>/`` holds ``meta.json`` and ``part-00000``…; ``complete`` joins the parts into
-``model.<ext>``, where the job (services/model_import_worker.py) expects the file. What has arrived is read from the
-files themselves, so an upload survives a restart of the API and a client can resume it. The client's file name is
-shown to the user and gives the extension; it is never part of a path. The janitor removes what is 24 h old.
+``model.<ext>`` or ``project.sibproj``, where the job (services/model_import_worker.py, project_archive_worker.py)
+expects the file. What has arrived is read from the files themselves, so an upload survives a restart of the API and a
+client can resume it. The client's file name is shown to the user and gives the extension; it is never part of a path.
+The janitor removes what is 24 h old.
 
 State changes of one upload happen one at a time, under a lock of this process: the API runs as one process
 (deploy/PRODUCTION.md).
@@ -25,23 +26,31 @@ from config.constants import (
     JOB_STATUS_QUEUED,
     JOB_STATUS_RUNNING,
     JOB_TYPE_MODEL_IMPORT,
+    JOB_TYPE_PROJECT_IMPORT,
     MODEL_DISK_MIN_FREE_GB,
     MODEL_FILE_EXTENSIONS,
     MODEL_MAX_FILE_BYTES,
     MODEL_UPLOAD_PART_BYTES,
+    PROJECT_ARCHIVE_EXTENSION,
+    PROJECT_ARCHIVE_MAX_BYTES,
     PROJECT_NAME_MAX_CHARS,
     PROJECTS_DATA_DIR,
 )
 from models.schemas import UploadCompleteResponse, UploadStartRequest, UploadStatusResponse
 from services.job_store import AsyncJobStore, JobNotFoundError
-from services.metadata_store import MetadataStore
+from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.model_versions import ProjectNotFoundError
-from services.paths import upload_dir, upload_model_path
+from services.paths import upload_dir, upload_model_path, upload_project_path
 from utils.atomic_json import replace_file, write_json
 
 _META = "meta.json"
 _GB = 1024**3
+# Kind of upload -> file types and the largest file
+_ACCEPTED: dict[str, tuple[tuple[str, ...], int]] = {
+    "model": (MODEL_FILE_EXTENSIONS, MODEL_MAX_FILE_BYTES),
+    "project": ((PROJECT_ARCHIVE_EXTENSION,), PROJECT_ARCHIVE_MAX_BYTES),
+}
 
 
 class UploadError(Exception):
@@ -53,10 +62,6 @@ class UploadNotFoundError(UploadError):
 
     def __init__(self) -> None:
         super().__init__("This upload does not exist any more. Upload the file again.")
-
-
-class UploadKindError(UploadError):
-    """A kind of upload the server does not handle yet."""
 
 
 class UploadTypeError(UploadError):
@@ -81,7 +86,8 @@ class DiskFullError(UploadError):
 
 @dataclass
 class _Upload:
-    """``meta.json``. ``chunk_bytes`` is kept per upload, so a new default does not break the ones under way."""
+    """``meta.json``. ``chunk_bytes`` is kept per upload, so a new default does not break the ones under way.
+    ``project_id`` of a project file is reserved for the project its import creates."""
     space_id: str
     upload_id: str
     file_name: str
@@ -89,6 +95,7 @@ class _Upload:
     chunk_bytes: int
     project_id: Optional[str]
     job_id: Optional[str] = None
+    kind: str = "model"
 
     @property
     def n_parts(self) -> int:
@@ -99,7 +106,9 @@ class _Upload:
         return upload_dir(self.space_id, self.upload_id)
 
     @property
-    def model_file(self) -> Path:
+    def file(self) -> Path:
+        if self.kind == "project":
+            return upload_project_path(self.space_id, self.upload_id)
         return upload_model_path(self.space_id, self.upload_id, self.file_name)
 
     def part_size(self, n: int) -> int:
@@ -109,7 +118,7 @@ class _Upload:
         return self.folder / f"part-{n:05d}"
 
     def is_joined(self) -> bool:
-        return _size(self.model_file) == self.size
+        return _size(self.file) == self.size
 
     def received(self) -> list[int]:
         everything = range(self.n_parts)
@@ -140,9 +149,10 @@ def free_disk_bytes() -> int:
     return shutil.disk_usage(folder).free
 
 
-def _check_disk() -> None:
-    if free_disk_bytes() < MODEL_DISK_MIN_FREE_GB * _GB:
-        raise DiskFullError("The server's disk is nearly full, so it accepts no uploads now. Tell the administrator.")
+def check_disk(needed_bytes: int = 0) -> None:
+    """DiskFullError unless the reserve stays free after ``needed_bytes`` more were written."""
+    if free_disk_bytes() - needed_bytes < MODEL_DISK_MIN_FREE_GB * _GB:
+        raise DiskFullError("The server's disk is nearly full, so it stores no new files now. Tell the administrator.")
 
 
 def _display_name(file_name: str) -> str:
@@ -160,19 +170,19 @@ class UploadSessions:
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     def start(self, space_id: str, request: UploadStartRequest) -> UploadStatusResponse:
-        if request.kind != "model":
-            raise UploadKindError("Project files cannot be imported yet.")
+        extensions, max_bytes = _ACCEPTED[request.kind]
         file_name = _display_name(request.file_name)
-        if Path(file_name).suffix.lower() not in MODEL_FILE_EXTENSIONS:
-            raise UploadTypeError(f"This file type is not supported. Use {', '.join(MODEL_FILE_EXTENSIONS)}.")
-        if request.size > MODEL_MAX_FILE_BYTES:
+        if Path(file_name).suffix.lower() not in extensions:
+            raise UploadTypeError(f"This file type is not supported. Use {', '.join(extensions)}.")
+        if request.size > max_bytes:
             raise UploadTooLargeError(
-                f"The file has {request.size / 1024**2:,.0f} MB; the limit is {MODEL_MAX_FILE_BYTES / 1024**2:,.0f} MB.")
+                f"The file has {request.size / 1024**2:,.0f} MB; the limit is {max_bytes / 1024**2:,.0f} MB.")
         self._check_project(space_id, request.project_id)
         self._store.check_not_full(space_id)
-        _check_disk()
+        check_disk()
         upload = _Upload(
-            space_id, uuid.uuid4().hex, file_name, request.size, MODEL_UPLOAD_PART_BYTES, request.project_id)
+            space_id, uuid.uuid4().hex, file_name, request.size, MODEL_UPLOAD_PART_BYTES, request.project_id,
+            kind=request.kind)
         upload.folder.mkdir(parents=True)
         upload.save()
         return upload.status()
@@ -198,20 +208,17 @@ class UploadSessions:
             return await asyncio.to_thread(self._store_part, space_id, upload_id, n, content)
 
     async def complete(self, space_id: str, session_id: str, upload_id: str) -> UploadCompleteResponse:
-        """Join the parts and queue the import, in a new project when none was named. After ``needs_space`` or a
-        failed job the same call queues the job again. ``session_id``: whose job list shows the job."""
+        """Join the parts and queue the import, in a new project when none was named or the file is a project file.
+        After ``needs_space`` or a failed job the same call queues the job again. ``session_id``: whose job list
+        shows the job."""
         async with self._lock(upload_id):
             upload = await asyncio.to_thread(self._load, space_id, upload_id)
             if upload.job_id and await self._is_active(upload.job_id):
                 raise UploadConflictError("This upload is being imported already.")
             await asyncio.to_thread(self._prepare, upload)
             # The id was saved first: whatever fails from here on, no second job can start beside this one.
-            job_id = await self._jobs.enqueue(
-                JOB_TYPE_MODEL_IMPORT, session_id,
-                {"variant": "model_import", "kwargs": {
-                    "space_id": space_id, "project_id": upload.project_id, "upload_id": upload_id,
-                    "file_name": upload.file_name}},
-                job_id=upload.job_id)
+            job_type, payload = _import_job(upload)
+            job_id = await self._jobs.enqueue(job_type, session_id, payload, job_id=upload.job_id)
             view = await self._jobs.get(job_id)
         return UploadCompleteResponse(
             job_id=job_id, position=view.position or 1, total=view.total or 1, project_id=upload.project_id)
@@ -247,23 +254,26 @@ class UploadSessions:
         upload = self._load(space_id, upload_id)  # again: it may have been completed while the body arrived
         if upload.is_joined():
             raise UploadConflictError("This upload is complete already.")
-        _check_disk()
+        check_disk()
         staged = f"{upload.part_file(n)}.tmp"
         Path(staged).write_bytes(content)
         _publish(staged, upload.part_file(n))
         return upload.status()
 
     def _prepare(self, upload: _Upload) -> None:
-        """Everything before the queue: one file, an existing project, the id of the coming job."""
+        """Everything before the queue: one file, the project or its id, the id of the coming job."""
         missing = upload.n_parts - len(upload.received())
         if missing:
             raise UploadConflictError(f"{missing} of {upload.n_parts} parts have not arrived yet.")
-        self._check_project(upload.space_id, upload.project_id)
+        if upload.kind == "model":
+            self._check_project(upload.space_id, upload.project_id)
         if not upload.is_joined():
-            _check_disk()
+            check_disk()
             self._join(upload)
-        os.utime(upload.model_file)  # the janitor counts 24 h from now
-        if upload.project_id is None:
+        os.utime(upload.file)  # the janitor counts 24 h from now
+        if upload.project_id is None and upload.kind == "project":
+            upload.project_id = new_project_id()
+        elif upload.project_id is None:
             name = Path(upload.file_name).stem[:PROJECT_NAME_MAX_CHARS]
             upload.project_id = self._metadata.create_project(upload.space_id, name)["project_id"]
         upload.job_id = uuid.uuid4().hex
@@ -271,14 +281,23 @@ class UploadSessions:
 
     @staticmethod
     def _join(upload: _Upload) -> None:
-        staged = f"{upload.model_file}.tmp"
+        staged = f"{upload.file}.tmp"
         with open(staged, "wb") as target:
             for n in range(upload.n_parts):
                 with open(upload.part_file(n), "rb") as source:
                     shutil.copyfileobj(source, target)
-        _publish(staged, upload.model_file)
+        _publish(staged, upload.file)
         for n in range(upload.n_parts):
             upload.part_file(n).unlink(missing_ok=True)
+
+
+def _import_job(upload: _Upload) -> tuple[str, dict]:
+    """Job type and payload."""
+    kwargs = {"space_id": upload.space_id, "project_id": upload.project_id, "upload_id": upload.upload_id}
+    if upload.kind == "project":
+        return JOB_TYPE_PROJECT_IMPORT, {"variant": "project_import", "kwargs": kwargs}
+    return JOB_TYPE_MODEL_IMPORT, {
+        "variant": "model_import", "kwargs": {**kwargs, "file_name": upload.file_name}}
 
 
 def _publish(staged: str, path: Path) -> None:

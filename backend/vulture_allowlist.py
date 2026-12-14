@@ -23,6 +23,8 @@ analyze_3dmodel
 complete_upload
 create_project
 delete_project
+download_export
+export_project
 delete_version
 free_storage
 get_model

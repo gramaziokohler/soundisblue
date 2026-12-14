@@ -42,8 +42,8 @@ world box rebuilt from the live batches, and the selection read from `SelectionE
 instance (or an enclosing instance) sits on a hidden layer the expanded object is written with `visible: false` and
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
-**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.4, S4.1;
-S2.5 in progress. Findings that change later steps:
+**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.6, S4.1;
+S2.7 reviewed, merging. Findings that change later steps:
 - The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
   old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
   re-upload in S5.3.
@@ -57,6 +57,15 @@ S2.5 in progress. Findings that change later steps:
   (`_EndRecData`, `_ECD_SIZE`): recheck on a Python upgrade.
 - Known limits to decide before the switch: an import job killed during the model commit leaves a project listed
   without its model; files open while their project is deleted stay on disk on Windows with no project row.
+- Simulations (S2.6): every run, check and preview route takes `project_id` + `model_revision` (404 foreign or
+  unknown, 410 geometry deleted, before anything is queued). `services/model_use.py: open_model_store` wires the two
+  lookups: in use = a queued or running job names the revision; simulated = a saved card or a finished-run record.
+  If Redis does not answer, commits, deletions and the storage list are refused. An empty layer name means the whole
+  model. A run queued while an upload retires its version fails with a message. The storage list scans all jobs once
+  per project: measure in S5.3.
+- Scene (S2.5): `POST …/scene/audio` has no size cap (the tunnel caps a request at 100 MB): choose a value in S5.3.
+  UX choices to confirm with the user before the switch: the save-conflict dialog cannot be dismissed, a Home upload
+  takes the stage's work into the new project without asking, links to model objects are matched by id only.
 
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 

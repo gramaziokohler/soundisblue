@@ -261,7 +261,7 @@ async def run_simulation(
     simulation_name: str = Form(...),
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
-    layer_name: str = Form("Acoustics"),
+    layer_name: str = Form(""),                      # empty: every object of the model
     geometry_object_ids: Optional[str] = Form(None),
     max_order: int = Form(PYROOMACOUSTICS_DEFAULT_MAX_ORDER),
     ray_tracing: bool = Form(PYROOMACOUSTICS_DEFAULT_RAY_TRACING),

@@ -169,6 +169,13 @@ def test_a_version_without_geometry_is_gone(env, route):
     assert env.post(route, revision=2).status_code == 200
 
 
+@pytest.mark.parametrize("route", ROUTES)
+def test_no_layer_and_no_objects_means_the_whole_model(env, route):
+    assert env.post(route, layer_name="", geometry_object_ids="").status_code == 200
+    [payload] = env.payloads()
+    assert (payload["kwargs"]["layer_name"], payload["kwargs"]["object_ids_filter"]) == ("", None)
+
+
 def test_a_hybrid_card_without_its_wave_part_runs_on_the_model_too(env):
     assert env.post("/api/hybrid/run-simulation", parts="rays").status_code == 200
     [payload] = env.payloads()
@@ -196,7 +203,7 @@ def test_the_run_simulates_the_revision_it_was_asked_for(env):
         text = (env.root / "out" / outcome["result"]["results_file"]).read_text(encoding="utf-8")
         results = json.loads(text)
         assert results["model_source"] == {
-            "project_id": env.project, "model_revision": revision, "layer_name": "Acoustics"}
+            "project_id": env.project, "model_revision": revision, "layer_name": ""}
         assert env.space not in text and "speckle" not in text.lower()
         volumes[revision] = results["geometry_diagnostics"]["stats"]["air_volume_m3"]
         for name in outcome["result"]["ir_files"]:
@@ -229,7 +236,7 @@ def test_the_wave_jobs_read_the_revision_they_were_asked_for(env, monkeypatch, r
     assert max(v[2] for v in seen["geometry"]["vertices"]) == 4.0 and len(seen["geometry"]["faces"]) == 12
     assert set(seen["geometry"]["face_materials"]) == set(range(12))
     if "header_meta" in seen:
-        assert seen["header_meta"] == loader.model_source(env.project, 2, "Acoustics")
+        assert seen["header_meta"] == loader.model_source(env.project, 2, "")
 
 
 def test_a_job_whose_version_was_deleted_meanwhile_says_so(env):

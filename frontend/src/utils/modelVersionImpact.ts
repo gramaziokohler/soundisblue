@@ -8,7 +8,7 @@
  * recognised as part of the region in the old one.
  */
 
-import { useAcousticLayerStore, toBackendGeometryIds } from '@/store/acousticLayerStore';
+import { useAcousticLayerStore, uniqueGeometryIds } from '@/store/acousticLayerStore';
 import { useAcousticMaterialStore } from '@/store/acousticMaterialStore';
 import { useReceiversStore } from '@/store/receiversStore';
 import { useSoundscapeStore, promptMatchesCard } from '@/store/soundscapeStore';
@@ -35,7 +35,7 @@ function regionFrom(
   materialKeys: string[],
 ): ModelVersionRegion | null {
   const layers = layerNames.filter((n) => n && n !== CUSTOM_SELECTION_NAME);
-  const ids = Array.from(new Set([...toBackendGeometryIds(geometryIds), ...toBackendGeometryIds(materialKeys)]));
+  const ids = Array.from(new Set([...uniqueGeometryIds(geometryIds), ...uniqueGeometryIds(materialKeys)]));
   if (isWholeModel || (ids.length === 0 && layers.length === 0)) return { whole_model: true, ids: [], layers: [] };
   return { whole_model: false, ids, layers };
 }

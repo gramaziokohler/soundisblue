@@ -333,6 +333,13 @@ export function selectTargetRevision(
   return state.viewedRevision ?? state.headRevision;
 }
 
+/** Revision the scene stands for: the older one the user opened, else the one the viewer holds. */
+export function selectRevisionOnScreen(
+  state: Pick<ModelStoreState, 'viewedRevision' | 'loadedRevision'>,
+): number | null {
+  return state.viewedRevision ?? state.loadedRevision;
+}
+
 /** Revision to load now, or null: nothing to do, an update is running, or the last one failed. */
 export function selectPendingRevision(
   state: Pick<ModelStoreState, 'viewedRevision' | 'headRevision' | 'loadedRevision' | 'updateStatus'>,

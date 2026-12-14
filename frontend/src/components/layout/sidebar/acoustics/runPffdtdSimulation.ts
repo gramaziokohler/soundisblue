@@ -39,13 +39,13 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
   const update = (patch: PffdtdPatch) => deps.update(index, patch as Partial<SimulationConfig>);
   // Inputs this run is made of — stored on completion as the Regenerate baseline.
   const runSignature = captureGenerationSignature(config);
-  const { versionId } = request;
+  const { modelRevision } = request;
 
   update({ isRunning: true, progress: 0, status: 'Submitting...', error: null, runVoxelised: false, runProblems: undefined });
 
   let jobId: string;
   try {
-    ({ job_id: jobId } = await apiService.runPffdtdSimulationSpeckle(
+    ({ job_id: jobId } = await apiService.runPffdtdSimulation(
       request,
       config.display_name || 'Simulation',
       config.settings,
@@ -58,7 +58,7 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
 
   // Store the running job id so the cancel handler and recovery can reach it.
   update({ currentSimulationRunId: jobId });
-  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, versionId });
+  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, modelRevision });
 
   const stop = () => {
     const timer = pollIntervals.get(index);
@@ -127,7 +127,7 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
         completedAt: Date.now(),
         ...runSignature,
         // Geometry this result was simulated on (drives the outdated check).
-        simulatedVersionId: versionId,
+        simulatedRevision: modelRevision,
         simulationResults: resultsText,
         importedIRIds: irImportResult.importedIRIds,
         sourceReceiverIRMapping: irImportResult.sourceReceiverMapping,

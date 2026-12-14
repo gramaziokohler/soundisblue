@@ -750,6 +750,8 @@ async function applyAcousticsResult(
     : await buildPffdtdSimulationResultsText(simulationId, irImportResult.sourceReceiverMapping);
 
   const simulationPositions = buildRecoveredSimulationPositions();
+  // the result names it since S2.6; the submitting tab's record is the fallback
+  const simulatedRevision: number | undefined = result?.simulated_revision ?? record.meta?.modelRevision;
 
   store.handleUpdateConfig(index, {
     state: 'completed',
@@ -758,7 +760,7 @@ async function applyAcousticsResult(
     status: 'Complete!',
     error: null,
     completedAt: Date.now(),
-    ...(record.meta?.versionId ? { simulatedVersionId: record.meta.versionId } : {}),
+    ...(simulatedRevision !== undefined ? { simulatedRevision } : {}),
     simulationResults: resultsText,
     importedIRIds: irImportResult.importedIRIds,
     sourceReceiverIRMapping: irImportResult.sourceReceiverMapping,

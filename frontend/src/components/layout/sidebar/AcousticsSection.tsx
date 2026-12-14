@@ -29,7 +29,7 @@ import { settingsForWaveOption } from '@/lib/acoustics/hybrid-wave-fit';
 import type { HybridWaveOption } from '@/types/acoustics';
 import { resolveEngine } from '@/lib/acoustics/geometric-engine';
 import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '@/types/acoustics';
-import { useAcousticPathsStore, useDirectivityStore, useHasOpenModel } from '@/store';
+import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, useHasOpenModel, useModelStore } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useDocHelp } from '@/hooks/useDocHelp';
@@ -165,8 +165,6 @@ interface AcousticsSectionProps {
   onAssignMaterial?: (selection: SelectedGeometry, material: AcousticMaterial | null) => void;
 
   // Simulation props
-  modelFile?: File | null;
-  speckleData?: { model_id: string; version_id: string; object_id: string; url: string; auth_token?: string } | null;
   soundscapeData?: SoundEvent[] | null;
   onIRImported?: () => void;
   irRefreshTrigger?: number;
@@ -289,8 +287,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     onAudioRenderingModeChange,
     modelEntities = [],
     geometryData,
-    modelFile,
-    speckleData,
     soundscapeData,
     onIRImported,
     irRefreshTrigger = 0,
@@ -392,17 +388,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // ==========================================================================
   // Geometry readiness for simulation cards
   // ==========================================================================
-  // This must match exactly what runPyroomSimulation consumes:
-  // they parse project_id + model_id from speckleData.url (the backend fetches
-  // geometry from the Speckle server at run time). They do NOT use speckleData.object_id,
-  // so that field must not gate the button. On the soundscape-restore bootstrap path
-  // (page.tsx) object_id is hardcoded to '' even though the model renders fine — gating
-  // on it produced the intermittent "No geometry loaded" while the model was visible.
-  const hasLocalModelFile = !!modelFile;
-  const hasSpeckleModel = !!(
-    speckleData?.model_id && speckleData?.version_id && !!speckleData?.url
-  );
-  const hasValidGeometry = hasLocalModelFile || hasSpeckleModel;
+  // The run reads the stored model of the open project; the sandbox room has none.
+  const hasModel = useHasOpenModel();
 
   // Active soundscape: exclude silenced sounds (muted, or not soloed while a solo is
   // active) and limit to the active sound section
@@ -622,13 +609,15 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     ? [0, 1, 2].map((i) => acousticRegionBounds.max[i] - acousticRegionBounds.min[i]) as [number, number, number]
     : null;
 
+  // Another model on screen changes every card's request, and with it which geometry checks are still current.
+  const projectId = useModelStore((s) => s.project?.project_id ?? null);
+  const revisionOnScreen = useModelStore(selectRevisionOnScreen);
   /** Geometry inputs of a card — identical for the run and its preflight. */
   const buildCardRequest = useCallback((config: SimulationConfig): BuildResult => buildCardGeometryRequest(config, {
-    speckleUrl: speckleData?.url,
     receivers: allReceivers,
     sounds: activeSoundscapeData,
     selectedVariants: useAudioControlsStore.getState().selectedVariants,
-  }), [speckleData, allReceivers, activeSoundscapeData]);
+  }), [allReceivers, activeSoundscapeData, revisionOnScreen, projectId]);
 
   // the room a hybrid run plans its Schroeder crossover with, until a run has measured it
   const { estimate: hybridRoomEstimate } = useHybridRoomEstimate();
@@ -754,7 +743,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
 
   /**
-   * Run Pyroomacoustics simulation via Speckle
+   * Run the geometric engine on the model on screen
    */
   const runPyroomSimulation = useCallback(async (index: number) => {
     const config = simulationConfigs[index] as PyroomAcousticsSimulationConfig;
@@ -762,21 +751,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // Inputs this run is made of — stored on completion as the Regenerate baseline.
     const runSignature = captureGenerationSignature(config);
 
-    if (!speckleData) {
-      handleUpdateConfig(index, { error: 'No Speckle data' } as any);
-      return;
-    }
-
     const settings = config.settings;
     const built = buildCardRequest(config);
     if (!built.ok) {
       handleUpdateConfig(index, { error: built.error } as any);
       return;
     }
-    const {
-      projectId, versionId, layerName, objectMaterials, geometryObjectIds, objectScattering,
-      sourceReceiverPairs, modelId,
-    } = built.request;
+    const { modelRevision } = built.request;
 
     handleUpdateConfig(index, { isRunning: true, progress: 0, status: 'Submitting...', error: null } as any);
 
@@ -785,24 +766,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     try {
 
       // Start simulation — returns immediately with simulation_id
-      const { simulation_id } = await apiService.runPyroomacousticsSimulationSpeckle(
-        projectId,
-        versionId,
-        objectMaterials,
-        layerName,
+      const { simulation_id } = await apiService.runPyroomacousticsSimulation(
+        built.request,
         config.display_name || 'Simulation',
         { ...settings, sound_speed: useUIStore.getState().globalSoundSpeed },
-        sourceReceiverPairs,
-        geometryObjectIds,
-        objectScattering,
         useUIStore.getState().simulationMeshSettings,
-        built.request.customMaterials,
-        modelId,
       );
 
       // Store running simulation ID so the cancel handler can reach it
       handleUpdateConfig(index, { currentSimulationRunId: simulation_id } as any);
-      recordInflightJob(simulation_id, 'pyroom', { configId: config.id, instanceId: config.simulationInstanceId, versionId });
+      recordInflightJob(simulation_id, 'pyroom', { configId: config.id, instanceId: config.simulationInstanceId, modelRevision });
 
       // Poll for progress every 1.5 seconds
       let statusMisses = 0;
@@ -871,7 +844,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
               completedAt: Date.now(),
               ...runSignature,
               // Geometry this result was simulated on (drives the outdated check).
-              simulatedVersionId: versionId,
+              simulatedRevision: modelRevision,
               simulationResults: resultsText,
               importedIRIds: irImportResult.importedIRIds,
               sourceReceiverIRMapping: irImportResult.sourceReceiverMapping,
@@ -911,7 +884,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     } catch (e) {
       handleUpdateConfig(index, { isRunning: false, error: e instanceof Error ? e.message : 'Failed' } as any);
     }
-  }, [simulationConfigs, speckleData, allReceivers, activeSoundscapeData, handleUpdateConfig, onIRImported]);
+  }, [simulationConfigs, buildCardRequest, allReceivers, activeSoundscapeData, handleUpdateConfig, onIRImported]);
 
   /**
    * Start the engine run for the given config index (no geometry check).
@@ -1713,12 +1686,12 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       : null;
     const hybridChecking = isHybrid && preflightEntries[config.id]?.status === 'running';
     const actionButtonDisabled = isSimulationType
-      && (!hasValidGeometry || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
+      && (!hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
     const actionButtonDisabledReason = hybridGpuWarning ? hybridGpuWarning
       : hybridChecking ? 'Wait for the geometry check to finish'
       : solverUnavailable
       ? (config.type === 'hybrid' ? hybridUnavailableReason : pffdtdStatus.reason) ?? 'Wave solver unavailable'
-      : !hasValidGeometry
+      : !hasModel
       ? 'No geometry loaded'
       : !hasReceivers
         ? 'No listeners configured (all hidden)'

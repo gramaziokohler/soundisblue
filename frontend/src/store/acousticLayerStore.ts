@@ -315,8 +315,7 @@ export function discardAcousticSelectionSnapshot(): void {
  * Resolve the layer name to send to the backend simulation routers.
  *
  * When the acoustic layer is the whole model (single-layer model), return an empty
- * string so the backend skips layer-name filtering entirely
- * (speckle_service.get_model_geometry skips filtering on a falsy layer_name).
+ * string: the backend then takes every object.
  *
  * When MULTIPLE nodes are selected, OR the selection is a precise geometry-id
  * set (leaf/custom picks that cannot be described by one layer name), return ''
@@ -340,25 +339,11 @@ export function resolveSimulationLayerName(layerName: string | null | undefined)
  * multi-layer acoustic selection to reach the simulation.
  */
 export function resolveSimulationGeometryObjectIds(): string[] {
-  return toBackendGeometryIds(getAcousticLayerAllIds());
+  return uniqueGeometryIds(getAcousticLayerAllIds());
 }
 
-/**
- * Translate viewer geometry ids to the raw Speckle object hashes the backend
- * simulation routers filter on.
- *
- * The viewer disambiguates duplicate-id nodes by suffixing `model.id` with
- * `#<n>`. The backend keys geometry by the RAW Speckle hash (`obj.id`), so the
- * suffix must be stripped. Duplicates collapse to one hash here — the backend
- * cannot separate same-hash copies anyway.
- */
-export function toBackendGeometryIds(ids: string[]): string[] {
-  const out = new Set<string>();
-  for (const id of ids) {
-    if (!id) continue;
-    const hash = id.indexOf('#') === -1 ? id : id.slice(0, id.indexOf('#'));
-    if (hash) out.add(hash);
-  }
-  return Array.from(out);
+/** Geometry ids as the backend matches them: exactly, so `wall#2` is an object of its own and stays as it is. */
+export function uniqueGeometryIds(ids: string[]): string[] {
+  return Array.from(new Set(ids.filter(Boolean)));
 }
 

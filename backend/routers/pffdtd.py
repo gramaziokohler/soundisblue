@@ -196,7 +196,7 @@ async def run_simulation(
     simulation_name: str = Form(...),
     object_materials: str = Form(...),               # JSON: {"objectId": "materialId"}
     custom_materials: str = Form("{}"),              # JSON: {"user_<hex>": {"coeffs", "center_freqs"}}
-    layer_name: str = Form("Acoustics"),
+    layer_name: str = Form(""),                      # empty: every object of the model
     geometry_object_ids: Optional[str] = Form(None),  # JSON: ["id1", ...]
     simulation_mode: str = Form(PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE),
     fmax: float = Form(PFFDTD_DEFAULT_FMAX),
@@ -305,7 +305,7 @@ async def voxel_preview(
     model: SimulationModel,
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
-    layer_name: str = Form("Acoustics"),
+    layer_name: str = Form(""),                      # empty: every object of the model
     geometry_object_ids: Optional[str] = Form(None),
     source_receiver_pairs: str = Form(...),
     mesh_settings: Optional[str] = Form(None),

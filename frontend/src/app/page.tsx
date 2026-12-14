@@ -2609,8 +2609,6 @@ function HomeContent() {
         onSelectGeometry={handleSelectGeometry}
         onHoverGeometry={handleHoverGeometry}
         onAssignMaterial={handleAssignMaterial}
-        modelFile={fileUpload.modelFile}
-        speckleData={globalSpeckleData}
         soundscapeData={soundGen.soundscapeData}
         onIRImported={handleIRImported}
         irRefreshTrigger={irRefreshTrigger}

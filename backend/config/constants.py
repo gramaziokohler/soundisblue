@@ -1371,6 +1371,16 @@ MODEL_VERSIONS_KEEP = 10
 MODEL_STORAGE_LIMIT_BYTES = 10 * 1024**3
 MODEL_DISK_MIN_FREE_GB = 20  # uploads are refused below this much free space on the data disk
 
+# Model store file work (services/model_files.py, services/model_store.py)
+# Windows scans a new file on its first read (about 5 ms each), which threads overlap: 10,000 first reads took
+# 50 s with 1 thread, 6 s with 16 (dev PC, 2026-12-14).
+MODEL_BLOB_IO_THREADS = 16
+MODEL_BLOB_IO_CHUNK = 64  # blobs per thread task
+MODEL_REPLACE_RETRIES = 5  # a target file open in another process cannot be replaced on Windows
+MODEL_COMMIT_ATTEMPTS = 5  # another commit moved the head, a needed blob was swept, or the database is locked
+MODEL_SWEEP_BATCH = 500  # files deleted per write lock, so other processes never wait long
+MODEL_ORPHAN_MIN_AGE_S = 3600  # younger unreferenced files may belong to a commit that is still writing
+
 # Import limits: above one of these the upload or the import job fails with the figure.
 MODEL_MAX_FILE_BYTES = 500 * 1024**2
 MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel

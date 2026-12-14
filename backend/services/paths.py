@@ -1,8 +1,21 @@
-"""Path helpers for per-workspace soundscape, audio and generated-sound directories, plus audio file lookup."""
+"""Path helpers for per-workspace soundscape, audio and generated-sound directories, plus audio file lookup.
 
+Local models (``project_dir`` and the ``model_*`` helpers) live under ``data/projects/<space_id>/<project_id>/``.
+Those helpers raise ``ValueError`` for any id that is not in its exact format, so a crafted id never leaves the
+root. They only build paths: nothing is created or read.
+"""
+
+import re
 from pathlib import Path
 
-from config.constants import BACKEND_DIR
+from config.constants import (
+    BACKEND_DIR,
+    MESH_HASH_PATTERN,
+    MODEL_FILE_EXTENSIONS,
+    PROJECT_ID_PATTERN,
+    PROJECTS_DATA_DIR,
+    SPACE_ID_PATTERN,
+)
 
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
 GENERATED_SOUNDS_PARENT = str(BACKEND_DIR / "temp" / "static" / "sounds" / "generated")
@@ -47,3 +60,41 @@ def find_session_audio(session_id: str, filename: str) -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def _checked(value: str, pattern: str, label: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise ValueError(f"invalid {label}: {value!r}")
+    return value
+
+
+def project_dir(space_id: str, project_id: str) -> Path:
+    return (
+        Path(PROJECTS_DATA_DIR)
+        / _checked(space_id, SPACE_ID_PATTERN, "space id")
+        / _checked(project_id, PROJECT_ID_PATTERN, "project id")
+    )
+
+
+def model_dir(space_id: str, project_id: str) -> Path:
+    return project_dir(space_id, project_id) / "model"
+
+
+def model_revision_path(space_id: str, project_id: str, revision: int) -> Path:
+    """Manifest of one revision: ``model/revisions/<n>.json``."""
+    if type(revision) is not int or revision < 1:
+        raise ValueError(f"invalid revision: {revision!r}")
+    return model_dir(space_id, project_id) / "revisions" / f"{revision}.json"
+
+
+def model_mesh_path(space_id: str, project_id: str, mesh_hash: str) -> Path:
+    """Content-addressed mesh blob: ``model/meshes/<hh>/<hash>.bin``."""
+    _checked(mesh_hash, MESH_HASH_PATTERN, "mesh hash")
+    return model_dir(space_id, project_id) / "meshes" / mesh_hash[:2] / f"{mesh_hash}.bin"
+
+
+def model_source_path(space_id: str, project_id: str, extension: str) -> Path:
+    """Last uploaded file: ``model/source/latest.<ext>``; ``extension`` is one of MODEL_FILE_EXTENSIONS."""
+    if extension not in MODEL_FILE_EXTENSIONS:
+        raise ValueError(f"invalid model file extension: {extension!r}")
+    return model_dir(space_id, project_id) / "source" / f"latest{extension}"

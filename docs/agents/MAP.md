@@ -88,7 +88,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `job_store.py` — Redis-backed unified job store.
 - `llm_service.py` — LLM service that builds prompts and runs the model-analysis, scenarist, foley, speech and orchestration agents.
 - `loop_worker.py` — Loop-analysis subprocess worker.
-- `metadata_store.py` — SQLite metadata store — users, sessions, workspaces, membership, blob refs.
+- `metadata_store.py` — SQLite metadata store — users, sessions, workspaces, membership, blob refs, projects.
 - `model_version_impact_service.py` — Service that compares two Speckle model versions object by object and reports what changed and what it impacts.
 - `paths.py` — Path helpers for per-workspace soundscape, audio and generated-sound directories, plus audio file lookup.
 - `pffdtd_animation_job.py` — On-demand PFFDTD wave animation -- runs as a child of workers/pffdtd_runner.py (soundisblue env), job type "pffdtd_animation" on the pffdtd…

@@ -2,7 +2,7 @@
 a model store manifest. Input of the version comparison in ``model_version_impact_service.py``."""
 
 from dataclasses import dataclass, field
-from typing import Dict, Hashable, List, Optional
+from typing import Dict, Hashable, Mapping, Optional, Sequence
 
 import numpy as np
 
@@ -21,7 +21,7 @@ class ObjectStats:
     content: Hashable = None  # equal in two versions = identical geometry
     raw_ids: set = field(default_factory=set)
     aliases: set = field(default_factory=set)
-    face_indices: List[int] = field(default_factory=list)
+    face_indices: Sequence[int] = field(default_factory=list)
     area: Optional[float] = 0.0  # None: not measured
     centroid: np.ndarray = field(default_factory=lambda: np.zeros(3))
     bbox_min: np.ndarray = field(default_factory=lambda: np.full(3, np.inf))
@@ -79,10 +79,13 @@ def stats_from_speckle_geometry(geometry: dict) -> VersionStats:
     return VersionStats(vertices=verts, faces=faces, objects=objects)
 
 
-def stats_from_manifest(manifest: ModelManifest, geometry: Optional[dict] = None) -> VersionStats:
+def stats_from_manifest(
+    manifest: ModelManifest, geometry: Optional[dict] = None, known: Mapping[Hashable, ObjectStats] = {}
+) -> VersionStats:
     """Objects of a model store revision, keyed by their stable id. ``geometry`` is the whole revision as
     ``ModelStore.read_geometry`` returns it; without it nothing is measured and the bounds are the manifest's.
-    Objects without triangles are left out, as in the simulations."""
+    Objects without triangles are left out, as in the simulations. ``known``: measured objects of other revisions by
+    mesh hash, whose measurements are taken over."""
     layers = {layer.id: layer for layer in manifest.layers}
     layer_keys = {layer_id: _manifest_layer_keys(layers, layer_id) for layer_id in layers}
     verts, faces = _mesh_arrays(geometry or {})
@@ -97,16 +100,20 @@ def stats_from_manifest(manifest: ModelManifest, geometry: Optional[dict] = None
         )
         if geometry is not None:
             first, last = geometry["object_face_ranges"][o.id]
-            obj.face_indices = list(range(first, last + 1))
-            _measure(obj, verts, faces[first:last + 1])
+            obj.face_indices = range(first, last + 1)
+            if o.mesh in known:
+                _copy_measurements(known[o.mesh], obj)
+            else:
+                _measure(obj, verts, faces[first:last + 1])
         objects[o.id] = obj
     return VersionStats(vertices=verts, faces=faces, objects=objects, measured=geometry is not None)
 
 
 def _mesh_arrays(geometry: dict) -> tuple[np.ndarray, np.ndarray]:
+    vertices, faces = geometry.get("vertices"), geometry.get("faces")
     return (
-        np.asarray(geometry.get("vertices") or [], dtype=np.float64).reshape(-1, 3),
-        np.asarray(geometry.get("faces") or [], dtype=np.int64).reshape(-1, 3),
+        np.asarray([] if vertices is None else vertices, dtype=np.float64).reshape(-1, 3),
+        np.asarray([] if faces is None else faces, dtype=np.int64).reshape(-1, 3),
     )
 
 
@@ -126,6 +133,11 @@ def _manifest_layer_keys(layers: Dict[str, ModelLayer], layer_id: str) -> frozen
         keys |= {layer.name, layer.path}
         current = layer.parent
     return frozenset(keys)
+
+
+def _copy_measurements(source: ObjectStats, target: ObjectStats) -> None:
+    target.area, target.centroid, target.principal_normal = source.area, source.centroid, source.principal_normal
+    target.bbox_min, target.bbox_max = source.bbox_min, source.bbox_max
 
 
 def _measure(obj: ObjectStats, verts: np.ndarray, faces: np.ndarray) -> None:

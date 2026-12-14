@@ -23,7 +23,11 @@ def select_objects(
     return objects
 
 
-def build_geometry(manifest: ModelManifest, objects: list[ModelObject], blobs: Mapping[str, bytes]) -> dict:
+def build_geometry(
+    manifest: ModelManifest, objects: list[ModelObject], blobs: Mapping[str, bytes], *, as_arrays: bool = False
+) -> dict:
+    """``as_arrays`` leaves vertices and faces as numpy arrays: turning millions of them into lists takes seconds,
+    during which no other thread runs."""
     meshes = {h: decode(blob) for h, blob in blobs.items()}
     paths = {layer.id: layer.path for layer in manifest.layers}
     vertices, faces = [np.zeros((0, 3))], [np.zeros((0, 3), dtype=np.int64)]
@@ -36,9 +40,10 @@ def build_geometry(manifest: ModelManifest, objects: list[ModelObject], blobs: M
         ranges[o.id] = [n_faces, n_faces + len(triangles) - 1]  # inclusive
         n_vertices += len(positions)
         n_faces += len(triangles)
+    all_vertices, all_faces = np.concatenate(vertices), np.concatenate(faces)
     return {
-        "vertices": np.concatenate(vertices).tolist(),
-        "faces": np.concatenate(faces).tolist(),
+        "vertices": all_vertices if as_arrays else all_vertices.tolist(),
+        "faces": all_faces if as_arrays else all_faces.tolist(),
         "object_ids": [o.id for o in objects],
         "object_names": [o.name for o in objects],
         "object_application_ids": [o.id for o in objects],  # our ids are the stable ones

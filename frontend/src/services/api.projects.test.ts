@@ -40,6 +40,10 @@ describe('project client', () => {
     ['versions', () => apiService.getProjectVersions('p1'), 'GET', '/api/projects/p1/model/versions'],
     ['restore', () => apiService.restoreProjectVersion('p1', 2), 'POST', '/api/projects/p1/model/versions/2/restore'],
     ['delete version', () => apiService.deleteProjectVersion('p1', 2), 'DELETE', '/api/projects/p1/model/versions/2'],
+    ['impact', () => apiService.getModelRevisionImpact('p1', {
+      from_revision: 1, to_revision: 2, tolerance: { distance_m: 0, angle_deg: 0, area_ratio: 0 }, region: null, points: [],
+    }), 'POST', '/api/projects/p1/model/impact'],
+    ['re-import', () => apiService.reimportModel('p1', { import_units: 'cm' }), 'POST', '/api/projects/p1/model/reimport'],
     ['complete', () => apiService.completeUpload('u1'), 'POST', '/api/uploads/u1/complete'],
     ['storage', () => apiService.getStorageUsage(), 'GET', '/api/storage'],
     ['free', () => apiService.freeStorage({ versions: [], project_ids: ['p1'], dry_run: true }), 'POST', '/api/storage/free'],

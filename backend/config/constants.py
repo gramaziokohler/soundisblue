@@ -1771,14 +1771,8 @@ CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES = 16 * 1024
 CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS = 512
 
 # ============================================================================
-# Model versions & update impact (services/speckle_version_service.py,
-# services/model_version_impact_service.py, routers/speckle.py)
+# Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)
 # ============================================================================
-# Raw Speckle versions fetched per listing. Every app upload is TWO raw versions
-# (bundle + legacy copy, see speckle.mdc), so this covers ~50 displayed versions.
-SPECKLE_VERSIONS_FETCH_LIMIT = 100
-# Ingestion records fetched to resolve each uploaded version's original file name.
-SPECKLE_INGESTION_HISTORY_LIMIT = 100
 # Source application stamped on the legacy copies the app materializes.
 SPECKLE_LEGACY_COPY_SOURCE_APP = "soundisblue"
 # Every value a legacy copy can carry: the current one, then the stamp used before the app was renamed

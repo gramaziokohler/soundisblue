@@ -5,7 +5,7 @@ import { uploadProblem } from './upload-problem';
 
 type Upload = NonNullable<ModelStoreState['upload']>;
 const upload = (changes: Partial<Upload>): Upload => ({
-  phase: 'error', fileName: 'hall.3dm', projectId: null, uploadId: null, sentBytes: 0, totalBytes: 0, jobId: null,
+  phase: 'error', fileName: 'hall.3dm', isReimport: false, projectId: null, uploadId: null, sentBytes: 0, totalBytes: 0, jobId: null,
   job: null, needsSpace: null, result: null, error: null, errorStatus: null, ...changes,
 });
 const GB = 1024 ** 3;
@@ -14,7 +14,7 @@ describe('uploadProblem', () => {
   it('names the sizes when the model does not fit', () => {
     const needsSpace = { status: 'needs_space', needed_bytes: 2 * GB, used_bytes: 9 * GB, limit_bytes: 10 * GB };
     expect(uploadProblem(upload({ phase: 'needs_space', needsSpace: needsSpace as Upload['needsSpace'] })))
-      .toMatch(/hall\.3dm.*2\.0 GB.*9\.0 GB of 10\.0 GB.*Delete projects/);
+      .toMatch(/hall\.3dm.*2\.0 GB.*9\.0 GB of 10\.0 GB.*Delete versions or projects/);
   });
   it('explains a full storage, and passes on every other reason', () => {
     expect(uploadProblem(upload({ error: 'x', errorStatus: 507 }))).toMatch(/storage is full/);

@@ -285,26 +285,6 @@ class SpeckleProjectModelsResponse(BaseModel):
     auth_token: Optional[str] = None
 
 
-class SpeckleModelVersion(BaseModel):
-    """One user-visible model version (bundle + legacy copy collapsed; id is loadable)."""
-    id: str
-    number: int
-    created_at: Optional[str] = None
-    author_name: Optional[str] = None
-    source_application: Optional[str] = None
-    message: Optional[str] = None
-    file_name: Optional[str] = None
-    is_latest: bool = False
-
-
-class SpeckleModelVersionsResponse(BaseModel):
-    """GET /api/speckle/models/{model_id}/versions — newest first."""
-    model_id: str
-    model_name: str
-    versions: list[SpeckleModelVersion]
-    total_count: int
-
-
 class SpeckleLatestReadyResponse(BaseModel):
     """POST /api/speckle/models/{model_id}/prepare-latest — non-blocking readiness probe.
 
@@ -336,15 +316,6 @@ class ModelVersionPlacementPoint(BaseModel):
     """A listener or free sound position checked against the new geometry."""
     id: str
     position: list[float]
-
-
-class ModelVersionImpactRequest(BaseModel):
-    """POST /api/speckle/version-impact"""
-    from_version_id: str
-    to_version_id: str
-    tolerance: ModelVersionTolerance
-    region: Optional[ModelVersionRegion] = None
-    points: list[ModelVersionPlacementPoint] = []
 
 
 class ModelVersionObjectChange(BaseModel):
@@ -395,6 +366,43 @@ class ModelVersionImpactResponse(BaseModel):
     objects: list[ModelVersionObjectImpact]
     region: ModelVersionRegionImpact
     placements: list[ModelVersionPlacement]
+
+
+class ModelRevisionImpactRequest(BaseModel):
+    """``POST /api/projects/{project_id}/model/impact``: what changed from one stored revision to another."""
+    from_revision: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+    to_revision: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+    tolerance: ModelVersionTolerance
+    region: Optional[ModelVersionRegion] = Field(None, description="Null: the whole model")
+    points: list[ModelVersionPlacementPoint] = []
+
+
+class ModelRevisionObjectImpact(ModelVersionObjectImpact):
+    """``previous_*`` are null when the name or the layer stayed the same."""
+    previous_name: Optional[str]
+    previous_layer: Optional[str]
+
+
+class ModelRevisionRegionTotals(ModelVersionRegionTotals):
+    area_m2: Optional[float] = Field(..., description="Null for a revision whose geometry was deleted")
+
+
+class ModelRevisionRegionImpact(BaseModel):
+    before: ModelRevisionRegionTotals
+    after: ModelRevisionRegionTotals
+
+
+class ModelRevisionImpactResponse(BaseModel):
+    from_revision: int
+    to_revision: int
+    measured: bool = Field(..., description="False when a geometry was deleted: changes are listed, not measured")
+    tolerance: ModelVersionTolerance
+    counts: dict[str, int]
+    region_counts: dict[str, int]
+    objects: list[ModelRevisionObjectImpact]
+    region: ModelRevisionRegionImpact
+    placements: Optional[list[ModelVersionPlacement]] = Field(
+        ..., description="Null: not checked, the newer revision's geometry was deleted")
 
 
 # ============================================================================
@@ -1927,14 +1935,24 @@ class ProjectArchiveHeader(BaseModel):
     import_up_axis: Optional[ImportUpAxis] = None
 
 
-class ProjectUpdateRequest(BaseModel):
-    """``PATCH /api/projects/{project_id}``: only the fields that are sent change. The import options count from the
-    next upload on; null means "as the file says"."""
+class ModelReimportRequest(BaseModel):
+    """``POST /api/projects/{project_id}/model/reimport``: only the fields that are sent change; null means "as the
+    file says"."""
     model_config = ConfigDict(extra="forbid")
 
-    name: ProjectName = ""  # never applied: an update without a name leaves it alone, and null is refused
     import_units: Optional[ImportUnits] = None
     import_up_axis: Optional[ImportUpAxis] = None
+
+
+class ModelReimportResponse(UploadCompleteResponse):
+    """The job is that of an upload: after ``needs_space``, ``complete`` it again."""
+    upload_id: str
+
+
+class ProjectUpdateRequest(ModelReimportRequest):
+    """``PATCH /api/projects/{project_id}``: only the fields that are sent change. The import options count from the
+    next upload on."""
+    name: ProjectName = ""  # never applied: an update without a name leaves it alone, and null is refused
 
 
 class ModelMeshesRequest(BaseModel):

@@ -11,7 +11,7 @@ import { resetUndoAfterLoad, type MutableFlag } from '@/lib/project/scene-restor
 import type { SceneSaver } from '@/lib/project/scene-saver';
 import { apiService } from '@/services/api';
 import { notifyError, selectIsUploading, useModelStore } from '@/store';
-import type { ProjectInfo } from '@/types';
+import type { ImportCommitted, ProjectInfo, UploadStartRequest } from '@/types';
 import { LOCAL_PROJECT } from '@/utils/constants';
 import { captureHomeElements, mergeHomeElements, type HomeElementsSnapshot } from '@/utils/home-elements-import';
 
@@ -53,6 +53,8 @@ interface ProjectSession {
     uploadModel: (file: File) => Promise<void>;
     /** Make a new project from a project file, then open it. */
     importProject: (file: File) => Promise<void>;
+    /** Go on with the upload that stopped, then do what it was started for. */
+    continueUpload: () => Promise<void>;
     /** Go to Home because the open project was deleted. */
     leaveDeletedProject: () => void;
   };
@@ -166,47 +168,50 @@ export function useProjectSession({
     [exclusively, openProject],
   );
 
-  const uploadModel = useCallback(
-    async (file: File) => {
-      const model = useModelStore.getState();
-      if (selectIsUploading(model)) return;
-      const openId = model.project?.project_id;
-      const result = await model.uploadModel(file, openId);
-      if (!result || openId) return; // `ModelNotices` says why it failed; an open project's viewer follows the new version
-      if (useModelStore.getState().project) {
-        // Another project was opened during the upload: the new one waits in the list.
-        notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
+  /** Wait for an upload and show what it made. `ModelNotices` and the storage dialog say why one stopped. */
+  const followUpload = useCallback(
+    async (kind: UploadStartRequest['kind'], fileName: string, upload: Promise<ImportCommitted | null>) => {
+      const openId = useModelStore.getState().project?.project_id;
+      const result = await upload;
+      if (!result) return;
+      const nowOpenId = useModelStore.getState().project?.project_id;
+      if (nowOpenId === result.project_id) return; // its viewer follows the new version
+      // A model becomes the open project on Home only; a project file is opened from wherever it was imported.
+      if (nowOpenId !== openId || (kind === 'model' && openId)) {
+        notifyError(`“${fileName}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
         return;
       }
       await exclusively(LOCAL_PROJECT.OPEN_FAILED, async () => {
         const project = (await apiService.listProjects()).find((p) => p.project_id === result.project_id);
         if (!project) throw new Error(LOCAL_PROJECT.NOT_FOUND);
-        await adoptHomeStage(project, saver);
+        await (kind === 'model' ? adoptHomeStage(project, saver) : openProject(project));
       });
     },
-    [exclusively, saver],
+    [exclusively, openProject, saver],
+  );
+
+  const uploadModel = useCallback(
+    async (file: File) => {
+      const model = useModelStore.getState();
+      if (selectIsUploading(model)) return;
+      await followUpload('model', file.name, model.uploadModel(file, model.project?.project_id));
+    },
+    [followUpload],
   );
 
   const importProject = useCallback(
     async (file: File) => {
       const model = useModelStore.getState();
       if (selectIsUploading(model)) return;
-      const openId = model.project?.project_id;
-      const result = await model.importProject(file);
-      if (!result) return; // `ModelNotices` says why it failed
-      if (useModelStore.getState().project?.project_id !== openId) {
-        // Another project was opened during the import: the new one waits in the list.
-        notifyError(`“${file.name}” ${LOCAL_PROJECT.ADDED_TO_LIST}`, 'info');
-        return;
-      }
-      await exclusively(LOCAL_PROJECT.OPEN_FAILED, async () => {
-        const project = (await apiService.listProjects()).find((p) => p.project_id === result.project_id);
-        if (!project) throw new Error(LOCAL_PROJECT.NOT_FOUND);
-        await openProject(project);
-      });
+      await followUpload('project', file.name, model.importProject(file));
     },
-    [exclusively, openProject],
+    [followUpload],
   );
+
+  const continueUpload = useCallback(async () => {
+    const { upload, continueUpload: resume } = useModelStore.getState();
+    if (upload) await followUpload(upload.kind, upload.fileName, resume());
+  }, [followUpload]);
 
   const leaveDeletedProject = useCallback(() => {
     saver.close();
@@ -217,7 +222,7 @@ export function useProjectSession({
     state: { isOpening, pendingOpen, isBusy },
     methods: {
       openFromUrl, openProject, resolveHomeWork, createEmptyProject, saveHomeAsProject, uploadModel, importProject,
-      leaveDeletedProject,
+      continueUpload, leaveDeletedProject,
     },
   };
 }

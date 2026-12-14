@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelStoreState } from '@/store/modelStore';
-import { formatBytes } from '@/utils/formatBytes';
+import { formatBytes, formatUsage } from '@/utils/formatBytes';
 import { uploadProblem } from './upload-problem';
 
 type Upload = NonNullable<ModelStoreState['upload']>;
@@ -25,6 +25,12 @@ describe('uploadProblem', () => {
     expect(uploadProblem(null)).toBeNull();
     expect(uploadProblem(upload({ phase: 'committed' }))).toBeNull();
   });
+});
+
+it('formatUsage names the unit once', () => {
+  expect(formatUsage(6.2 * GB, 10 * GB)).toBe('6.2 of 10 GB');
+  expect(formatUsage(5.3 * 1024 ** 2, 10 * GB)).toBe('5.3 MB of 10 GB');
+  expect(formatUsage(0, 2.5 * GB)).toBe('0 B of 2.5 GB');
 });
 
 it('formatBytes keeps numbers short', () => {

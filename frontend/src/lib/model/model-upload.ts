@@ -25,6 +25,7 @@ export interface ModelUploadApi {
 
 /** The queued import job. The queue place is unknown when the answer of `complete` was lost. */
 export interface QueuedImport {
+  uploadId: string;
   jobId: string;
   projectId: string | null;
   position: number | null;
@@ -126,12 +127,12 @@ async function sendParts(
 export async function completeUpload(api: ModelUploadApi, uploadId: string, signal?: AbortSignal): Promise<QueuedImport> {
   try {
     const job = await withRetry(() => api.completeUpload(uploadId), signal);
-    return { jobId: job.job_id, projectId: job.project_id, position: job.position, total: job.total };
+    return { uploadId, jobId: job.job_id, projectId: job.project_id, position: job.position, total: job.total };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== CONFLICT) throw error;
     const status = await withRetry(() => api.getUpload(uploadId), signal);
     if (!status.job_id || status.received.length < status.n_parts) throw error;
-    return { jobId: status.job_id, projectId: status.project_id, position: null, total: null };
+    return { uploadId, jobId: status.job_id, projectId: status.project_id, position: null, total: null };
   }
 }
 

@@ -3633,10 +3633,17 @@ export const MODEL_TREE = {
   DEFAULT_ROOT_NAME: 'Model',
 } as const;
 
-// Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.
 /** HTTP status of an upload refused because the user's model storage is full. */
 export const STORAGE_FULL_STATUS = 507;
 
+/** Model storage of the user (components/scene/StorageDialog.tsx, StorageUsageLine.tsx). The server sets the limit. */
+export const MODEL_STORAGE = {
+  /** Used share of the limit from which the usage line warns. */
+  WARNING_FRACTION: 0.9,
+  DIALOG_WIDTH: '34rem',
+} as const;
+
+// Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.
 export const MODEL_UPLOAD = {
   /** Parts sent at once: leaves room for polling and the event stream (6 connections per host on HTTP/1.1). */
   PART_CONCURRENCY: 3,

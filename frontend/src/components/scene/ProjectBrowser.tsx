@@ -16,7 +16,7 @@ import { Notice } from '@/components/ui/Notice';
 import { Spinner } from '@/components/ui/Spinner';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { apiService } from '@/services/api';
-import { useModelStore, useProjectExportStore } from '@/store';
+import { useModelStore, useProjectExportStore, useStorageStore } from '@/store';
 import type { ProjectInfo } from '@/types';
 import { LOCAL_PROJECT } from '@/utils/constants';
 import { formatBytes } from '@/utils/formatBytes';
@@ -173,6 +173,7 @@ export function ProjectBrowser({ onOpen, onOpenProjectDeleted, flushSave }: Proj
 
   const handleDeleted = (projectId: string) => {
     setProjects((list) => list && list.filter((p) => p.project_id !== projectId));
+    useStorageStore.getState().refresh();
     if (projectId === openId) onOpenProjectDeleted();
   };
 

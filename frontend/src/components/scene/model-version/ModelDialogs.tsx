@@ -9,8 +9,8 @@ import { ImportWarningsDialog } from './ImportWarningsDialog';
 /**
  * ModelDialogs
  *
- * Mount once. The storage dialog of step S2.9 belongs here: `modelDialog === 'storage'` is set by "Free space…" of
- * the upload strip, and closing it is `setModelDialog(null)`.
+ * Mount once. `modelDialog === 'storage'` is not among them: the page mounts `StorageDialog`, which also opens and
+ * leaves projects.
  *
  * Usage:
  * ```tsx

@@ -156,7 +156,7 @@ export interface ProjectJob<Result> {
 
 export type ModelImportJob = ProjectJob<ModelImportResult>;
 
-interface StorageVersionUsage {
+export interface StorageVersionUsage {
   version: number;
   revision: number;
   created_at: string;
@@ -164,10 +164,13 @@ interface StorageVersionUsage {
   bytes: number;
   /** Bytes no other version of the project uses. */
   freeable_bytes: number;
+  /** A queued or running simulation reads it. */
   in_use: boolean;
+  /** Saved simulations that ran on it; null when the server could not read the project's scene. */
+  n_simulations: number | null;
 }
 
-interface StorageProjectUsage {
+export interface StorageProjectUsage {
   project_id: string;
   name: string;
   /** Everything that counts for the project, its kept source file included. */

@@ -7,6 +7,7 @@
 
 import type { StateCreator } from 'zustand';
 import { completeUpload, uploadModelFile, waitForJob, type QueuedImport } from '@/lib/model/model-upload';
+import { isWaitingForSpace, resumeStep } from '@/lib/model/upload-resume';
 import { apiService } from '@/services/api';
 import type { ModelStoreState } from '@/store/modelStore';
 import type {
@@ -14,10 +15,12 @@ import type {
 } from '@/types';
 import { ApiError } from '@/utils/api-error';
 
-/** Dialogs about the project's model. `storage`: step S2.9 mounts `StorageDialog` while it is the open one. */
+const NOT_FOUND = 404;
+
+/** Dialogs about the project's model; `storage` is the one about the user's model storage (`StorageDialog`). */
 type ModelDialog = 'storage' | 'importOptions' | 'warnings';
 
-interface ModelUpload {
+export interface ModelUpload {
   phase: 'uploading' | 'importing' | 'needs_space' | 'committed' | 'error';
   kind: UploadStartRequest['kind'];
   fileName: string;
@@ -58,9 +61,9 @@ export interface ModelUploadSlice {
    * options for later uploads. Resolves like `uploadModel`.
    */
   reimportModel: (options: ModelReimportRequest) => Promise<ImportCommitted | null>;
-  /** Go on with the upload after `needs_space` or `error`; parts that have arrived are not sent again. */
+  /** Go on with the upload after `needs_space` or `error` (`resumeStep`); parts that have arrived are not sent again. */
   continueUpload: () => Promise<ImportCommitted | null>;
-  /** Stop the upload or its import and forget it; also closes a finished one. */
+  /** Stop the upload or its import, and delete what the server has of it; also closes a finished one. */
   cancelUpload: () => void;
 }
 
@@ -74,6 +77,17 @@ let currentRun: UploadRun | null = null;
 
 export const selectIsUploading = ({ upload }: Pick<ModelUploadSlice, 'upload'>): boolean =>
   upload?.phase === 'uploading' || upload?.phase === 'importing';
+
+/** Delete an upload nobody will complete, as far as possible now: the server removes what is left after 24 h. */
+async function discard(uploadId: string | null, jobId: string | null): Promise<void> {
+  if (jobId) await apiService.cancelModelImport(jobId);
+  if (!uploadId) return;
+  try {
+    await apiService.discardUpload(uploadId);
+  } catch (error) {
+    console.warn('The cancelled upload stays on the server until it expires:', error);
+  }
+}
 
 type PatchUpload = (change: Partial<ModelUpload>, action: string) => void;
 
@@ -98,11 +112,16 @@ export const createModelUploadSlice: StateCreator<
       set((s) => (s.upload ? { upload: { ...s.upload, ...change } } : {}), false, action);
     };
 
+    /** Open the storage dialog when this upload stopped for want of space. */
+    const offerStorage = () => {
+      if (currentRun === thisRun && isWaitingForSpace(get().upload)) get().setModelDialog('storage');
+    };
+
     try {
       const queued = await queueImport(signal, patch);
       if (signal.aborted) {
         // Cancelled while `complete` was on its way: the job exists now.
-        void apiService.cancelModelImport(queued.jobId);
+        void discard(queued.uploadId, queued.jobId);
         return null;
       }
       patch(
@@ -122,6 +141,7 @@ export const createModelUploadSlice: StateCreator<
       });
       if (result.status === 'needs_space') {
         patch({ phase: 'needs_space', needsSpace: result }, 'model/importNeedsSpace');
+        offerStorage();
         return null;
       }
       patch({ phase: 'committed', projectId: result.project_id, result }, 'model/importCommitted');
@@ -139,29 +159,49 @@ export const createModelUploadSlice: StateCreator<
         },
         'model/uploadError',
       );
+      offerStorage();
       return null;
     }
   };
 
   /** Send what is missing of the file. */
-  const runFile = (file: File) => {
+  const sendFile = (file: File, signal: AbortSignal, patch: PatchUpload) => {
     const { kind, projectId, uploadId } = get().upload ?? {};
-    return run(file, (signal, patch) =>
-      uploadModelFile(apiService, file, {
-        kind,
-        // A project file names none: `complete` answers with the id it reserved.
-        projectId: kind === 'project' ? undefined : projectId ?? undefined,
-        uploadId,
-        signal,
-        onStarted: (startedId) => patch({ uploadId: startedId }, 'model/uploadStarted'),
-        onProgress: (sentBytes) => patch({ sentBytes }, 'model/uploadProgress'),
-      }));
+    return uploadModelFile(apiService, file, {
+      kind,
+      // A project file names none: `complete` answers with the id it reserved.
+      projectId: kind === 'project' ? undefined : projectId ?? undefined,
+      uploadId,
+      signal,
+      onStarted: (startedId) => patch({ uploadId: startedId }, 'model/uploadStarted'),
+      onProgress: (sentBytes) => patch({ sentBytes }, 'model/uploadProgress'),
+    });
+  };
+  const runFile = (file: File) => run(file, (signal, patch) => sendFile(file, signal, patch));
+
+  /** Import the upload the server has. With the file at hand it starts over when the server has it no more. */
+  const completeAgain = (file: File | null, uploadId: string) =>
+    run(file, async (signal, patch) => {
+      try {
+        return await completeUpload(apiService, uploadId, signal);
+      } catch (error) {
+        if (!file || !(error instanceof ApiError) || error.status !== NOT_FOUND) throw error;
+        patch({ phase: 'uploading', uploadId: null, sentBytes: 0 }, 'model/uploadExpired');
+        return sendFile(file, signal, patch);
+      }
+    });
+
+  /** An upload that stopped makes way for another one. */
+  const discardStopped = () => {
+    const { upload } = get();
+    if (upload && upload.phase !== 'committed') void discard(upload.uploadId, null);
   };
 
   const start = async (
     kind: ModelUpload['kind'], file: File, projectId: string | null,
   ): Promise<ImportCommitted | null> => {
     if (selectIsUploading(get())) return null;
+    discardStopped();
     const upload: ModelUpload = {
       ...NO_OUTCOME,
       phase: 'uploading',
@@ -189,6 +229,7 @@ export const createModelUploadSlice: StateCreator<
     reimportModel: async (options) => {
       const { project, manifest } = get();
       if (!project || selectIsUploading(get())) return null;
+      discardStopped();
       const projectId = project.project_id;
       const upload: ModelUpload = {
         ...NO_OUTCOME,
@@ -207,30 +248,33 @@ export const createModelUploadSlice: StateCreator<
         patch({ uploadId: job.upload_id }, 'model/reimportQueued');
         const open = get().project;
         if (open?.project_id === projectId) set({ project: { ...open, ...options } }, false, 'model/importOptions');
-        return { jobId: job.job_id, projectId, position: job.position, total: job.total };
+        return { uploadId: job.upload_id, jobId: job.job_id, projectId, position: job.position, total: job.total };
       });
     },
 
     continueUpload: async () => {
       const { upload } = get();
-      if (!upload || !currentRun || (upload.phase !== 'needs_space' && upload.phase !== 'error')) return null;
+      const step = upload && resumeStep(upload);
+      if (!step || !currentRun) return null;
       const { file } = currentRun;
-      const { uploadId } = upload;
-      if (!file && !uploadId) return null; // the server never took the re-import
-      set(
-        { upload: { ...upload, ...NO_OUTCOME, phase: file ? 'uploading' : 'importing' } },
-        false,
-        'model/continueUpload',
-      );
-      if (file) return runFile(file);
-      return uploadId ? run(null, (signal) => completeUpload(apiService, uploadId, signal)) : null;
+      const goOn = (phase: ModelUpload['phase']) =>
+        set({ upload: { ...upload, ...NO_OUTCOME, phase } }, false, 'model/continueUpload');
+      if (step.kind === 'complete') {
+        goOn('importing');
+        return completeAgain(file, step.uploadId);
+      }
+      if (!file) return null;
+      goOn('uploading');
+      return runFile(file);
     },
 
     cancelUpload: () => {
       const { upload } = get();
       currentRun?.controller.abort();
       currentRun = null;
-      if (upload?.phase === 'importing' && upload.jobId) void apiService.cancelModelImport(upload.jobId);
+      if (upload && upload.phase !== 'committed') {
+        void discard(upload.uploadId, upload.phase === 'importing' ? upload.jobId : null);
+      }
       set({ upload: null }, false, 'model/cancelUpload');
     },
   };

@@ -46,7 +46,7 @@ describe('uploadModelFile', () => {
     const { api, parts } = fakeServer();
     const onStarted = vi.fn();
     const result = await settle(uploadModelFile(api, file, { projectId: 'p1', onStarted }));
-    expect(result).toEqual({ status: 'fulfilled', value: { jobId: 'job1', projectId: 'p1', position: 1, total: 2 } });
+    expect(result).toEqual({ status: 'fulfilled', value: { uploadId: 'u1', jobId: 'job1', projectId: 'p1', position: 1, total: 2 } });
     expect(api.startUpload).toHaveBeenCalledWith({ kind: 'model', file_name: 'hall.3dm', size: 18, project_id: 'p1' });
     expect(onStarted).toHaveBeenCalledWith('u1');
     expect([0, 1, 2, 3, 4].map((n) => parts.get(n))).toEqual(['abcd', 'efgh', 'ijkl', 'mnop', 'qr']);
@@ -153,7 +153,7 @@ describe('uploadModelFile', () => {
       .mockRejectedValueOnce(new ApiError('connection lost', null))
       .mockRejectedValueOnce(new ApiError('This upload is being imported already.', 409));
     expect(await settle(uploadModelFile(api, file))).toEqual({
-      status: 'fulfilled', value: { jobId: 'job-active', projectId: 'p1', position: null, total: null },
+      status: 'fulfilled', value: { uploadId: 'u1', jobId: 'job-active', projectId: 'p1', position: null, total: null },
     });
   });
 });

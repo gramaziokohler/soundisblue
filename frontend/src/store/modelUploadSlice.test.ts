@@ -41,6 +41,7 @@ const api = {
   job: vi.spyOn(apiService, 'getModelImportJob'),
   cancel: vi.spyOn(apiService, 'cancelModelImport'),
   reimport: vi.spyOn(apiService, 'reimportModel'),
+  discard: vi.spyOn(apiService, 'discardUpload'),
 };
 
 let received: number[] = [];
@@ -62,7 +63,10 @@ beforeEach(() => {
   api.complete.mockResolvedValue({ job_id: 'job1', position: 2, total: 3, project_id: 'p1' });
   api.job.mockResolvedValue(done(committed));
   api.cancel.mockResolvedValue();
+  api.discard.mockResolvedValue();
   store().cancelUpload();
+  store().setModelDialog(null);
+  api.discard.mockClear();
   store().openProject(null);
   store().openProject(project);
 });
@@ -97,8 +101,8 @@ describe('model upload', () => {
     };
     api.job.mockResolvedValueOnce(done(needsSpace)).mockResolvedValue(done(imported));
     api.complete.mockResolvedValue({ job_id: 'job1', position: 1, total: 1, project_id: 'p2' });
-    api.status.mockRejectedValueOnce(new ApiError('Gone.', 404)); // expired: `continueUpload` starts again
     expect(await finish(store().importProject(new File(['abcdef'], 'hall.sibproj')))).toBeNull();
+    api.complete.mockRejectedValueOnce(new ApiError('Gone.', 404)); // expired: `continueUpload` starts again
     expect(await finish(store().continueUpload())).toEqual(imported);
     const request = { kind: 'project', file_name: 'hall.sibproj', size: 6, project_id: undefined };
     expect(api.start.mock.calls).toEqual([[request], [request]]);
@@ -117,6 +121,7 @@ describe('model upload', () => {
     api.job.mockResolvedValueOnce(done(needsSpace));
     expect(await finish(store().uploadModel(file, 'p1'))).toBeNull();
     expect(store().upload).toMatchObject({ phase: 'needs_space', needsSpace, uploadId: 'u1' });
+    expect(store().modelDialog).toBe('storage');
 
     expect(await finish(store().continueUpload())).toEqual(committed);
     expect(store().upload).toMatchObject({ phase: 'committed', needsSpace: null });
@@ -144,6 +149,38 @@ describe('model upload', () => {
     api.start.mockRejectedValueOnce(new ApiError('Your model storage is full.', 507));
     await finish(store().uploadModel(file, 'p1'));
     expect(store().upload).toMatchObject({ phase: 'error', errorStatus: 507, uploadId: null });
+    expect(store().modelDialog).toBe('storage');
+    expect(api.part).not.toHaveBeenCalled();
+
+    // Nothing is on the server yet: going on starts the upload.
+    expect(await finish(store().continueUpload())).toEqual(committed);
+    expect(api.start).toHaveBeenCalledTimes(2);
+    expect(api.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no storage dialog for another failure', async () => {
+    api.start.mockRejectedValueOnce(new ApiError('The disk of the server is nearly full.', 503));
+    api.start.mockRejectedValue(new ApiError('No.', 400));
+    await finish(store().uploadModel(file, 'p1'));
+    expect(store()).toMatchObject({ upload: { phase: 'error' }, modelDialog: null });
+  });
+
+  it('discards an upload that waits for space, and one that makes way for another', async () => {
+    api.job.mockResolvedValueOnce(done(needsSpace)).mockResolvedValueOnce(done(needsSpace));
+    await finish(store().uploadModel(file, 'p1'));
+    await finish(store().uploadModel(file, 'p1'));
+    expect(api.discard.mock.calls).toEqual([['u1']]);
+    api.discard.mockRejectedValueOnce(new ApiError('Busy.', 409)); // the server removes it later
+    store().cancelUpload();
+    await finish(Promise.resolve());
+    expect(api.discard).toHaveBeenCalledTimes(2);
+    expect(store().upload).toBeNull();
+  });
+
+  it('leaves a finished upload alone when its notice is closed', async () => {
+    await finish(store().uploadModel(file, 'p1'));
+    store().cancelUpload();
+    expect(api.discard).not.toHaveBeenCalled();
   });
 
   it('cancels while parts are on their way', async () => {
@@ -165,6 +202,7 @@ describe('model upload', () => {
     store().cancelUpload();
     expect(await finish(upload)).toBeNull();
     expect(api.cancel.mock.calls).toEqual([['job1']]);
+    expect(api.discard).toHaveBeenLastCalledWith('u1');
     expect(store().upload).toBeNull();
   });
 
@@ -175,6 +213,7 @@ describe('model upload', () => {
     });
     expect(await finish(store().uploadModel(file, 'p1'))).toBeNull();
     expect(api.cancel.mock.calls).toEqual([['job1']]);
+    expect(api.discard).toHaveBeenLastCalledWith('u1');
     expect(api.job).not.toHaveBeenCalled();
   });
 

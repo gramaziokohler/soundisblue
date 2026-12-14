@@ -785,8 +785,8 @@ class SoundscapeSimulationConfig(BaseModel):
     speckle_acoustic_selection: Optional[SoundscapeAcousticSelection] = None
     # Saved Object Explorer view, restored when the card is powered on
     saved_object_visibility: Optional[SoundscapeObjectVisibility] = None
-    # Speckle version the completed result was simulated on (outdated detection)
-    simulated_version_id: Optional[str] = None
+    # Model revision the completed result was simulated on (outdated detection)
+    simulated_revision: Optional[int] = None
     simulation_results: Optional[str] = None
     current_simulation_id: Optional[str] = None
     current_simulation_run_id: Optional[str] = None
@@ -866,11 +866,11 @@ class CustomMaterialCoefficients(BaseModel):
 class SoundscapeData(BaseModel):
     """Full soundscape data package"""
     version: str = "1.0"
+    # Project id and name; the server sets both when a project's scene is saved
     model_id: str
     model_name: str = ""
-    project_id: str = ""
-    version_id: str = ""
-    auth_token: str = ""
+    # Model revision that was open at the save; None for a project without a model
+    model_revision: Optional[int] = None
     created_at: str = ""  # ISO datetime
     global_settings: SoundscapeGlobalSettings = SoundscapeGlobalSettings()
     sound_configs: list[SoundscapeSoundConfig] = []
@@ -916,46 +916,81 @@ class SoundscapeData(BaseModel):
     share_config: Optional[dict] = None
 
 
-class SoundscapeSaveRequest(BaseModel):
-    """Request to save soundscape data"""
+class LegacySoundscapeData(SoundscapeData):
+    """A scene saved on a Speckle model. Only for share links made before projects (steps S2.8, S3.1 remove it)
+    and for scripts/transfer_scenes.py."""
+    project_id: str = ""
+    version_id: str = ""
+    auth_token: str = ""
+
+
+class SceneSaveRequest(BaseModel):
+    """Body of PUT /api/projects/{project_id}/scene"""
     soundscape_data: SoundscapeData
     audio_urls: list[str] = []  # Audio file URLs to copy
     ir_urls: list[str] = []  # IR file URLs to copy
     analysis_ids: list[str] = []  # Analysis result IDs to persist
     scenario_ids: list[str] = []  # Scenario IDs to persist
     directivity_ids: list[str] = []  # Library directivities whose balloon files to copy
-    # Optimistic-concurrency token: the workspace revision the client last saw.
-    # If set and stale, the save is rejected with 409 (shared workspaces).
-    base_revision: Optional[int] = None
+    # The project's save_revision this scene is based on; 409 when another tab has saved since
+    base_revision: int = Field(ge=0)
+
+
+class SceneSaveResponse(BaseModel):
+    save_revision: int
+    audio_files_copied: int
+    ir_files_copied: int
+
+
+class SceneLoadResponse(BaseModel):
+    """The project's saved scene; ``soundscape_data`` is None when nothing has been saved yet."""
+    soundscape_data: Optional[SoundscapeData]
+    save_revision: int
+    # The only place where a response holds the private space id: it is part of the media paths
+    audio_base_url: str
+    ir_base_url: str
+    # Sounds whose file is gone; their names are emptied in soundscape_data
+    missing_audio_filenames: list[str]
+
+
+class ProjectStats(BaseModel):
+    """What the saved scene of a project holds and the size of its files (the model not included)"""
+    found: bool
+    sound_configs: int
+    sound_events: int
+    receivers: int
+    simulation_configs: int
+    analysis_cards: int
+    audio_files: int
+    audio_size_bytes: int
+    ir_files: int
+    ir_size_bytes: int
+    analysis_files: int
+    simulation_result_files: int
+    total_size_bytes: int
+    created_at: Optional[str]
+    last_modified: Optional[str]
 
 
 class SendScenesRequest(BaseModel):
-    """Copy sound scenes from the URL's model into another model: of the same workspace for its owner, of the caller's own workspace otherwise"""
-    target_model_id: str
+    """Copy sound scenes of the URL's project into another project of the same user"""
+    target_project_id: str
     # analysis_state.configs indices of the usage cards to copy (frontend useSoundScenes usageIndex)
     usage_indices: list[int]
     # False: sounds are re-placed in front of the camera (positions belong to the source geometry)
     keep_positions: bool = False
-    # Seed a fresh soundscape.json when the target has none yet
-    target_project_id: Optional[str] = None
-    target_version_id: Optional[str] = None
-    target_model_name: Optional[str] = None
-    # Optimistic-concurrency token, same semantics as SoundscapeSaveRequest.base_revision
-    base_revision: Optional[int] = None
+    # save_revision of the source project that usage_indices refer to; 409 when another tab has saved since
+    base_revision: int = Field(ge=0)
 
 
 class SendScenesResponse(BaseModel):
     """Result of a scene send"""
-    success: bool
-    target_model_id: str
     scenes_sent: int
     sounds_sent: int
     events_sent: int
     audio_files_copied: int
-    missing_audio_filenames: list[str] = []
-    revision: int
-    # True when the target lives in the caller's own workspace, not the open one
-    cross_workspace: bool = False
+    missing_audio_filenames: list[str]
+
 
 class PyroomacousticsGeometryMaterial(BaseModel):
     """Material assignment for a face group.
@@ -1064,35 +1099,6 @@ class PyroomacousticsGeometryRequest(BaseModel):
     simulation_name: str = "grasshopper_simulation"
 
 
-class SoundscapeSaveResponse(BaseModel):
-    """Response from saving soundscape data"""
-    success: bool
-    speckle_object_id: Optional[str] = None
-    local_folder: Optional[str] = None
-    audio_files_copied: int = 0
-    ir_files_copied: int = 0
-    message: str = ""
-    revision: int = 0
-
-
-class SoundscapeLoadResponse(BaseModel):
-    """Response from loading soundscape data"""
-    soundscape_data: Optional[SoundscapeData] = None
-    audio_base_url: str = ""
-    ir_base_url: str = ""
-    found: bool = False
-    # Referenced audio filenames that could not be found on disk (even after
-    # attempting recovery from the generated/temp dirs). Their `audio_filename`
-    # is cleared in `soundscape_data` so the client does not build URLs that 404.
-    missing_audio_filenames: list[str] = []
-    # Workspace context for shared sessions.
-    workspace_id: Optional[str] = None
-    revision: int = 0
-    # True when the model belongs to a private workspace the caller is not a
-    # member of (the client should ask for an invite rather than retry).
-    requires_invite: bool = False
-
-
 class ShareLinkResponse(BaseModel):
     """Owner view of a model's public share link (None = not shared)."""
     share_id: Optional[str] = None
@@ -1106,17 +1112,10 @@ class PublicShareResponse(BaseModel):
     its `auth_token` is the read-only SPECKLE_SHARE_TOKEN. Media base URLs point
     at the share-scoped public routes, never at `/soundscapes/<ws>/...`.
     """
-    soundscape_data: SoundscapeData
+    soundscape_data: LegacySoundscapeData
     audio_base_url: str
     ir_base_url: str
     share_config: dict
-
-
-class SoundscapeExistsResponse(BaseModel):
-    """Lightweight probe: whether a saved soundscape.json exists for a model in
-    a given workspace (used by the invite collision flow)."""
-    found: bool = False
-    workspace_id: Optional[str] = None
 
 
 # ── LLM Analysis Output Schemas ───────────────────────────────────────────────

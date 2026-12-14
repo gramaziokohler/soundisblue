@@ -488,6 +488,16 @@ class MetadataStore:
             (units, up_axis, _now(), project_id, space_id),
         )
 
+    def advance_save_revision(self, space_id: str, project_id: str) -> int:
+        """Count one more save of the project's scene; returns the new number. Compare the old one in the same
+        transaction() first."""
+        self._execute(
+            "UPDATE projects SET save_revision = save_revision + 1, updated_at = ? "
+            "WHERE project_id = ? AND space_id = ?",
+            (_now(), project_id, space_id),
+        )
+        return (self.get_project(space_id, project_id) or {})["save_revision"]
+
     def delete_project(self, space_id: str, project_id: str) -> Optional[dict]:
         """Delete a project's rows (revisions and shares too) and return it; its files are the caller's job."""
         with self.transaction():

@@ -33,11 +33,10 @@ from utils.console import configure_utf8_stdio
 
 configure_utf8_stdio()
 
-from starlette.responses import Response
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from middleware.session import SessionMiddleware
+from middleware.static_files import NoStoreStaticFiles, ProjectMediaFiles
 # Import services
 from services.llm_service import LLMService
 from services.scene_edit_service import SceneEditService
@@ -49,13 +48,15 @@ from services.io_jobs import sweep_orphaned_io_jobs
 from services.metadata_store import metadata_store
 from services.model_store import ModelStore
 from services.project_events import ProjectEvents
+from services.project_scene_service import ProjectSceneService
 from services.project_service import ProjectService
+from services.scene_transfer_service import SceneTransferService
 from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
 from services.study_log_store import study_log_store
 
 # Import routers
-from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, soundscape, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, storage
+from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -102,6 +103,8 @@ from config.constants import (
     TEMP_SIMULATIONS_DIR,
     SOUNDSCAPE_DATA_DIR,
     SOUNDSCAPE_DATA_URL_PREFIX,
+    PROJECT_FILES_URL_PREFIX,
+    PROJECTS_DATA_DIR,
     PFFDTD_RIR_DIR,
     PFFDTD_RIR_URL_PREFIX,
     PFFDTD_VERSION,
@@ -147,23 +150,11 @@ projects.init_projects_router(
     project_events,
 )
 storage.init_storage_router(model_store)
+project_scene_service = ProjectSceneService(metadata_store)
+project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---
 ensure_all_temp_directories()
-
-
-class NoStoreStaticFiles(StaticFiles):
-    """StaticFiles that always sends `Cache-Control: no-store`.
-
-    Generated audio, IRs, analysis JSONs and saved soundscape files are written
-    in place / deleted at runtime (reprocess, calibrate, delete-sound, save),
-    so browsers and Cloudflare must never serve a stale copy of the same URL.
-    """
-
-    async def get_response(self, path: str, scope) -> Response:
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-store"
-        return response
 
 
 # --- Application Lifespan ---
@@ -316,6 +307,9 @@ app.mount(
     name="soundscapes"
 )
 
+# Saved media of projects
+app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DIR), name="project_files")
+
 # Mount PFFDTD RIR output directory
 os.makedirs(PFFDTD_RIR_DIR, exist_ok=True)
 app.mount(
@@ -358,6 +352,7 @@ app.include_router(study.router)
 app.include_router(workspaces.router)
 app.include_router(upload.router)
 app.include_router(projects.router)
+app.include_router(project_scene.router)
 app.include_router(storage.router)
 # app.include_router(analysis.router)
 app.include_router(generation.router)
@@ -379,7 +374,6 @@ app.include_router(speckle.router)
 app.include_router(share.router)
 app.include_router(share.owner_router)
 app.include_router(client_diagnostics.router)
-app.include_router(soundscape.router)
 app.include_router(tokens.router)
 app.include_router(tts.router)
 app.include_router(tts_voices.router)

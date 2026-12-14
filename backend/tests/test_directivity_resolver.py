@@ -144,7 +144,8 @@ def test_soundscape_copy_resolves_for_collaborator(library, tmp_path, monkeypatc
     import services.directivity_service as module
 
     monkeypatch.setattr(module, "user_model_dir", lambda sid, mid: tmp_path / "soundscapes" / sid / mid)
-    assert svc.copy_library_files_to_model("alice", "ws1", "model1", ["dir_x", "cardioid", "dir_nope"]) == 1
+    copies = svc.soundscape_file("ws1", "model1", "dir_x").parent
+    assert svc.copy_library_files_to_project("alice", copies, ["dir_x", "cardioid", "dir_nope"]) == 1
     spec = svc.resolve(SourceDirectivityRef(id="dir_x"), "bob", "ws1", "model1")
     assert spec["kind"] == "measured" and "soundscapes" in spec["path"]
     assert svc.preview_for("dir_x", "bob", "ws1", "model1")["bands_hz"] == [250.0, 1000.0, 4000.0]

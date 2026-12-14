@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from config.constants import PUBLIC_SHARE_PREFIX
-from models.schemas import PublicShareResponse, ShareLinkResponse, SoundscapeData
+from models.schemas import LegacySoundscapeData, PublicShareResponse, ShareLinkResponse
 from routers.pyroomacoustics import get_materials as get_pyroomacoustics_materials
 from services.metadata_store import ROLE_OWNER, metadata_store
 from services.share_service import ShareNotFound, ShareTokenMissing, share_service
@@ -39,7 +39,7 @@ async def get_public_share(share_id: str):
     share = _public_share(share_id)
     audio_base_url, ir_base_url = share_service.media_base_urls(share_id)
     return PublicShareResponse(
-        soundscape_data=SoundscapeData(**share.payload),
+        soundscape_data=LegacySoundscapeData(**share.payload),
         audio_base_url=audio_base_url,
         ir_base_url=ir_base_url,
         share_config=share.payload.get("share_config") or {},
@@ -87,7 +87,7 @@ def _owner_workspace(request: Request) -> tuple[str, str]:
     """``(workspace_id, created_by)`` for an owner; 403 otherwise.
 
     Anonymous/legacy sessions have no user_hash and are the implicit owner of
-    their cookie workspace (same rule as ``soundscape._require_role``).
+    their cookie workspace.
     """
     state = getattr(request, "state", None)
     workspace_id = getattr(state, "session_id", None)

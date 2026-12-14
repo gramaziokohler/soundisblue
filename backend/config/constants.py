@@ -1350,12 +1350,19 @@ SOUNDSCAPE_DATA_URL_PREFIX = "/soundscapes"
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
 # Reserved model id of the unsaved Home sandbox (frontend utils/constants.ts SANDBOX_MODEL_ID)
 SANDBOX_MODEL_ID = "local"
+# Old projects without a model were saved under this model id prefix (scripts/transfer_scenes.py)
+HOME_PROJECT_PREFIX = "home-"
 
 # ============================================================================
 # Local models (docs/plans/2026-12-14-local-models.md)
 # ============================================================================
 # One folder per project: <space_id>/<project_id>/ (layout in services/paths.py).
 PROJECTS_DATA_DIR = str(BACKEND_DIR / "data" / "projects")
+# Saved media of a project, served by a mount in main.py that lets only these two folders through
+PROJECT_FILES_URL_PREFIX = "/project-files"
+PROJECT_AUDIO_SUBDIR = "audio"    # sounds and scene images
+PROJECT_IR_SUBDIR = "ir_files"
+SCENE_AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm", ".aif", ".aiff")
 # Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
 PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
@@ -1454,6 +1461,7 @@ SCENE_IMAGE_FILENAME_PREFIX = "scene-image"
 # Scene transfer (in-app "Send scenes to another model" + scripts/transfer_scenes.py)
 # Older saves kept audio per workspace (data/soundscapes/<ws>/audio/), not per model.
 SCENE_TRANSFER_LEGACY_AUDIO_DIR = "audio"
+SCENE_TRANSFER_ATTEMPTS = 3  # merges again when the target is saved at the same moment
 # Hex chars appended to a copied audio filename that clashes with a different target file.
 SCENE_TRANSFER_RENAME_HEX_LEN = 6
 

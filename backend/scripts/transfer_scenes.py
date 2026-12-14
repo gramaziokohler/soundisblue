@@ -19,8 +19,8 @@ acoustic region. Sounds moved to a different model lose their object links and
 are re-placed in front of the camera. The target is zipped to
 data/transfer_backups/ before anything is written.
 
-The in-app "Send scenes to another model" action (same workspace) shares the
-merge engine (services/scene_transfer_core.py) and the media helpers
+It works on the old per-workspace storage (data/soundscapes/), not on projects.
+The in-app "Send scenes to another project" action shares the merge engine (services/scene_transfer_core.py) and the media helpers
 (services/scene_transfer_service.py) with this script.
 """
 
@@ -37,12 +37,18 @@ from typing import Optional
 # Allow `python scripts/transfer_scenes.py` from backend/ (imports config/, services/).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config.constants import BACKEND_DIR, REDIS_URL, SANDBOX_MODEL_ID, SOUNDSCAPE_JSON_FILENAME  # noqa: E402
-from models.schemas import SoundscapeData  # noqa: E402
+from config.constants import (  # noqa: E402
+    BACKEND_DIR,
+    HOME_PROJECT_PREFIX,
+    REDIS_URL,
+    SANDBOX_MODEL_ID,
+    SCENE_TRANSFER_LEGACY_AUDIO_DIR,
+    SOUNDSCAPE_JSON_FILENAME,
+)
+from models.schemas import LegacySoundscapeData  # noqa: E402
 from services.metadata_store import ROLE_OWNER, metadata_store, user_hash_for_email  # noqa: E402
-from services.paths import user_audio_dir, user_data_dir, user_model_dir  # noqa: E402
+from services.paths import find_session_audio, user_audio_dir, user_data_dir, user_model_dir  # noqa: E402
 from services.scene_transfer_service import plan_audio, write_json_atomic  # noqa: E402
-from utils.file_operations import HOME_PROJECT_PREFIX  # noqa: E402
 from services.scene_transfer_core import (  # noqa: E402
     apply_audio_renames,
     extract_package,
@@ -187,9 +193,19 @@ def target_is_active(workspace_id: str) -> Optional[bool]:
 
 def validate(data: dict, label: str) -> dict:
     try:
-        return SoundscapeData(**data).model_dump()
+        return LegacySoundscapeData(**data).model_dump()
     except Exception as exc:  # noqa: BLE001
         raise TransferError(f"{label} soundscape.json is not valid: {exc}") from exc
+
+
+def find_saved_audio(workspace_id: str, model_id: str, name: str) -> Optional[Path]:
+    """The model's own file, the workspace-wide folder of older saves, or another model's file of that name."""
+    for folder in (
+        user_audio_dir(workspace_id, model_id), user_data_dir(workspace_id) / SCENE_TRANSFER_LEGACY_AUDIO_DIR
+    ):
+        if (folder / name).is_file():
+            return folder / name
+    return find_session_audio(workspace_id, name)
 
 
 def backup_target(workspace_id: str, model_id: str) -> Path:
@@ -254,7 +270,8 @@ def run(args: argparse.Namespace) -> None:
 
     package = extract_package(source, scene_numbers, strip_entities, reset_positions)
     dst_audio_dir = user_audio_dir(dst_ws, dst["model_id"])
-    copies, renames, missing = plan_audio(src_ws, src["model_id"], dst_audio_dir, package_audio_files(package))
+    copies, renames, missing = plan_audio(
+        lambda name: find_saved_audio(src_ws, src["model_id"], name), dst_audio_dir, package_audio_files(package))
     apply_audio_renames(package, renames, missing)
     merged = validate(merge_package(target, package), "merged")
     merged["auth_token"] = target.get("auth_token", "")  # never the source's token

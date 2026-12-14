@@ -5,7 +5,7 @@ import { uploadProblem } from './upload-problem';
 
 type Upload = NonNullable<ModelStoreState['upload']>;
 const upload = (changes: Partial<Upload>): Upload => ({
-  phase: 'error', fileName: 'hall.3dm', isReimport: false, projectId: null, uploadId: null, sentBytes: 0, totalBytes: 0, jobId: null,
+  phase: 'error', kind: 'model', fileName: 'hall.3dm', isReimport: false, projectId: null, uploadId: null, sentBytes: 0, totalBytes: 0, jobId: null,
   job: null, needsSpace: null, result: null, error: null, errorStatus: null, ...changes,
 });
 const GB = 1024 ** 3;

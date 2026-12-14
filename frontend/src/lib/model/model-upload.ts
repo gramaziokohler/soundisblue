@@ -6,7 +6,7 @@
  * a failed import or `needs_space` without sending a part twice.
  */
 
-import type { ModelImportJob, ModelImportResult, UploadCompleteResponse, UploadStartRequest, UploadStartResponse, UploadStatusResponse } from '@/types';
+import type { ModelImportResult, ProjectJob, UploadCompleteResponse, UploadStartRequest, UploadStartResponse, UploadStatusResponse } from '@/types';
 import { ApiError, isTransientApiError } from '@/utils/api-error';
 import { abortableWait, backoffDelay } from '@/utils/backoff';
 import { mapWithConcurrency } from '@/utils/concurrency';
@@ -34,6 +34,8 @@ export interface QueuedImport {
 export interface UploadFileOptions {
   /** Project that gets the new version; left out, the server creates one. */
   projectId?: string;
+  /** A model file (default) or a project file. */
+  kind?: UploadStartRequest['kind'];
   /** Continue this upload; it starts afresh when the server no longer has it. */
   uploadId?: string | null;
   signal?: AbortSignal;
@@ -138,14 +140,14 @@ export async function completeUpload(api: ModelUploadApi, uploadId: string, sign
  * `complete` request itself is never aborted, so a caller that cancelled meanwhile gets a job to cancel.
  */
 export async function uploadModelFile(api: ModelUploadApi, file: File, options: UploadFileOptions = {}): Promise<QueuedImport> {
-  const { projectId, uploadId, signal, onStarted } = options;
+  const { kind = 'model', projectId, uploadId, signal, onStarted } = options;
   if (file.size === 0) throw new Error('This file is empty.');
   signal?.throwIfAborted();
 
   const existing = uploadId ? await findUpload(api, uploadId, signal) : null;
   if (existing && existing.size !== file.size) throw new Error('This is not the file the upload was started with.');
   const upload =
-    existing ?? (await api.startUpload({ kind: 'model', file_name: file.name, size: file.size, project_id: projectId }));
+    existing ?? (await api.startUpload({ kind, file_name: file.name, size: file.size, project_id: projectId }));
   signal?.throwIfAborted();
   onStarted?.(upload.upload_id);
 
@@ -153,15 +155,32 @@ export async function uploadModelFile(api: ModelUploadApi, file: File, options: 
   return completeUpload(api, upload.upload_id, signal);
 }
 
-/** Poll an import job until it is over. Lost polls are repeated; a failed or cancelled job rejects. */
-export async function waitForModelImport(
-  getJob: (jobId: string) => Promise<ModelImportJob>,
+/** What a job that ends badly is reported with; the server's own error text comes first. */
+interface JobMessages {
+  failed: string;
+  cancelled: string;
+  noResult: string;
+}
+
+const IMPORT_MESSAGES: JobMessages = {
+  failed: 'The model could not be imported.',
+  cancelled: 'The import was cancelled.',
+  noResult: 'The import ended without a result.',
+};
+
+/** Poll an import or export job until it is over. Lost polls are repeated; a failed or cancelled job rejects. */
+export async function waitForJob<Result = ModelImportResult>(
+  getJob: (jobId: string) => Promise<ProjectJob<Result>>,
   jobId: string,
-  { signal, onStatus }: { signal?: AbortSignal; onStatus?: (job: ModelImportJob) => void } = {},
-): Promise<ModelImportResult> {
+  { signal, onStatus, messages = IMPORT_MESSAGES }: {
+    signal?: AbortSignal;
+    onStatus?: (job: ProjectJob<Result>) => void;
+    messages?: JobMessages;
+  } = {},
+): Promise<Result> {
   for (;;) {
     signal?.throwIfAborted();
-    let job: ModelImportJob | null = null;
+    let job: ProjectJob<Result> | null = null;
     try {
       job = await getJob(jobId);
     } catch (error) {
@@ -170,10 +189,10 @@ export async function waitForModelImport(
     signal?.throwIfAborted();
     if (job) {
       onStatus?.(job);
-      if (job.status === 'error') throw new Error(job.error || 'The model could not be imported.');
-      if (job.status === 'cancelled') throw new Error('The import was cancelled.');
+      if (job.status === 'error') throw new Error(job.error || messages.failed);
+      if (job.status === 'cancelled') throw new Error(messages.cancelled);
       if (job.status === 'completed') {
-        if (!job.result) throw new Error('The import ended without a result.');
+        if (!job.result) throw new Error(messages.noResult);
         return job.result;
       }
     }

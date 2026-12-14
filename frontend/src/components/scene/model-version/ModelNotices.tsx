@@ -86,7 +86,8 @@ function UploadNotice() {
   }
 
   const { result } = upload;
-  if (!result || result.warnings.length === 0 || result.project_id !== projectId || result.revision !== loadedRevision) {
+  // A project file import reports no warnings.
+  if (!result || !('warnings' in result) || result.warnings.length === 0 || result.project_id !== projectId || result.revision !== loadedRevision) {
     return null;
   }
   const affected = result.warnings.reduce((sum, group) => sum + group.count, 0);

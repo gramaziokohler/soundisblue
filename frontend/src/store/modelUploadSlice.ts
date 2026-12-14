@@ -6,10 +6,12 @@
  */
 
 import type { StateCreator } from 'zustand';
-import { completeUpload, uploadModelFile, waitForModelImport, type QueuedImport } from '@/lib/model/model-upload';
+import { completeUpload, uploadModelFile, waitForJob, type QueuedImport } from '@/lib/model/model-upload';
 import { apiService } from '@/services/api';
 import type { ModelStoreState } from '@/store/modelStore';
-import type { ModelImportCommitted, ModelImportJob, ModelImportNeedsSpace, ModelReimportRequest } from '@/types';
+import type {
+  ImportCommitted, ModelImportJob, ModelImportNeedsSpace, ModelReimportRequest, UploadStartRequest,
+} from '@/types';
 import { ApiError } from '@/utils/api-error';
 
 /** Dialogs about the project's model. `storage`: step S2.9 mounts `StorageDialog` while it is the open one. */
@@ -17,6 +19,7 @@ type ModelDialog = 'storage' | 'importOptions' | 'warnings';
 
 interface ModelUpload {
   phase: 'uploading' | 'importing' | 'needs_space' | 'committed' | 'error';
+  kind: UploadStartRequest['kind'];
   fileName: string;
   /** The file uploaded last is imported again: nothing is sent. */
   isReimport: boolean;
@@ -32,7 +35,7 @@ interface ModelUpload {
   /** Set in `needs_space`. */
   needsSpace: ModelImportNeedsSpace | null;
   /** Set in `committed`. */
-  result: ModelImportCommitted | null;
+  result: ImportCommitted | null;
   error: string | null;
   /** HTTP status of the error, if it has one; 507: the user's storage was full before the upload began. */
   errorStatus: number | null;
@@ -47,14 +50,16 @@ export interface ModelUploadSlice {
    * Upload a file as a new version of `projectId`, or as a new project. Resolves with the version, or
    * with null when it did not get that far: `upload` says why. Ignored while another upload runs.
    */
-  uploadModel: (file: File, projectId?: string) => Promise<ModelImportCommitted | null>;
+  uploadModel: (file: File, projectId?: string) => Promise<ImportCommitted | null>;
+  /** Upload a project file, which makes a new project; otherwise like `uploadModel`. */
+  importProject: (file: File) => Promise<ImportCommitted | null>;
   /**
    * Import the open project's kept file again with these units / up axis, as a new version. The project keeps the
    * options for later uploads. Resolves like `uploadModel`.
    */
-  reimportModel: (options: ModelReimportRequest) => Promise<ModelImportCommitted | null>;
+  reimportModel: (options: ModelReimportRequest) => Promise<ImportCommitted | null>;
   /** Go on with the upload after `needs_space` or `error`; parts that have arrived are not sent again. */
-  continueUpload: () => Promise<ModelImportCommitted | null>;
+  continueUpload: () => Promise<ImportCommitted | null>;
   /** Stop the upload or its import and forget it; also closes a finished one. */
   cancelUpload: () => void;
 }
@@ -84,7 +89,7 @@ export const createModelUploadSlice: StateCreator<
   const run = async (
     file: File | null,
     queueImport: (signal: AbortSignal, patch: PatchUpload) => Promise<QueuedImport>,
-  ): Promise<ModelImportCommitted | null> => {
+  ): Promise<ImportCommitted | null> => {
     const thisRun: UploadRun = { file, controller: new AbortController() };
     const { signal } = thisRun.controller;
     currentRun = thisRun;
@@ -110,7 +115,7 @@ export const createModelUploadSlice: StateCreator<
         'model/importQueued',
       );
 
-      const result = await waitForModelImport(apiService.getModelImportJob, queued.jobId, {
+      const result = await waitForJob(apiService.getModelImportJob, queued.jobId, {
         signal,
         onStatus: ({ progress, status_text, queue_position, queue_total }) =>
           patch({ job: { progress, status_text, queue_position, queue_total } }, 'model/importProgress'),
@@ -122,7 +127,7 @@ export const createModelUploadSlice: StateCreator<
       patch({ phase: 'committed', projectId: result.project_id, result }, 'model/importCommitted');
       currentRun = null;
       // The event stream announces it too; whichever comes first counts.
-      get().followHead(result.project_id, result.revision);
+      if (result.revision !== null) get().followHead(result.project_id, result.revision);
       return result;
     } catch (error) {
       if (signal.aborted) return null;
@@ -140,10 +145,12 @@ export const createModelUploadSlice: StateCreator<
 
   /** Send what is missing of the file. */
   const runFile = (file: File) => {
-    const { projectId, uploadId } = get().upload ?? {};
+    const { kind, projectId, uploadId } = get().upload ?? {};
     return run(file, (signal, patch) =>
       uploadModelFile(apiService, file, {
-        projectId: projectId ?? undefined,
+        kind,
+        // A project file names none: `complete` answers with the id it reserved.
+        projectId: kind === 'project' ? undefined : projectId ?? undefined,
         uploadId,
         signal,
         onStarted: (startedId) => patch({ uploadId: startedId }, 'model/uploadStarted'),
@@ -151,26 +158,33 @@ export const createModelUploadSlice: StateCreator<
       }));
   };
 
+  const start = async (
+    kind: ModelUpload['kind'], file: File, projectId: string | null,
+  ): Promise<ImportCommitted | null> => {
+    if (selectIsUploading(get())) return null;
+    const upload: ModelUpload = {
+      ...NO_OUTCOME,
+      phase: 'uploading',
+      kind,
+      fileName: file.name,
+      isReimport: false,
+      projectId,
+      uploadId: null,
+      sentBytes: 0,
+      totalBytes: file.size,
+    };
+    set({ upload }, false, kind === 'project' ? 'model/importProject' : 'model/uploadModel');
+    return runFile(file);
+  };
+
   return {
     upload: null,
     modelDialog: null,
     setModelDialog: (modelDialog) => set({ modelDialog }, false, 'model/setModelDialog'),
 
-    uploadModel: async (file, projectId) => {
-      if (selectIsUploading(get())) return null;
-      const upload: ModelUpload = {
-        ...NO_OUTCOME,
-        phase: 'uploading',
-        fileName: file.name,
-        isReimport: false,
-        projectId: projectId ?? null,
-        uploadId: null,
-        sentBytes: 0,
-        totalBytes: file.size,
-      };
-      set({ upload }, false, 'model/uploadModel');
-      return runFile(file);
-    },
+    uploadModel: (file, projectId) => start('model', file, projectId ?? null),
+
+    importProject: (file) => start('project', file, null),
 
     reimportModel: async (options) => {
       const { project, manifest } = get();
@@ -179,6 +193,7 @@ export const createModelUploadSlice: StateCreator<
       const upload: ModelUpload = {
         ...NO_OUTCOME,
         phase: 'importing',
+        kind: 'model',
         fileName: manifest?.source.file_name ?? project.name,
         isReimport: true,
         projectId,

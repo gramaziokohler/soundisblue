@@ -12,19 +12,19 @@ interface UploadProgress {
 }
 
 export function describeUploadProgress(upload: NonNullable<ModelStoreState['upload']>): UploadProgress {
-  const { phase, job, sentBytes, totalBytes } = upload;
+  const { kind, phase, job, sentBytes, totalBytes } = upload;
+  const isProject = kind === 'project';
   if (phase === 'uploading') {
     return {
-      title: MODEL_UPLOAD_LABELS.UPLOADING,
+      title: isProject ? MODEL_UPLOAD_LABELS.UPLOADING_PROJECT : MODEL_UPLOAD_LABELS.UPLOADING,
       fraction: totalBytes > 0 ? sentBytes / totalBytes : 0,
       detail: `${formatBytes(sentBytes)} of ${formatBytes(totalBytes)}`,
     };
   }
   const isQueued = !!job?.queue_position && job.progress === 0;
+  const importing = isProject ? MODEL_UPLOAD_LABELS.IMPORTING_PROJECT : MODEL_UPLOAD_LABELS.IMPORTING;
   return {
-    title: isQueued
-      ? `${MODEL_UPLOAD_LABELS.QUEUED} (${job.queue_position} of ${job.queue_total})`
-      : MODEL_UPLOAD_LABELS.IMPORTING,
+    title: isQueued ? `${MODEL_UPLOAD_LABELS.QUEUED} (${job.queue_position} of ${job.queue_total})` : importing,
     fraction: (job?.progress ?? 0) / 100,
     detail: job?.status_text ?? '',
   };

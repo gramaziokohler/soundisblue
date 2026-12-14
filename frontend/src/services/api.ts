@@ -10,6 +10,10 @@ import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRE
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
 import type { ModelImportJob,
+  ModelImportResult,
+  ProjectExportResult,
+  ProjectExportStart,
+  ProjectJob,
   ModelManifest,
   ProjectInfo,
   ProjectRevisionInfo,
@@ -310,6 +314,21 @@ async function getUnifiedJobStatus(jobId: string): Promise<UnifiedJobStatus> {
     throw new ApiError(err.detail || 'Failed to get job status', response.status);
   }
   return response.json();
+}
+
+/** Status of a job of the local model store (import or export). */
+async function getProjectJob<Result>(jobId: string): Promise<ProjectJob<Result>> {
+  const job = await getUnifiedJobStatus(jobId);
+  return {
+    // The job store knows only these five states.
+    status: job.status as ProjectJob<Result>['status'],
+    progress: job.progress,
+    status_text: job.status_text,
+    queue_position: job.queue_position,
+    queue_total: job.queue_total,
+    result: (job.result ?? null) as Result | null, // shaped by the job type
+    error: job.error,
+  };
 }
 
 /** POST /api/jobs/{id}/cancel — cancel is best-effort, never throws. */
@@ -2562,17 +2581,22 @@ export const apiService = {
 
   /** Poll a model import job (unified GET /api/jobs/{id}). */
   async getModelImportJob(jobId: string): Promise<ModelImportJob> {
-    const job = await getUnifiedJobStatus(jobId);
-    return {
-      // The job store knows only these five states.
-      status: job.status as ModelImportJob['status'],
-      progress: job.progress,
-      status_text: job.status_text,
-      queue_position: job.queue_position,
-      queue_total: job.queue_total,
-      result: job.result ?? null,
-      error: job.error,
-    };
+    return getProjectJob<ModelImportResult>(jobId);
+  },
+
+  /** Queue the export of what is saved now; the job's result names the file (`projectExportUrl`). */
+  async startProjectExport(projectId: string): Promise<ProjectExportStart> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/export`, { method: 'POST' }, 'Export project');
+  },
+
+  async getProjectExportJob(jobId: string): Promise<ProjectJob<ProjectExportResult>> {
+    return getProjectJob<ProjectExportResult>(jobId);
+  },
+
+  /** Address of an exported project file, for 24 h; the answer is an attachment. */
+  projectExportUrl(exportId: string): string {
+    return `${API_BASE_URL}/api/projects/exports/${encodeURIComponent(exportId)}`;
   },
 
   /** Cancel a model import job (best-effort, never throws). */

@@ -40,6 +40,7 @@ from config.constants import (
     JOB_CANCEL_CHANNEL,
     JOB_HEARTBEAT_TIMEOUT_S,
     JOB_RESULT_TTL_S,
+    JOB_SCAN_COUNT,
     JOB_MAX_ATTEMPTS,
     JOB_QUEUED_MAX_AGE_S,
     JOB_QUEUED_EXPIRED_MESSAGE,
@@ -634,6 +635,18 @@ class WorkerJobStore:
 
     def is_cancel_requested(self, job_id: str) -> bool:
         return self.redis.hget(job_key(job_id), "cancel_requested") == "1"
+
+    def unfinished_payloads(self) -> list[dict]:
+        """Payloads of all queued and running jobs, of every workspace."""
+        keys = list(self.redis.scan_iter(match="job:*", count=JOB_SCAN_COUNT))
+        pipe = self.redis.pipeline(transaction=False)
+        for key in keys:
+            pipe.hmget(key, "status", "payload")  # not the whole hash: results can be megabytes
+        return [
+            _parse_json_field(payload or "") or {}
+            for status, payload in pipe.execute()
+            if status in (JOB_STATUS_QUEUED, JOB_STATUS_RUNNING)
+        ]
 
     def get_client_meta(self, job_id: str) -> Optional[dict]:
         """The card mapping the submitting client attached (POST /api/jobs/{id}/meta)."""

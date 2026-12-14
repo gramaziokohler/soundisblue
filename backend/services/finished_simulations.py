@@ -6,11 +6,14 @@ the browser tab dies, a reload filters the job out, or the run outlasts the
 client's bookkeeping, the result is otherwise lost although its IR files are on
 disk. The worker therefore writes one JSON record per finished simulation job:
 
-    temp/finished_simulations/<workspace>/<job_id>.json
-    {"job_id", "job_type", "completed", "model_id", "meta", "result"}
+    temp/finished_simulations/<workspace>/<project_id>_r<revision>_<job_id>.json
+    {"job_id", "job_type", "completed", "model_id", "simulated_revision", "meta", "result"}
+
+The name carries the model revision the run read (plain ``<job_id>.json`` for a run on inline geometry), so
+``simulated_revisions`` answers without opening the files, whose results can be megabytes.
 
 ``meta`` is the card mapping the submitting client attached to the job (model id,
-card ``configId``, version id). The client lists the records of its model
+card ``configId``, model revision). The client lists the records of its model
 (``GET /api/finished-simulations``) and applies those its cards have not got yet
 (``reconcileFinishedSimulations`` in ``frontend/src/hooks/useJobRecovery.ts``).
 The records sit in temp/ and are pruned by the temp janitor together with the
@@ -21,20 +24,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from config.constants import (
     JOB_TYPE_PFFDTD,
     JOB_TYPE_PYROOMACOUSTICS,
+    PROJECT_ID_PATTERN,
+    SIMULATION_VARIANTS,
     TEMP_FINISHED_SIMULATIONS_DIR,
 )
 from utils.atomic_json import write_json
 
 # Job variants whose result is a card's simulation (not a preflight, path view, SED ...).
 _SIMULATION_VARIANTS = {
-    JOB_TYPE_PYROOMACOUSTICS: {"pyroomacoustics_speckle", "pyroomacoustics_geometry", "hybrid_rays"},
+    JOB_TYPE_PYROOMACOUSTICS: set(SIMULATION_VARIANTS),
     JOB_TYPE_PFFDTD: {None, "pffdtd", "hybrid"},
 }
 
@@ -42,6 +48,27 @@ _SIMULATION_VARIANTS = {
 def is_simulation_job(job_type: str, payload: Optional[dict]) -> bool:
     variants = _SIMULATION_VARIANTS.get(job_type)
     return variants is not None and (payload or {}).get("variant") in variants
+
+
+class SimulatedModel(NamedTuple):
+    space_id: str
+    project_id: str
+    revision: int
+
+
+def simulated_model(payload: Optional[dict]) -> Optional[SimulatedModel]:
+    """The stored model revision a job reads; None for a job that names none (inline geometry, SED, import ...)."""
+    kwargs = (payload or {}).get("kwargs") or {}
+    space_id, project_id, revision = (kwargs.get(k) for k in ("space_id", "project_id", "model_revision"))
+    if not space_id or not project_id or type(revision) is not int:
+        return None
+    return SimulatedModel(space_id, project_id, revision)
+
+
+def with_simulated_revision(job_type: str, payload: Optional[dict], result: Any) -> Any:
+    """A card simulation's result, naming the model revision it ran on."""
+    model = simulated_model(payload) if is_simulation_job(job_type, payload) else None
+    return {**result, "simulated_revision": model.revision} if model and isinstance(result, dict) else result
 
 
 def _safe_name(value: str) -> str:
@@ -63,17 +90,19 @@ def write_record(
     """Write the record of a finished simulation job; None when the job is not one."""
     if not session_id or not is_simulation_job(job_type, payload):
         return None
-    kwargs = (payload or {}).get("kwargs") or {}
-    model_id = (meta or {}).get("modelId") or kwargs.get("model_id") or None
+    model = simulated_model(payload)
+    model_id = (meta or {}).get("modelId") or (model.project_id if model else None)
     record = {
         "job_id": job_id,
         "job_type": job_type,
         "completed": time.time(),
         "model_id": model_id,
+        "simulated_revision": model.revision if model else None,
         "meta": meta or None,
         "result": result,
     }
-    path = _workspace_dir(session_id) / f"{_safe_name(job_id)}.json"
+    prefix = f"{_safe_name(model.project_id)}_r{model.revision}_" if model else ""
+    path = _workspace_dir(session_id) / f"{prefix}{_safe_name(job_id)}.json"
     os.makedirs(path.parent, exist_ok=True)
     write_json(str(path), record)
     return path
@@ -95,3 +124,13 @@ def list_records(session_id: str, model_id: str) -> list[dict]:
             records.append(record)
     records.sort(key=lambda r: float(r.get("completed") or 0.0), reverse=True)
     return records
+
+
+def simulated_revisions(project_id: str) -> set[int]:
+    """Model revisions of the project with a finished run on record, whichever workspace started it: its card may
+    not have saved the result yet."""
+    if not re.fullmatch(PROJECT_ID_PATTERN, project_id):
+        return set()
+    names = (path.name for path in Path(TEMP_FINISHED_SIMULATIONS_DIR).glob(f"*/{project_id}_r*_*.json"))
+    found = (re.match(rf"{project_id}_r(\d+)_", name) for name in names)
+    return {int(match.group(1)) for match in found if match}

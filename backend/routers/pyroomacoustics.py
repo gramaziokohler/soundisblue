@@ -1,14 +1,14 @@
 """
 Pyroomacoustics acoustic simulation endpoints.
 
-POST /pyroomacoustics/run-simulation-speckle
+POST /pyroomacoustics/run-simulation
   Validates basic params, enqueues a "pyroomacoustics" job on the Redis job
-  store, returns {job_id, position, total} immediately. Speckle fetch + room
+  store, returns {job_id, position, total} immediately. Reading the model, room
   build + compute_rir run in a worker child process (workers/cpu_runner.py).
 
 POST /pyroomacoustics/run-simulation-geometry
   Direct-geometry variant (Grasshopper → JSON).  Geometry is supplied inline
-  as a JSON body instead of being fetched from Speckle.  Same job store,
+  as a JSON body instead of being read from a stored model.  Same job store,
   same polling endpoint (GET /api/jobs/{job_id}).
 """
 from __future__ import annotations
@@ -53,6 +53,7 @@ from config.constants import PYROOMACOUSTICS_SIMULATION_MODE_MONO
 from config.constants import TEMP_SIMULATIONS_DIR
 from config.constants import JOB_TYPE_PYROOMACOUSTICS
 from config.constants import GRID_HEATMAP_VARIANT
+from config.constants import MODEL_SIMULATION_VARIANT
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
@@ -63,6 +64,7 @@ from models.schemas import GridPointIRRequest
 from models.schemas import GridPointIRResponse
 from models.schemas import JobEnqueueResponse
 from models.schemas import MeshPrepSettings
+from routers.simulation_deps import SimulationModel
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import attach_directivity_specs
 from services.job_store import job_store
@@ -250,14 +252,13 @@ def _check_uuid(simulation_id: str) -> None:
 # ─── Run simulation ────────────────────────────────────────────────────────────
 
 @router.post(
-    "/pyroomacoustics/run-simulation-speckle",
+    "/pyroomacoustics/run-simulation",
     response_model=JobEnqueueResponse,
 )
-async def run_simulation_speckle(
+async def run_simulation(
     req: Request,
+    model: SimulationModel,
     simulation_name: str = Form(...),
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
     layer_name: str = Form("Acoustics"),
@@ -272,7 +273,6 @@ async def run_simulation_speckle(
     sound_speed: float = Form(DEFAULT_SPEED_OF_SOUND),
     source_receiver_pairs: str = Form(...),
     mesh_settings: Optional[str] = Form(None),
-    model_id: Optional[str] = Form(None),  # resolves shared-soundscape directivity copies
     engine: str = Form(ACOUSTICS_ENGINE_DEFAULT),
     diffraction: str = Form(CA_DIFFRACTION_DEFAULT),
     ambisonic_order: Optional[int] = Form(None),  # 'hoa' mode: 2 or 3
@@ -289,7 +289,7 @@ async def run_simulation_speckle(
 ):
     """
     Validate basic params and enqueue the simulation.  Returns {job_id,
-    position, total} immediately — Speckle fetch and compute happen in a
+    position, total} immediately — reading the model and computing happen in a
     worker child process. Poll GET /api/jobs/{job_id} for updates.
     """
     simulation_id = str(uuid.uuid4())
@@ -298,7 +298,7 @@ async def run_simulation_speckle(
 
     try:
         pairs = parse_source_receiver_pairs(source_receiver_pairs)
-        pairs_data = attach_directivity_specs(pairs, user_hash, session_id, model_id)
+        pairs_data = attach_directivity_specs(pairs, user_hash, model.space_id, model.project_id)
         object_materials_dict = inline_custom_materials(json.loads(object_materials), custom_materials)
         object_ids_filter = json.loads(geometry_object_ids) if geometry_object_ids else None
         object_scattering_dict: dict[str, float] = json.loads(object_scattering) if object_scattering else {}
@@ -325,18 +325,17 @@ async def run_simulation_speckle(
         )
 
         print(f"\n{'='*60}")
-        print("Pyroomacoustics Speckle Simulation Request")
+        print("Pyroomacoustics Simulation Request")
         print(f"Simulation ID: {simulation_id}")
-        print(f"Project: {speckle_project_id}  Version: {speckle_version_id}")
+        print(f"Project: {model.project_id}  Model revision: {model.model_revision}")
         print(f"Layer: {layer_name}  Mode: {simulation_mode}  Pairs: {len(pairs_data)}  Engine: {engine}  Diffraction: {diffraction}")
         print(f"{'='*60}\n")
 
         payload = {
-            "variant": "pyroomacoustics_speckle",
+            "variant": MODEL_SIMULATION_VARIANT,
             "kwargs": dict(
                 simulation_id=simulation_id,
-                speckle_project_id=speckle_project_id,
-                speckle_version_id=speckle_version_id,
+                **model.job_kwargs(),
                 layer_name=layer_name,
                 object_ids_filter=object_ids_filter,
                 object_materials_dict=object_materials_dict,

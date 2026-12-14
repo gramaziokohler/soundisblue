@@ -1,8 +1,8 @@
 """
 Simulation geometry preflight endpoints (engine-agnostic).
 
-POST /simulation/preflight-speckle
-  Same geometry inputs as the run endpoints (Speckle model, materials,
+POST /simulation/preflight
+  Same geometry inputs as the run endpoints (stored model, materials,
   source/receiver pairs, mesh settings) plus the target ``engine``. Enqueues a
   CPU job (variant "pyroomacoustics_preflight") that runs the SAME mesh
   preparation as the simulation and analyses it. Returns {job_id, position,
@@ -34,6 +34,7 @@ from config.constants import (
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse
 from models.schemas import JobEnqueueResponse
+from routers.simulation_deps import SimulationModel
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import any_directional, attach_directivity_specs, directional_run_count
 from services.job_store import job_store
@@ -52,12 +53,11 @@ def _workspace_dir(req: Request) -> Path:
     return Path(PREFLIGHT_PAYLOAD_DIR) / _SAFE_SEGMENT.sub("_", str(session_id))
 
 
-@router.post("/simulation/preflight-speckle", response_model=JobEnqueueResponse)
-async def preflight_speckle(
+@router.post("/simulation/preflight", response_model=JobEnqueueResponse)
+async def run_preflight(
     req: Request,
+    model: SimulationModel,
     engine: str = Form(ENGINE_PYROOMACOUSTICS),
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
     layer_name: str = Form("Acoustics"),
@@ -73,7 +73,6 @@ async def preflight_speckle(
     precision: str = Form(PFFDTD_PRECISION_DEFAULT),  # PFFDTD only: GPU memory per node
     simulation_mode: str = Form("mono"),              # PFFDTD only: run count of directional sources
     free_mode: str = Form("off"),                     # PFFDTD only
-    model_id: Optional[str] = Form(None),             # resolves shared-soundscape directivity copies
     geometric_engine: str = Form(ACOUSTICS_ENGINE_DEFAULT),  # engine behind 'pyroomacoustics'
     diffraction: str = Form(CA_DIFFRACTION_DEFAULT),
 ):
@@ -82,7 +81,7 @@ async def preflight_speckle(
     session_id = getattr(getattr(req, "state", None), "session_id", None)
     user_hash = getattr(getattr(req, "state", None), "user_hash", None)
     typed_pairs = parse_source_receiver_pairs(source_receiver_pairs)
-    pairs = attach_directivity_specs(typed_pairs, user_hash, session_id, model_id)
+    pairs = attach_directivity_specs(typed_pairs, user_hash, model.space_id, model.project_id)
     try:
         materials = json.loads(object_materials)
         object_ids_filter = json.loads(geometry_object_ids) if geometry_object_ids else None
@@ -101,8 +100,7 @@ async def preflight_speckle(
         "kwargs": dict(
             preflight_id=preflight_id,
             engine=engine,
-            speckle_project_id=speckle_project_id,
-            speckle_version_id=speckle_version_id,
+            **model.job_kwargs(),
             layer_name=layer_name,
             object_ids_filter=object_ids_filter,
             object_materials_dict=materials,

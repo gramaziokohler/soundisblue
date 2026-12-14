@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from config.constants import CHILD_POLL_S, WARM_POLL_S
-from services.finished_simulations import is_simulation_job, write_record
+from services.finished_simulations import is_simulation_job, with_simulated_revision, write_record
 from services.job_store import Job, WorkerJobStore
 
 
@@ -97,8 +97,11 @@ def run_subprocess_job(
             with open(result_file) as f:
                 result = json.load(f)
             if result.get("type") == "done":
-                job_store.complete(job.job_id, result.get("result"))
-                _record_finished_simulation(job_store, job, result.get("result"))
+                outcome = with_simulated_revision(job.type, job.payload, result.get("result"))
+                # Record first: the model store protects the revision a run reads while its job is not finished,
+                # and from then on because of the record. The other way round there is a moment with neither.
+                _record_finished_simulation(job_store, job, outcome)
+                job_store.complete(job.job_id, outcome)
             else:
                 job_store.fail(job.job_id, result.get("message", "Unknown error"))
         except Exception:

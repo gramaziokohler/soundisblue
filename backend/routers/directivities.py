@@ -6,7 +6,7 @@ POST   /api/me/directivities/inspect      Quick look at a SOFA / BRAS CSV upload
 POST   /api/me/directivities/import       Stage the upload and enqueue the CPU import job
 PUT    /api/me/directivities/{id}         Rename
 DELETE /api/me/directivities/{id}         Delete (row + balloon file)
-GET    /api/directivities/{id}/preview    Polar preview JSON (library, preset or soundscape copy)
+GET    /api/directivities/{id}/preview    Polar preview JSON (library, preset or the copy in ?project_id=)
 GET    /api/directivities/{id}/balloon    Binary balloon for real-time playback (directions + IRs)
 
 Library entries are keyed by ``request.state.user_hash`` like custom materials
@@ -18,9 +18,9 @@ from __future__ import annotations
 import os
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from config.constants import (
@@ -29,14 +29,19 @@ from config.constants import (
     DIRECTIVITY_NAME_MAX_LEN,
     DIRECTIVITY_UPLOAD_DIR,
     JOB_TYPE_DIRECTIVITY_IMPORT,
+    PROJECT_ID_PATTERN,
 )
 from models.schemas import DirectivityInspectResult, DirectivityRecord, DirectivityRenameInput, JobEnqueueResponse
+from routers.model_deps import SpaceId
 from services.directivity_formats import detect_format, inspect_file
 from services.directivity_service import balloon_bytes, delete_library_entry, library_dir, list_for_user, preview_for, to_api
 from services.job_store import job_store
 from services.metadata_store import metadata_store
 
 router = APIRouter(prefix="/api", tags=["directivities"])
+
+# Where to look for a balloon that is no longer in the library: the copy in one of the caller's own projects.
+OwnProject = Annotated[Optional[str], Query(pattern=PROJECT_ID_PATTERN)]
 
 
 def _require_user(request: Request) -> str:
@@ -155,16 +160,18 @@ async def delete_directivity(directivity_id: str, request: Request) -> dict:
 
 
 @router.get("/directivities/{directivity_id}/preview")
-async def directivity_preview(directivity_id: str, request: Request, model_id: Optional[str] = None) -> dict:
+async def directivity_preview(directivity_id: str, request: Request, space_id: SpaceId, project_id: OwnProject = None) -> dict:
     return await run_in_threadpool(
-        preview_for, directivity_id, _state(request, "user_hash"), _state(request, "session_id"), model_id,
+        preview_for, directivity_id, _state(request, "user_hash"), space_id, project_id,
     )
 
 
 @router.get("/directivities/{directivity_id}/balloon")
-async def directivity_balloon(directivity_id: str, request: Request, model_id: Optional[str] = None) -> Response:
+async def directivity_balloon(
+    directivity_id: str, request: Request, space_id: SpaceId, project_id: OwnProject = None
+) -> Response:
     """Binary balloon (directions + impulse responses) for real-time playback directivity."""
     payload = await run_in_threadpool(
-        balloon_bytes, directivity_id, _state(request, "user_hash"), _state(request, "session_id"), model_id,
+        balloon_bytes, directivity_id, _state(request, "user_hash"), space_id, project_id,
     )
     return Response(content=payload, media_type="application/octet-stream", headers={"Cache-Control": "private, max-age=3600"})

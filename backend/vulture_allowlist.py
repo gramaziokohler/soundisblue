@@ -105,7 +105,7 @@ post_study_events
 post_study_moment
 post_study_moment_note
 post_study_snapshot
-preflight_speckle
+run_preflight
 prepare_model_latest_version
 prepare_model_upload
 presence_heartbeat
@@ -119,7 +119,7 @@ resolve_tts_language
 revoke_invite
 revoke_share_link
 run_simulation_geometry
-run_simulation_speckle
+run_simulation
 save_screenshot
 save_scene
 scenarist

@@ -34,6 +34,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, Optional
 
+from redis.exceptions import RedisError
+
 from config.constants import (
     MODEL_COMMIT_ATTEMPTS,
     MODEL_IMPORT_REMEDIES,
@@ -46,6 +48,7 @@ from services.metadata_store import MetadataStore
 from services.model_import import ImportOptions, ModelImportError, read_model
 from services.model_import.converted import convert, load_converted, objects_with_ids, save_converted
 from services.model_store import ModelStore
+from services.model_use import open_model_store
 from services.model_versions import (
     ModelStoreBusyError,
     ProjectNotFoundError,
@@ -72,7 +75,7 @@ def run_model_import(
     try:
         metadata = MetadataStore()
         metadata.init_db()
-        store = ModelStore(metadata)
+        store = open_model_store(metadata)
         result = import_upload(metadata, store, space_id, project_id, upload_id, file_name, progress)
         if result["status"] == "committed":
             ProjectEvents().publish_revision(store, space_id, project_id, result["revision"])
@@ -90,7 +93,7 @@ def user_message(exc: Exception) -> str:
     """What the user reads."""
     if isinstance(exc, ProjectNotFoundError):
         return "The project no longer exists."
-    if isinstance(exc, (ModelStoreBusyError, sqlite3.OperationalError)):
+    if isinstance(exc, (ModelStoreBusyError, sqlite3.OperationalError, RedisError)):
         return "The server is busy with other changes. Try again in a moment."
     if isinstance(exc, MemoryError):
         return "The model needs more memory than the server has free. Simplify it or upload a part of it."

@@ -1,7 +1,7 @@
 """
 PFFDTD (GPU finite-difference wave solver) simulation endpoints.
 
-POST /api/pffdtd/run-simulation-speckle
+POST /api/pffdtd/run-simulation
   Same geometry inputs as pyroomacoustics plus the grid settings (fmax, points per
   wavelength, IR duration). Enqueues a "pffdtd" job (queue:pffdtd, worker role
   `pffdtd`) and returns {job_id, position, total}; poll GET /api/jobs/{job_id}.
@@ -61,6 +61,7 @@ from config.constants import (
     TEMP_SIMULATIONS_DIR,
 )
 from models.schemas import JobEnqueueResponse
+from routers.simulation_deps import ModelRef, SimulationModel
 from routers.simulation_preflight import _workspace_dir
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import any_directional, attach_directivity_specs, directional_run_count
@@ -99,18 +100,16 @@ def _require_available() -> None:
 
 def _parse_geometry_fields(
     req: Request,
+    model: ModelRef,
     source_receiver_pairs: str,
     object_materials: str,
     geometry_object_ids: Optional[str],
     custom_materials: Optional[str],
-    model_id: Optional[str],
 ):
     """Typed pairs (with resolved source directivities), inlined materials, object filter."""
     pairs = parse_source_receiver_pairs(source_receiver_pairs)
-    state = getattr(req, "state", None)
-    pairs_data = attach_directivity_specs(
-        pairs, getattr(state, "user_hash", None), getattr(state, "session_id", None), model_id,
-    )
+    user_hash = getattr(getattr(req, "state", None), "user_hash", None)
+    pairs_data = attach_directivity_specs(pairs, user_hash, model.space_id, model.project_id)
     try:
         object_materials_dict = json.loads(object_materials)
         object_ids_filter = json.loads(geometry_object_ids) if geometry_object_ids else None
@@ -190,12 +189,11 @@ async def get_result_file(
     return FileResponse(path=str(file_path), media_type=media_type, filename=filename)
 
 
-@router.post("/pffdtd/run-simulation-speckle", response_model=JobEnqueueResponse)
-async def run_simulation_speckle(
+@router.post("/pffdtd/run-simulation", response_model=JobEnqueueResponse)
+async def run_simulation(
     req: Request,
+    model: SimulationModel,
     simulation_name: str = Form(...),
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
     object_materials: str = Form(...),               # JSON: {"objectId": "materialId"}
     custom_materials: str = Form("{}"),              # JSON: {"user_<hex>": {"coeffs", "center_freqs"}}
     layer_name: str = Form("Acoustics"),
@@ -211,9 +209,8 @@ async def run_simulation_speckle(
     free_mode: str = Form(PFFDTD_DEFAULT_FREE_MODE),  # off | listener | source (routers/pffdtd_free.py)
     precision: str = Form(PFFDTD_PRECISION_DEFAULT),  # single | double (GPU memory and speed vs grid spacing)
     free_grid_spacing: float = Form(PFFDTD_FREE_GRID_SPACING_DEFAULT),
-    model_id: Optional[str] = Form(None),             # resolves shared-soundscape directivity copies
 ):
-    """Validate and enqueue; Speckle fetch, voxelisation and the GPU solve run in the worker."""
+    """Validate and enqueue; reading the model, voxelisation and the GPU solve run in the worker."""
     _require_available()
     if simulation_mode not in (PYROOMACOUSTICS_SIMULATION_MODE_MONO, PYROOMACOUSTICS_SIMULATION_MODE_FOA):
         raise HTTPException(status_code=400, detail=f"Invalid simulation mode: {simulation_mode}")
@@ -230,7 +227,7 @@ async def run_simulation_speckle(
     simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
     pairs_data, object_materials_dict, object_ids_filter = _parse_geometry_fields(
-        req, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials, model_id,
+        req, model, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials,
     )
     _check_directional_runs(pairs_data, simulation_mode, free_mode)
     mesh_prep = parse_mesh_settings(mesh_settings)
@@ -243,8 +240,7 @@ async def run_simulation_speckle(
         payload = {
             "kwargs": dict(
                 simulation_id=simulation_id,
-                speckle_project_id=speckle_project_id,
-                speckle_version_id=speckle_version_id,
+                **model.job_kwargs(),
                 layer_name=layer_name,
                 object_ids_filter=object_ids_filter,
                 object_materials_dict=object_materials_dict,
@@ -306,8 +302,7 @@ async def generate_animation(
 @router.post("/pffdtd/voxel-preview", response_model=JobEnqueueResponse)
 async def voxel_preview(
     req: Request,
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
+    model: SimulationModel,
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
     layer_name: str = Form("Acoustics"),
@@ -317,14 +312,13 @@ async def voxel_preview(
     fmax: float = Form(PFFDTD_DEFAULT_FMAX),
     ppw: float = Form(PFFDTD_DEFAULT_PPW),
     precision: str = Form(PFFDTD_PRECISION_DEFAULT),  # only sizes the GPU-memory check
-    model_id: Optional[str] = Form(None),
 ):
     """Enqueue a voxelise-only CPU job (same queue and contract as the geometry preflight)."""
     _require_available()
     _check_range("fmax", fmax, PFFDTD_FMAX_MIN, PFFDTD_FMAX_MAX)
     _check_range("ppw", ppw, PFFDTD_PPW_MIN, PFFDTD_PPW_MAX)
     pairs_data, object_materials_dict, object_ids_filter = _parse_geometry_fields(
-        req, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials, model_id,
+        req, model, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials,
     )
     if not object_materials_dict:
         raise HTTPException(status_code=400, detail="Assign materials first")
@@ -334,8 +328,7 @@ async def voxel_preview(
         "variant": "pffdtd_voxel_preview",
         "kwargs": dict(
             preview_id=preview_id,
-            speckle_project_id=speckle_project_id,
-            speckle_version_id=speckle_version_id,
+            **model.job_kwargs(),
             layer_name=layer_name,
             object_ids_filter=object_ids_filter,
             object_materials_dict=object_materials_dict,

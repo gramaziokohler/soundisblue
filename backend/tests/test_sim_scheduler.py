@@ -14,13 +14,14 @@ from config.constants import (  # noqa: E402
     JOB_TYPE_LOOP,
     JOB_TYPE_PYROOMACOUSTICS,
     JOB_TYPE_SED,
+    MODEL_SIMULATION_VARIANT,
     QUEUE_CPU_LIGHT,
     SIM_ACTIVE_KEY,
 )
 from services.job_store import AsyncJobStore, WorkerJobStore, job_key  # noqa: E402
 from services import sim_scheduler as sched  # noqa: E402
 
-SIM = {"variant": "pyroomacoustics_speckle", "kwargs": {}}
+SIM = {"variant": MODEL_SIMULATION_VARIANT, "kwargs": {}}
 
 
 def make_stores():

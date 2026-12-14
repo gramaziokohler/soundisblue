@@ -46,7 +46,7 @@ from services.tts_service import TTSService
 from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
 from services.metadata_store import metadata_store
-from services.model_store import ModelStore
+from services.model_use import open_model_store
 from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_scene_service import ProjectSceneService
@@ -57,7 +57,7 @@ from services.directivity_service import ensure_presets_built
 from services.study_log_store import study_log_store
 
 # Import routers
-from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
+from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, speckle, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -142,8 +142,9 @@ reprocess.init_reprocess_router(audio_service)
 impulse_responses.init_impulse_response_router(ir_service)
 sed_extract.init_sed_extract_router(audio_service)
 tts.init_tts_router(tts_service_instance)
-model_store = ModelStore(metadata_store)
+model_store = open_model_store(metadata_store)
 project_events = ProjectEvents()
+simulation_deps.init_simulation_deps(model_store)
 projects.init_projects_router(
     ProjectService(metadata_store, model_store, project_events),
     model_store,

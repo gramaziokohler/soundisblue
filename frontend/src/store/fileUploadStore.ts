@@ -1,15 +1,12 @@
 /**
  * File Upload Store
  *
- * Replaces useFileUpload. Manages model/audio file state and the Speckle upload
- * workflow. Errors are reported through errorsStore so no hook dependency is needed.
+ * The file picked in the sidebar. Models are uploaded by modelStore, not here: nothing writes
+ * `geometryData`, `geometryBounds` and `scaleForSounds` any more, so their readers get the initial values.
  */
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
-import { apiService } from '@/services/api';
-import { calculateGeometryBounds, calculateScaleForSounds } from '@/utils/utils';
-import { notifyError } from './errorsStore';
 import type { MeshGeometry } from '@/types';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -30,17 +27,10 @@ export interface FileUploadStoreState {
   audioFile: File | null;
   geometryData: MeshGeometry | null;
   uploadError: string | null;
-  isUploading: boolean;
   isDragging: boolean;
   modelEntities: any[];
-  isAnalyzingModel: boolean;
-  analysisProgress: string;
   geometryBounds: { min: [number, number, number]; max: [number, number, number] } | null;
   scaleForSounds: number;
-
-  // ── Speckle ────────────────────────────────────────────────────────────────
-  speckleModelUrl: string | null;
-  speckleObjectId: string | null;
 
   // ── File selection ─────────────────────────────────────────────────────────
   /** Call from an <input onChange> handler */
@@ -49,31 +39,20 @@ export interface FileUploadStoreState {
   handleDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
   handleDragLeave: (e: React.DragEvent<HTMLDivElement>) => void;
   handleDrop: (e: React.DragEvent<HTMLDivElement>) => void;
-
-  // ── Upload ─────────────────────────────────────────────────────────────────
-  handleUploadModel: () => Promise<void>;
-
-  processGeometry: (geometry: MeshGeometry) => void;
-  setSpeckleModelUrl: (url: string | null) => void;
 }
 
 export const useFileUploadStore = create<FileUploadStoreState>()(
   devtools(
-    (set, get) => ({
+    (set) => ({
       // ── Initial state ──
       modelFile: null,
       audioFile: null,
       geometryData: null,
       uploadError: null,
-      isUploading: false,
       isDragging: false,
       modelEntities: [],
-      isAnalyzingModel: false,
-      analysisProgress: '',
       geometryBounds: null,
       scaleForSounds: 1.0,
-      speckleModelUrl: null,
-      speckleObjectId: null,
 
       // ── File selection ─────────────────────────────────────────────────────
       handleFileChange: (e) => {
@@ -81,7 +60,7 @@ export const useFileUploadStore = create<FileUploadStoreState>()(
         if (!file) return;
         if (is3DModelFile(file.name)) {
           set(
-            { modelFile: file, modelEntities: [], geometryData: null, analysisProgress: '', uploadError: null },
+            { modelFile: file, modelEntities: [], geometryData: null, uploadError: null },
             false,
             'fileUpload/selectModelFile',
           );
@@ -116,7 +95,7 @@ export const useFileUploadStore = create<FileUploadStoreState>()(
         if (!file) return;
         if (is3DModelFile(file.name)) {
           set(
-            { modelFile: file, modelEntities: [], geometryData: null, analysisProgress: '', uploadError: null },
+            { modelFile: file, modelEntities: [], geometryData: null, uploadError: null },
             false,
             'fileUpload/dropModelFile',
           );
@@ -130,69 +109,6 @@ export const useFileUploadStore = create<FileUploadStoreState>()(
           );
         }
       },
-
-      // ── Upload ─────────────────────────────────────────────────────────────
-      handleUploadModel: async () => {
-        const { modelFile, processGeometry } = get();
-        if (!modelFile) {
-          set({ uploadError: 'Please select a model file first.' }, false, 'fileUpload/noFile');
-          return;
-        }
-
-        set(
-          { uploadError: null, isUploading: true, isAnalyzingModel: false, analysisProgress: '', modelEntities: [] },
-          false,
-          'fileUpload/uploadStart',
-        );
-
-        try {
-          const response = await apiService.uploadFile(modelFile);
-
-          const hasSpeckle = 'speckle' in response;
-          const hasGeometry = 'geometry' in response;
-
-          if (hasSpeckle && response.speckle) {
-            set(
-              { speckleModelUrl: response.speckle.url, speckleObjectId: response.speckle.object_id },
-              false,
-              'fileUpload/speckleData',
-            );
-          }
-
-          const geometry = hasGeometry ? response.geometry : response;
-          if (geometry && 'vertices' in geometry && 'faces' in geometry) {
-            processGeometry(geometry);
-          }
-
-          set({ analysisProgress: 'Model loaded for positioning only' }, false, 'fileUpload/positioningHint');
-        } catch (err: any) {
-          const msg = err.message || 'Failed to upload file';
-          set({ uploadError: msg, isAnalyzingModel: false }, false, 'fileUpload/uploadError');
-          notifyError(msg);
-        } finally {
-          set({ isUploading: false }, false, 'fileUpload/uploadDone');
-        }
-      },
-
-      processGeometry: (geometry) => {
-        const bounds =
-          geometry.vertices && geometry.vertices.length > 0
-            ? calculateGeometryBounds(geometry.vertices)
-            : null;
-        set(
-          {
-            geometryData: geometry,
-            ...(bounds
-              ? { geometryBounds: bounds, scaleForSounds: calculateScaleForSounds(bounds) }
-              : {}),
-          },
-          false,
-          'fileUpload/processGeometry',
-        );
-      },
-
-      setSpeckleModelUrl: (url) =>
-        set({ speckleModelUrl: url }, false, 'fileUpload/setSpeckleModelUrl'),
 
     }),
     { name: 'fileUploadStore' },

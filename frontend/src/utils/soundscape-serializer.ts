@@ -227,12 +227,12 @@ export function getBlobUrlSounds(soundEvents: SoundEvent[]): SoundEvent[] {
 /**
  * Build a save payload from the current runtime state.
  *
- * @param modelId - Speckle model ID
+ * @param modelId - Project id
  * @param modelName - Display name for the model
  * @param soundConfigs - Current SoundGenerationConfig array
  * @param soundscapeData - Current SoundEvent array (generated sounds in 3D)
  * @param globalSettings - Global generation settings
- * @returns Payload ready to POST to /api/speckle/soundscape/save
+ * @returns Payload for PUT /api/projects/{id}/scene
  */
 export function buildSoundscapeSavePayload(
   modelId: string,

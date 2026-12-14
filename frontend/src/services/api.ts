@@ -6,9 +6,9 @@ import { hybridFormFields, type HybridRoom } from '@/lib/acoustics/hybrid';
 import type { GeometricEngineSettings } from '@/types/acoustics';
 import type { GridHeatmapDocument, GridPointIRResponse } from '@/types/gridHeatmap';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
-import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRECT_UPLOAD, SPECKLE_INGESTION } from '@/utils/constants';
+import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
-import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
 import type { ModelImportJob,
   ModelImportResult,
   ProjectExportResult,
@@ -41,10 +41,6 @@ import type { AnalyticalDirectivityPreview,
   DirectivityPreview,
   DirectivityRecord,
 } from '@/types/directivity';
-import type { SpeckleLatestReady,
-  SpeckleIngestionStatus,
-  SpeckleUploadProgress,
-} from '@/types/speckle-models';
 import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse } from '@/types/soundscape';
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
@@ -152,113 +148,6 @@ async function requestJson<T>(path: string, options: RequestInit | undefined, co
 /** Options of a request with a JSON body. */
 function jsonBody(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
-
-// ─── Speckle file-ingestion polling ─────────────────────────────────────────
-//
-// `POST /api/upload/finalize` triggers Speckle's `startFileIngestion`, which creates the
-// model version asynchronously. Every upload caller (viewer, file-upload store,
-// model analysis) needs the real version_id/object_id, so `uploadFile` waits
-// here until ingestion succeeds instead of each caller racing the pipeline.
-
-/**
- * PUT a model file straight to Speckle's presigned blob URL (CORS-enabled for
- * the app origin). XHR rather than fetch: only XHR reports upload progress.
- * Resolves with the ETag `startFileIngestion` needs; rejects on HTTP error,
- * network error or a stall longer than SPECKLE_DIRECT_UPLOAD.STALL_TIMEOUT_MS.
- */
-function putFileToSpeckleStorage(
-  url: string,
-  file: File,
-  onProgress: (fraction: number) => void
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    let stallTimer: ReturnType<typeof setTimeout> | undefined;
-    const armStallTimer = () => {
-      clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => xhr.abort(), SPECKLE_DIRECT_UPLOAD.STALL_TIMEOUT_MS);
-    };
-
-    xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = (event) => {
-      armStallTimer();
-      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
-    };
-    xhr.onload = () => {
-      clearTimeout(stallTimer);
-      const etag = xhr.getResponseHeader('ETag');
-      if (xhr.status >= 200 && xhr.status < 300 && etag) resolve(etag);
-      else reject(new Error(`Upload to Speckle storage failed (HTTP ${xhr.status})`));
-    };
-    xhr.onerror = () => {
-      clearTimeout(stallTimer);
-      reject(new Error('Upload to Speckle storage failed (network error)'));
-    };
-    xhr.onabort = () => reject(new Error('Upload to Speckle storage stalled — check your connection and try again'));
-
-    armStallTimer();
-    xhr.send(file);
-  });
-}
-
-/** Map one ingestion status probe onto the client-side upload progress shape. */
-function toUploadProgress(status: SpeckleIngestionStatus): SpeckleUploadProgress {
-  const stage = status.stage === 'success' || status.stage === 'failed' ? 'materializing' : status.stage;
-  return {
-    stage,
-    message: status.progress_message,
-    progress: stage === 'processing' ? status.progress : null,
-    phase: status.phase,
-    attempt: status.attempt,
-  };
-}
-
-/** Single probe of an ingestion job's status. Throws on transport/HTTP error. */
-async function fetchSpeckleIngestionStatus(ingestionId: string): Promise<SpeckleIngestionStatus> {
-  const response = await fetchWithErrorHandling(
-    `${API_BASE_URL}/api/speckle/ingestion/${encodeURIComponent(ingestionId)}`,
-    undefined,
-    'Speckle ingestion status'
-  );
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Failed to get ingestion status' }));
-    throw new Error(err.detail || 'Failed to get ingestion status');
-  }
-
-  return response.json();
-}
-
-/**
- * Poll an ingestion job until it produces a model version.
- * Transient probe failures are retried; terminal job states throw.
- */
-async function waitForSpeckleIngestion(
-  ingestionId: string,
-  onProgress?: (progress: SpeckleUploadProgress) => void
-): Promise<{ versionId: string; objectId: string }> {
-  for (let attempt = 0; attempt < SPECKLE_INGESTION.MAX_ATTEMPTS; attempt++) {
-    let terminalError: Error | null = null;
-    try {
-      const status = await fetchSpeckleIngestionStatus(ingestionId);
-      if (status.status === 'success' && status.version_id) {
-        return { versionId: status.version_id, objectId: status.object_id ?? '' };
-      }
-      if (status.stage === 'failed') {
-        terminalError = new Error(status.error || `Speckle ingestion ${status.status}`);
-      } else {
-        onProgress?.(toUploadProgress(status));
-      }
-    } catch (err) {
-      // Transient polling failures (network/502) — keep waiting.
-      console.warn('[api] Speckle ingestion status poll failed, retrying:', err);
-    }
-    if (terminalError) throw terminalError;
-    await new Promise((resolve) => setTimeout(resolve, SPECKLE_INGESTION.POLL_INTERVAL_MS));
-  }
-  throw new Error('Speckle ingestion did not finish in time');
 }
 
 // ─── Unified job-store polling (GET/POST /api/jobs/{id} and /cancel) ────────
@@ -431,16 +320,12 @@ export interface ServiceVersions {
 }
 
 export interface TokenStatus {
-  speckle_token_set: boolean;
-  speckle_project_name: string;
   google_api_key_set: boolean;
   openai_api_key_set: boolean;
   anthropic_api_key_set: boolean;
 }
 
 export interface TokenUpdate {
-  speckle_token?: string;
-  speckle_project_name?: string;
   google_api_key?: string;
   openai_api_key?: string;
   anthropic_api_key?: string;
@@ -872,70 +757,6 @@ export const apiService = {
     );
     if (!response.ok) return { presence: 1, revision: 0 };
     return response.json();
-  },
-
-  // File Upload
-  async uploadFile(
-    file: File,
-    onProgress?: (progress: SpeckleUploadProgress) => void,
-    /** Existing model to add the file to as a new version (else matched by file name). */
-    targetModelId?: string,
-  ): Promise<FileUploadResponse | MeshGeometry> {
-    try {
-      onProgress?.({ stage: 'uploading', message: null, progress: null, phase: null, attempt: null });
-
-      // 1. Presigned Speckle blob URL — the file itself never goes through our server.
-      const prepareResponse = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/upload/prepare`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_name: file.name }),
-        },
-        'File upload'
-      );
-      if (!prepareResponse.ok) {
-        const err = await prepareResponse.json().catch(() => ({ detail: 'File upload failed' }));
-        throw new Error(err.detail || 'File upload failed');
-      }
-      const { upload_url, file_id } = (await prepareResponse.json()) as { upload_url: string; file_id: string };
-
-      // 2. Browser → blob storage, with live byte progress.
-      const etag = await putFileToSpeckleStorage(upload_url, file, (fraction) =>
-        onProgress?.({ stage: 'uploading', message: null, progress: fraction, phase: null, attempt: null })
-      );
-
-      // 3. Start Speckle ingestion of the uploaded blob.
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/upload/finalize`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_id, etag, file_name: file.name, model_id: targetModelId ?? null }),
-        },
-        'File upload'
-      );
-
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({ detail: 'File upload failed' }));
-        throw new Error(err.detail || 'File upload failed');
-      }
-
-      const data = await response.json();
-
-      // Speckle file ingestion is asynchronous — wait for the created model version so
-      // the viewer can load it and simulations have a valid version_id.
-      const speckle = (data as FileUploadResponse | undefined)?.speckle;
-      if (speckle?.ingestion_id && !speckle.version_id) {
-        const resolved = await waitForSpeckleIngestion(speckle.ingestion_id, onProgress);
-        speckle.version_id = resolved.versionId;
-        speckle.object_id = resolved.objectId;
-      }
-
-      return data;
-    } catch (error) {
-      handleApiError(error, 'File upload');
-    }
   },
 
   // Load Sample Audio
@@ -2192,54 +2013,6 @@ export const apiService = {
       positions: new Float32Array(buffer, 0, nPoints * 3),
       materials: new Uint8Array(buffer, xyzBytes, nPoints),
     };
-  },
-
-  // Speckle API Methods
-
-  /**
-   * Non-blocking readiness probe of a model's latest version. Starts the
-   * background materialization of a fresh bundle upload when needed and
-   * reports `preparing` until the version is viewer-loadable.
-   */
-  async prepareModelLatestVersion(modelId: string): Promise<SpeckleLatestReady | null> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/prepare-latest`,
-      { method: 'POST' },
-      'Prepare latest model version'
-    );
-
-    if (response.status === 404) return null;
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to prepare the latest model version' }));
-      throw new Error(error.detail || 'Failed to prepare the latest model version');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * Ensure a model's latest version is loadable by the pinned viewer.
-   *
-   * Re-materializes bundle-only / pre-fix legacy versions into a viewer-safe
-   * version on the backend, then resolves. Best-effort callers should swallow
-   * failures — the viewer still attempts to load the current version.
-   *
-   * @param modelId - The Speckle model ID
-   * @returns The current loadable `{version_id, object_id}`
-   */
-  async ensureSpeckleModelReady(modelId: string): Promise<{ version_id: string; object_id: string; created_at?: string | null }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/ensure-ready`,
-      { method: 'POST' },
-      'Prepare Speckle model'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to prepare Speckle model' }));
-      throw new Error(error.detail || 'Failed to prepare Speckle model');
-    }
-
-    return response.json();
   },
 
   // Soundscape Data Persistence

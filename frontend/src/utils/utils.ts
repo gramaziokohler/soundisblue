@@ -88,29 +88,6 @@ export function triangulate(faces: number[][]): number[] {
   return indices;
 }
 
-export function calculateGeometryBounds(vertices: number[][]): { min: [number, number, number], max: [number, number, number] } {
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-
-  vertices.forEach((vertex: number[]) => {
-    for (let i = 0; i < 3; i++) {
-      min[i] = Math.min(min[i], vertex[i]);
-      max[i] = Math.max(max[i], vertex[i]);
-    }
-  });
-
-  return { min: min as [number, number, number], max: max as [number, number, number] };
-}
-
-export function calculateScaleForSounds(bounds: {min: [number, number, number], max: [number, number, number]}): number {
-  const sizeX = bounds.max[0] - bounds.min[0];
-  const sizeY = bounds.max[1] - bounds.min[1];
-  const sizeZ = bounds.max[2] - bounds.min[2];
-  const maxDimension = Math.max(sizeX, sizeY, sizeZ);
-  const scaleFactor = maxDimension / 10;
-  return Math.max(0.2, Math.min(scaleFactor, 5));
-}
-
 /**
  * Trim display name to a maximum of 5 words
  * @param name - The display name to trim

@@ -31,7 +31,6 @@ Start here when a request uses one of these words: open the file, find the symbo
 | receivers | listeners | `frontend/src/store/receiversStore.ts` | `useReceiversStore` |
 | sound spheres | source markers in 3D | `frontend/src/lib/three/sound-sphere-manager.ts` | `SoundSphereManager` |
 | viewer | Speckle scene, 3D view | `frontend/src/components/scene/SpeckleScene.tsx` | `SpeckleScene` |
-| re-materialize | bundle version, model ready | `backend/services/speckle_service.py` | `ensure_model_ready` |
 | object explorer | tree, isolation, filtering | `frontend/src/components/layout/ObjectExplorer.tsx` | `ObjectExplorer` |
 | version impact | model version review | `backend/services/model_version_impact_service.py` | `ModelVersionImpactService` |
 | share view | public link, read-only | `frontend/src/app/share/[shareId]/page.tsx` | `SharePage` |

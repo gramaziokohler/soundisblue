@@ -131,7 +131,8 @@ CREATE TABLE IF NOT EXISTS model_workspaces (
     PRIMARY KEY (model_id, workspace_id)
 );
 
--- Links to Speckle models, made before projects. No code reads them: they answer 404.
+-- Links to Speckle models, made before projects. No code reads them: they answer 404. The table stays because the
+-- schema is additive only (a rollback finds its links).
 CREATE TABLE IF NOT EXISTS model_shares (
     share_id      TEXT PRIMARY KEY,
     workspace_id  TEXT NOT NULL,

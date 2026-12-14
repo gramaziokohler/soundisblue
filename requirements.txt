@@ -72,14 +72,6 @@ matplotlib==3.10.7
 # compas_pb (compas_acoustics' wire format) needs >=6.31.1 and leaves the top open; 7 is untested with TF.
 protobuf>=6.31.1,<7
 
-# --- Speckle (3D model platform) ---
-# 2026.9.0b3 is required for bundle-only versions: Speckle's 2026.9 file ingestion
-# stores uploads as bundles with no legacy object graph, and only this SDK line
-# (operations.receive dispatching on `bundle.` refs) can read them. The `bundle`
-# extra pulls in pyarrow, which the parquet artifact rail needs.
-specklepy[bundle]==2026.9.0b3
-gql==4.0.0
-
 # --- Model file import (services/model_import) ---
 rhino3dm==9.2.0
 trimesh==5.2.5

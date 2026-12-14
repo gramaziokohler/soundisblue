@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiService } from '@/services/api';
+import { isShareViewActive } from '@/store/shareViewStore';
 import { PFFDTD } from '@/utils/constants';
 import type { PffdtdGpuMemory } from '@/types/pffdtd';
 
@@ -28,6 +29,7 @@ export function usePffdtdGpuMemory(): PffdtdGpuMemory | null {
   const [memory, setMemory] = useState<PffdtdGpuMemory | null>(latest);
 
   useEffect(() => {
+    if (isShareViewActive()) return; // visitors run nothing
     subscribers.add(setMemory);
     if (timer === null) {
       load();

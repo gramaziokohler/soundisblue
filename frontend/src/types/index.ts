@@ -46,24 +46,6 @@ export interface MeshGeometry {
   face_entity_map?: number[];  // Maps face index to entity index
 }
 
-// Speckle upload response
-interface SpeckleUploadData {
-  model_id: string;
-  version_id: string;
-  file_id: string;
-  url: string;
-  object_id: string;
-  /** Async Speckle file-ingestion job id — poll `/api/speckle/ingestion/{id}` for the version. */
-  ingestion_id?: string;
-  auth_token?: string;
-}
-
-// File upload response (supports both legacy and Speckle)
-export interface FileUploadResponse {
-  geometry?: MeshGeometry;
-  speckle?: SpeckleUploadData;
-}
-
 export interface SoundEvent {
   id: string;
   url: string;

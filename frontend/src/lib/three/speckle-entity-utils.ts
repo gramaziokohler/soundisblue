@@ -127,52 +127,6 @@ function computeLayerPath(chain: any[]): string {
   return names.join('::');
 }
 
-/**
- * Fallback resolver used when a persisted `applicationId` no longer exists in
- * the updated model (e.g. the object was replaced). Matches by object name,
- * disambiguated by layer path. Returns the node only when the match is
- * unambiguous — never guesses.
- */
-export function resolveEntityByNameLayer(
-  worldTree: any,
-  name: string,
-  layer?: string,
-): any | null {
-  if (!name) return null;
-  const tree = getHierarchyTree(worldTree);
-
-  const matches: { node: any; layer: string }[] = [];
-  const walk = (node: any, chain: any[]) => {
-    const raw = node?.raw || node?.model?.raw;
-    const nodeName: string | undefined = node?.model?.name || raw?.name;
-    if (nodeName === name) {
-      matches.push({ node, layer: computeLayerPath(chain) });
-    }
-    const children = node?.model?.children || node?.children || [];
-    const nextChain = [node, ...chain];
-    for (const child of children) walk(child, nextChain);
-  };
-
-  const rootChildren =
-    tree?.tree?._root?.children ||
-    tree?._root?.children ||
-    tree?.root?.children ||
-    tree?.children;
-  if (rootChildren) {
-    for (const child of rootChildren) walk(child, []);
-  }
-
-  if (matches.length === 0) return null;
-  if (layer) {
-    const layerMatch = matches.filter(
-      (m) => m.layer && (m.layer === layer || m.layer.endsWith(layer) || layer.endsWith(m.layer)),
-    );
-    if (layerMatch.length === 1) return layerMatch[0].node;
-  }
-  if (matches.length === 1) return matches[0].node;
-  return null;
-}
-
 function collectDescendantAabbs(node: any): THREE.Box3[] {
   const boxes: THREE.Box3[] = [];
   const rv = node?.model?.renderView || node?.renderView;

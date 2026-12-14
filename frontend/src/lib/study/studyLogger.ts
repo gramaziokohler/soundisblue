@@ -1,6 +1,7 @@
 /** Singleton research-study event logger that queues sanitized events and flushes them to the backend in batches. */
 
 import { apiService } from '@/services/api';
+import { isShareViewActive } from '@/store/shareViewStore';
 import { STUDY_LOG } from '@/utils/constants';
 import { toStudyPayload } from '@/lib/study/sanitize';
 import type { StudyConfig, StudyEvent, StudyFeatures } from '@/types/study';
@@ -215,7 +216,7 @@ export function initStudyLogger(): Promise<StudyConfig | null> {
   _initPromise = (async () => {
     let config: StudyConfig | null = null;
     try {
-      config = await apiService.getStudyConfig();
+      config = isShareViewActive() ? null : await apiService.getStudyConfig();
     } catch {
       config = null;
     }

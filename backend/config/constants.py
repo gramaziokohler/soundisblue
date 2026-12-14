@@ -1314,41 +1314,12 @@ PFFDTD_IR_SERVER_REQUEST_TIMEOUT_S = 60.0
 PFFDTD_IR_SERVER_IDLE_S = 900.0          # the resident process exits after this long unused
 
 # ============================================================================
-# Speckle Configuration
-# ============================================================================
-
-# Speckle Server
-SPECKLE_SERVER_URL = "app.speckle.systems"  # Without https://
-
-# Speckle Project
-SPECKLE_PROJECT_NAME = "soundscape-viewer"
-
-# Supported File Formats for Speckle Upload
-SPECKLE_SUPPORTED_FORMATS = ["3dm", "obj", "ifc"]
-
-# Bundle → legacy re-materialization after ingestion runs in a background thread
-# pool so ingestion status polls return immediately (stage "materializing").
-SPECKLE_MATERIALIZE_WORKERS = 1
-# Per-request timeout (s) for the shared Speckle GraphQL client. Without it a hung
-# request keeps the gql transport "connected" and blocks every other Speckle call.
-SPECKLE_GRAPHQL_TIMEOUT_S = 60
-SPECKLE_MATERIALIZING_MESSAGE = "Preparing the model for the viewer..."
-
-# Ingestion converters for formats that carry no units (OBJ). Speckle labels their
-# meshes "mm" even though OBJ exports are almost always in metres.
-SPECKLE_UNITLESS_SOURCE_APPS = ["obj-rhino-converter"]
-# Largest model extent (in the declared units) at which a "mm"-labelled unitless model
-# is treated as metres — no real room is under 0.2 m wide.
-SPECKLE_UNITLESS_METRE_MAX_EXTENT = 200.0
-
-# ============================================================================
 # Soundscape Data Persistence Configuration
 # ============================================================================
 
-# Local storage for saved soundscapes (per model_id)
+# Archive of the scenes saved on Speckle models, one folder per workspace and model: only scripts read it.
 # Lives outside temp/ so it is NOT touched by the age-based temp janitor
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
-SOUNDSCAPE_DATA_URL_PREFIX = "/soundscapes"
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
 # Reserved model id of the unsaved Home sandbox (frontend utils/constants.ts SANDBOX_MODEL_ID)
 SANDBOX_MODEL_ID = "local"
@@ -1436,7 +1407,7 @@ MODEL_RHINO_UNITS = {
     "Kilometers": "km", "Inches": "in", "Feet": "ft", "Yards": "yd", "Miles": "mi",
 }
 # A file without units whose largest extent exceeds this is in millimetres, else in metres.
-MODEL_UNITLESS_METRE_MAX_EXTENT = SPECKLE_UNITLESS_METRE_MAX_EXTENT
+MODEL_UNITLESS_METRE_MAX_EXTENT = 200.0
 # glTF extensions that hold geometry trimesh does not read: it returns wrong vertices instead of failing.
 MODEL_UNSUPPORTED_GLB_EXTENSIONS = {
     "KHR_draco_mesh_compression": "Draco mesh compression",
@@ -1771,13 +1742,6 @@ CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS = 512
 # ============================================================================
 # Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)
 # ============================================================================
-# Source application stamped on the legacy copies the app materializes.
-SPECKLE_LEGACY_COPY_SOURCE_APP = "soundisblue"
-# Every value a legacy copy can carry: the current one, then the stamp used before the app was renamed
-# (versions already stored in Speckle keep it, so the healing code must still recognise it).
-SPECKLE_LEGACY_COPY_SOURCE_APPS = (SPECKLE_LEGACY_COPY_SOURCE_APP, "compas-soundscape")
-# Joins the layer names in the paths SpeckleService.get_model_geometry builds.
-SPECKLE_LAYER_SEPARATOR = "::"
 # Per-version object statistics kept in memory (versions are immutable).
 MODEL_VERSION_STATS_CACHE_SIZE = 8
 # Tolerance bounds accepted from the client (defaults live in the frontend constants).
@@ -1862,6 +1826,8 @@ STUDY_EXPORT_SUMMARY_WINDOW_S = 3600
 # ============================================================================
 # Data backups (scripts/backup_data.py, scheduled by `soundisblue backup-setup`)
 # ============================================================================
+# Server of the models the archived scenes (data/soundscapes) were made on, for a snapshot's models.json.
+SPECKLE_SERVER_URL = "app.speckle.systems"
 # Everything needed to rebuild a model's soundscape from its Speckle version:
 # soundscape.json + audio/ + ir_files/ + analysis/ + results per model, the
 # directivity library, app.db (owners, workspaces, members) and the study data.

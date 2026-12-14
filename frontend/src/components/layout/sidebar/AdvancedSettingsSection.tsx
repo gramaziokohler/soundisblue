@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
-  Box,
   Brain,
   AudioLines,
   type LucideIcon,
@@ -175,7 +174,7 @@ const SETTINGS: SettingEntry[] = [
   { section: 'acoustic', key: 'listener-orientation', terms: ['listener orientation', 'orientation', 'listener', 'x', 'y', 'z'] },
   { section: 'acoustic', key: 'simulation-geometry', terms: ['simulation geometry', 'weld', 'tolerance', 'coplanar', 'merge', 'two-sided', 'double-sided', 'orientation', 'preflight', 'geometry check'] },
 
-  { section: 'tokens', key: 'tokens', terms: ['speckle', 'google', 'openai', 'anthropic', 'elevenlabs', 'token', 'api key', 'project name', 'apply tokens'] },
+  { section: 'tokens', key: 'tokens', terms: ['google', 'openai', 'anthropic', 'elevenlabs', 'token', 'api key', 'apply tokens'] },
 
   { section: 'llm', key: 'llm-model', terms: ['llm', 'llm model', 'models', 'language model', 'gemini'] },
   { section: 'llm', key: 'tts-model', terms: ['tts', 'tts model', 'speech', 'text to speech', 'gemini tts'] },
@@ -394,22 +393,17 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
-  const [speckleToken, setSpeckleToken] = useState("");
-  const [speckleProject, setSpeckleProject] = useState("");
   const [googleKey, setGoogleKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [anthropicKey, setAnthropicKey] = useState("");
   const [elevenlabsKey, setElevenlabsKey] = useState("");
   const [elevenlabsSet, setElevenlabsSet] = useState(() => isElevenLabsKeySet());
 
-  const savedRef = useRef({ speckle: "", google: "", openai: "", anthropic: "", elevenlabs: "" });
+  const savedRef = useRef({ google: "", openai: "", anthropic: "", elevenlabs: "" });
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    apiService.getTokenStatus().then((s) => {
-      setStatus(s);
-      setSpeckleProject(s.speckle_project_name);
-    }).catch(() => {}).finally(() => setLoaded(true));
+    apiService.getTokenStatus().then(setStatus).catch(() => {}).finally(() => setLoaded(true));
   }, []);
 
   const handleSave = async () => {
@@ -417,17 +411,12 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
     setSaveMsg(null);
     try {
       const update: Record<string, string> = {};
-      if (speckleToken) update.speckle_token = speckleToken;
-      if (speckleProject && status && speckleProject !== status.speckle_project_name)
-        update.speckle_project_name = speckleProject;
       if (googleKey) update.google_api_key = googleKey;
       if (openaiKey) update.openai_api_key = openaiKey;
       if (anthropicKey) update.anthropic_api_key = anthropicKey;
 
       if (Object.keys(update).length > 0) {
-        const newStatus = await apiService.updateTokens(update);
-        setStatus(newStatus);
-        setSpeckleProject(newStatus.speckle_project_name);
+        setStatus(await apiService.updateTokens(update));
       }
 
       if (elevenlabsKey) {
@@ -435,7 +424,7 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
         setElevenlabsSet(true);
       }
 
-      savedRef.current = { speckle: speckleToken, google: googleKey, openai: openaiKey, anthropic: anthropicKey, elevenlabs: elevenlabsKey };
+      savedRef.current = { google: googleKey, openai: openaiKey, anthropic: anthropicKey, elevenlabs: elevenlabsKey };
       setSaveMsg("Saved");
       setTimeout(() => {
         if (window.confirm("Reload the page to apply the new tokens? (unsaved data will be lost)")) {
@@ -450,35 +439,20 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
     }
   };
 
-  const { speckle: sv, google: gv, openai: ov, anthropic: av, elevenlabs: ev } = savedRef.current;
+  const { google: gv, openai: ov, anthropic: av, elevenlabs: ev } = savedRef.current;
   const hasChanges =
-    speckleToken !== sv || googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev ||
-    (status !== null && speckleProject !== status.speckle_project_name);
+    googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev;
 
   if (!loaded) {
     return <p className="text-[10px] text-secondary-hover">Loading tokens…</p>;
   }
 
-  const speckleSet = status?.speckle_token_set ?? false;
   const googleSet = status?.google_api_key_set ?? false;
   const openaiSet = status?.openai_api_key_set ?? false;
   const anthropicSet = status?.anthropic_api_key_set ?? false;
 
   return (
     <div className="flex flex-col gap-2">
-      <TokenGroup title="Speckle" href="https://app.speckle.systems" icon={Box} isSet={speckleSet} searchQuery={searchQuery} searchTerms={["speckle", "project name", "token", "api key"]}>
-        <TokenInput label="SPECKLE_TOKEN" value={speckleToken} onChange={setSpeckleToken} isSet={speckleSet} />
-        <input
-          type="text"
-          value={speckleProject}
-          onChange={(e) => setSpeckleProject(e.target.value)}
-          aria-label="SPECKLE_PROJECT_NAME"
-          placeholder="soundscape-viewer"
-          className="w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors placeholder:text-secondary-hover"
-          style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
-        />
-      </TokenGroup>
-
       <TokenGroup title="Google AI" href="https://aistudio.google.com/app/apikey" icon={Brain} isSet={googleSet} searchQuery={searchQuery} searchTerms={["google", "token", "api key"]}>
         <TokenInput label="GOOGLE_API_KEY" value={googleKey} onChange={setGoogleKey} isSet={googleSet} />
       </TokenGroup>

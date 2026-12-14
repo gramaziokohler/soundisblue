@@ -42,18 +42,14 @@ export interface SidebarProps {
   audioModel: string;
   llmModel: string;
   showAxesHelper: boolean;
-  isUploading: boolean;
-  isAnalyzingModel: boolean;
   isSoundGenerating: boolean;
   isDragging: boolean;
   uploadError: string | null;
-  analysisProgress: string;
   // File handlers (single upload area)
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragLeave: (e: React.DragEvent<HTMLDivElement>) => void;
   onDrop: (e: React.DragEvent<HTMLDivElement>) => void;
-  onUploadModel: () => void;
   onLoadSampleIfc: () => void;
   setActiveLoadTab: (tab: LoadTab) => void;
   setActiveSoundConfigTab: (tab: number) => void;

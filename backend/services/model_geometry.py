@@ -1,4 +1,4 @@
-"""One simulation mesh out of a revision's objects, in the dict shape of ``SpeckleService.get_model_geometry``."""
+"""One simulation mesh out of a revision's objects, as the dict the simulations read."""
 
 from typing import Mapping, Optional
 
@@ -11,8 +11,8 @@ from utils.model_mesh import decode
 def select_objects(
     manifest: ModelManifest, layer_name: Optional[str], object_ids_filter: Optional[list]
 ) -> list[ModelObject]:
-    """Objects with triangles that pass the filters; the rules are those of the Speckle path: ``layer_name`` (a
-    full layer path, any case) only applies without ``object_ids_filter``, and an empty list selects everything."""
+    """Objects with triangles that pass the filters: ``layer_name`` (a full layer path, any case) only applies
+    without ``object_ids_filter``, and an empty list selects everything."""
     objects = [o for o in manifest.objects if o.n_triangles]
     if object_ids_filter:
         wanted = set(object_ids_filter)

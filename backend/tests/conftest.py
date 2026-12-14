@@ -23,14 +23,21 @@ def pytest_configure(config):
 
 @pytest.fixture
 def redis_for_child_processes(monkeypatch):
-    """An empty Redis that processes spawned by the test reach through ``REDIS_URL``: an import asks the job queue
-    which model versions are in use. CI has no Redis, and a developer's own must not decide a test."""
+    """An empty Redis for the worker processes a test starts: an import asks the job queue which model versions are
+    in use. CI has no Redis, and a developer's own must not decide a test."""
     from fakeredis import TcpFakeServer
+
+    from services import model_use
+    from services.job_store import WorkerJobStore
 
     server = TcpFakeServer(("127.0.0.1", 0))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    monkeypatch.setenv("REDIS_URL", f"redis://127.0.0.1:{server.server_address[1]}/0")
+    url = f"redis://127.0.0.1:{server.server_address[1]}/0"
+    monkeypatch.setenv("REDIS_URL", url)  # Windows: the child imports everything again
+    # Linux: the child is a fork and keeps what this process imported
+    monkeypatch.setattr(WorkerJobStore.__init__, "__defaults__", (url, None))
+    model_use._job_store.cache_clear()
     yield server
     server.shutdown()
     server.server_close()

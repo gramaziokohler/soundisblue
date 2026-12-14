@@ -359,3 +359,22 @@ export type {
   ModelStats,
   ModelWarning,
 } from '@/lib/model/model-types';
+
+// Projects, uploads, versions and storage of local models
+export type {
+  ModelImportCommitted,
+  ModelImportJob,
+  ModelImportNeedsSpace,
+  ModelImportResult,
+  ProjectInfo,
+  ProjectRevisionInfo,
+  ProjectUpdateRequest,
+  StorageFreeRequest,
+  StorageFreeResponse,
+  StorageUsageResponse,
+  UploadCompleteResponse,
+  UploadStartRequest,
+  UploadStartResponse,
+  UploadStatusResponse,
+} from './project';
+export type { ModelRevisionImpactReport, ModelRevisionImpactRequest } from './modelRevisionImpact';

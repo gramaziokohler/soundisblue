@@ -174,7 +174,8 @@ again. The Speckle path does the same today.
 
 - A linked sound following a moved object, and a simulation card after an update: both need the saved scene (S2.5).
 - A failed bucket in the real viewer. It is covered by a unit test with a fake viewer only.
-- Graphics memory during an update that changes a whole large model.
+- The graphics-memory peak of a full re-upload, when every bucket is held twice. It is unmeasured and belongs to step
+  S5.3.
 - What happens when the user hides or selects an object while an update is loading: during that time (up to about 0.6 s
   here) the viewer finds the new, still invisible copy first, so the effect is expected only after the swap.
 - macOS, other browsers, other graphics cards and a production build.

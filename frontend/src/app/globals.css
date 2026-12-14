@@ -1832,13 +1832,6 @@ canvas {
   color: var(--color-secondary-hover);
   background: var(--color-secondary-lighter);
 }
-.mv-dot {
-  flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-warning);
-}
 .mv-popover {
   z-index: 230;
   font-size: 12px;
@@ -1847,6 +1840,12 @@ canvas {
 .mv-popover__section {
   padding: 8px 10px;
   border-top: 1px solid var(--color-border);
+}
+.mv-popover > .mv-popover__section:first-child {
+  border-top: none;
+}
+.mv-popover__title {
+  margin: 0 0 4px 6px;
 }
 .mv-muted {
   color: var(--color-secondary-hover);
@@ -1869,8 +1868,55 @@ canvas {
 button.mv-row:hover:not(:disabled) {
   background: var(--color-secondary-light);
 }
-.mv-row[data-current="true"] {
+/* A version and its actions: the row highlight covers both. */
+.mv-version {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 6px;
+}
+.mv-version[data-current="true"] {
   background: var(--color-blue-tint);
+}
+.mv-version__check {
+  flex-shrink: 0;
+  width: 14px;
+  color: var(--color-blue-text);
+}
+.mv-version-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.mv-error {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--color-error);
+}
+/* Notice strips over the viewer, the newest concern first; each strip takes the pointer, the space between does not. */
+.mv-notices {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.mv-notices > .mv-banner {
+  max-width: 760px;
+}
+.mv-notice__progress {
+  flex: 1;
+  min-width: 260px;
+}
+.mv-warning-objects {
+  padding: 2px 6px 6px 26px;
+  line-height: 1.6;
 }
 .mv-row--link {
   cursor: pointer;
@@ -1893,6 +1939,11 @@ button.mv-row:hover:not(:disabled) {
   color: var(--foreground);
   background: transparent;
   white-space: nowrap;
+}
+.mv-btn--icon {
+  padding: 3px;
+  border: none;
+  color: inherit;
 }
 .mv-btn:hover:not(:disabled) {
   background: var(--color-secondary-light);

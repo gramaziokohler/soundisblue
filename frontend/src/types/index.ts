@@ -376,5 +376,15 @@ export type {
   UploadStartRequest,
   UploadStartResponse,
   UploadStatusResponse,
+  ModelReimportRequest,
+  ModelReimportResponse,
 } from './project';
-export type { ModelRevisionImpactReport, ModelRevisionImpactRequest } from './modelRevisionImpact';
+export type {
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
+  ModelRevisionObjectImpact,
+  ModelVersionObjectStatus,
+  ModelVersionPlacementPoint,
+  ModelVersionRegion,
+  ModelVersionTolerance,
+} from './modelRevisionImpact';

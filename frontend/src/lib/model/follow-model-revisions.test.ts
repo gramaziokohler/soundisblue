@@ -33,7 +33,6 @@ const settled = (revision: number) =>
 function follow() {
   const fake = createFakeViewer();
   const onError = vi.fn();
-  const onUpdated = vi.fn();
   const stop = followModelRevisions(fake.viewer, 'p1', {
     onFirstLoadProgress: () => {},
     onFirstLoad: (first) => {
@@ -41,9 +40,8 @@ function follow() {
       publishFirstRevision(first);
     },
     onError,
-    onUpdated,
   });
-  return { fake, onError, onUpdated, stop };
+  return { fake, onError, stop };
 }
 
 beforeEach(() => {
@@ -59,12 +57,11 @@ beforeEach(() => {
 
 describe('followModelRevisions', () => {
   it('loads the head, then replaces it in place when a new one is announced', async () => {
-    const { fake, onUpdated, stop } = follow();
+    const { fake, stop } = follow();
     await settled(1);
     store().receiveHead('p1', 2);
     await settled(2);
     expect(fake.resources()).toEqual(['c0:r2']);
-    expect(onUpdated).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fromRevision: 1, toRevision: 2 }));
     stop();
   });
 
@@ -104,7 +101,7 @@ describe('followModelRevisions', () => {
     await vi.waitFor(() => expect(store().updateStatus).toBe('error'));
     expect(store()).toMatchObject({ loadedRevision: 1, updateError: 'out of memory' });
     expect(fake.resources()).toEqual(['c0:r1']);
-    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('out of memory'));
+    expect(onError).toHaveBeenCalledOnce();
 
     store().receiveHead('p1', 3);
     await settled(3);

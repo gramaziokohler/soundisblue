@@ -21,7 +21,7 @@ import { AreaDrawingManager } from '@/lib/three/area-drawing-manager';
 import { HoverOutline } from '@/lib/three/speckle-hover-outline';
 import { installShareViewPickingGuard } from '@/lib/three/speckle-share-view-picking';
 import { PlaybackSchedulerService } from '@/lib/audio/playback-scheduler-service';
-import { notifyError, useSpeckleStore, useModelVersionStore, findModelVersion } from '@/store';
+import { useSpeckleStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { apiService } from '@/services/api';
@@ -378,10 +378,10 @@ export function useSpeckleViewerInit({
               cameraController.setCameraView([], false);
               completeAudioStack(true, () => publishFirstRevision(manifest));
             },
-            onError: (message) => {
+            // `ModelNotices` shows the reason, with a retry.
+            onError: () => {
               setIsLoading(false);
               setLoadProgress(null);
-              notifyError(message, 'error');
             },
           });
           return;
@@ -403,9 +403,8 @@ export function useSpeckleViewerInit({
         let loadUrl = modelUrl;
         const pinnedVersionId = modelUrl.match(SPECKLE_PINNED_VERSION_URL)?.[1] ?? null;
         if (pinnedVersionId) {
-          const pinned = findModelVersion(useModelVersionStore.getState().versions, pinnedVersionId);
           setLoadedModelVersionId(pinnedVersionId);
-          setLoadedModelVersionCreatedAt(pinned?.created_at ?? null);
+          setLoadedModelVersionCreatedAt(null);
         } else if (speckleData?.model_id && !isShareViewActive()) {
           // Make sure the model's latest version is viewer-safe (bundle uploads are
           // materialized, pre-fix legacy copies are re-materialized) before loading.

@@ -61,7 +61,7 @@ import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGri
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSimulationPreflightStore, usePffdtdVisualsStore, type RunPreflightArgs } from '@/store';
-import { useModelVersionStore } from '@/store';
+import { useModelStore } from '@/store';
 import { SimulationOutdatedNotice } from '@/components/layout/sidebar/acoustics/SimulationOutdatedNotice';
 import { SimulationVersionBadge } from '@/components/layout/sidebar/acoustics/SimulationVersionBadge';
 import { SimulationSolveTime } from '@/components/layout/sidebar/acoustics/SimulationSolveTime';
@@ -1007,10 +1007,10 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   }, [simulationConfigs, runSimulation, setHybridStep]);
 
   // Re-runs requested from the model-version review panel ("Re-run all outdated").
-  const rerunQueue = useModelVersionStore((s) => s.rerunQueue);
+  const rerunQueue = useModelStore((s) => s.rerunQueue);
   useEffect(() => {
     if (rerunQueue.length === 0) return;
-    for (const id of useModelVersionStore.getState().consumeRerunQueue()) {
+    for (const id of useModelStore.getState().consumeRerunQueue()) {
       const index = simulationConfigs.findIndex((c) => c.id === id);
       if (index >= 0) void runSimulation(index);
     }
@@ -1457,7 +1457,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Model-version review panel: expand a simulation card so its materials become
   // editable ("Assign") or its outdated results are shown. Without an explicit
   // card, keep an already expanded geometry card, else the first one.
-  const revealSimulation = useModelVersionStore((s) => s.revealSimulation);
+  const revealSimulation = useModelStore((s) => s.revealSimulation);
   const lastRevealSeqRef = useRef(revealSimulation?.seq ?? 0);
   useEffect(() => {
     if (!revealSimulation || revealSimulation.seq === lastRevealSeqRef.current) return;

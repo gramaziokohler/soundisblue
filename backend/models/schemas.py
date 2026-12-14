@@ -284,26 +284,6 @@ class SpeckleProjectModelsResponse(BaseModel):
     auth_token: Optional[str] = None
 
 
-class SpeckleModelVersion(BaseModel):
-    """One user-visible model version (bundle + legacy copy collapsed; id is loadable)."""
-    id: str
-    number: int
-    created_at: Optional[str] = None
-    author_name: Optional[str] = None
-    source_application: Optional[str] = None
-    message: Optional[str] = None
-    file_name: Optional[str] = None
-    is_latest: bool = False
-
-
-class SpeckleModelVersionsResponse(BaseModel):
-    """GET /api/speckle/models/{model_id}/versions — newest first."""
-    model_id: str
-    model_name: str
-    versions: list[SpeckleModelVersion]
-    total_count: int
-
-
 class SpeckleLatestReadyResponse(BaseModel):
     """POST /api/speckle/models/{model_id}/prepare-latest — non-blocking readiness probe.
 
@@ -335,15 +315,6 @@ class ModelVersionPlacementPoint(BaseModel):
     """A listener or free sound position checked against the new geometry."""
     id: str
     position: list[float]
-
-
-class ModelVersionImpactRequest(BaseModel):
-    """POST /api/speckle/version-impact"""
-    from_version_id: str
-    to_version_id: str
-    tolerance: ModelVersionTolerance
-    region: Optional[ModelVersionRegion] = None
-    points: list[ModelVersionPlacementPoint] = []
 
 
 class ModelVersionObjectChange(BaseModel):

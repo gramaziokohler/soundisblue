@@ -1,26 +1,25 @@
 /**
- * Request builders and formatters for model-version impact reports.
+ * Request builders, rules and formatters for the impact reports of a model change.
  *
- * The acoustic region is sent with every id the backend can match on either
- * version: the live geometry ids (raw hashes of the loaded version) plus the
- * material-assignment keys (applicationIds, stable across versions), and the
- * region's layer names — so objects removed in the new version are still
- * recognised as part of the region in the old one.
+ * The acoustic region is sent as the ids of its objects and of the objects with a material (the same in every
+ * version), plus its layer names, so that objects added to or removed from those layers count too.
  */
 
 import { useAcousticLayerStore, toBackendGeometryIds } from '@/store/acousticLayerStore';
 import { useAcousticMaterialStore } from '@/store/acousticMaterialStore';
 import { useReceiversStore } from '@/store/receiversStore';
 import { useSoundscapeStore, promptMatchesCard } from '@/store/soundscapeStore';
-import type { SimulationConfig } from '@/types/acoustics';
+import type { RevisionImpactEntry } from '@/store/modelReviewSlice';
 import type {
-  ModelVersionImpactReport,
-  ModelVersionImpactRequest,
-  ModelVersionObjectImpact,
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
+  ModelRevisionObjectImpact,
   ModelVersionPlacementPoint,
   ModelVersionRegion,
   ModelVersionTolerance,
-} from '@/types/modelVersionImpact';
+} from '@/types';
+import type { SimulationConfig } from '@/types/acoustics';
+import { MODEL_LAYER_SEPARATOR } from '@/utils/constants';
 
 /** Region name used by the Object Explorer for ad-hoc picks (not a real layer). */
 const CUSTOM_SELECTION_NAME = 'Custom selection';
@@ -64,19 +63,49 @@ function buildCardRegion(config: SimulationConfig): ModelVersionRegion | null {
   );
 }
 
+/** Revision a completed card ran on when another one is on screen, else null. */
+function otherSimulatedRevision(config: SimulationConfig, loadedRevision: number | null): number | null {
+  const ranOn = config.state === 'completed' ? config.simulatedRevision : undefined;
+  return ranOn === undefined || loadedRevision === null || ranOn === loadedRevision ? null : ranOn;
+}
+
+/** Not among the project's revisions: the card came out of a project file, which only holds the latest one. */
+const isForeignRevision = (revision: number) => revision < 1;
+
 /**
- * Impact request for a completed simulation card: from the version it ran on to
- * the loaded one, scoped to its own region. `null` when it ran on the loaded
- * version or predates version tracking.
+ * Impact request for a completed simulation card: from the revision it ran on to the one on screen, scoped to its own
+ * region. `null` when there is nothing to compare.
  */
 export function buildSimulationImpactRequest(
   config: SimulationConfig,
-  loadedVersionId: string | null,
+  loadedRevision: number | null,
   tolerance: ModelVersionTolerance,
-): ModelVersionImpactRequest | null {
-  const from = config.state === 'completed' ? config.simulatedVersionId : undefined;
-  if (!from || !loadedVersionId || from === loadedVersionId) return null;
-  return { from_version_id: from, to_version_id: loadedVersionId, tolerance, region: buildCardRegion(config), points: [] };
+): ModelRevisionImpactRequest | null {
+  const from = otherSimulatedRevision(config, loadedRevision);
+  if (from === null || loadedRevision === null || isForeignRevision(from)) return null;
+  return { from_revision: from, to_revision: loadedRevision, tolerance, region: buildCardRegion(config), points: [] };
+}
+
+/**
+ * How a simulation card stands to the model on screen:
+ * - `current`: it ran on this revision, or there is nothing to say;
+ * - `checking`: the impact report is on its way;
+ * - `unchanged`: another revision, but none of its acoustic objects differs (a rename does not count);
+ * - `outdated`: its acoustic objects changed above tolerance, came or went;
+ * - `unknown`: another revision that cannot be compared.
+ */
+export type SimulationModelState = 'current' | 'checking' | 'unchanged' | 'outdated' | 'unknown';
+
+export function simulationModelState(
+  config: SimulationConfig,
+  loadedRevision: number | null,
+  impact: Pick<RevisionImpactEntry, 'status' | 'report'> | null,
+): SimulationModelState {
+  const from = otherSimulatedRevision(config, loadedRevision);
+  if (from === null) return 'current';
+  if (isForeignRevision(from) || impact?.status === 'error') return 'unknown';
+  if (!impact?.report) return 'checking';
+  return isRegionOutdated(impact.report) ? 'outdated' : 'unchanged';
 }
 
 /** Listeners and free (not object-linked) sounds, checked against the new geometry. */
@@ -109,22 +138,28 @@ export function parsePlacementId(id: string): { kind: 'receiver' | 'sound'; refI
 }
 
 /** Acoustic-region objects that changed above tolerance, were added or removed. */
-export function regionChanges(report: ModelVersionImpactReport): ModelVersionObjectImpact[] {
+export function regionChanges(report: ModelRevisionImpactReport): ModelRevisionObjectImpact[] {
   return report.objects.filter((o) => o.in_region && o.status !== 'below_tolerance');
 }
 
 /** True when the region geometry changed above tolerance (results are outdated). */
-export function isRegionOutdated(report: ModelVersionImpactReport): boolean {
+function isRegionOutdated(report: ModelRevisionImpactReport): boolean {
   const c = report.region_counts;
   return c.changed + c.added + c.removed > 0;
 }
 
+/** Last segment of a layer path ("Building/Level 1/Walls" → "Walls"). */
+export function layerLabel(path: string | null): string {
+  return path?.split(MODEL_LAYER_SEPARATOR).pop() || path || 'No layer';
+}
+
 /** Short description of an object change ("moved 0.42 m", "scaled 104 %", "new"…). */
-export function describeObjectChange(obj: ModelVersionObjectImpact): string {
+export function describeObjectChange(obj: ModelRevisionObjectImpact): string {
   if (obj.status === 'added') return 'new';
   if (obj.status === 'removed') return 'removed';
   const c = obj.change;
-  if (!c) return 'changed';
+  // The same mesh counts as changed only when the layer move takes it into or out of the region.
+  if (!c) return obj.previous_layer ? `moved from layer ${layerLabel(obj.previous_layer)}` : 'changed';
   switch (c.kind) {
     case 'moved':
       return `moved ${c.moved_m.toFixed(2)} m`;
@@ -142,7 +177,7 @@ export function describeObjectChange(obj: ModelVersionObjectImpact): string {
  * geometry-leaf ids (pass them as `geometryIds`), persisted ones by applicationId.
  */
 export function assignedMaterialId(
-  obj: ModelVersionObjectImpact,
+  obj: ModelRevisionObjectImpact,
   assignments: Map<string, string>,
   geometryIds: string[] = [],
 ): string | null {
@@ -159,4 +194,9 @@ export function formatRelativeChange(before: number, after: number): string {
   if (before <= 0) return after > 0 ? 'new' : '0 %';
   const pct = Math.round((after / before - 1) * 100);
   return `${pct > 0 ? '+' : ''}${pct} %`;
+}
+
+/** "312 m²"; a deleted geometry leaves no area. */
+export function formatArea(area: number | null): string {
+  return area === null ? 'not measured' : `${Math.round(area)} m²`;
 }

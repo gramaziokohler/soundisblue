@@ -5,11 +5,11 @@
 
 import type { StateCreator } from 'zustand';
 import type { ModelStoreState } from '@/store/modelStore';
-import type { ModelRevisionImpactReport, ModelRevisionImpactRequest } from '@/types';
-import type { ModelVersionTolerance } from '@/types/modelVersionImpact';
+import { apiService } from '@/services/api';
+import type { ModelRevisionImpactReport, ModelRevisionImpactRequest, ModelVersionTolerance } from '@/types';
 import { MODEL_REVISIONS_SEEN, MODEL_VERSION } from '@/utils/constants';
 
-interface RevisionImpactEntry {
+export interface RevisionImpactEntry {
   status: 'loading' | 'ready' | 'error';
   report: ModelRevisionImpactReport | null;
   error: string | null;
@@ -68,10 +68,7 @@ export interface ModelReviewSlice extends ModelReviewState {
   closeReview: () => void;
   setTolerance: (patch: Partial<ModelVersionTolerance>) => void;
   /** Fetch the report of `request` unless it is known or on its way; returns its key in `impacts`. */
-  ensureImpact: (
-    request: ModelRevisionImpactRequest,
-    fetchReport: (projectId: string, request: ModelRevisionImpactRequest) => Promise<ModelRevisionImpactReport>,
-  ) => string;
+  ensureImpact: (request: ModelRevisionImpactRequest) => string;
   setLinkReconciliation: (report: RevisionLinkReport) => void;
   acknowledgeRow: (rowId: string) => void;
   requestRerun: (configIds: string[]) => void;
@@ -194,7 +191,7 @@ export const createModelReviewSlice: StateCreator<
 
   setTolerance: (patch) => set((s) => ({ tolerance: { ...s.tolerance, ...patch } }), false, 'model/setTolerance'),
 
-  ensureImpact: (request, fetchReport) => {
+  ensureImpact: (request) => {
     const key = revisionImpactKey(request);
     const projectId = get().project?.project_id;
     const known = get().impacts[key];
@@ -205,7 +202,7 @@ export const createModelReviewSlice: StateCreator<
       set((s) => ({ impacts: { ...s.impacts, [key]: entry } }), false, action);
     };
     put({ status: 'loading', report: null, error: null }, 'model/impactStart');
-    fetchReport(projectId, request).then(
+    apiService.getModelRevisionImpact(projectId, request).then(
       (report) => put({ status: 'ready', report, error: null }, 'model/impactReady'),
       (error: unknown) => {
         const message = error instanceof Error ? error.message : 'Could not compare the versions';

@@ -1,28 +1,25 @@
 ---
-description: Workspace roles and identity: owner-only saving, shared workspaces, invites, and the load-test identity mapping
-globs: backend/middleware/session.py,backend/services/access_service.py,backend/services/metadata_store.py,backend/routers/workspaces.py,backend/routers/soundscape.py,frontend/src/store/workspaceStore.ts,frontend/src/utils/workspaceNotifications.ts,scripts/loadtest/**
+description: Identity and private spaces: what request.state.session_id is, what must never leave the owner, and the load-test identity mapping
+globs: backend/middleware/session.py,backend/services/access_service.py,backend/services/metadata_store.py,backend/routers/model_deps.py,backend/routers/auth.py,scripts/loadtest/**
 ---
 
-# Workspaces, Roles and Identity
+# Identity and Private Spaces
 
-Identity resolution is documented in the docstring of `middleware/session.py`; `request.state.session_id` is
-always the workspace id.
+Who the caller is, step by step: the docstring of `middleware/session.py`. There are no workspaces, members, roles or
+invites. Every user has one private space, and nothing is shared except read-only share links (`share-view.mdc`).
 
-## Owner-only saving
-
-- Roles are **owner** and **viewer** only (`editor` is migrated to viewer in `metadata_store._migrate()`).
-  `workspaces.owner_hash` is the source of truth for ownership.
-- Only the owner's changes are saved: `save`, `upload-audio`, `upload-image` and `DELETE /{model_id}` in
-  `routers/soundscape.py` call `_require_role(…, (ROLE_OWNER,))`. Viewers edit locally. A new write route needs
-  the same check, and its UI the `selectIsReadOnlyWorkspace` gate (`workspaceStore.ts`): autosave and manual
-  save return early for viewers, the Save button shows "View only". The owner autosaves while others are
-  present, because viewers never write.
-- On Home (no `model_id`), `workspaceStore.init({ preferOwn: true })` returns to the user's own workspace;
-  the owner/viewer split applies once a shared model is open. A model in someone else's private workspace
-  (`requires_invite`) leaves the user on their own version.
-- Any member may copy a view-only invite link (`POST /invites`: owner and viewer, role always viewer).
-  Listing and revoking invites, the link-sharing mode, removing members and "Make owner" (`/transfer`) are
-  owner-only.
+- `request.state.session_id` **is** the user's space id (`users.space_id`, random). It scopes the folders of the user's
+  files, their jobs (`GET /api/jobs`, the fair simulation queue) and their projects. The name is historical.
+- Routes of the project store take it as `SpaceId` (`routers/model_deps.py`). A project, upload or export of another
+  space answers 404, never 403.
+- Libraries and settings (materials, directivities, voices, preferences) are keyed by `request.state.user_hash`.
+- `/static` and `/project-files` check no identity: the space id in the address is the only guard. It may appear in the
+  owner's media addresses and nowhere else in a response, and never in a share payload.
+- The session cookie only names an anonymous user (no Cloudflare Access). Never accept or hand out a space id as a
+  credential, and never fall back to a value the client sent: a request whose identity fails is refused (503).
+- `/api/public`, media and `/api/healthz` have no identity: `session_id` is `""` and `user_hash` is `None` there.
+- The tables of the old workspaces (`sessions`, `workspaces`, `workspace_members`, `invites`, `model_workspace(s)`,
+  `model_shares`, `blobs`, `blob_refs`) stay in the schema for a rollback. No app code reads or writes them.
 
 ## Load-test identity
 

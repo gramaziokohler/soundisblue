@@ -30,7 +30,7 @@ Client polls GET /api/jobs/{id}  (routers/jobs.py reads the Redis hash)
 | Layer | Files |
 | ----- | ----- |
 | Job store (Redis) | `services/job_store.py` — `AsyncJobStore` (API), `WorkerJobStore` (workers), `job_store` singleton |
-| Unified endpoints | `routers/jobs.py` — `GET /api/jobs` (workspace listing), `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/meta`, `GET /api/queue/status` |
+| Unified endpoints | `routers/jobs.py` — `GET /api/jobs` (the user's jobs), `GET /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/meta`, `GET /api/queue/status` |
 | Worker entry | `workers/worker_main.py` — `--role gpu\|cpu\|sa3\|pffdtd`, `--slots N`, `--worker-id X` |
 | Runners | `workers/gpu_runner.py`, `workers/cpu_runner.py`, `workers/sa3_runner.py`, `workers/pffdtd_runner.py`, `workers/_subprocess_common.py` |
 | In-process IO jobs | `services/io_jobs.py` (LLM / model-analysis / TTS asyncio tasks) |
@@ -41,7 +41,7 @@ Client polls GET /api/jobs/{id}  (routers/jobs.py reads the Redis hash)
 | -------- | ----------- | ------- | ----- |
 | `sound` (TangoFlux) | `queue:gpu` | `worker_main --role gpu` (1 model per process, loaded on demand) | `GPU_WORKER_SLOTS` (2) |
 | `sa3` (Stable Audio 3) | `queue:sa3` | `worker_main --role sa3` — **must run in the isolated `soundisblue-sa3` env** (resident) | `SA3_WORKER_SLOTS` (1) |
-| card simulations (`pyroomacoustics` speckle/geometry variants) | `simq:<workspace>` (simulation scheduler) | `--role cpu` simulation slots — child process per job | `--slots` (production 2), at most `SIM_MAX_CONCURRENT` (2) on the host |
+| card simulations (`pyroomacoustics` speckle/geometry variants) | `simq:<space_id>` (simulation scheduler) | `--role cpu` simulation slots — child process per job | `--slots` (production 2), at most `SIM_MAX_CONCURRENT` (2) on the host |
 | preflight, path views, voxel preview, `sed`, `loop`, directivity | `queue:cpu-light` | `--role cpu` light slots | `CPU_LIGHT_SLOTS` (2) |
 | `pffdtd`, `pffdtd_animation` | `queue:pffdtd` | `--role pffdtd` — child process per job (CUDA engine in the isolated `soundisblue-pffdtd` env) | `PFFDTD_WORKER_SLOTS` (1) |
 | `llm`, `model_analysis`, `tts` | *(none)* | **Inside the API process** as `asyncio.create_task`, semaphore-gated | `LLM_MAX_CONCURRENT` (8), `TTS_MAX_CONCURRENT` (64 jobs, a runaway guard only) |
@@ -101,7 +101,7 @@ async def generate_sounds(request: SoundGenerationRequest, req: Request):
    (`max(created, heartbeat)`) are failed with `JOB_QUEUED_EXPIRED_MESSAGE` and leave their queue.
 7. Finished simulations outlive the hash: when a card simulation (`pyroomacoustics` speckle/geometry
    variants, `pffdtd` incl. hybrid) completes, `_subprocess_common.py` writes
-   `temp/finished_simulations/<workspace>/<job_id>.json` (`services/finished_simulations.py`: result +
+   `temp/finished_simulations/<space_id>/<project_id>_r<revision>_<job_id>.json` (`services/finished_simulations.py`: result +
    the client's card meta). `GET /api/finished-simulations?model_id=` lists them; the temp janitor
    prunes them with the IR files (24 h). The frontend applies them (`reconcileFinishedSimulations`).
 
@@ -112,9 +112,9 @@ processes, so all slots busy fill the cores without oversubscribing them. `_simu
 `sim_scheduler.simulation_processes`) would not fit in the RAM free at the start.
 
 **Simulation scheduler** (`services/sim_scheduler.py`, `WorkerJobStore.lease_simulation`): card simulations
-wait in one list per workspace (`simq:<ws>`, workspaces in `sim:workspaces`); a job hash stores its list in
+wait in one list per user (`simq:<space_id>`, space ids in `sim:spaces`); a job hash stores its list in
 `queue`, which cancel, the reaper, `requeue_tail` and the position read (`_queue_of`). A simulation slot takes
-the head of the workspace with the fewest running (`sim:active`, released on complete/fail/cancel/reaper and
+the head of the space with the fewest running (`sim:active`, released on complete/fail/cancel/reaper and
 pruned when the hash says the job ended), at most `SIM_MAX_CONCURRENT`, a further one only with
 `SIM_START_MIN_FREE_GB` free. Then it drains jobs left in the old `queue:cpu`. The position shown is the fair
 order (`sim_scheduler.queue_position`). Benchmark behind the numbers: `docs/decisions/2026-11-acoustic-job-scheduler.md`.
@@ -179,10 +179,10 @@ through `job_store.enqueue`.
 1. Worker writes progress/result to Redis via the job store (`set_progress`/`complete`).
 2. Client polls `GET /api/jobs/{id}` → `JobStatusResponse`:
    `{job_id, type, status, progress, status_text, queue_position, queue_total, partial, result, error, client_meta, created}`.
-3. **Client meta (shared workspaces).** `recordInflightJob` publishes the job's card mapping
+3. **Client meta.** `recordInflightJob` publishes the job's card mapping
    (`JobRecord.meta` + `modelId`) to `POST /api/jobs/{id}/meta` → `client_meta` field of the
-   `job:{id}` hash (same-workspace only, ≤ `JOB_CLIENT_META_MAX_BYTES`). `GET /api/jobs` returns it,
-   so another member's browser (or the same user after clearing storage) reattaches the job to the
+   `job:{id}` hash (the job's own user only, ≤ `JOB_CLIENT_META_MAX_BYTES`). `GET /api/jobs` returns it,
+   so another tab or device of the user (or the same one after clearing storage) reattaches the job to the
    right cards. Never put routing/authorization data in it — it is client-supplied.
 4. There are **no per-domain status/cancel routes anymore** — all job types use the unified
    endpoints. Frontend wrappers in `frontend/src/services/api.ts` translate the unified shape back

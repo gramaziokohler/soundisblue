@@ -352,7 +352,7 @@ Local networking note: on `localhost` the frontend calls the API at
 ### Load test (optional)
 
 `scripts/loadtest/run.py` simulates N concurrent users. Each one has its own identity and
-workspace, and loads the page, sends presence heartbeats, browses, saves/loads a soundscape, and
+private space, and loads the page, browses, saves/loads a project's scene, and
 runs pyroomacoustics, text-to-audio and LLM jobs. It reports latency per endpoint, job times, queue
 depths, and session-isolation checks. It works against localhost or the public deployment through
 Cloudflare Access; setup is in `scripts/loadtest/README.md`.

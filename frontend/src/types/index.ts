@@ -267,8 +267,8 @@ export interface JobRecord {
     configId?: string;
     /** pyroom: which simulation instance card the job belongs to. */
     instanceId?: string;
-    /** pyroom: Speckle version submitted for simulation (tagged on the recovered result). */
-    versionId?: string;
+    /** pyroom / pffdtd: model revision submitted for simulation (tagged on the recovered result). */
+    modelRevision?: number;
     /** loop: which sound the loop region applies to. */
     soundId?: string;
     /** sound/tts: the backend-echoed `prompt_index` (batch index for sound, card

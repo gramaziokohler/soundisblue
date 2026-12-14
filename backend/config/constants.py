@@ -1522,6 +1522,7 @@ TTS_RATE_LIMIT_TICK_S = 1.0
 # Job lifecycle
 JOB_HEARTBEAT_TIMEOUT_S = int(os.environ.get("JOB_HEARTBEAT_TIMEOUT_S", "90"))
 JOB_RESULT_TTL_S = int(os.environ.get("JOB_RESULT_TTL_S", "3600"))
+JOB_SCAN_COUNT = 1000  # keys per SCAN round trip when all jobs are read
 # Max size of the client card-mapping attached to a job (POST /api/jobs/{id}/meta)
 JOB_CLIENT_META_MAX_BYTES = 16 * 1024
 JOB_REAPER_INTERVAL_S = int(os.environ.get("JOB_REAPER_INTERVAL_S", "30"))
@@ -1638,7 +1639,8 @@ CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 # "hybrid_rays": a hybrid card with its wave part off (services/hybrid_single_part.py) needs no GPU, so it
 # runs here like a ray-tracing card instead of on queue:pffdtd.
 HYBRID_RAYS_VARIANT = "hybrid_rays"
-SIMULATION_VARIANTS = ("pyroomacoustics_speckle", "pyroomacoustics_geometry", HYBRID_RAYS_VARIANT)
+MODEL_SIMULATION_VARIANT = "pyroomacoustics_model"  # a ray-tracing card on a stored model revision
+SIMULATION_VARIANTS = (MODEL_SIMULATION_VARIANT, "pyroomacoustics_geometry", HYBRID_RAYS_VARIANT)
 SIM_QUEUE_PREFIX = "simq:"
 SIM_WORKSPACES_KEY = "sim:workspaces"   # set of workspaces with queued simulations
 SIM_ACTIVE_KEY = "sim:active"           # hash job_id -> workspace of running simulations

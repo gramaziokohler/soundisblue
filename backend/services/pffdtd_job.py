@@ -2,7 +2,7 @@
 PFFDTD (GPU FDTD) subprocess worker.
 
 Runs as a multiprocessing child of workers/pffdtd_runner.py (soundisblue env):
-Speckle fetch -> SimulationMeshService.prepare (same as the preflight) -> PFFDTD
+Stored model geometry -> SimulationMeshService.prepare (same as the preflight) -> PFFDTD
 scene export -> backend/pffdtd_backend/pipeline.py in the isolated soundisblue-pffdtd
 env (PFFDTD_PYTHON) -> float32 WAVs + metrics + results JSON.
 
@@ -61,7 +61,7 @@ from services.pffdtd_directivity import high_order_enabled, job_source_directivi
 from services.pffdtd_free import FreeOptions, job_block as free_job_block, reset_store as reset_free_store, results_block as free_results_block
 from services.pyroomacoustics_directivity import directivity_result_entry
 from services.pffdtd_scene_export import bounding_box, build_scene
-from services.simulation_geometry_loader import load_speckle_simulation_geometry
+from services.simulation_geometry_loader import load_simulation_geometry, model_source
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService
 from services.simulation_preflight_service import (
     ENGINE_PFFDTD,
@@ -178,8 +178,9 @@ def run_pffdtd_simulation(
     simulation_id: str,
     progress_file: str,
     result_file: str,
-    speckle_project_id: str,
-    speckle_version_id: str,
+    space_id: str,
+    project_id: str,
+    model_revision: int,
     layer_name: str,
     object_ids_filter: Optional[list],
     object_materials_dict: dict,
@@ -204,15 +205,15 @@ def run_pffdtd_simulation(
         if reason:
             raise RuntimeError(reason)
 
-        inputs = load_speckle_simulation_geometry(
-            speckle_project_id, speckle_version_id, layer_name, object_ids_filter,
+        inputs = load_simulation_geometry(
+            space_id, project_id, model_revision, layer_name, object_ids_filter,
             object_materials_dict, progress=lambda v, s: _write_progress(progress_file, min(v, PROGRESS_GEOMETRY_END), s),
         )
         _run_from_geometry(
             simulation_id, progress_file, result_file, geometry_dict(inputs), pairs_data, simulation_mode, fmax, ppw,
             duration, air_absorption, simulation_name, rir_output_dir, temp_dir, mesh_settings,
             FieldOptions(field_plane_z),
-            header_meta={"speckle_source": {"project_id": speckle_project_id, "version_id": speckle_version_id, "layer_name": layer_name}},
+            header_meta=model_source(project_id, model_revision, layer_name),
             free=FreeOptions(free_mode, free_grid_spacing),
             started=started,
             precision=precision,
@@ -326,7 +327,7 @@ def _run_from_geometry(
     domain_bounds: Optional[tuple] = None, grid_spacing: Optional[float] = None,
     started: Optional[float] = None, precision: Optional[str] = None,
 ) -> None:
-    """Shared by the Speckle entry point and tests (geometry given directly). ``started``
+    """Shared by the job entry point and tests (geometry given directly). ``started``
     (``time.monotonic()``, default now) is the start of the results' ``solve_time_s``."""
     started = solve_started(started)
     precision = precision or pffdtd_precision()   # the card's choice; else the app default (double)

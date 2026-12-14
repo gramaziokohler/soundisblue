@@ -140,18 +140,20 @@ def test_resolve_library_entry_and_unknown(library):
     assert "prepared" in exc.value.detail
 
 
-def test_soundscape_copy_resolves_for_collaborator(library, tmp_path, monkeypatch):
-    import services.directivity_service as module
+def test_the_projects_copy_resolves_without_the_library_entry(library, tmp_path, monkeypatch):
+    from services import paths
 
-    monkeypatch.setattr(module, "user_model_dir", lambda sid, mid: tmp_path / "soundscapes" / sid / mid)
-    copies = svc.soundscape_file("ws1", "model1", "dir_x").parent
+    monkeypatch.setattr(paths, "PROJECTS_DATA_DIR", str(tmp_path / "projects"))
+    space, other_space, project = "a" * 32, "b" * 32, "0" * 16
+    copies = svc.project_file(space, project, "dir_x").parent
+    assert copies == paths.project_dir(space, project) / "directivities"
     assert svc.copy_library_files_to_project("alice", copies, ["dir_x", "cardioid", "dir_nope"]) == 1
-    spec = svc.resolve(SourceDirectivityRef(id="dir_x"), "bob", "ws1", "model1")
-    assert spec["kind"] == "measured" and "soundscapes" in spec["path"]
-    assert svc.preview_for("dir_x", "bob", "ws1", "model1")["bands_hz"] == [250.0, 1000.0, 4000.0]
+    spec = svc.resolve(SourceDirectivityRef(id="dir_x"), "bob", space, project)
+    assert spec["kind"] == "measured" and Path(spec["path"]).parent == copies
+    assert svc.preview_for("dir_x", "bob", space, project)["bands_hz"] == [250.0, 1000.0, 4000.0]
     assert svc.preview_for("cardioid", None, None, None)["p"] == 0.5
     with pytest.raises(HTTPException):
-        svc.preview_for("dir_x", "bob", "ws2", "model1")
+        svc.preview_for("dir_x", "bob", other_space, project)
 
 
 def test_balloon_bytes_layout(library):

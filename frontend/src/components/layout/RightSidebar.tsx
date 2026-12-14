@@ -54,8 +54,6 @@ interface RightSidebarProps {
   onSelectGeometry?: (selection: SelectedGeometry | null) => void;
   onHoverGeometry?: (selection: SelectedGeometry | null) => void;
   onAssignMaterial?: (selection: SelectedGeometry, material: AcousticMaterial | null) => void;
-  modelFile?: File | null;
-  speckleData?: { model_id: string; version_id: string; object_id: string; url: string; auth_token?: string } | null;
   soundscapeData?: SoundEvent[] | null;
   onIRImported?: () => void;
   irRefreshTrigger?: number;
@@ -112,8 +110,6 @@ export function RightSidebar({
   onSelectGeometry,
   onHoverGeometry,
   onAssignMaterial,
-  modelFile,
-  speckleData,
   soundscapeData,
   onIRImported,
   irRefreshTrigger,
@@ -356,8 +352,6 @@ export function RightSidebar({
             onSelectGeometry={onSelectGeometry}
             onHoverGeometry={onHoverGeometry}
             onAssignMaterial={onAssignMaterial}
-            modelFile={modelFile}
-            speckleData={speckleData}
             soundscapeData={soundscapeData}
             onIRImported={onIRImported}
             irRefreshTrigger={irRefreshTrigger}

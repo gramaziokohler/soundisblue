@@ -99,6 +99,7 @@ export { useCardFlowStore };
 export { useAreaDrawingStore };
 
 export {
+  selectRevisionOnScreen,
   useModelStore,
   selectTargetRevision,
   selectPendingRevision,

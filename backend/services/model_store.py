@@ -59,8 +59,9 @@ from services.model_versions import (
     retired_rows,
 )
 
-# (space_id, project_id) -> revision numbers
+# (space_id, project_id) -> revision numbers; a lookup of simulated revisions may answer None: nobody can tell
 RevisionLookup = Callable[[str, str], Iterable[int]]
+SimulatedLookup = Callable[[str, str], Optional[Iterable[int]]]
 
 
 class _Retry(Exception):
@@ -71,8 +72,9 @@ class ModelStore:
     """One per process, next to its ``MetadataStore``.
 
     ``revisions_in_use`` names the revisions queued or running jobs read, ``simulated_revisions`` those a saved
-    simulation ran on. Until they are wired, no revision counts as in use, and each one counts as possibly
-    simulated: a retired revision then keeps its manifest, which is small and cannot be recreated.
+    simulation ran on. A process that commits or deletes gets both from ``model_use.open_model_store``. Without them
+    no revision counts as in use, and each one counts as possibly simulated: a retired revision then keeps its
+    manifest, which is small and cannot be recreated.
     """
 
     def __init__(
@@ -80,7 +82,7 @@ class ModelStore:
         metadata: MetadataStore,
         *,
         revisions_in_use: Optional[RevisionLookup] = None,
-        simulated_revisions: Optional[RevisionLookup] = None,
+        simulated_revisions: Optional[SimulatedLookup] = None,
         limit_bytes: int = MODEL_STORAGE_LIMIT_BYTES,
     ):
         self._metadata = metadata
@@ -106,11 +108,14 @@ class ModelStore:
             raise ProjectNotFoundError(project_id)
         return project
 
+    def _in_use(self, space_id: str, project_id: str) -> set[int]:
+        return set(self._revisions_in_use(space_id, project_id)) if self._revisions_in_use else set()
+
     def _use(self, space_id: str, project_id: str) -> RevisionUse:
         # Jobs first: one that finishes between the two lookups is then still protected by the first.
-        in_use = set(self._revisions_in_use(space_id, project_id)) if self._revisions_in_use else set()
-        simulated = set(self._simulated_revisions(space_id, project_id)) if self._simulated_revisions else None
-        return RevisionUse(in_use, simulated)
+        in_use = self._in_use(space_id, project_id)
+        simulated = self._simulated_revisions(space_id, project_id) if self._simulated_revisions else None
+        return RevisionUse(in_use, None if simulated is None else set(simulated))
 
     def _revision_row(self, project: dict, revision: Optional[int]) -> dict:
         """Row of a revision (default: the head)."""
@@ -345,7 +350,7 @@ class ModelStore:
 
     def _project_usage(self, space_id: str, project: dict) -> ProjectUsage:
         project_id = project["project_id"]
-        files, in_use = ModelFiles(space_id, project_id), self._use(space_id, project_id).in_use
+        files, in_use = ModelFiles(space_id, project_id), self._in_use(space_id, project_id)
         sizes = BlobSizes(files)
         sizes.load(self._metadata.list_project_revisions(project_id))
         with self._write_lock():  # no manifest can be retired between the rows and the sizes
@@ -441,6 +446,11 @@ class ModelStore:
                 raise VersionInUseError(f"version {row['version']} is used by a simulation that is not finished")
 
     # ── geometry for the simulations ─────────────────────────────────────
+    def require_geometry(self, space_id: str, project_id: str, revision: int) -> None:
+        """Raise unless the revision exists in this space and still has its geometry."""
+        if self._revision_row(self._project(space_id, project_id), revision)["geometry_deleted"]:
+            raise GeometryDeletedError(f"the geometry of revision {revision} was deleted")
+
     def read_geometry(
         self,
         space_id: str,
@@ -451,11 +461,9 @@ class ModelStore:
         *,
         as_arrays: bool = False,
     ) -> dict:
-        """One mesh of the revision's objects, as ``SpeckleService.get_model_geometry`` returns it (same filters).
-        ``as_arrays``: vertices and faces as numpy arrays, not lists."""
-        row = self._revision_row(self._project(space_id, project_id), revision)
-        if row["geometry_deleted"]:
-            raise GeometryDeletedError(f"the geometry of revision {revision} was deleted")
+        """One mesh of the revision's objects, in metres: the shape the simulations expect. ``as_arrays``: vertices and
+        faces as numpy arrays, not lists."""
+        self.require_geometry(space_id, project_id, revision)
         manifest = self.read_manifest(space_id, project_id, revision)
         objects = select_objects(manifest, layer_name, object_ids_filter)
         try:

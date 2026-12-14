@@ -5,7 +5,7 @@
  * version), plus its layer names, so that objects added to or removed from those layers count too.
  */
 
-import { useAcousticLayerStore, toBackendGeometryIds } from '@/store/acousticLayerStore';
+import { useAcousticLayerStore, uniqueGeometryIds } from '@/store/acousticLayerStore';
 import { useAcousticMaterialStore } from '@/store/acousticMaterialStore';
 import { useReceiversStore } from '@/store/receiversStore';
 import { useSoundscapeStore, promptMatchesCard } from '@/store/soundscapeStore';
@@ -34,7 +34,7 @@ function regionFrom(
   materialKeys: string[],
 ): ModelVersionRegion | null {
   const layers = layerNames.filter((n) => n && n !== CUSTOM_SELECTION_NAME);
-  const ids = Array.from(new Set([...toBackendGeometryIds(geometryIds), ...toBackendGeometryIds(materialKeys)]));
+  const ids = Array.from(new Set([...uniqueGeometryIds(geometryIds), ...uniqueGeometryIds(materialKeys)]));
   if (isWholeModel || (ids.length === 0 && layers.length === 0)) return { whole_model: true, ids: [], layers: [] };
   return { whole_model: false, ids, layers };
 }
@@ -181,10 +181,9 @@ export function assignedMaterialId(
   assignments: Map<string, string>,
   geometryIds: string[] = [],
 ): string | null {
-  const keys = [obj.application_id, ...obj.raw_ids, ...geometryIds].filter((k): k is string => !!k);
-  for (const [id, materialId] of assignments) {
-    const bare = id.includes('#') ? id.slice(0, id.indexOf('#')) : id;
-    if (keys.includes(id) || keys.includes(bare)) return materialId;
+  for (const id of [obj.key, ...geometryIds]) {
+    const materialId = assignments.get(id);
+    if (materialId) return materialId;
   }
   return null;
 }

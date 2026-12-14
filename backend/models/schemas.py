@@ -125,6 +125,7 @@ class FinishedSimulationRecord(BaseModel):
     job_type: str                 # "pyroomacoustics" | "pffdtd"
     completed: float              # epoch seconds
     model_id: Optional[str] = None
+    simulated_revision: Optional[int] = None  # model revision the run read
     meta: Optional[dict] = None   # the submitting client's card mapping
     result: Optional[object] = None
 

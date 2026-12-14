@@ -33,6 +33,7 @@ from services import project_archive_worker as worker
 from services.job_store import AsyncJobStore, WorkerJobStore
 from services.metadata_store import MetadataStore
 from services.model_store import ModelStore
+from services.model_use import open_model_store
 from services.model_versions import ProjectNotFoundError
 from services.project_archive import ProjectArchiveError
 from services.project_events import ProjectEvents
@@ -696,6 +697,7 @@ def _run_job(env, job_type: str, kwargs: dict) -> FakeJobStore:
     return jobs
 
 
+@pytest.mark.usefixtures("redis_for_child_processes")
 def test_both_variants_in_spawned_processes(env):
     assert JOB_TYPE_QUEUE[JOB_TYPE_PROJECT_EXPORT] == JOB_TYPE_QUEUE[JOB_TYPE_PROJECT_IMPORT] == QUEUE_CPU_LIGHT
     export_id = uuid.uuid4().hex
@@ -768,7 +770,9 @@ def api(env, monkeypatch):
     for module in (session, model_deps):
         monkeypatch.setattr(module, "metadata_store", env.metadata)
     monkeypatch.setattr(worker, "ProjectEvents", quiet_events)
-    return Api(env)
+    api = Api(env)
+    monkeypatch.setattr(worker, "open_model_store", partial(open_model_store, jobs=api.queue))
+    return api
 
 
 @pytest.fixture
@@ -807,7 +811,7 @@ def test_export_and_import_over_the_api(env, api, alice, bob, monkeypatch):
     # the id is known at once, the project exists when the job is done
     assert done["project_id"] != project_id and alice.get("/api/projects").json()[0]["project_id"] == project_id
     with monkeypatch.context() as m:
-        m.setattr(worker, "ModelStore", partial(ModelStore, limit_bytes=1))
+        m.setattr(worker, "open_model_store", partial(open_model_store, jobs=api.queue, limit_bytes=1))
         assert api.work("project_import")["status"] == "needs_space"
     assert len(alice.get("/api/projects").json()) == 1
     again = alice.post(f"{path}/complete").json()

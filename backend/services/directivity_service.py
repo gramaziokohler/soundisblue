@@ -6,8 +6,8 @@ Ids:
   ``DIRECTIVITY_PRESET_DIR`` by a CPU job (``ensure_presets_built``);
 * library entries     — ``dir_<hex>``: a ``user_directivities`` row (metadata) plus
   ``DIRECTIVITY_DATA_DIR/<user_hash>/<id>.npz`` (the balloon). On soundscape save the
-  balloons in use are copied into ``<model dir>/directivities/`` so collaborators of a
-  shared workspace can still simulate (``copy_library_files_to_model``).
+  balloons in use are copied into the project's ``directivities/`` folder, so the project
+  still simulates after a library entry is gone (``copy_library_files_to_project``).
 
 ``attach_directivity_specs`` turns the ``source_directivity`` of each request pair into
 a worker-ready spec: analytical patterns inline; measured ones as the ``.npz`` path
@@ -47,7 +47,7 @@ from config.constants import (
 from models.schemas import DirectivityRecord, SourceDirectivityRef, SourceReceiverPair
 from services.directivity_processing import analytical_fit, load_npz
 from services.metadata_store import metadata_store
-from services.paths import user_model_dir
+from services.paths import project_dir
 
 KIND_ANALYTICAL = "analytical"
 KIND_MEASURED = "measured"
@@ -89,8 +89,9 @@ def library_file(user_hash: str, directivity_id: str) -> Path:
     return library_dir(user_hash) / f"{_safe(directivity_id)}.npz"
 
 
-def soundscape_file(session_id: str, model_id: str, directivity_id: str) -> Path:
-    return user_model_dir(session_id, model_id) / DIRECTIVITY_SOUNDSCAPE_SUBDIR / f"{_safe(directivity_id)}.npz"
+def project_file(space_id: str, project_id: str, directivity_id: str) -> Path:
+    """The project's own copy. ValueError for an id that is not a project id."""
+    return project_dir(space_id, project_id) / DIRECTIVITY_SOUNDSCAPE_SUBDIR / f"{_safe(directivity_id)}.npz"
 
 
 def bundled_sofa_path() -> Optional[Path]:
@@ -160,7 +161,7 @@ def list_for_user(user_hash: Optional[str]) -> list[DirectivityRecord]:
 
 # ── resolution for simulation requests ──────────────────────────────────────
 
-def _measured_path(directivity_id: str, user_hash: Optional[str], session_id: Optional[str], model_id: Optional[str]) -> Optional[Path]:
+def _measured_path(directivity_id: str, user_hash: Optional[str], space_id: Optional[str], project_id: Optional[str]) -> Optional[Path]:
     if is_preset_id(directivity_id):
         p = preset_file(directivity_id)
         return p if p.exists() else None
@@ -168,8 +169,8 @@ def _measured_path(directivity_id: str, user_hash: Optional[str], session_id: Op
         p = library_file(user_hash, directivity_id)
         if p.exists():
             return p
-    if session_id and model_id:
-        p = soundscape_file(session_id, model_id, directivity_id)
+    if space_id and project_id:
+        p = project_file(space_id, project_id, directivity_id)
         if p.exists():
             return p
     return None
@@ -182,8 +183,8 @@ def _label_for(directivity_id: str, user_hash: Optional[str]) -> str:
     return row["name"] if row else directivity_id
 
 
-def resolve(ref: Optional[SourceDirectivityRef], user_hash: Optional[str], session_id: Optional[str],
-            model_id: Optional[str]) -> Optional[dict]:
+def resolve(ref: Optional[SourceDirectivityRef], user_hash: Optional[str], space_id: Optional[str],
+            project_id: Optional[str]) -> Optional[dict]:
     """Worker-ready spec of one pair's directivity; ``None`` for omnidirectional."""
     if is_omni(ref):
         return None
@@ -192,7 +193,7 @@ def resolve(ref: Optional[SourceDirectivityRef], user_hash: Optional[str], sessi
     if is_analytical_id(ref.id):
         label, p = DIRECTIVITY_ANALYTICAL_PRESETS[ref.id]
         return {"kind": KIND_ANALYTICAL, "id": ref.id, "label": label, "p": float(p), "fit": analytical_fit(p), **angles}
-    path = _measured_path(ref.id, user_hash, session_id, model_id)
+    path = _measured_path(ref.id, user_hash, space_id, project_id)
     if path is None:
         if is_preset_id(ref.id):
             raise HTTPException(status_code=400, detail=f"The preset '{DIRECTIVITY_MEASURED_PRESETS[ref.id][1]}' is still being prepared — try again in a minute")
@@ -202,8 +203,8 @@ def resolve(ref: Optional[SourceDirectivityRef], user_hash: Optional[str], sessi
             "fit": data["fit"], **angles}
 
 
-def attach_directivity_specs(pairs: list[SourceReceiverPair], user_hash: Optional[str], session_id: Optional[str],
-                             model_id: Optional[str]) -> list[dict]:
+def attach_directivity_specs(pairs: list[SourceReceiverPair], user_hash: Optional[str], space_id: Optional[str],
+                             project_id: Optional[str]) -> list[dict]:
     """Pair dicts for the workers, each with ``source_directivity_spec`` (None = omni)."""
     cache: dict[tuple, Optional[dict]] = {}
     out: list[dict] = []
@@ -211,7 +212,7 @@ def attach_directivity_specs(pairs: list[SourceReceiverPair], user_hash: Optiona
         ref = pair.source_directivity
         key = (ref.id, ref.yaw, ref.pitch, ref.roll) if ref else None
         if key not in cache:
-            cache[key] = resolve(ref, user_hash, session_id, model_id)
+            cache[key] = resolve(ref, user_hash, space_id, project_id)
         d = pair.model_dump()
         d["source_directivity_spec"] = cache[key]
         out.append(d)
@@ -228,11 +229,11 @@ def directional_run_count(pairs_data: list[dict], simulation_mode: str) -> int:
     return n_listeners * (4 if simulation_mode == PYROOMACOUSTICS_SIMULATION_MODE_FOA else 1)
 
 
-def balloon_bytes(directivity_id: str, user_hash: Optional[str], session_id: Optional[str], model_id: Optional[str]) -> bytes:
+def balloon_bytes(directivity_id: str, user_hash: Optional[str], space_id: Optional[str], project_id: Optional[str]) -> bytes:
     """Compact binary balloon for real-time playback (see DIRECTIVITY_BALLOON_MAGIC)."""
     if is_analytical_id(directivity_id):
         raise HTTPException(status_code=404, detail="Analytical patterns have no balloon")
-    path = _measured_path(directivity_id, user_hash, session_id, model_id)
+    path = _measured_path(directivity_id, user_hash, space_id, project_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Directivity not found")
     data = load_npz(path)
@@ -242,14 +243,14 @@ def balloon_bytes(directivity_id: str, user_hash: Optional[str], session_id: Opt
     return DIRECTIVITY_BALLOON_MAGIC + header + directions.tobytes() + irs.tobytes()
 
 
-def preview_for(directivity_id: str, user_hash: Optional[str], session_id: Optional[str], model_id: Optional[str]) -> dict:
+def preview_for(directivity_id: str, user_hash: Optional[str], space_id: Optional[str], project_id: Optional[str]) -> dict:
     if is_analytical_id(directivity_id):
         return {"analytical": True, "p": DIRECTIVITY_ANALYTICAL_PRESETS[directivity_id][1]}
     if is_library_id(directivity_id) and user_hash:
         row = metadata_store.get_user_directivity(user_hash, directivity_id)
         if row:
             return json.loads(row["preview_json"])
-    path = _measured_path(directivity_id, user_hash, session_id, model_id)
+    path = _measured_path(directivity_id, user_hash, space_id, project_id)
     if path is None:
         raise HTTPException(status_code=404, detail="Directivity not found")
     return load_npz(path)["preview"]

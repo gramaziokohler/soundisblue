@@ -130,6 +130,14 @@ describe('model upload', () => {
     expect(api.complete).toHaveBeenCalledTimes(2);
   });
 
+  it('makes another project when the one it had made was deleted while it waited', async () => {
+    api.job.mockResolvedValueOnce(done(needsSpace));
+    await finish(store().uploadModel(file));
+    api.complete.mockRejectedValueOnce(new ApiError('This project does not exist.', 404));
+    expect(await finish(store().continueUpload())).toEqual(committed);
+    expect(api.start.mock.calls.map(([request]) => request.project_id)).toEqual([undefined, undefined]);
+  });
+
   it('keeps reason and status of a failure, and continues from the parts that arrived', async () => {
     api.part.mockImplementation(async (_id, part) => {
       if (part === 1) throw new ApiError('Part 1 arrived incomplete.', 400);

@@ -106,16 +106,16 @@ export const useStorageStore = create<StorageState>()(
           if (isDeleting || isEmptySelection(selection)) return null;
           previewRequest++;
           set({ isDeleting: true, selectionError: null }, false, 'storage/delete');
-          let deleted: StorageSelection | null = null;
           try {
             await apiService.freeStorage({ ...selection, dry_run: false });
-            deleted = selection;
             set({ ...NOTHING_SELECTED, isDeleting: false }, false, 'storage/deleted');
+            return selection;
           } catch (error) {
             set({ isDeleting: false, selectionError: messageOf(error) }, false, 'storage/deleteError');
+            return null;
+          } finally {
+            void get().load(); // not awaited: the page must leave a deleted project at once
           }
-          await get().load();
-          return deleted;
         },
       };
     },

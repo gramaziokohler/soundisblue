@@ -6,7 +6,7 @@
  */
 
 import type { StateCreator } from 'zustand';
-import { completeUpload, uploadModelFile, waitForJob, type QueuedImport } from '@/lib/model/model-upload';
+import { completeUpload, isGone, uploadModelFile, waitForJob, type QueuedImport } from '@/lib/model/model-upload';
 import { isWaitingForSpace, resumeStep } from '@/lib/model/upload-resume';
 import { apiService } from '@/services/api';
 import type { ModelStoreState } from '@/store/modelStore';
@@ -14,8 +14,6 @@ import type {
   ImportCommitted, ModelImportJob, ModelImportNeedsSpace, ModelReimportRequest, UploadStartRequest,
 } from '@/types';
 import { ApiError } from '@/utils/api-error';
-
-const NOT_FOUND = 404;
 
 /** Dialogs about the project's model; `storage` is the one about the user's model storage (`StorageDialog`). */
 type ModelDialog = 'storage' | 'importOptions' | 'warnings';
@@ -26,6 +24,8 @@ export interface ModelUpload {
   fileName: string;
   /** The file uploaded last is imported again: nothing is sent. */
   isReimport: boolean;
+  /** It was started without a project: `complete` makes one. */
+  createsProject: boolean;
   /** Null until the import is queued when the upload makes a new project. */
   projectId: string | null;
   /** Null until the server has accepted the upload. */
@@ -85,7 +85,7 @@ async function discard(uploadId: string | null, jobId: string | null): Promise<v
   try {
     await apiService.discardUpload(uploadId);
   } catch (error) {
-    console.warn('The cancelled upload stays on the server until it expires:', error);
+    if (!isGone(error)) console.warn('The cancelled upload stays on the server until it expires:', error);
   }
 }
 
@@ -185,8 +185,10 @@ export const createModelUploadSlice: StateCreator<
       try {
         return await completeUpload(apiService, uploadId, signal);
       } catch (error) {
-        if (!file || !(error instanceof ApiError) || error.status !== NOT_FOUND) throw error;
-        patch({ phase: 'uploading', uploadId: null, sentBytes: 0 }, 'model/uploadExpired');
+        if (!file || !isGone(error)) throw error;
+        // The project this upload made may be what is gone: a new upload makes its own.
+        const projectId = get().upload?.createsProject ? null : get().upload?.projectId;
+        patch({ phase: 'uploading', uploadId: null, projectId, sentBytes: 0 }, 'model/uploadExpired');
         return sendFile(file, signal, patch);
       }
     });
@@ -208,6 +210,7 @@ export const createModelUploadSlice: StateCreator<
       kind,
       fileName: file.name,
       isReimport: false,
+      createsProject: projectId === null,
       projectId,
       uploadId: null,
       sentBytes: 0,
@@ -237,6 +240,7 @@ export const createModelUploadSlice: StateCreator<
         kind: 'model',
         fileName: manifest?.source.file_name ?? project.name,
         isReimport: true,
+        createsProject: false,
         projectId,
         uploadId: null,
         sentBytes: 0,

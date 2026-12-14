@@ -18,7 +18,7 @@ const usage = (projects: StorageProjectUsage[], used_bytes = 100, limit_bytes = 
   used_bytes, limit_bytes, projects,
 });
 const upload = (change: Partial<ModelUpload> = {}): ModelUpload => ({
-  phase: 'needs_space', kind: 'model', fileName: 'hall.3dm', isReimport: false, projectId: 'a', uploadId: 'u1', sentBytes: 0,
+  phase: 'needs_space', kind: 'model', fileName: 'hall.3dm', isReimport: false, createsProject: false, projectId: 'a', uploadId: 'u1', sentBytes: 0,
   totalBytes: 0, jobId: null, job: null, result: null, error: null, errorStatus: null,
   needsSpace: { status: 'needs_space', project_id: 'a', upload_id: 'u1', needed_bytes: 30, used_bytes: 100, limit_bytes: 100 },
   ...change,

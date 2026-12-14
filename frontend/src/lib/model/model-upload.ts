@@ -59,12 +59,15 @@ async function withRetry<T>(request: () => Promise<T>, signal?: AbortSignal): Pr
   }
 }
 
+/** The server has this upload, or its project, no more. */
+export const isGone = (error: unknown): boolean => error instanceof ApiError && error.status === NOT_FOUND;
+
 /** Status of an upload to continue, or null when it expired. */
 async function findUpload(api: ModelUploadApi, uploadId: string, signal?: AbortSignal): Promise<UploadStatusResponse | null> {
   try {
     return await withRetry(() => api.getUpload(uploadId), signal);
   } catch (error) {
-    if (error instanceof ApiError && error.status === NOT_FOUND) return null;
+    if (isGone(error)) return null;
     throw error;
   }
 }

@@ -42,8 +42,8 @@ world box rebuilt from the live batches, and the selection read from `SelectionE
 instance (or an enclosing instance) sits on a hidden layer the expanded object is written with `visible: false` and
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
-**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.6, S4.1;
-S2.7 reviewed, merging. Findings that change later steps:
+**Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.7, S4.1, S4.2;
+S2.8 reviewed, merging; S2.9 next. Findings that change later steps:
 - The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
   old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
   re-upload in S5.3.
@@ -66,6 +66,15 @@ S2.7 reviewed, merging. Findings that change later steps:
 - Scene (S2.5): `POST …/scene/audio` has no size cap (the tunnel caps a request at 100 MB): choose a value in S5.3.
   UX choices to confirm with the user before the switch: the save-conflict dialog cannot be dismissed, a Home upload
   takes the stage's work into the new project without asking, links to model objects are matched by id only.
+- Versions (S2.7): a deleted version keeps its manifest only if a simulation ran on it. Not tried in the app: the
+  version UI on the 228 MB model, the run refusal while a version loads. The S4.2 project menu was never opened in a
+  browser.
+- Share (S2.8): visitors read media only through `/api/public/share/{sid}/audio|ir/<file>`; `share_filter.py` empties
+  every text that holds the space id or a private mount, and a new per-listener field of a simulation must be pruned
+  there too. Gate editing with `useCanEdit()`, never with `selectHasProject` (true in the share view). To decide with
+  the user: the visitor's manifest holds the source file name, all layer names and hidden objects; an old or revoked
+  link shows a toast and an empty stage. Left for S3.x: `model_shares` table without reader, `ensureSpeckleModelReady`
+  and `prepareModelLatestVersion` without caller, owner routes the share page still tries (blocked in the client).
 
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 

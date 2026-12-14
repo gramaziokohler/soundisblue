@@ -206,8 +206,6 @@ through `job_store.enqueue`.
 
 - All job/worker constants live in `config/constants.py` (`JOB_TYPE_*`, `JOB_STATUS_*`,
   `JOB_TYPE_QUEUE`, `REDIS_URL`, slot counts, timeouts, TTLs). Never hardcode them in routers.
-- Speckle token set at runtime via `POST /api/tokens` is persisted to Redis `config:speckle_token`
-  (`services/runtime_config.py`) so worker child processes can read it.
 - The old `services/task_queue.py` threadpool system was deleted — do not reintroduce
   `GPU_POOL` / `IO_POOL` / `CPU_POOL` / `unified_queue` / `make_subprocess_runner`.
 - Never block the request thread (see AGENTS.md Hard Rule 2).

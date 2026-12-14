@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { getExplorerNodeId } from '@/hooks/useSpeckleTree';
+import { getHierarchyTree } from '@/lib/model/tree-source';
 
 export function useSpeckleSelection({
   worldTree,
@@ -139,7 +140,7 @@ export function useSpeckleSelection({
 
     const objectName = selectedObject.model?.name || selectedObject.raw?.name || 'Unnamed';
     const objectType = selectedObject.raw?.speckle_type || 'Speckle Object';
-    const parentName = findParentName(worldTree, selectedId);
+    const parentName = findParentName(getHierarchyTree(worldTree), selectedId);
 
     setSelectedEntity({
       objectId: selectedId,

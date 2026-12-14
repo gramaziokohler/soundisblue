@@ -2,6 +2,8 @@
 
 import * as THREE from 'three';
 import type { SoundEntity } from '@/types';
+import { isModelRootNode } from '@/lib/model/layer-queries';
+import { getHierarchyTree } from '@/lib/model/tree-source';
 
 function findObjectInTree(tree: any, id: string): any {
   if (!tree) return null;
@@ -118,7 +120,8 @@ function isContainerNode(node: any): boolean {
  */
 function computeLayerPath(chain: any[]): string {
   const names = chain
-    .filter(isContainerNode)
+    // The root of a local model is its file name, not a layer.
+    .filter((n) => isContainerNode(n) && !isModelRootNode(n))
     .map((n) => (n?.raw || n?.model?.raw)?.name as string)
     .filter(Boolean);
   return names.join('::');
@@ -136,6 +139,7 @@ export function resolveEntityByNameLayer(
   layer?: string,
 ): any | null {
   if (!name) return null;
+  const tree = getHierarchyTree(worldTree);
 
   const matches: { node: any; layer: string }[] = [];
   const walk = (node: any, chain: any[]) => {
@@ -150,10 +154,10 @@ export function resolveEntityByNameLayer(
   };
 
   const rootChildren =
-    worldTree?.tree?._root?.children ||
-    worldTree?._root?.children ||
-    worldTree?.root?.children ||
-    worldTree?.children;
+    tree?.tree?._root?.children ||
+    tree?._root?.children ||
+    tree?.root?.children ||
+    tree?.children;
   if (rootChildren) {
     for (const child of rootChildren) walk(child, []);
   }
@@ -200,7 +204,7 @@ export function buildEntityFromObjectId(
 
   const objectName = objectData?.model?.name || objectData?.raw?.name || 'Unnamed Object';
   const objectType = objectData?.raw?.speckle_type || 'Speckle Object';
-  const foundWithChain = findObjectWithChain(worldTree, objectId);
+  const foundWithChain = findObjectWithChain(getHierarchyTree(worldTree), objectId);
   const layer = foundWithChain ? computeLayerPath(foundWithChain.chain) : undefined;
 
   let position: [number, number, number] = [0, 0, 0];

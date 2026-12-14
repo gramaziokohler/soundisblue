@@ -20,13 +20,15 @@
 
 import { useEffect, useRef } from 'react';
 import type React from 'react';
-import { useSpeckleStore, useAcousticLayerStore, useUIStore, discardAcousticSelectionSnapshot, runAsLoad } from '@/store';
+import { useSpeckleStore, useAcousticLayerStore, useUIStore, useModelStore, discardAcousticSelectionSnapshot, runAsLoad } from '@/store';
 import { getRootNodesForModel, getGeometryLeafIdsFromNode, getExplorerNodeId, countTopLevelLayers, findSingleTopLevelLayer } from '@/hooks/useSpeckleTree';
 import { getCachedLeafIds } from '@/lib/speckle/world-tree-index';
 import { FACE_COUNT_FALLBACK_TIMEOUT_MS } from '@/utils/constants';
 import { setAcousticLayerAllIds, setAllModelGeometryIds } from '@/store/speckleStore';
 import { isShareViewActive } from '@/store/shareViewStore';
-import { computeGeometryFaceCounts } from '@/utils/face-count';
+import { computeGeometryFaceCounts, manifestFaceCounts } from '@/utils/face-count';
+import { findLayerByName, isModelRootNode } from '@/lib/model/layer-queries';
+import { getHierarchyTree, useHierarchyTree } from '@/lib/model/tree-source';
 
 /** Find a tree node whose own id matches (supports leaf + nested-node picks). */
 function findNodeById(nodes: any[], id: string): any | null {
@@ -74,6 +76,16 @@ export function useAcousticLayerIsolation(
 
   const hasDetectedRef = useRef(false);
 
+  // Layers are read from here; `worldTree` stays the viewer's tree (flat for a local model).
+  const tree = useHierarchyTree(worldTree);
+  const manifest = useModelStore((s) => s.manifest);
+  const localProjectId = manifest?.project_id ?? null;
+
+  // A local model states its triangle counts; no geometry walk.
+  useEffect(() => {
+    if (manifest) useAcousticLayerStore.getState().setModelFaceCounts(manifestFaceCounts(manifest.objects));
+  }, [manifest]);
+
   // ── Compute per-geometry mesh-face counts from the viewer BVH (raw Speckle
   // `faces` arrays are emptied during the viewer's tree build). `worldTree` is
   // published only after `viewer.loadObject` resolved — i.e. after every batch
@@ -82,7 +94,7 @@ export function useAcousticLayerIsolation(
   // (lines/points only) then settles on zeros. (This used to re-walk the whole
   // tree every 500 ms, up to 30 times.) ──
   useEffect(() => {
-    if (!worldTree) return;
+    if (!worldTree || manifest) return;
 
     let cancelled = false;
 
@@ -113,22 +125,22 @@ export function useAcousticLayerIsolation(
     const timer = setTimeout(() => compute(true), FACE_COUNT_FALLBACK_TIMEOUT_MS);
     return () => { cancelled = true; clearTimeout(timer); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldTree, viewerRef]);
+  }, [worldTree, viewerRef, localProjectId]);
 
   // ── Publish resolved acoustic geometry ids + re-derive visibility ──
   useEffect(() => {
-    if (!worldTree) return;
+    if (!tree) return;
 
     let unionIds: string[] = [];
     const allModelIds = new Set<string>();
 
     const modelFileName = useSpeckleStore.getState().modelFileName;
     const version = useSpeckleStore.getState().worldTreeVersion;
-    const rootNodes = getRootNodesForModel(worldTree, modelFileName);
+    const rootNodes = getRootNodesForModel(tree, modelFileName);
     if (rootNodes && rootNodes.length > 0) {
       // Collect the full model's geometry leaf ids (for hide-based isolation).
       for (const root of rootNodes) {
-        for (const id of getCachedLeafIds(worldTree, version, root, 'node')) allModelIds.add(id);
+        for (const id of getCachedLeafIds(tree, version, root, 'node')) allModelIds.add(id);
       }
 
       if (!isWholeModel && acousticLayerIds.length > 0) {
@@ -140,7 +152,7 @@ export function useAcousticLayerIsolation(
           // fall back to name (legacy persisted selections / auto-detect).
           const node = findNodeById(rootNodes, id) ?? (name ? findNodeByName(rootNodes, name) : null);
           if (node) {
-            for (const gid of getCachedLeafIds(worldTree, version, node, 'node')) seen.add(gid);
+            for (const gid of getCachedLeafIds(tree, version, node, 'node')) seen.add(gid);
           } else if (allModelIds.has(id)) {
             // The selected id is itself a geometry leaf not present as a tree row.
             seen.add(id);
@@ -171,13 +183,18 @@ export function useAcousticLayerIsolation(
     useAcousticLayerStore.getState().setResolvedAcousticGeometryIds(unionIds, faceCount);
     useSpeckleStore.getState().applyVisibility();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldTree, acousticLayerIds, acousticLayerNames, isWholeModel, isAcousticMode, modelFaceCounts]);
+  }, [tree, worldTree, acousticLayerIds, acousticLayerNames, isWholeModel, isAcousticMode, modelFaceCounts]);
+
+  // Another local project detects again. Declared before the detection effect so it runs first.
+  useEffect(() => {
+    hasDetectedRef.current = false;
+  }, [localProjectId]);
 
   // ── Auto-detect / verify persisted selection ──
   useEffect(() => {
-    if (!worldTree || !viewerRef.current) return;
+    if (!tree || !viewerRef.current) return;
     const modelFileName = useSpeckleStore.getState().modelFileName;
-    const rootNodes = getRootNodesForModel(worldTree, modelFileName);
+    const rootNodes = getRootNodesForModel(tree, modelFileName);
     if (!rootNodes || rootNodes.length === 0) return;
 
     if (acousticLayerIds.length > 0) {
@@ -200,7 +217,7 @@ export function useAcousticLayerIsolation(
         const modelIds = new Set<string>();
         const version = useSpeckleStore.getState().worldTreeVersion;
         for (const root of rootNodes) {
-          for (const id of getCachedLeafIds(worldTree, version, root, 'node')) modelIds.add(id);
+          for (const id of getCachedLeafIds(tree, version, root, 'node')) modelIds.add(id);
         }
         const stillValid = useAcousticLayerStore
           .getState()
@@ -218,13 +235,16 @@ export function useAcousticLayerIsolation(
 
     if (hasDetectedRef.current) return;
 
-    const acousticsNode = findNodeByName(rootNodes, 'Acoustics');
+    // A local model's layers match in any case, and an object with that name is not a layer.
+    const acousticsNode = isModelRootNode(rootNodes[0])
+      ? findLayerByName(rootNodes[0], 'Acoustics')
+      : findNodeByName(rootNodes, 'Acoustics');
     if (acousticsNode) {
       const geometryIds = getGeometryLeafIdsFromNode(acousticsNode);
       if (geometryIds.length > 0) {
         const name = acousticsNode.raw?.name || 'Acoustics';
         const layerId = getExplorerNodeId(acousticsNode) || geometryIds[0];
-        const onlyLayer = countTopLevelLayers(worldTree) <= 1;
+        const onlyLayer = countTopLevelLayers(tree) <= 1;
         console.log(
           '[useAcousticLayerIsolation] Auto-detected Acoustics layer:',
           layerId,
@@ -243,7 +263,7 @@ export function useAcousticLayerIsolation(
       // No layer named "Acoustics" — if the model has exactly one top-level layer
       // it IS the whole acoustic model. Auto-define it so acoustic mode does not
       // prompt the user to pick a region.
-      const singleLayer = findSingleTopLevelLayer(worldTree);
+      const singleLayer = findSingleTopLevelLayer(tree);
       if (singleLayer) {
         const name = singleLayer.raw?.name || singleLayer.model?.name;
         const layerId = getExplorerNodeId(singleLayer);
@@ -262,7 +282,7 @@ export function useAcousticLayerIsolation(
     }
     hasDetectedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldTree, acousticLayerIds]);
+  }, [tree, acousticLayerIds]);
 
   useEffect(() => {
     hasDetectedRef.current = false;
@@ -290,7 +310,7 @@ export function useAcousticLayerIsolation(
     const checkTree = (): boolean => {
       const v = viewerRef.current;
       if (!v) return false;
-      const liveTree = v.getWorldTree();
+      const liveTree = getHierarchyTree(v.getWorldTree());
       if (!liveTree) return false;
       const modelFileName = useSpeckleStore.getState().modelFileName;
       const rootNodes = getRootNodesForModel(liveTree, modelFileName);

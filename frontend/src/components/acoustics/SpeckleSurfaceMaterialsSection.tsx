@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useSpeckleSurfaceMaterials } from '@/hooks/useSpeckleSurfaceMaterials';
 import { buildAssignmentIdMaps, expandSavedAssignments } from '@/utils/speckle-assignment-ids';
+import { useHierarchyTree } from '@/lib/model/tree-source';
 import { useSpeckleStore } from '@/store';
 import { useAcousticMaterialStore } from '@/store';
 import type { AcousticMaterial } from '@/types/materials';
@@ -73,6 +74,7 @@ export function SpeckleSurfaceMaterialsSection({
   useEffect(() => {
     if (propWorldTree) setWorldTree(propWorldTree);
   }, [propWorldTree]);
+  const tree = useHierarchyTree(worldTree);
 
   // Material color registration (merged with diverse/linked colors)
   const { registerMaterialColors, clearMaterialColors } = useSpeckleStore.getState();
@@ -94,15 +96,15 @@ export function SpeckleSurfaceMaterialsSection({
   const materialAssignments   = useAcousticMaterialStore((s) => s.materialAssignments);
   const scatteringAssignments = useAcousticMaterialStore((s) => s.scatteringAssignments);
 
-  // Whole-model id maps (raw.id <-> applicationId), built once per worldTree.
+  // Whole-model id maps (raw.id <-> applicationId), built once per tree.
   // `appIdToGeometryIds` is plural because a carrier and its display meshes share an
   // applicationId (see utils/speckle-assignment-ids).
-  // Shared across cards per tree + version (one walk). Deps stay [worldTree]:
+  // Shared across cards per tree + version (one walk). Deps stay [tree]:
   // the map identity drives this section's effects, so it must only change when
   // the tree object does (as before).
   const { geometryIdToAppId, appIdToGeometryIds } = useMemo(
-    () => buildAssignmentIdMaps(worldTree, useSpeckleStore.getState().worldTreeVersion),
-    [worldTree],
+    () => buildAssignmentIdMaps(tree, useSpeckleStore.getState().worldTreeVersion),
+    [tree],
   );
 
   // ── Activate the store (whole-tree workflow) ──

@@ -1,4 +1,4 @@
-"""SQLite metadata store — users, sessions, workspaces, membership, blob refs.
+"""SQLite metadata store — users, sessions, workspaces, membership, blob refs, projects.
 
 This is the durable metadata layer for multi-user / shared-session support.
 It stores *metadata only*: all audio/media stays on the filesystem under
@@ -12,6 +12,8 @@ Design notes:
   * IDs are opaque strings; user identity is the **hash** of a verified email so
     the raw address is only stored in one place (``users.email``) should it ever
     need to be purged.
+  * API and worker processes share the file. A write that depends on a read goes
+    through ``transaction()``, which locks out the other processes as well.
 """
 
 import hashlib
@@ -20,11 +22,12 @@ import logging
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
-from config.constants import APP_DB_PATH, SHARE_ID_BYTES
+from config.constants import APP_DB_PATH, PROJECT_ID_BYTES, SHARE_ID_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,8 @@ CREATE TABLE IF NOT EXISTS users (
     user_hash     TEXT PRIMARY KEY,
     email         TEXT UNIQUE NOT NULL,
     display_name  TEXT,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    space_id      TEXT  -- private space, see ensure_space_id(); unique index in _migrate()
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -231,6 +235,49 @@ CREATE TABLE IF NOT EXISTS bug_reports (
     status          TEXT NOT NULL DEFAULT 'open'
 );
 
+-- Local models (docs/plans/2026-12-14-local-models.md). A project belongs to one
+-- user's space; `model_revision` is the head (NULL: no model yet), `model_bytes`
+-- its mesh blobs plus the kept source file. Files: services/paths.py.
+CREATE TABLE IF NOT EXISTS projects (
+    project_id      TEXT PRIMARY KEY,
+    space_id        TEXT NOT NULL,
+    name            TEXT NOT NULL,
+    save_revision   INTEGER NOT NULL DEFAULT 0,
+    model_revision  INTEGER,
+    import_units    TEXT,
+    import_up_axis  TEXT,
+    model_bytes     INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+-- One row per push. `version` is the number the user sees: a live Rhino session
+-- (`session_id`) keeps one version over many revisions. `geometry_deleted`: the
+-- blobs are gone, the manifest stays for the simulations that ran on it.
+CREATE TABLE IF NOT EXISTS project_revisions (
+    project_id        TEXT NOT NULL,
+    revision          INTEGER NOT NULL,
+    parent_revision   INTEGER,
+    version           INTEGER NOT NULL,
+    session_id        TEXT,
+    geometry_deleted  INTEGER NOT NULL DEFAULT 0,
+    source_kind       TEXT NOT NULL,
+    file_name         TEXT,
+    n_objects         INTEGER NOT NULL,
+    n_triangles       INTEGER NOT NULL,
+    created_at        TEXT NOT NULL,
+    PRIMARY KEY (project_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS project_shares (
+    share_id      TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    revoked_at    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_space ON projects(space_id);
+CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_hash);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_created ON bug_reports(created_at);
 CREATE INDEX IF NOT EXISTS idx_custom_voices_user ON custom_voices(user_hash);
@@ -249,6 +296,7 @@ class MetadataStore:
         self._db_path = db_path
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
+        self._in_transaction = False  # read and written only while holding the lock
 
     # ── connection / schema ──────────────────────────────────────────────
     def _connect(self) -> sqlite3.Connection:
@@ -266,11 +314,17 @@ class MetadataStore:
         with self._lock:
             conn = self._connect()
             conn.executescript(_SCHEMA)
-            self._migrate(conn)
-            conn.commit()
+            # API and workers boot together: the lock keeps "column missing?" and ALTER TABLE in one step.
+            with self.transaction():
+                self._migrate(conn)
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
         """Idempotent additive migrations for databases created by older builds."""
+        user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "space_id" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN space_id TEXT")
+        # SQLite cannot add a UNIQUE column, so the constraint is an index on old and new files alike.
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space_id)")
         invite_cols = {r["name"] for r in conn.execute("PRAGMA table_info(invites)").fetchall()}
         if "max_uses" not in invite_cols:
             conn.execute("ALTER TABLE invites ADD COLUMN max_uses INTEGER NOT NULL DEFAULT 0")
@@ -304,11 +358,62 @@ class MetadataStore:
         with self._lock:
             return self._connect().execute(sql, params).fetchall()
 
-    def _execute(self, sql: str, params: tuple = ()) -> None:
+    def _execute(self, sql: str, params: tuple = ()) -> int:
+        """Run one write and commit it, unless a ``transaction()`` is open. Returns the number of rows changed."""
         with self._lock:
             conn = self._connect()
-            conn.execute(sql, params)
-            conn.commit()
+            if self._in_transaction:
+                self._check_transaction_open(conn)  # else sqlite3 would silently start another one
+                return conn.execute(sql, params).rowcount
+            try:
+                changed = conn.execute(sql, params).rowcount
+                conn.commit()
+            except Exception:
+                conn.rollback()  # a failed statement would otherwise keep the write lock
+                raise
+            return changed
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Run the store calls of the ``with`` block as one ``BEGIN IMMEDIATE`` transaction.
+
+        The write lock is taken before the first read, so what the block reads (a project's head) cannot change
+        until it commits: other threads wait on the store's lock, other processes on SQLite for the connection's
+        ``busy_timeout``, then get ``sqlite3.OperationalError`` ("database is locked") with nothing written. An
+        exception in the block rolls everything back. A nested call joins the open transaction.
+
+        Keep the block short (write files before it) and never ``await`` inside it: other coroutines run on the
+        same thread and would write into this transaction. Methods that call ``commit()`` themselves
+        (``touch_session``, ``revoke_share``, …) do not belong in it; one that does is reported as RuntimeError.
+        """
+        with self._lock:
+            if self._in_transaction:
+                yield
+                return
+            conn = self._connect()
+            conn.execute("BEGIN IMMEDIATE")
+            self._in_transaction = True
+            try:
+                yield
+                self._check_transaction_open(conn)
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                self._in_transaction = False
+
+    @staticmethod
+    def _check_transaction_open(conn: sqlite3.Connection) -> None:
+        if not conn.in_transaction:
+            raise RuntimeError("the transaction was ended by a store method that commits by itself")
+
+    def _execute_in_transaction(self, sql: str, params: tuple) -> int:
+        """A write that is only correct together with others: refuse it outside ``transaction()``."""
+        with self._lock:
+            if not self._in_transaction:
+                raise RuntimeError("this write must run inside MetadataStore.transaction()")
+            return self._execute(sql, params)
 
     # ── users ────────────────────────────────────────────────────────────
     def get_or_create_user(self, email: str, display_name: Optional[str] = None) -> dict:
@@ -327,6 +432,126 @@ class MetadataStore:
     def get_user(self, user_hash: str) -> Optional[dict]:
         rows = self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))
         return dict(rows[0]) if rows else None
+
+    def ensure_space_id(self, user_hash: str) -> str:
+        """The user's private space id, created on first use. Unguessable, so never derived from the email."""
+        user = self.get_user(user_hash)
+        if user and not user["space_id"]:
+            # "IS NULL" lets only one of two simultaneous first requests write; both read the stored value.
+            self._execute(
+                "UPDATE users SET space_id = ? WHERE user_hash = ? AND space_id IS NULL", (_new_id(), user_hash)
+            )
+            user = self.get_user(user_hash)
+        if not user:
+            raise ValueError(f"unknown user: {user_hash}")
+        return user["space_id"]
+
+    # ── projects ─────────────────────────────────────────────────────────
+    def create_project(self, space_id: str, name: str) -> dict:
+        project_id = secrets.token_hex(PROJECT_ID_BYTES)
+        now = _now()
+        self._execute(
+            "INSERT INTO projects (project_id, space_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (project_id, space_id, name, now, now),
+        )
+        return self.get_project(space_id, project_id) or {}
+
+    def get_project(self, space_id: str, project_id: str) -> Optional[dict]:
+        """The project's row; None when it does not exist in this space."""
+        rows = self._query(
+            "SELECT * FROM projects WHERE project_id = ? AND space_id = ?", (project_id, space_id)
+        )
+        return dict(rows[0]) if rows else None
+
+    def list_projects(self, space_id: str) -> list[dict]:
+        """The space's projects, most recently changed first."""
+        rows = self._query(
+            "SELECT * FROM projects WHERE space_id = ? ORDER BY updated_at DESC, project_id", (space_id,)
+        )
+        return [dict(r) for r in rows]
+
+    def rename_project(self, space_id: str, project_id: str, name: str) -> Optional[dict]:
+        """Rename one of the space's projects; None when it is not theirs."""
+        self._execute(
+            "UPDATE projects SET name = ?, updated_at = ? WHERE project_id = ? AND space_id = ?",
+            (name, _now(), project_id, space_id),
+        )
+        return self.get_project(space_id, project_id)
+
+    def delete_project(self, space_id: str, project_id: str) -> Optional[dict]:
+        """Delete a project's rows (revisions and shares too) and return it; its files are the caller's job."""
+        with self.transaction():
+            row = self.get_project(space_id, project_id)
+            if row is None:
+                return None
+            for table in ("project_shares", "project_revisions", "projects"):
+                self._execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
+            return row
+
+    def space_model_bytes(self, space_id: str) -> int:
+        """Model storage used by the space, over all its projects."""
+        rows = self._query(
+            "SELECT COALESCE(SUM(model_bytes), 0) AS n FROM projects WHERE space_id = ?", (space_id,)
+        )
+        return int(rows[0]["n"])
+
+    # ── project revisions ────────────────────────────────────────────────
+    # Not scoped by space: read the project with get_project() first. The writes
+    # must run inside transaction(), together with that read.
+    def get_project_revision(self, project_id: str, revision: int) -> Optional[dict]:
+        rows = self._query(
+            "SELECT * FROM project_revisions WHERE project_id = ? AND revision = ?", (project_id, revision)
+        )
+        return dict(rows[0]) if rows else None
+
+    def list_project_revisions(self, project_id: str) -> list[dict]:
+        """Every revision row of a project, newest first (also those whose geometry was deleted)."""
+        rows = self._query(
+            "SELECT * FROM project_revisions WHERE project_id = ? ORDER BY revision DESC", (project_id,)
+        )
+        return [dict(r) for r in rows]
+
+    def insert_project_revision(
+        self,
+        project_id: str,
+        revision: int,
+        *,
+        parent_revision: Optional[int],
+        version: int,
+        source_kind: str,
+        file_name: Optional[str],
+        n_objects: int,
+        n_triangles: int,
+        session_id: Optional[str] = None,
+        created_at: Optional[str] = None,
+    ) -> None:
+        """Add a revision row; pass the manifest's ``created_at`` to keep both equal."""
+        self._execute_in_transaction(
+            "INSERT INTO project_revisions (project_id, revision, parent_revision, version, session_id, "
+            "source_kind, file_name, n_objects, n_triangles, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, revision, parent_revision, version, session_id, source_kind, file_name, n_objects,
+             n_triangles, created_at or _now()),
+        )
+
+    def set_project_model(self, space_id: str, project_id: str, model_revision: int, model_bytes: int) -> bool:
+        """Move the project's head and record its model storage; False when it is not in this space."""
+        return self._execute_in_transaction(
+            "UPDATE projects SET model_revision = ?, model_bytes = ?, updated_at = ? "
+            "WHERE project_id = ? AND space_id = ?",
+            (model_revision, model_bytes, _now(), project_id, space_id),
+        ) > 0
+
+    def mark_revision_geometry_deleted(self, project_id: str, revision: int) -> None:
+        """The revision's blobs are gone but its manifest stays, because a simulation ran on it."""
+        self._execute_in_transaction(
+            "UPDATE project_revisions SET geometry_deleted = 1 WHERE project_id = ? AND revision = ?",
+            (project_id, revision),
+        )
+
+    def delete_project_revision(self, project_id: str, revision: int) -> None:
+        self._execute_in_transaction(
+            "DELETE FROM project_revisions WHERE project_id = ? AND revision = ?", (project_id, revision)
+        )
 
     # ── user preferences ─────────────────────────────────────────────────
     def get_preferences(self, user_hash: str) -> dict:

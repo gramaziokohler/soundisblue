@@ -13,6 +13,9 @@ from config.constants import CA_DIFFRACTION_DEFAULT
 from config.constants import CA_RAY_ENERGY_THRESHOLD_DB_DEFAULT
 from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
+from config.constants import MESH_HASH_PATTERN
+from config.constants import MODEL_MANIFEST_FORMAT
+from config.constants import PROJECT_ID_PATTERN
 from config.constants import CUSTOM_MATERIAL_CATEGORY
 from config.constants import CUSTOM_MATERIAL_CENTER_FREQS
 from config.constants import CUSTOM_MATERIAL_COEFF_MAX
@@ -57,6 +60,7 @@ from config.constants import SIM_MESH_WELD_TOLERANCE_MM_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_MAX
 from pydantic import BaseModel
 from pydantic import Field
+from pydantic import FiniteFloat
 from pydantic import field_validator
 from pydantic import model_validator
 
@@ -1736,3 +1740,111 @@ class ClientDiagnosticEvent(BaseModel):
     occurred_at: str = Field(..., max_length=CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS)
     details: dict[str, Any] = Field(default_factory=dict)
 
+
+# ─── Local models: manifest, projects, uploads (docs/plans/2026-12-14-local-models.md) ───
+
+# What created a revision (column project_revisions.source_kind).
+ModelSourceKind = Literal["upload", "plugin", "import", "restore"]
+
+
+class ModelSource(BaseModel):
+    """Where a revision's geometry came from; file fields are empty for a live plugin push."""
+    kind: ModelSourceKind
+    file_name: Optional[str] = None
+    format: Optional[str] = None
+    units: str
+    scale_to_m: FiniteFloat = Field(..., gt=0)
+    up_axis: Literal["y", "z"]
+
+
+class ModelLayer(BaseModel):
+    id: str
+    name: str
+    path: str
+    parent: Optional[str] = None
+
+
+class ModelObject(BaseModel):
+    """One mesh of the model; ``id`` is stable across revisions, ``mesh`` is the blob hash."""
+    id: str
+    name: str
+    layer: str
+    mesh: str = Field(..., pattern=MESH_HASH_PATTERN)
+    n_vertices: int = Field(..., ge=0)
+    n_triangles: int = Field(..., ge=0)
+    bbox: list[FiniteFloat] = Field(..., min_length=6, max_length=6, description="min x, y, z, max x, y, z in metres")
+    source_type: str
+
+
+class ModelWarning(BaseModel):
+    """Something the import skipped or changed, e.g. ``no_render_mesh``."""
+    code: str
+    object_id: Optional[str] = None
+    name: Optional[str] = None
+    layer: Optional[str] = None
+    source_type: Optional[str] = None
+
+
+class ModelStats(BaseModel):
+    n_objects: int = Field(..., ge=0)
+    n_triangles: int = Field(..., ge=0)
+    n_skipped: int = Field(0, ge=0)
+
+
+class ModelManifest(BaseModel):
+    """``model/revisions/<n>.json``: the full content of one model revision."""
+    format: int = Field(MODEL_MANIFEST_FORMAT, ge=MODEL_MANIFEST_FORMAT, le=MODEL_MANIFEST_FORMAT)
+    project_id: str = Field(..., pattern=PROJECT_ID_PATTERN)
+    revision: int = Field(..., ge=1)
+    parent_revision: Optional[int] = Field(None, ge=1)
+    created_at: str
+    source: ModelSource
+    layers: list[ModelLayer]
+    objects: list[ModelObject]
+    warnings: list[ModelWarning] = Field(default_factory=list)
+    stats: ModelStats
+
+
+class ProjectInfo(BaseModel):
+    """A ``projects`` row as clients see it. ``space_id`` is left out on purpose: it must stay unguessable."""
+    project_id: str
+    name: str
+    save_revision: int
+    model_revision: Optional[int]
+    import_units: Optional[str]
+    import_up_axis: Optional[str]
+    model_bytes: int
+    created_at: str
+    updated_at: str
+
+
+class ProjectRevisionInfo(BaseModel):
+    """A ``project_revisions`` row; ``version`` is the number shown to the user."""
+    project_id: str
+    revision: int
+    parent_revision: Optional[int]
+    version: int
+    session_id: Optional[str]
+    geometry_deleted: bool
+    source_kind: ModelSourceKind
+    file_name: Optional[str]
+    n_objects: int
+    n_triangles: int
+    created_at: str
+
+
+class UploadStartRequest(BaseModel):
+    """``POST /api/uploads``: a model file for a project (new when ``project_id`` is empty), or a project file."""
+    kind: Literal["model", "project"]
+    file_name: str = Field(..., min_length=1)
+    size: int = Field(..., gt=0, description="Bytes of the whole file")
+    project_id: Optional[str] = Field(None, pattern=PROJECT_ID_PATTERN)
+
+
+class UploadStartResponse(BaseModel):
+    upload_id: str
+    chunk_bytes: int
+
+
+class UploadCompleteResponse(JobEnqueueResponse):
+    project_id: str

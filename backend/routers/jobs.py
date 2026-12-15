@@ -70,9 +70,10 @@ async def list_finished_simulations(project_id: str, request: Request):
 
 
 @router.get("/api/jobs/{job_id}", response_model=JobStatusResponse)
-async def get_job(job_id: str):
+async def get_job(job_id: str, request: Request):
+    """One job of the caller; a job of another space answers 404 like an unknown id."""
     try:
-        view = await job_store.get(job_id)
+        view = await job_store.get(job_id, owner=_session_id(request))
     except JobNotFoundError:
         raise HTTPException(status_code=404, detail="Job not found")
     return _to_response(view)
@@ -89,9 +90,10 @@ async def set_job_client_meta(job_id: str, payload: JobClientMetaRequest, reques
 
 
 @router.post("/api/jobs/{job_id}/cancel", response_model=JobCancelResponse)
-async def cancel_job(job_id: str):
+async def cancel_job(job_id: str, request: Request):
+    """Cancel one job of the caller; a job of another space answers 404 like an unknown id."""
     try:
-        cancelled = await job_store.cancel(job_id)
+        cancelled = await job_store.cancel(job_id, owner=_session_id(request))
     except JobNotFoundError:
         raise HTTPException(status_code=404, detail="Job not found")
     return JobCancelResponse(cancelled=cancelled)

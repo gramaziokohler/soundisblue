@@ -485,12 +485,15 @@ def _json_safe(value):
     return str(value)
 
 
-def pair_metrics(rir: np.ndarray, generation: dict, label: str = "") -> Optional[dict]:
+def pair_metrics(
+    rir: np.ndarray, generation: Optional[dict], label: str = "", fs: int = PYROOMACOUSTICS_SAMPLE_RATE,
+) -> Optional[dict]:
     """Metrics of one response at the app level, untrimmed (``utils.acoustic_measurement.measure_ir``,
-    anchored at its geometric direct sound), JSON-ready; None when it cannot be analysed."""
+    anchored at its geometric direct sound), JSON-ready; None when it cannot be analysed. Without ``generation``
+    the level is unknown: the metrics that need it (G) are relative."""
     from utils.acoustic_measurement import try_measure_ir
 
-    found = try_measure_ir(rir, PYROOMACOUSTICS_SAMPLE_RATE, label, generation=generation)
+    found = try_measure_ir(rir, fs, label, generation=generation)
     return _json_safe(found) if found else None
 
 

@@ -418,6 +418,11 @@ export function aggregateMappedPairMetrics(
   return aggregateParamList(params);
 }
 
+/** Results text of a card whose IRs carry their own metrics (an imported simulation): their average. */
+export function resultsTextOfMapping(mapping: SourceReceiverIRMapping): string {
+  return formatAcousticMetrics(aggregateMappedPairMetrics(mapping, null));
+}
+
 /** Build simulation results text for a wave-based simulation (low-energy IRs in `mapping` skipped). */
 export async function buildPffdtdSimulationResultsText(
   simulationId: string,

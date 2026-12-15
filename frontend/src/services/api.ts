@@ -11,6 +11,7 @@ import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
 import type { ModelImportJob,
   ModelImportResult,
+  SimulationImportResult,
   ProjectExportResult,
   ProjectExportStart,
   ProjectJob,
@@ -2063,6 +2064,11 @@ export const apiService = {
     return getProjectJob<ModelImportResult>(jobId);
   },
 
+  /** A simulation bundle's import job (upload kind `simulation`). */
+  async getSimulationImportJob(jobId: string): Promise<ProjectJob<SimulationImportResult>> {
+    return getProjectJob<SimulationImportResult>(jobId);
+  },
+
   /** Queue the export of what is saved now; the job's result names the file (`projectExportUrl`). */
   async startProjectExport(projectId: string): Promise<ProjectExportStart> {
     return requestJson(
@@ -2187,6 +2193,7 @@ export const apiService = {
         case 'sed':
         case 'llm':
         case 'loop':
+        case 'simulation_import':
           return type;
         case 'pyroomacoustics':
           return 'pyroom';

@@ -18,6 +18,7 @@ from config.constants import (
     PROJECT_ID_PATTERN,
     PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
+    SIMULATION_BUNDLE_EXTENSIONS,
     SPACE_ID_PATTERN,
     TEMP_EXPORTS_DIR,
     TEMP_UPLOADS_DIR,
@@ -104,6 +105,11 @@ def upload_model_path(space_id: str, upload_id: str, file_name: str) -> Path:
 def upload_project_path(space_id: str, upload_id: str) -> Path:
     """Assembled upload of a project file."""
     return upload_dir(space_id, upload_id) / f"project{PROJECT_ARCHIVE_EXTENSION}"
+
+
+def upload_simulation_path(space_id: str, upload_id: str) -> Path:
+    """Assembled upload of a simulation bundle."""
+    return upload_dir(space_id, upload_id) / f"simulation{SIMULATION_BUNDLE_EXTENSIONS[0]}"
 
 
 def export_path(space_id: str, export_id: str) -> Path:

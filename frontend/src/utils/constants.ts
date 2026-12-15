@@ -3566,6 +3566,33 @@ export const MODEL_UPLOAD = {
   JOB_POLL_INTERVAL_MS: 1_000,
 } as const;
 
+/**
+ * Simulations imported from a compas_acoustics bundle (.zip; backend SIMULATION_BUNDLE_* and services/simulation_import.py).
+ * Ids tie the card, its listeners and its sound cards to one import (`import_id`, the upload id), so a result
+ * applied twice (live and by job recovery) changes nothing the second time.
+ */
+export const SIMULATION_IMPORT = {
+  ACCEPT: '.zip',
+  ACCEPT_LABEL: 'compas_acoustics simulation (.zip)',
+  EXTENSION: '.zip',
+  /** Card id: `simimport_<import id>`. */
+  CARD_ID_PREFIX: 'simimport_',
+  /** Listener id (mapping key of its IRs): `simimport_<import id start>_<receiver id>`. */
+  RECEIVER_ID_PREFIX: 'simimport_',
+  /** Sound card `config_id`: `simimport-<import id start>-<source id>`. */
+  SOUND_CONFIG_ID_PREFIX: 'simimport-',
+  ID_CHARS: 8,
+  /** Ambisonic order from which the card is a higher-order one (`hoa`). */
+  FOA_ORDER: 1,
+  /** Highest order the card's `hoa` mode accepts. */
+  MAX_HOA_ORDER: 3,
+  DEFAULT_MAX_ORDER: 2,
+  RESULTS_TEXT: 'Imported from compas_acoustics',
+  /** Object names listed in an "objects not found" warning before "and N more". */
+  WARNING_NAMES_MAX: 5,
+  DIALOG_WIDTH: '26rem',
+} as const;
+
 // Event stream of a project (lib/model/project-events.ts; event names: backend PROJECT_EVENT_*).
 export const PROJECT_EVENTS = {
   HEAD: 'model.head',

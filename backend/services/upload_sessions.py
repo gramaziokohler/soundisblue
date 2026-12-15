@@ -1,8 +1,8 @@
 """Chunked uploads: from the first request to the queued import job (plan §2.5, §2.13 of local models).
 
 ``temp/uploads/<space_id>/<upload_id>/`` holds ``meta.json`` and ``part-00000``…; ``complete`` joins the parts into
-``model.<ext>`` or ``project.sibproj``, where the job (services/model_import_worker.py, project_archive_worker.py)
-expects the file. What has arrived is read from the files themselves, so an upload survives a restart of the API and a
+``model.<ext>``, ``project.sibproj`` or ``simulation.zip``, where the job (services/model_import_worker.py,
+project_archive_worker.py, simulation_import_worker.py) expects the file. What has arrived is read from the files themselves, so an upload survives a restart of the API and a
 client can resume it. The client's file name is shown to the user and gives the extension; it is never part of a path.
 The janitor removes what is 24 h old.
 
@@ -27,6 +27,7 @@ from config.constants import (
     JOB_STATUS_RUNNING,
     JOB_TYPE_MODEL_IMPORT,
     JOB_TYPE_PROJECT_IMPORT,
+    JOB_TYPE_SIMULATION_IMPORT,
     MODEL_DISK_MIN_FREE_GB,
     MODEL_FILE_EXTENSIONS,
     MODEL_MAX_FILE_BYTES,
@@ -35,6 +36,8 @@ from config.constants import (
     PROJECT_ARCHIVE_MAX_BYTES,
     PROJECT_NAME_MAX_CHARS,
     PROJECTS_DATA_DIR,
+    SIMULATION_BUNDLE_EXTENSIONS,
+    SIMULATION_BUNDLE_MAX_BYTES,
     TEMP_JANITOR_MAX_AGE_H,
     UPLOADS_OPEN_PER_SPACE_MAX,
     UPLOADS_OPEN_PER_SPACE_MAX_BYTES,
@@ -44,7 +47,13 @@ from services.job_store import AsyncJobStore, JobNotFoundError
 from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.model_versions import ProjectNotFoundError
-from services.paths import space_uploads_dir, upload_dir, upload_model_path, upload_project_path
+from services.paths import (
+    space_uploads_dir,
+    upload_dir,
+    upload_model_path,
+    upload_project_path,
+    upload_simulation_path,
+)
 from services.project_service import set_import_options
 from utils.atomic_json import replace_file, write_json
 
@@ -54,6 +63,7 @@ _GB = 1024**3
 _ACCEPTED: dict[str, tuple[tuple[str, ...], int]] = {
     "model": (MODEL_FILE_EXTENSIONS, MODEL_MAX_FILE_BYTES),
     "project": ((PROJECT_ARCHIVE_EXTENSION,), PROJECT_ARCHIVE_MAX_BYTES),
+    "simulation": (SIMULATION_BUNDLE_EXTENSIONS, SIMULATION_BUNDLE_MAX_BYTES),
 }
 
 
@@ -124,6 +134,8 @@ class _Upload:
     def file(self) -> Path:
         if self.kind == "project":
             return upload_project_path(self.space_id, self.upload_id)
+        if self.kind == "simulation":
+            return upload_simulation_path(self.space_id, self.upload_id)
         return upload_model_path(self.space_id, self.upload_id, self.file_name)
 
     def part_size(self, n: int) -> int:
@@ -341,7 +353,7 @@ class UploadSessions:
         missing = upload.n_parts - len(upload.received())
         if missing:
             raise UploadConflictError(f"{missing} of {upload.n_parts} parts have not arrived yet.")
-        if upload.kind == "model":
+        if upload.kind in ("model", "simulation"):
             self._check_project(upload.space_id, upload.project_id)
         if not upload.is_joined():
             check_disk()
@@ -379,6 +391,9 @@ def _import_job(upload: _Upload) -> tuple[str, dict]:
     kwargs = {"space_id": upload.space_id, "project_id": upload.project_id, "upload_id": upload.upload_id}
     if upload.kind == "project":
         return JOB_TYPE_PROJECT_IMPORT, {"variant": "project_import", "kwargs": kwargs}
+    if upload.kind == "simulation":
+        return JOB_TYPE_SIMULATION_IMPORT, {
+            "variant": "simulation_import", "kwargs": {**kwargs, "file_name": upload.file_name}}
     return JOB_TYPE_MODEL_IMPORT, {
         "variant": "model_import", "kwargs": {**kwargs, "file_name": upload.file_name}}
 

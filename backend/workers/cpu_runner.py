@@ -28,6 +28,7 @@ from services.pyroomacoustics_worker import (
     run_pyroomacoustics_simulation_from_geometry,
 )
 from services.sed_worker import run_sed_analysis
+from services.simulation_import_worker import run_simulation_import
 from services.simulation_preflight_worker import run_simulation_preflight
 from services.grid_point_ir_service import run_grid_point_ir
 from services.hybrid_job import run_hybrid_simulation
@@ -61,6 +62,7 @@ _TARGET_FNS = {
     "model_import": run_model_import,  # uploaded model file -> mesh blobs + manifest
     "project_export": run_project_export,  # project folder -> .sibproj
     "project_import": run_project_import,  # uploaded .sibproj -> new project
+    "simulation_import": run_simulation_import,  # uploaded compas_acoustics bundle -> IRs of a project
 }
 
 
@@ -71,7 +73,7 @@ class CpuRunner(MultiSlotSubprocessRunner):
       (services/sim_scheduler.py: fair across users, at most SIM_MAX_CONCURRENT at once),
       then jobs left in the old shared ``queue:cpu``;
     * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity,
-      model import, project files
+      model import, project files, simulation imports
       (``queue:cpu-light``), so they never wait behind a simulation.
     """
 

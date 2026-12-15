@@ -66,6 +66,13 @@ from config.constants import SIM_MESH_MERGE_COPLANAR_DEFAULT
 from config.constants import SIM_MESH_VISIBILITY_QUALITY_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_MAX
+from config.constants import SIMULATION_BUNDLE_FORMAT
+from config.constants import SIMULATION_BUNDLE_MAX_BANDS
+from config.constants import SIMULATION_BUNDLE_MAX_MATERIALS
+from config.constants import SIMULATION_BUNDLE_MAX_OBJECTS
+from config.constants import SIMULATION_BUNDLE_MAX_PAIRS
+from config.constants import SIMULATION_BUNDLE_MAX_POINTS
+from config.constants import SIMULATION_BUNDLE_TEXT_MAX_CHARS
 from pydantic import AfterValidator
 from pydantic import BaseModel
 from pydantic import ConfigDict
@@ -1684,8 +1691,9 @@ class ProjectRevisionInfo(BaseModel):
 
 
 class UploadStartRequest(BaseModel):
-    """``POST /api/uploads``: a model file for a project (new when ``project_id`` is empty), or a project file."""
-    kind: Literal["model", "project"]
+    """``POST /api/uploads``: a model file for a project (new when ``project_id`` is empty), a project file, or a
+    simulation bundle for a project."""
+    kind: Literal["model", "project", "simulation"]
     file_name: str = Field(..., min_length=1, max_length=MODEL_FILE_NAME_MAX_CHARS)
     size: int = Field(..., gt=0, description="Bytes of the whole file")
     project_id: Optional[str] = Field(None, pattern=PROJECT_ID_PATTERN)
@@ -1694,6 +1702,12 @@ class UploadStartRequest(BaseModel):
     def _project_file_makes_a_new_project(self) -> "UploadStartRequest":
         if self.kind == "project" and self.project_id is not None:
             raise ValueError("a project file is always imported as a new project")
+        return self
+
+    @model_validator(mode="after")
+    def _simulation_goes_into_a_project(self) -> "UploadStartRequest":
+        if self.kind == "simulation" and self.project_id is None:
+            raise ValueError("a simulation is always imported into a project")
         return self
 
 
@@ -1739,6 +1753,113 @@ def _known_up_axis(value: str) -> str:
 
 ImportUnits = Annotated[str, AfterValidator(_known_units)]
 ImportUpAxis = Annotated[str, AfterValidator(_known_up_axis)]
+
+
+# ── Simulation bundles (compas_acoustics exchange format; docs/plans/2026-12-15-simulation-exchange.md) ──
+# Unknown fields are ignored (pydantic's default): `version` gates breaking changes.
+BundleText = Annotated[str, Field(max_length=SIMULATION_BUNDLE_TEXT_MAX_CHARS)]
+BundleId = Annotated[str, Field(min_length=1, max_length=SIMULATION_BUNDLE_TEXT_MAX_CHARS)]
+BundlePoint = Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
+BundleBands = Annotated[list[FiniteFloat], Field(max_length=SIMULATION_BUNDLE_MAX_BANDS)]
+
+
+class SimulationBundleGenerator(BaseModel):
+    name: BundleText = ""
+    version: BundleText = ""
+
+
+class SimulationBundleMaterial(BaseModel):
+    """Coefficients per band of ``frequency_bands``; scattering and transmission may be empty."""
+    name: BundleId
+    absorption: BundleBands
+    scattering: BundleBands = Field(default_factory=list)
+    transmission: BundleBands = Field(default_factory=list)
+
+
+class SimulationBundleObject(BaseModel):
+    """``external_id``: the object's id in the authoring tool (from Grasshopper the Rhino object id)."""
+    id: BundleId
+    name: BundleText = ""
+    group: Optional[BundleText] = None
+    role: BundleText = "boundary"
+    material: Optional[BundleText] = None
+    external_id: Optional[BundleText] = None
+
+
+class SimulationBundlePoint(BaseModel):
+    id: BundleId
+    name: BundleText = ""
+    position: BundlePoint
+
+
+class SimulationBundleResponse(BaseModel):
+    source_id: BundleId
+    receiver_id: BundleId
+    file: BundleId
+    channels: int = Field(..., ge=1)
+    sample_rate: int = Field(..., ge=1)
+    format: Literal["mono", "binaural", "ambisonics"]
+    ambisonic_order: Optional[int] = Field(None, ge=0)  # null for mono and binaural responses
+    channel_order: Optional[BundleText] = None
+    normalization: Optional[BundleText] = None
+
+
+class SimulationBundle(BaseModel):
+    """``simulation.json`` of a bundle. ``responses`` may be empty: the settings were exported, nothing simulated.
+    In an import job's result the positions are in metres, Z up (``length_unit`` "m", ``up_axis`` "z")."""
+    format: Literal[SIMULATION_BUNDLE_FORMAT]
+    version: int
+    generator: SimulationBundleGenerator = Field(default_factory=SimulationBundleGenerator)
+    name: BundleText = ""
+    created: BundleText = ""
+    length_unit: ImportUnits = "m"
+    up_axis: ImportUpAxis = "z"
+    method: Literal["mono", "ambisonics", "binaural"]
+    settings: dict[str, Any] = Field(default_factory=dict)
+    sampling_rate: int = Field(..., ge=1)
+    frequency_bands: BundleBands = Field(default_factory=list)
+    materials: list[SimulationBundleMaterial] = Field(default_factory=list, max_length=SIMULATION_BUNDLE_MAX_MATERIALS)
+    objects: list[SimulationBundleObject] = Field(default_factory=list, max_length=SIMULATION_BUNDLE_MAX_OBJECTS)
+    sources: list[SimulationBundlePoint] = Field(default_factory=list, max_length=SIMULATION_BUNDLE_MAX_POINTS)
+    receivers: list[SimulationBundlePoint] = Field(default_factory=list, max_length=SIMULATION_BUNDLE_MAX_POINTS)
+    responses: list[SimulationBundleResponse] = Field(default_factory=list, max_length=SIMULATION_BUNDLE_MAX_PAIRS)
+
+    @model_validator(mode="after")
+    def _ids_fit_together(self) -> "SimulationBundle":
+        for label, points in (("source", self.sources), ("receiver", self.receivers)):
+            ids = [p.id for p in points]
+            if len(set(ids)) != len(ids):
+                raise ValueError(f"two {label}s have the same id")
+        sources, receivers = {s.id for s in self.sources}, {r.id for r in self.receivers}
+        pairs = set()
+        for response in self.responses:
+            if response.source_id not in sources or response.receiver_id not in receivers:
+                raise ValueError(
+                    f"the response {response.file!r} names a source or receiver that the simulation does not list")
+            pair = (response.source_id, response.receiver_id)
+            if pair in pairs:
+                raise ValueError(f"two responses for the source {pair[0]!r} and the receiver {pair[1]!r}")
+            pairs.add(pair)
+        return self
+
+
+class SimulationImportPair(BaseModel):
+    """One imported response: its IR, stored in the project's IR folder, with the metrics measured on import."""
+    source_id: str
+    receiver_id: str
+    ir: SoundscapeIRMetadata
+
+
+class SimulationImportResult(BaseModel):
+    """Result of a ``simulation_import`` job. ``import_id`` names the import (the upload's id): the page makes one
+    simulation card of it. ``warnings`` are for the user."""
+    status: Literal["imported"] = "imported"
+    project_id: str
+    import_id: str
+    file_name: str
+    bundle: SimulationBundle
+    irs: list[SimulationImportPair]
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ProjectArchiveHeader(BaseModel):

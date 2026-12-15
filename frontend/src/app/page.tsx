@@ -18,6 +18,7 @@ import { SoundEditorWindow } from "@/components/audio/fx/SoundEditorWindow";
 import { ErrorToast } from "@/components/ui/ErrorToast";
 import { CustomMaterialDialogsHost } from "@/components/acoustics/CustomMaterialDialogsHost";
 import { DirectivityDialogsHost } from "@/components/acoustics/DirectivityDialogsHost";
+import { SimulationImportHost } from "@/components/acoustics/SimulationImportHost";
 import { useApiErrorHandler } from "@/hooks/useApiErrorHandler";
 import { useObjectSelectionPhase } from "@/hooks/useObjectSelectionPhase";
 import { buildEntityFromObjectId } from "@/lib/three/speckle-entity-utils";
@@ -2429,6 +2430,7 @@ export default function Home() {
       </Suspense>
       <CustomMaterialDialogsHost />
       <DirectivityDialogsHost />
+      <SimulationImportHost />
     </>
   );
 }

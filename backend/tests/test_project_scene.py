@@ -7,6 +7,7 @@ impulse responses and result files wait until a save copies them into the projec
 
 import json
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -99,7 +100,7 @@ class User:
 
 
 def scene_of(**fields) -> dict:
-    return {"model_id": "ignored", **fields}
+    return {"project_id": "ignored", **fields}
 
 
 def event(**fields) -> dict:
@@ -131,11 +132,29 @@ def test_a_scene_comes_back_as_it_was_saved(env):
     loaded = user.load(pid).json()
     data = loaded["soundscape_data"]
     assert loaded["save_revision"] == 1 and loaded["missing_audio_filenames"] == []
-    assert data["model_id"] == pid and data["model_name"] == "Hall"
+    assert data["project_id"] == pid and data["model_name"] == "Hall"
     assert data["model_revision"] == 3 and data["simulation_configs"][0]["simulated_revision"] == 2
     assert data["sound_configs"][0]["entity_node_ids"] == ["object-1"]
     assert data["sound_events"][0]["position"] == [1.0, 2.0, 3.0]
     assert data["receivers"][0]["name"] == "Seat"
+
+
+def test_a_scene_saved_before_project_id_loads_and_is_saved_back_with_project_id(env):
+    """Files written before S5.1 name the project ``model_id``; a Speckle-era file also has the Speckle project
+    as ``project_id``, which must not win. Nothing is migrated on disk until the next save."""
+    user = env.client
+    pid = user.project("Hall")
+    fixture = (Path(__file__).parent / "fixtures" / "soundscape_before_project_id.json").read_text(encoding="utf-8")
+    user.folder(pid).mkdir(parents=True)
+    (user.folder(pid) / "soundscape.json").write_text(fixture.replace("@@project@@", pid), encoding="utf-8")
+
+    data = user.load(pid).json()["soundscape_data"]
+    assert data["project_id"] == pid and "model_id" not in data
+    assert data["model_revision"] == 2 and data["sound_events"][0]["display_name"] == "Hum"
+
+    assert user.save(pid, data).status_code == 200
+    on_disk = json.loads((user.folder(pid) / "soundscape.json").read_text(encoding="utf-8"))
+    assert on_disk["project_id"] == pid and "model_id" not in on_disk
 
 
 def test_a_project_without_a_model_saves_and_loads(env):
@@ -165,7 +184,7 @@ def test_an_unreadable_scene_is_an_error_and_not_an_empty_project(env):
     """Answering "nothing saved" would let the next autosave write an empty scene over the damaged file."""
     pid = env.client.project()
     env.client.save(pid)
-    (env.client.folder(pid) / "soundscape.json").write_text('{"model_id": ', encoding="utf-8")
+    (env.client.folder(pid) / "soundscape.json").write_text('{"project_id": ', encoding="utf-8")
     answer = env.client.load(pid)
     assert answer.status_code == 500 and "could not be read" in answer.json()["detail"]
 
@@ -493,7 +512,7 @@ def test_sent_scenes_are_added_to_the_target(env):
     merged = user.load(target).json()
     assert merged["save_revision"] == 2  # an open tab of the target gets the 409 on its next save
     data = merged["soundscape_data"]
-    assert data["model_id"] == target and data["model_name"] == "Lobby"
+    assert data["project_id"] == target and data["model_name"] == "Lobby"
     assert data["analysis_state"]["configs"][2]["display_name"] == "Morning"
     new_events = data["sound_events"][1:]
     assert all(e["position"] == [0.0, 0.0, 0.0] for e in new_events)

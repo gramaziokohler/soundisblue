@@ -50,7 +50,7 @@ class WiredEnv(Env):
         return asyncio.run(push())
 
     def save_scene(self, *revisions) -> None:
-        scene = SoundscapeData(model_id=self.project, simulation_configs=[
+        scene = SoundscapeData(project_id=self.project, simulation_configs=[
             {"id": f"s{i}", "display_name": "Run", "type": "pyroomacoustics", "simulated_revision": r}
             for i, r in enumerate(revisions)])
         self.scenes.write(SPACE, self.project, scene, self.row()["save_revision"])

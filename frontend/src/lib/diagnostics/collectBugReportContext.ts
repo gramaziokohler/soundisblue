@@ -18,7 +18,7 @@ export function collectBugReportContext(): BugReportContext {
   const url = new URL(window.location.href);
   const context: BugReportContext = {
     page_url: url.toString(),
-    model_id: url.searchParams.get(LOCAL_PROJECT.QUERY_PARAM),
+    project_id: url.searchParams.get(LOCAL_PROJECT.QUERY_PARAM),
     user_agent: navigator.userAgent,
     app_version: packageJson.version,
     ui_mode: useUIStore.getState().uiMode,

@@ -121,14 +121,14 @@ class FinishedSimulationRecord(BaseModel):
     job_id: str
     job_type: str                 # "pyroomacoustics" | "pffdtd"
     completed: float              # epoch seconds
-    model_id: Optional[str] = None
+    project_id: Optional[str] = None
     simulated_revision: Optional[int] = None  # model revision the run read
     meta: Optional[dict] = None   # the submitting client's card mapping
     result: Optional[object] = None
 
 
 class JobClientMetaRequest(BaseModel):
-    """Client card mapping (model id, config ids, …) attached to a job so that
+    """Client card mapping (project id, config ids, …) attached to a job so that
     any of the user's browsers can reattach it to the right cards."""
     meta: dict
 
@@ -760,7 +760,7 @@ class SoundscapeData(BaseModel):
     """Full soundscape data package"""
     version: str = "1.0"
     # Project id and name; the server sets both when a project's scene is saved
-    model_id: str
+    project_id: str
     model_name: str = ""
     # Model revision that was open at the save; None for a project without a model
     model_revision: Optional[int] = None
@@ -807,6 +807,16 @@ class SoundscapeData(BaseModel):
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
     # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _project_id_from_model_id(cls, data: Any) -> Any:
+        """Read compat, the only one for this format: scenes and .sibproj files written before the rename name
+        the project ``model_id``. A Speckle-era file also holds the Speckle project as ``project_id``, so
+        ``model_id`` wins. Files on disk are not migrated; the next save writes ``project_id``."""
+        if isinstance(data, dict) and "model_id" in data:
+            data = {**{k: v for k, v in data.items() if k != "model_id"}, "project_id": data["model_id"]}
+        return data
 
 
 class SceneSaveRequest(BaseModel):

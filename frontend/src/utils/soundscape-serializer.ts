@@ -238,7 +238,7 @@ function linkedEntities(
 /**
  * Build a save payload from the current runtime state.
  *
- * @param modelId - Project id
+ * @param projectId - Project id
  * @param modelName - Display name for the model
  * @param soundConfigs - Current SoundGenerationConfig array
  * @param soundscapeData - Current SoundEvent array (generated sounds in 3D)
@@ -246,7 +246,7 @@ function linkedEntities(
  * @returns Payload for PUT /api/projects/{id}/scene
  */
 export function buildSoundscapeSavePayload(
-  modelId: string,
+  projectId: string,
   modelName: string,
   soundConfigs: SoundGenerationConfig[],
   soundscapeData: SoundEvent[],
@@ -643,7 +643,7 @@ export function buildSoundscapeSavePayload(
 
   const soundscapePayload: SoundscapeData = {
     version: '1.0',
-    model_id: modelId,
+    project_id: projectId,
     model_name: modelName,
     created_at: new Date().toISOString(),
     global_settings: settings,

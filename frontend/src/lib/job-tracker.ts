@@ -13,7 +13,7 @@ import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
  * its resident worker processes; on reopen `useJobRecovery` reads these records
  * (plus the backend's job listing) and reattaches to the jobs.
  *
- * Every record's meta (stamped with the current model id) is also published to
+ * Every record's meta (stamped with the current project id) is also published to
  * the backend job hash, so another tab or device — whose browser has no local
  * record — can reattach the job to the same cards.
  */
@@ -45,8 +45,16 @@ export function releaseSimulationResult(simulationId: string): void {
 }
 
 /** Project the current page is bound to; undefined on Home. */
-function currentModelId(): string | undefined {
+function currentProjectId(): string | undefined {
   return useModelStore.getState().project?.project_id;
+}
+
+/**
+ * Project a job was submitted for. Read compat, the only one for job meta: localStorage entries, job hashes and
+ * finished-simulation records written before the rename name it `modelId`.
+ */
+export function jobProjectId(meta: JobRecord['meta']): string | undefined {
+  return meta?.projectId ?? meta?.modelId;
 }
 
 export function recordInflightJob(
@@ -54,8 +62,8 @@ export function recordInflightJob(
   jobType: JobType,
   jobMeta?: JobRecord['meta'],
 ): void {
-  const modelId = currentModelId();
-  const meta = jobMeta || modelId ? { ...jobMeta, ...(modelId ? { modelId } : {}) } : undefined;
+  const projectId = currentProjectId();
+  const meta = jobMeta || projectId ? { ...jobMeta, ...(projectId ? { projectId } : {}) } : undefined;
   if (meta) void apiService.setJobClientMeta(jobId, meta);
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

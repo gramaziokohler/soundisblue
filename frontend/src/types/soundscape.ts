@@ -322,7 +322,7 @@ interface SoundscapeResonanceAudioConfig {
 export interface SoundscapeData {
   version: string;
   /** Project id and name; the server sets both when it saves. */
-  model_id: string;
+  project_id: string;
   model_name: string;
   /** Model revision that was open at the save; absent for a project without a model. */
   model_revision?: number;

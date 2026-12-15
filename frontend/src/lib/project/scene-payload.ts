@@ -128,6 +128,6 @@ function stableStringify(value: unknown): string {
  */
 export function sceneFingerprint(): string {
   const { soundscape_data, analysis_ids, scenario_ids } = buildScenePayload();
-  const { created_at: _createdAt, model_id: _id, model_name: _name, ...scene } = soundscape_data;
+  const { created_at: _createdAt, project_id: _id, model_name: _name, ...scene } = soundscape_data;
   return stableStringify({ scene, analysis_ids, scenario_ids });
 }

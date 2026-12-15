@@ -60,13 +60,13 @@ async def list_jobs(request: Request):
 
 
 @router.get("/api/finished-simulations", response_model=list[FinishedSimulationRecord])
-async def list_finished_simulations(model_id: str, request: Request):
-    """Finished simulation jobs of one model of the caller, newest first.
+async def list_finished_simulations(project_id: str, request: Request):
+    """Finished simulation jobs of one project of the caller, newest first.
 
     Outlives the job hash's JOB_RESULT_TTL_S, so a client that lost track of a
     run (closed or crashed tab, expired local record) can still apply its result.
     """
-    return [FinishedSimulationRecord(**r) for r in list_records(_session_id(request), model_id)]
+    return [FinishedSimulationRecord(**r) for r in list_records(_session_id(request), project_id)]
 
 
 @router.get("/api/jobs/{job_id}", response_model=JobStatusResponse)

@@ -21,10 +21,11 @@ via `pnpm exec playwright test`. For "I clicked X but nothing visibly changed" b
 The MCP server launches Chrome against `--browser-url=http://127.0.0.1:9222`. Load the app with:
 
 ```text
-navigate_page -> http://localhost:3000/?model_id=c4ec0398f1
+navigate_page -> http://localhost:3000/?project=<project_id>
 ```
 
-- `?model_id=` bootstraps a saved soundscape (project page). No `model_id` = homepage.
+- `?project=` bootstraps a saved project (its scene and model). No `project` = Home. Make a project by uploading a
+  model file on Home; ids are listed there.
 - If `navigate_page` fails on a fresh session, `new_page` the same URL and `select_page` it.
 
 ## Interaction loop (snapshot-driven, not selectors)

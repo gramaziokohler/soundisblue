@@ -69,7 +69,7 @@ Step 5 above is the **legacy** engine. Since the compas_acoustics migration, the
   it is exported as a silent IR without metrics, flagged `no_sound_path: true`, and the frontend
   treats it as low energy (peak 0).
 - **Solve time:** every engine's results JSON (ray tracing, PFFDTD, hybrid) carries `solve_time_s`
-  (job start incl. the Speckle fetch → results written; `utils/run_timing.py`). Generated cards show
+  (job start incl. the geometry read → results written; `utils/run_timing.py`). Generated cards show
   it as the footer note "Solved in 2min 14s" (`SimulationSolveTime`, `Card.footerNote`), read
   through the shared, cached results fetch in `hooks/useRunResults.ts`; older runs show nothing.
   The ray-tracing card's version line names the engine it runs on (`resolveEngine`):
@@ -159,7 +159,7 @@ Step 5 above is the **legacy** engine. Since the compas_acoustics migration, the
 ### Hybrid simulation (wave below a crossover, rays above) — card type `hybrid`
 
 One job on the PFFDTD queue (`JOB_TYPE_PFFDTD`, payload `variant: "hybrid"`,
-`services/hybrid_job.py`), enqueued by `POST /api/hybrid/run-simulation-speckle`:
+`services/hybrid_job.py`), enqueued by `POST /api/hybrid/run-simulation`:
 
 1. **Crossover, planned before either part runs** (`utils/hybrid_crossover.plan_crossover`):
    `crossover_factor ×` the Schroeder frequency `2000·√(T60/V)` of the room the card sends

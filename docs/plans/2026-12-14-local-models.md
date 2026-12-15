@@ -43,7 +43,10 @@ instance (or an enclosing instance) sits on a hidden layer the expanded object i
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
 **Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.9, S4.1, S4.2
-and S3.1–S3.3 (tip `054be3f`; `master` merged in at `2a2e84d`). In progress: S3.4. Findings that change later steps:
+and S3.1–S3.3 (tip `054be3f`; `master` merged in at `2a2e84d`). Merged since (2026-12-15): S3.4 (`cbeff71`, one object id
+from manifest to simulation) and S5.1 (`e67dcca`, `model_id` is `project_id` everywhere). In progress: S5.2 (this
+document pass), S5.3, S5.4. Phase 6 (Rhino plugin) lives on `feat/rhino-live-sync` and is not part of the merge of
+`feat/local-models` into `master`. Findings that change later steps:
 - The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
   old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
   re-upload in S5.3.

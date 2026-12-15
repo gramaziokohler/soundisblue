@@ -1,6 +1,6 @@
 ---
 description: Refresh-survival architecture — save/load, Zustand persist, URL bootstrap, job recovery
-globs: frontend/src/utils/soundscape-serializer.ts,frontend/src/app/page.tsx,frontend/src/store/uiStore.ts,frontend/src/store/cardFlowStore.ts,frontend/src/store/audioControlsStore.ts,frontend/src/store/rightSidebarStore.ts,frontend/src/hooks/useJobRecovery.ts,frontend/src/lib/job-tracker.ts,frontend/src/components/layout/Sidebar.tsx,backend/routers/soundscape.py,backend/models/schemas.py
+globs: frontend/src/utils/soundscape-serializer.ts,frontend/src/app/page.tsx,frontend/src/store/uiStore.ts,frontend/src/store/cardFlowStore.ts,frontend/src/store/audioControlsStore.ts,frontend/src/store/rightSidebarStore.ts,frontend/src/hooks/useJobRecovery.ts,frontend/src/lib/job-tracker.ts,frontend/src/components/layout/Sidebar.tsx,backend/routers/project_scene.py,backend/services/project_scene_service.py,frontend/src/lib/project/scene-saver.ts,frontend/src/lib/project/open-project.ts,backend/models/schemas.py
 ---
 
 # Refresh-Survival Architecture
@@ -12,12 +12,12 @@ patterns to implement them correctly.
 ## Backend Persistence Map
 
 ```
-data/soundscapes/<session_id>/     ← SURVIVES RESTART (not in temp/)
-  audio/                           ← session-level audio copies
-  <model_id>/
-    soundscape.json                ← PRIMARY source of truth
-    ir_files/                      ← copied IR WAVs
-    analysis/                      ← analysis JSONs
+data/projects/<space id>/<project_id>/   ← SURVIVES RESTART (not in temp/); paths in services/paths.py
+  soundscape.json                ← PRIMARY source of truth
+  audio/                         ← copied audio
+  ir_files/                      ← copied IR WAVs
+  analysis/                      ← analysis JSONs
+  model/                         ← the model store (revisions, meshes, source): model-geometry.mdc
 
 temp/                               ← transient: the hourly janitor deletes files older than 24 h
   static/sounds/generated/<sid>/
@@ -26,9 +26,16 @@ temp/                               ← transient: the hourly janitor deletes fi
   simulations/
 ```
 
-Save copies audio/IR/analysis from `temp/` → `data/soundscapes/`. Load restores them back to `temp/`
-so the running session can use them. `SoundscapeData` schema holds `project_id`, `version_id`, and
-`auth_token` so the frontend can reconstruct the Speckle viewer on URL bootstrap.
+`data/soundscapes/` (scenes of the old system) is an archive: no code reads or writes it.
+
+Save (`PUT /api/projects/{pid}/scene`, `routers/project_scene.py`) copies audio/IR/analysis from `temp/` → the
+project folder. Load (`GET …/scene`) restores them back to `temp/` so the running session can use them.
+`SoundscapeData` holds `project_id` and `model_revision` (the revision open at the save; null for a project without
+a model); the server sets the project id and name. `?project=<id>` is all the URL bootstrap needs.
+
+**Concurrent saves.** `projects.save_revision` counts the saves. Every save names the `base_revision` it is based on;
+the server answers 409 when another tab saved since, and `lib/project/scene-saver.ts` then stops saving until the
+user decides in `SaveConflictDialog` (`services/project_scene_service.py`).
 
 `soundscape.json` → `share_config` (public share selection, `shareConfigStore`) is domain state.
 It is saved by autosave and restored in `applyRestoredSoundscapePayload` and in the model-open
@@ -77,10 +84,11 @@ being restored from URL (bootstrap), the load endpoint just copied those files t
 If cleanup runs after load, the restored files are deleted.
 **Guard:** check `bootstrappedRef.current` or `hasInflightJobs` before running cleanup.
 
-### 6. `project_id` / `version_id` / `auth_token` must be in the save payload
-Without them, the frontend cannot reconstruct `SpeckleData` on URL bootstrap. Extract `project_id`
-from `globalSpeckleData.url` via regex `/\/projects\/([^/]+)\/models\/.../` and patch the payload
-after `buildSoundscapeSavePayload()` returns.
+### 6. Nothing may save before the project is open
+`scene-saver.ts` saves only after `open(projectId, saveRevision)`, which comes after the saved scene is in the
+stores (`lib/project/open-project.ts`: scene first, model second, saving last). A store that fills up while the page
+starts must not reach the server: opening a project whose scene could not be read is refused, because an empty
+stage would let the autosave replace the saved scene.
 
 ### 7. `<Suspense>` defers `rehydrate()` — it runs AFTER child mount effects
 `page.tsx` wraps `HomeContent` in `<Suspense fallback={null}>`. React defers effects inside
@@ -114,23 +122,17 @@ advances the wizard step away from the persisted value. **Fix**: wrap advancing
 callbacks (`advanceToUsage`, `handleContextSendToSounds`) with an `isInitializingRef`
 guard that blocks them for ~1s after mount.
 
-### 11. Homepage vs project page panel states
-The homepage (no `?model_id=` URL param) is a real workspace: a local Three.js
-sandbox room with the same sidebars as a Speckle project. Persisted panel states
+### 11. Home vs project page panel states
+Home (no `?project=` URL param, `isFreshHomeUrl()`) is a local Three.js sandbox room with the same sidebars as a
+project. A project without a model shows the same room. Persisted panel states
 (`isLeftSidebarExpanded`, `showTimeline`, right-sidebar expand) are restored on
-both homepage and project pages. Do **not** force-collapse panels on `/`.
+both Home and project pages. Do **not** force-collapse panels on `/`.
 
-The fresh Home stage is rebuilt **empty** on every load (`startEmptyHomeStage` in `page.tsx`);
-Home work survives only as a named Homepage project (`?home=<id>`) or by importing it into a model.
-Autosave never runs on the Home page (fresh stage or Homepage project — Save is manual there);
-Effective autosave = `enableAutoSave && globalSpeckleData`; opening a model sets `enableAutoSave`
-to true. Never write `enableAutoSave = false` for the Home page — the value is restored afterwards
+The fresh Home stage is rebuilt **empty** on every load (`startEmptyHomeStage` in `page.tsx`) and has no project, so
+nothing is saved from it. Effective autosave = `enableAutoSave && hasProject` (`SpeckleScene.tsx`). Never write
+`enableAutoSave = false` for the Home page — the value is restored afterwards
 from localStorage / server user preferences (which would override it) and is synced back as the
 user's preference.
-
-Sandbox domain state persists under reserved model id `local`
-(`data/soundscapes/<session>/local/soundscape.json`) and is **not** put in the URL.
-A real `?model_id=` still bootstraps Speckle geometry + that model's soundscape.
 
 ## Zustand Persist Pattern (Skip Hydration)
 

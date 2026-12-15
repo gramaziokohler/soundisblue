@@ -8,7 +8,7 @@ globs: frontend/src/components/layout/ObjectExplorer.tsx,frontend/src/hooks/useS
 ## Architecture Overview
 
 ```
-ObjectExplorer              ← renders VirtualTreeItem tree from Speckle world tree
+ObjectExplorer              ← renders VirtualTreeItem tree from the manifest tree (`modelStore.tree`)
   ├─ useSpeckleTree         ← flattens tree, manages expansion/selection
   ├─ useSpeckleFiltering    ← thin wrapper over speckleStore (hide/show/isolate intent)
   └─ useSpeckleInteractions ← hover highlight, zoom-to
@@ -25,7 +25,8 @@ speckleStore.applyVisibility ← THE single place that applies hide/isolate to t
   `getCachedLeafIds` / `getCachedLeafIdSet` (`lib/speckle/world-tree-index.ts`), cached per
   tree root + `worldTreeVersion`: namespace `'row'` for `flattenModelTree` rows (filtered
   children, `geometryRoot`), `'node'` for unfiltered world-tree nodes. Results are shared —
-  read-only. The version bump after `loadObject` invalidates anything cached mid-load.
+  read-only. The version bump after `loadObject` and as the last step of every in-place model update
+  (`incrementWorldTreeVersion()`, `lib/model/apply-model-revision.ts`) invalidates anything cached mid-load.
 - **Rows are windowed** (`hooks/useFixedRowWindow.ts`): only rows in the viewport
   (± `UI_RIGHT_SIDEBAR.TREE_WINDOW_OVERSCAN`) render, with spacers keeping the scroll height,
   so a hidden panel (`display: none`) renders none. Rows must keep the fixed
@@ -39,11 +40,16 @@ The object id is the only id: the viewer node, material keys, links and saved vi
 suffix, no applicationId remap). Only objects are viewer nodes, so a selected layer row hands the viewer its objects
 (`getSelectionLeafIds`).
 
+Layers and objects come from the manifest; the viewer's WorldTree of a local model is flat and serves only
+rendering, bounds and picking. Layers (and objects) that the source file hides start hidden
+(`lib/model/start-hidden.ts`); an object that stayed on screen across a revision keeps the state the user gave it.
+
 ## Row Geometry Units
 
 A row's geometry ids come from `getGeometryLeafIdsFromNode(item.data)` (`useSpeckleTree.ts`),
 read through the cache above.
-A **display mesh is never its own unit**. The backend maps display-mesh ids onto the host's
+A local model has no display-mesh hosts (every object is one mesh leaf); the rest of this section applies only to
+a viewer WorldTree that has them. A **display mesh is never its own unit**. The backend maps display-mesh ids onto the host's
 whole face range (host = object with `displayValue`, e.g. `Objects.Data.DataObject`), and Speckle
 colors a host together with all its descendant render views. `flattenModelTree` therefore sets
 `data.geometryRoot = host` on display-mesh rows, both the single-child merge (the promoted

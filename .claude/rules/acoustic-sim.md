@@ -17,4 +17,4 @@ paths:
   - "frontend/src/utils/simulationRequest.ts"
 ---
 
-Before editing files in this area, Read `.cursor/rules/acoustic-sim.mdc` — the project rules for: Room acoustics simulation core: Speckle geometry, end-to-end flow, simulation mesh, preflight, run cost, receivers, directivity, metrics, output paths. Engines: acoustic-engines.mdc; PFFDTD: acoustic-pffdtd.mdc; results in the UI: acoustic-results.mdc
+Before editing files in this area, Read `.cursor/rules/acoustic-sim.mdc` — the project rules for: Room acoustics simulation core: stored-model geometry, end-to-end flow, simulation mesh, preflight, run cost, receivers, directivity, metrics, output paths. Engines: acoustic-engines.mdc; PFFDTD: acoustic-pffdtd.mdc; results in the UI: acoustic-results.mdc

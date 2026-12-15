@@ -370,6 +370,15 @@ export function selectRevisionOnScreen(
   return revision === state.loadedRevision ? revision : null;
 }
 
+/**
+ * The latest version is on screen, or the page has no model. Only then may a load change the saved scene (move or
+ * release linked sounds): an older version, opened with `viewRevision`, is only looked at, and it stays on screen for
+ * a moment after the user went back to the latest one.
+ */
+export function selectIsHeadOnScreen(state: Pick<ModelStoreState, 'loadedRevision' | 'headRevision'>): boolean {
+  return state.loadedRevision === state.headRevision;
+}
+
 /** Revision to load now, or null: nothing to do, an update is running, or the last one failed. */
 export function selectPendingRevision(
   state: Pick<ModelStoreState, 'viewedRevision' | 'headRevision' | 'loadedRevision' | 'updateStatus'>,

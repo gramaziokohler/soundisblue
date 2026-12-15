@@ -71,6 +71,7 @@ import { useProjectSession } from "@/hooks/useProjectSession";
 import { useSceneSave } from "@/hooks/useSceneSave";
 import { reconcileEntityLinks } from "@/lib/model/reconcile-entity-links";
 import { clearScene } from "@/lib/project/scene-restore";
+import { dropOldModelLink } from "@/lib/project/open-project";
 import { openSharedProject } from "@/lib/project/open-shared-project";
 import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
@@ -223,6 +224,7 @@ function HomeContent() {
 
     // A project, or Home: a stage that starts empty on every load.
     if (isFreshHomeUrl()) {
+      if (dropOldModelLink()) notifyError(LOCAL_PROJECT.OLD_MODEL_LINK, 'warning');
       resetHomeLayout();
       startEmptyHomeStage();
       setDomainRestored(true);

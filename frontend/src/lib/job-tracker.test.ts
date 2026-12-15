@@ -5,7 +5,7 @@ vi.mock('@/store/modelStore', () => ({
   useModelStore: { getState: () => ({ project: { project_id: 'p1' } }) },
 }));
 
-import { getStoredJobs, jobProjectId, recordInflightJob } from './job-tracker';
+import { getStoredJobs, isJobOfPage, jobProjectId, recordInflightJob } from './job-tracker';
 
 const STORAGE_KEY = 'soundisblue-inflight-jobs';
 
@@ -43,5 +43,20 @@ describe('in-flight job records', () => {
   it('a record without a project names none', () => {
     expect(jobProjectId(undefined)).toBeUndefined();
     expect(jobProjectId({ configId: 'sim_1' })).toBeUndefined();
+  });
+});
+
+describe('isJobOfPage', () => {
+  it('gives a project page only the jobs of that project, old records included', () => {
+    expect(isJobOfPage({ projectId: 'p1' }, 'p1')).toBe(true);
+    expect(isJobOfPage({ modelId: 'p1' }, 'p1')).toBe(true);
+    expect(isJobOfPage({ projectId: 'p2' }, 'p1')).toBe(false);
+  });
+
+  it('gives a job without a project to Home only', () => {
+    expect(isJobOfPage(undefined, 'p1')).toBe(false);
+    expect(isJobOfPage({ configId: 'sim_1' }, 'p1')).toBe(false);
+    expect(isJobOfPage({ configId: 'sim_1' }, null)).toBe(true);
+    expect(isJobOfPage({ projectId: 'p1' }, null)).toBe(false);
   });
 });

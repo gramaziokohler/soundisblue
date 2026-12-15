@@ -135,14 +135,28 @@ export function offerBanner(offeredHead: number | null): ModelBanner | null {
   return offeredHead === null ? null : { kind: 'published', revision: offeredHead };
 }
 
-/** Review state after the revision the user should see has loaded. */
+/**
+ * Review state after the revision the user should see has loaded. `silent`: it replaced the one on screen within the
+ * same version (a live Rhino session), whose manifest is gone: no new banner, and whatever pointed at the replaced
+ * revision moves on to this one.
+ */
 export function reviewAfterLoad(
   state: ModelStoreState,
   projectId: string,
   revision: number,
+  silent = false,
 ): Pick<ModelReviewState, 'banner' | 'comparisonBase' | 'review'> {
   const firstTime = markRevisionSeen(projectId, revision);
   const { banner, review } = state;
+  if (silent) {
+    return {
+      banner: banner?.kind === 'loaded' && banner.toRevision === state.loadedRevision
+        ? { ...banner, toRevision: revision }
+        : banner,
+      comparisonBase: { revision, reason: 'switch' },
+      review: review && review.toRevision === state.loadedRevision ? { ...review, toRevision: revision } : review,
+    };
+  }
   // Heads load by themselves: a banner nobody has dealt with keeps its starting point.
   const base =
     banner?.kind === 'loaded' ? { revision: banner.fromRevision, reason: banner.reason } : state.comparisonBase;

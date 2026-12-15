@@ -207,7 +207,7 @@ Ids: analytical Cardioid family (`omni`, `subcardioid`, `cardioid`, `supercardio
 - **Request**: each `source_receiver_pairs` entry may carry `source_directivity` (typed
   `SourceReceiverPair`, `utils/request_parsing.parse_source_receiver_pairs`). The routers resolve
   the id with `attach_directivity_specs` (presets → user library → soundscape copy under
-  `<model dir>/directivities/`, hence the `model_id` form field) into `source_directivity_spec`;
+  `<model dir>/directivities/`, hence the `project_id` form field) into `source_directivity_spec`;
   unknown ids → 400. Co-located sounds with different directivities are different sources: the
   frontend key is `pos_x_y_z~d<hash8>` (`utils/positionKey.ts`; `parsePositionKey` tolerates it).
 - **pyroomacoustics** (`services/pyroomacoustics_directivity.py`): analytical →

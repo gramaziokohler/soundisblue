@@ -6,7 +6,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { VirtualTreeItem } from '@/components/scene/VirtualTreeItem';
 import { useSpeckleTree, getRootNodesForModel, getExplorerNodeId, getHeaderAndSubheader, countTopLevelLayers, getGeometryUnitIdsFromNode } from '@/hooks/useSpeckleTree';
 import { getCachedLeafIds, getCachedLeafIdSet } from '@/lib/speckle/world-tree-index';
-import { toViewerIds, useHierarchyTree } from '@/lib/model/tree-source';
+import { useHierarchyTree } from '@/lib/model/tree-source';
 import { getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { useFixedRowWindow } from '@/hooks/useFixedRowWindow';
 import { useSpeckleFiltering } from '@/hooks/useSpeckleFiltering';
@@ -765,7 +765,8 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
     setDisableScrollOnNextSelection(true);
 
     setSelection(next);
-    const viewerIds = toViewerIds(next, getSelectionLeafIds);
+    // Only objects are viewer nodes: a selected layer row hands the viewer its objects.
+    const viewerIds = getSelectionLeafIds(next);
     if (viewerIds.length === 0) {
       clearViewerSelection();
     } else {
@@ -797,7 +798,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
   }, [clearSelection, clearViewerSelection, storeSetSelectedObjectIds]);
 
   const handleItemDoubleClick = useCallback((objectId: string) => {
-    zoomToObjects(toViewerIds([objectId], getSelectionLeafIds));
+    zoomToObjects(getSelectionLeafIds([objectId]));
   }, [zoomToObjects]);
 
   const handleToggleVisibility = useCallback((objectIds: string[]) => {

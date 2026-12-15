@@ -11,12 +11,11 @@ import { countTopLevelLayers, getRootNodesForModel } from '@/hooks/useSpeckleTre
 import { extractLayers } from '@/hooks/useSpeckleSurfaceMaterials';
 import { testLayer, testManifest, testObject } from '@/lib/model/manifest-test-fixtures';
 import { buildModelTree } from '@/lib/model/model-tree';
-import { getHierarchyTree, toViewerIds } from '@/lib/model/tree-source';
+import { getHierarchyTree } from '@/lib/model/tree-source';
 import { buildEntityFromObjectId } from '@/lib/three/speckle-entity-utils';
-import { getSelectionApplicationId, getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
+import { getSelectionObjectId, getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { useModelStore, useSpeckleStore } from '@/store';
 import type { ModelManifest } from '@/types';
-import { buildAssignmentIdMaps } from '@/utils/speckle-assignment-ids';
 
 const manifest = testManifest(
   [testObject('o1', { layer: 'walls' }), testObject('o2', { layer: 'walls' })],
@@ -35,7 +34,7 @@ const flatWorldTree = {
       children: ['o1', 'o2'].map((id) => ({
         id,
         model: { id, name: id },
-        raw: { id, applicationId: id, name: id, speckle_type: 'Objects.Geometry.Mesh' },
+        raw: { id, name: id, speckle_type: 'Objects.Geometry.Mesh' },
       })),
     }],
   },
@@ -73,21 +72,10 @@ describe('readers on the manifest tree', () => {
     expect(getSelectionLeafIds(['shell']).sort()).toEqual(['o1', 'o2']);
     expect(getSelectionLeafIds(['o2'])).toEqual(['o2']);
     useSpeckleStore.setState({ selectedObjectIds: ['o2'] });
-    expect(getSelectionApplicationId()).toBe('o2');
+    expect(getSelectionObjectId()).toBe('o2');
+    useSpeckleStore.setState({ selectedObjectIds: ['shell', 'o1'] });
+    expect(getSelectionObjectId()).toBe('o1'); // a selected layer has no object id
     useSpeckleStore.setState({ selectedObjectIds: [] });
-  });
-
-  it('hands the viewer object ids only when a local model is open', () => {
-    const leaves = () => ['o1', 'o2'];
-    expect(toViewerIds(['walls'], leaves)).toEqual(['walls']);
-    open(manifest);
-    expect(toViewerIds(['walls'], leaves)).toEqual(['o1', 'o2']);
-  });
-
-  it('maps every id to itself for saved assignments', () => {
-    open(manifest);
-    const maps = buildAssignmentIdMaps(getHierarchyTree(null), 1);
-    expect(maps.appIdToGeometryIds.get('o1')).toEqual(['o1']);
   });
 
   it('gives an entity the layer path of the manifest, without the model root', () => {

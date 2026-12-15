@@ -121,7 +121,7 @@ class SceneTransferService:
     ) -> SendScenesResponse:
         target_id = request.target_project_id
         revision = self._scenes.project(space_id, target_id)["save_revision"]
-        target = self._scenes.read(space_id, target_id) or SoundscapeData(model_id=target_id)
+        target = self._scenes.read(space_id, target_id) or SoundscapeData(project_id=target_id)
         source_dir, target_dir = project_dir(space_id, source_id), project_dir(space_id, target_id)
 
         package = extract_package(source, numbers, strip_entities=True, reset_positions=not request.keep_positions)

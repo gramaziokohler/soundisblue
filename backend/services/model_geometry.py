@@ -45,8 +45,7 @@ def build_geometry(
         "vertices": all_vertices if as_arrays else all_vertices.tolist(),
         "faces": all_faces if as_arrays else all_faces.tolist(),
         "object_ids": [o.id for o in objects],
-        "object_names": [o.name for o in objects],
-        "object_application_ids": [o.id for o in objects],  # our ids are the stable ones
+        "object_names": [o.name for o in objects],
         "object_face_ranges": ranges,
         "object_layers": {o.id: paths[o.layer] for o in objects},
         "units": "m",

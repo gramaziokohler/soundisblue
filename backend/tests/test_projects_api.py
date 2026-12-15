@@ -573,7 +573,7 @@ def test_versions_restore_and_delete(env, alice, published, monkeypatch):
     restored = alice.json("POST", f"{path}/1/restore")
     assert (restored["version"], restored["revision"], restored["source_kind"]) == (3, 3, "restore")
     assert published() == [(project_id, "model.revision", {
-        "revision": 3, "source_kind": "restore", "n_added": 0, "n_changed": 1, "n_removed": 2})]
+        "revision": 3, "source_kind": "restore", "n_added": 0, "n_changed": 1, "n_removed": 2, "in_place": False})]
 
     alice.call("DELETE", f"{path}/3", 409)  # the latest
     assert alice.json("DELETE", f"{path}/2")["freed_bytes"] > 0
@@ -700,9 +700,9 @@ def test_each_import_publishes_once(alice, published):
     alice.upload(EDITED, project_id)
     assert published() == [
         (project_id, "model.revision", {
-            "revision": 1, "source_kind": "upload", "n_added": 2, "n_changed": 0, "n_removed": 0}),
+            "revision": 1, "source_kind": "upload", "n_added": 2, "n_changed": 0, "n_removed": 0, "in_place": False}),
         (project_id, "model.revision", {
-            "revision": 2, "source_kind": "upload", "n_added": 1, "n_changed": 1, "n_removed": 0}),
+            "revision": 2, "source_kind": "upload", "n_added": 1, "n_changed": 1, "n_removed": 0, "in_place": False}),
     ]
 
 
@@ -748,7 +748,7 @@ def test_storage_counts_the_saved_simulations_of_each_version(env, alice):
     revisions = (1, 1, 2, None, -1)  # -1: an imported run whose version is not in the project
     configs = [{"id": f"s{i}", "display_name": "Run", "type": "pyroomacoustics", "simulated_revision": r}
                for i, r in enumerate(revisions)]
-    scene.write_text(json.dumps({"model_id": project_id, "simulation_configs": configs}), encoding="utf-8")
+    scene.write_text(json.dumps({"project_id": project_id, "simulation_configs": configs}), encoding="utf-8")
     assert counts(project_id) == {1: 2, 2: 1}
     scene.write_text("{", encoding="utf-8")
     assert counts(project_id) == {1: None, 2: None} and counts(empty) == {1: 0}
@@ -805,7 +805,7 @@ def test_the_stream_starts_with_the_head_and_relays(env, alice, monkeypatch):
             env.events.publish(project_id, "model.revision", {"revision": 2})  # the head above: not repeated
             client.post(f"/api/projects/{project_id}/model/versions/1/restore").raise_for_status()
             assert next_event(lines) == ("model.revision", {
-                "revision": 3, "source_kind": "restore", "n_added": 1, "n_changed": 0, "n_removed": 0})
+                "revision": 3, "source_kind": "restore", "n_added": 1, "n_changed": 0, "n_removed": 0, "in_place": False})
             (subscription,) = subscriptions
             assert subscription.subscribed
         wait_until(lambda: subscription.connection is None)  # given back when the browser tab closes

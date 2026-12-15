@@ -27,8 +27,8 @@ function interact(fn: () => void) {
 
 const step = (fn: () => void) => { fn(); vi.runAllTimers(); };
 
-const wallV1 = { id: 'hashA1', nodeId: 'hashA1', applicationId: 'wall-guid', index: 0, name: 'Wall', position: [0, 0, 0], bounds: { center: [0, 0, 0] } };
-const wallV2 = { ...wallV1, id: 'hashA2', nodeId: 'hashA2', position: [1, 0, 0], bounds: { center: [1, 0, 0] } };
+const wallV1 = { id: 'wall-guid', nodeId: 'wall-guid', index: 0, name: 'Wall', position: [0, 0, 0], bounds: { center: [0, 0, 0] } };
+const wallV2 = { ...wallV1, position: [1, 0, 0], bounds: { center: [1, 0, 0] } };
 
 const sound = () => useSoundscapeStore.getState().generatedSounds[0];
 const entities = () => useSoundscapeStore.getState().soundConfigs[0]?.entities;
@@ -66,7 +66,7 @@ describe('geometry reconciliation × undo/redo', () => {
       useSoundscapeStore.getState().handleUpdateConfig(0, 'entities', [wallV2]);
       useSoundscapeStore.getState().updateSoundPosition('s1', [1, 0, 0]);
     });
-    const outcome: EntityReconciliation = new Map([['wall-guid', wallV2], ['hashA1', wallV2]]);
+    const outcome: EntityReconciliation = new Map([['wall-guid', wallV2]]);
     rebaseGeometryReconciliation(outcome);
     vi.runAllTimers();
 
@@ -93,7 +93,7 @@ describe('geometry reconciliation × undo/redo', () => {
 
     // New model version: the wall was deleted → the card is detached (a load).
     runWithoutUndo(() => useSoundscapeStore.getState().handleDetachSoundFromEntity(0));
-    rebaseGeometryReconciliation(new Map([['wall-guid', null], ['hashA1', null]]));
+    rebaseGeometryReconciliation(new Map([['wall-guid', null]]));
     vi.runAllTimers();
 
     step(globalUndo); // undo the prompt edit — must not resurrect the link

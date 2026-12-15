@@ -15,7 +15,7 @@ import { openSharedProject } from './open-shared-project';
 const response = (revision: number | null): PublicShareResponse => ({
   project: { project_id: 'p1', name: 'Hall', model_revision: revision },
   soundscape_data: {
-    version: '1.0', model_id: 'p1', model_name: 'Hall', model_revision: 2, created_at: '',
+    version: '1.0', project_id: 'p1', model_name: 'Hall', model_revision: 2, created_at: '',
     global_settings: { duration: 10, steps: 25, negative_prompt: '', audio_model: 'tangoflux' },
     sound_configs: [], sound_events: [], receivers: [{ id: 'r1', name: 'Seat', position: [0, 0, 1.2] }],
   } as unknown as PublicShareResponse['soundscape_data'],

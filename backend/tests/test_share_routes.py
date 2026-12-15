@@ -199,7 +199,7 @@ def test_no_public_answer_names_the_space_or_a_private_path(env, alice):
     project_id = alice.project(1)
     share_id = alice.share(project_id)
     private = f"/project-files/{alice.space}/{project_id}/ir_files"
-    scene = {**source_data(), "model_id": project_id}
+    scene = {**source_data(), "project_id": project_id}
     mapping = scene["simulation_configs"][0]["source_receiver_ir_mapping"]["p0"]
     mapping["r-pub"]["url"] = f"http://localhost:8000{private}/ir-pub.wav"  # what a save after a reload holds
     scene["analysis_state"]["configs"][1]["image"] = "/static/sounds/generated/session-secret/i.png"

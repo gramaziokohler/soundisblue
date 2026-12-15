@@ -29,8 +29,16 @@ export function followOpenProject(onStatus: (status: ProjectEventsStatus) => voi
     connection = nextId
       ? connectProjectEvents({
           open: () => apiService.openProjectEvents(nextId),
-          onHead: (revision) => useModelStore.getState().receiveHead(nextId, revision),
+          onHead: (revision, inPlace) => useModelStore.getState().receiveHead(nextId, revision, inPlace),
           onStatus,
+          // `plugin.session` is not replayed on connect: read the live session on every (re)connection.
+          onConnected: () => {
+            apiService.getLiveSession(nextId).then(
+              (session) => useModelStore.getState().setPluginSession(nextId, session),
+              (error: unknown) => console.warn('[useProjectEvents] live session not read:', error),
+            );
+          },
+          onPluginSession: (session) => useModelStore.getState().setPluginSession(nextId, session),
         })
       : null;
     if (!nextId) onStatus('idle');

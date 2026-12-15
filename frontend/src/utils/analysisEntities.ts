@@ -10,8 +10,7 @@ export interface AnalysisEntityIds {
   id?: string;
   nodeId?: string;
   modelId?: string;
-  applicationId?: string;
-  raw?: { id?: string; applicationId?: string } | null;
+  raw?: { id?: string } | null;
   ancestorIds?: string[];
   speckle_type?: string;
   type?: string;
@@ -27,15 +26,9 @@ export const isAnalysisGeometry = (e: AnalysisEntityIds): boolean => {
   return !!t && !NON_GEOMETRY_TOKENS.some((tok) => t.includes(tok));
 };
 
-/**
- * The viewer's filtering IDs and the extracted entity IDs don't always come from
- * the same field (raw.id vs model.id vs applicationId), so match against every
- * candidate ID an entity carries.
- */
-export const entityIdCandidates = (e: AnalysisEntityIds): string[] =>
-  [e?.id, e?.nodeId, e?.modelId, e?.applicationId, e?.raw?.id, e?.raw?.applicationId].filter(
-    Boolean,
-  ) as string[];
+/** Every id field an extracted entity carries; for a stored model they all hold the object id. */
+const entityIdCandidates = (e: AnalysisEntityIds): string[] =>
+  [e?.id, e?.nodeId, e?.modelId, e?.raw?.id].filter(Boolean) as string[];
 
 /**
  * Include the ancestor container/layer IDs so hiding/isolating a layer captures

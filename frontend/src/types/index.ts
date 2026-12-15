@@ -92,20 +92,6 @@ export interface SoundEvent {
   directivity?: SoundDirectivity;
 }
 
-export interface EntityData {
-  index: number;
-  type: string;
-  name?: string;
-  layer?: string;
-  material?: string;
-  position: number[];
-  bounds: {
-    min: number[];
-    max: number[];
-    center?: number[];
-  };
-}
-
 /** Shape of a linked 3D entity (Speckle object or Three.js entity) */
 export interface SoundEntity {
   index?: number;
@@ -118,9 +104,9 @@ export interface SoundEntity {
     center?: number[];
   };
   nodeId?: string;
+  /** The linked object's id (manifest id = viewer node id); `nodeId` holds the same id. */
   id?: string;
-  applicationId?: string;
-  /** Layer path of the entity, used as a fallback identity when applicationId changes. */
+  /** Layer path of the entity, shown with the link. */
   layer?: string;
   speckle_type?: string;
   geometry?: any;
@@ -257,8 +243,10 @@ export interface JobRecord {
      *  index for tts) → owning card's `config_id`, so recovery re-keys results
      *  onto the same config-keyed ids the live path assigns. */
     configIdByPromptIndex?: Record<number, string>;
-    /** Model the job was submitted for — lets another tab or device (and other
-     *  models of the same user) ignore jobs that belong elsewhere. */
+    /** Project the job was submitted for — lets another tab or device (and other
+     *  projects of the same user) ignore jobs that belong elsewhere. Read it with `jobProjectId`. */
+    projectId?: string;
+    /** The same, as entries and job hashes written before the rename name it. Read only by `jobProjectId`. */
     modelId?: string;
   };
 }
@@ -365,6 +353,7 @@ export type {
   ModelReimportRequest,
   ModelReimportResponse,
 } from './project';
+export type { LiveSessionInfo, PluginDevice, PluginPairingCode } from './plugin';
 export type {
   ModelRevisionImpactReport,
   ModelRevisionImpactRequest,

@@ -4,6 +4,7 @@
  * connection, so nothing is lost while disconnected.
  */
 
+import type { LiveSessionInfo } from '@/types';
 import { backoffDelay } from '@/utils/backoff';
 import { PROJECT_EVENTS } from '@/utils/constants';
 
@@ -17,9 +18,16 @@ export interface ProjectEventSource {
 
 export interface ProjectEventsOptions {
   open: () => ProjectEventSource;
-  /** Newest head revision since the last call. Not called while the project has no model. */
-  onHead: (revision: number) => void;
+  /**
+   * Newest head revision since the last call. Not called while the project has no model. `inPlace`: every revision
+   * since the last call replaced its parent within the same version (a live Rhino session), see `readRevision`.
+   */
+  onHead: (revision: number, inPlace: boolean) => void;
   onStatus: (status: ProjectEventsStatus) => void;
+  /** A connection opened (its first event arrived). Events missed while disconnected are not replayed. */
+  onConnected?: () => void;
+  /** A live Rhino session started, renamed its document, ended or expired. */
+  onPluginSession?: (session: LiveSessionInfo) => void;
 }
 
 export interface ProjectEventsConnection {
@@ -28,23 +36,45 @@ export interface ProjectEventsConnection {
   close: () => void;
 }
 
-/** `revision` of a `model.head` or `model.revision` event; null without a model or when unreadable. */
-function readRevision(data: string): number | null {
+function parse(data: string): object | null {
   try {
     const event: unknown = JSON.parse(data);
-    if (typeof event !== 'object' || event === null || !('revision' in event)) return null;
-    return typeof event.revision === 'number' ? event.revision : null;
+    return typeof event === 'object' && event !== null ? event : null;
   } catch {
     console.warn('[projectEvents] unreadable event:', data);
     return null;
   }
 }
 
-export function connectProjectEvents({ open, onHead, onStatus }: ProjectEventsOptions): ProjectEventsConnection {
+/**
+ * `revision` of a `model.head` or `model.revision` event (null without a model or when unreadable), and whether it
+ * replaced its parent in place: only a `model.revision` says so, a head never does.
+ */
+function readRevision(data: string): { revision: number; inPlace: boolean } | null {
+  const event = parse(data);
+  if (!event || !('revision' in event) || typeof event.revision !== 'number') return null;
+  return { revision: event.revision, inPlace: 'in_place' in event && event.in_place === true };
+}
+
+function readPluginSession(data: string): LiveSessionInfo | null {
+  const event = parse(data);
+  if (!event || !('active' in event) || typeof event.active !== 'boolean') return null;
+  return {
+    active: event.active,
+    device_name: 'device_name' in event && typeof event.device_name === 'string' ? event.device_name : null,
+    doc_name: 'doc_name' in event && typeof event.doc_name === 'string' ? event.doc_name : null,
+  };
+}
+
+export function connectProjectEvents({
+  open, onHead, onStatus, onConnected, onPluginSession,
+}: ProjectEventsOptions): ProjectEventsConnection {
   let source: ProjectEventSource | null = null;
   let failures = 0;
   let closed = false;
   let newest: number | null = null;
+  /** Every revision noted since the last flush was in place. */
+  let allInPlace = true;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let burstTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -52,13 +82,17 @@ export function connectProjectEvents({ open, onHead, onStatus }: ProjectEventsOp
     clearTimeout(burstTimer);
     burstTimer = undefined;
     const revision = newest;
+    const inPlace = allInPlace;
     newest = null;
-    if (revision !== null) onHead(revision);
+    allInPlace = true;
+    if (revision !== null) onHead(revision, inPlace);
   };
 
   const note = (data: string) => {
-    const revision = readRevision(data);
-    if (revision !== null) newest = Math.max(newest ?? 0, revision);
+    const read = readRevision(data);
+    if (read === null) return;
+    newest = Math.max(newest ?? 0, read.revision);
+    allInPlace &&= read.inPlace;
   };
 
   const connect = () => {
@@ -76,6 +110,11 @@ export function connectProjectEvents({ open, onHead, onStatus }: ProjectEventsOp
       onStatus('open');
       note(data);
       flush();
+      onConnected?.();
+    });
+    listen(PROJECT_EVENTS.PLUGIN_SESSION, (data) => {
+      const session = readPluginSession(data);
+      if (session) onPluginSession?.(session);
     });
     // A fixed window from the first event of a burst: a live session that never pauses still gets through.
     listen(PROJECT_EVENTS.REVISION, (data) => {

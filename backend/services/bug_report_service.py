@@ -26,7 +26,7 @@ from utils.image_data_url import decode_image_data_url
 logger = logging.getLogger(__name__)
 
 # Context keys lifted into their own columns (easier to filter / read in SQL).
-_CONTEXT_COLUMNS = ("page_url", "model_id", "user_agent", "app_version")
+_CONTEXT_COLUMNS = ("page_url", "project_id", "user_agent", "app_version")
 
 
 @lru_cache(maxsize=1)

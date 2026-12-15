@@ -76,7 +76,7 @@ def llm_prompt_payload(user_index: int) -> dict:
 # ─── Project scene ───────────────────────────────────────────────────────────
 def scene_save_payload(iteration: int, base_revision: int) -> dict:
     return {
-        "soundscape_data": {"model_id": "", "created_at": f"save #{iteration}"},
+        "soundscape_data": {"project_id": "", "created_at": f"save #{iteration}"},
         "base_revision": base_revision,
     }
 

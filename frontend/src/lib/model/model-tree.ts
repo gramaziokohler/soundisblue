@@ -21,7 +21,7 @@ function byNameThenId(a: { id: string; name: string }, b: { id: string; name: st
 }
 
 function createNode(id: string, name: string, speckleType: string, visible: boolean): ModelTreeNode {
-  const raw = { id, applicationId: id, name, speckle_type: speckleType };
+  const raw = { id, name, speckle_type: speckleType };
   const children: ModelTreeNode[] = [];
   return { id, raw, visible, children, model: { id, name, raw, children } };
 }

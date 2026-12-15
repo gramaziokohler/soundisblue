@@ -38,6 +38,7 @@ from services.model_versions import ProjectNotFoundError
 from services.project_archive import ProjectArchiveError
 from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
+from services.project_scene_service import ProjectSceneService
 from services.project_service import ProjectService
 from services.model_version_impact_service import ModelVersionImpactService
 from services.upload_sessions import UploadSessions
@@ -67,7 +68,7 @@ def scene(space_id: str, project_id: str) -> dict:
     """What a save leaves in soundscape.json, cut down to what the archive must treat."""
     files = f"/project-files/{space_id}/{project_id}"
     return {
-        "version": "1.0", "model_id": project_id, "model_name": "Große Halle", "auth_token": "secret-token",
+        "version": "1.0", "project_id": project_id, "model_name": "Große Halle", "auth_token": "secret-token",
         "custom_materials": [], "unknown_future_field": {"kept": [1, 2.5, None]},
         "simulation_configs": [
             {"id": "s1", "display_name": "Current", "type": "pyroomacoustics", "simulated_revision": 2,
@@ -399,6 +400,16 @@ def test_the_rewritten_archive_is_accepted(env, archive):
     """Otherwise the refusals below would prove nothing."""
     archive.entries.insert(0, ("audio/", b""))  # a folder entry, as other zip programs write them
     assert env.run(env.upload(archive.write()))["status"] == "committed"
+
+
+def test_an_archive_exported_before_project_id_imports(env, archive):
+    """A .sibproj written before S5.1 names the project ``model_id`` in soundscape.json; format 1 is unchanged."""
+    old_scene = (Path(__file__).parent / "fixtures" / "soundscape_before_project_id.json").read_text(encoding="utf-8")
+    archive.set("soundscape.json", old_scene.replace("@@project@@", "@@sib-project@@").encode())
+    job = env.upload(archive.write())
+    assert env.run(job)["status"] == "committed"
+    loaded = ProjectSceneService(env.metadata).read(SPACE, job["project_id"])
+    assert loaded is not None and loaded.project_id == job["project_id"]
 
 
 @pytest.mark.parametrize("name", [

@@ -35,7 +35,7 @@ function show(places: Places) {
   });
   const children = Object.entries(places).map(([id, center]) => {
     const aabb = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...center), new THREE.Vector3(1, 1, 1));
-    const raw = { id, applicationId: id, name: id };
+    const raw = { id, name: id };
     return { raw, model: { id, name: id, raw, renderView: { aabb } } };
   });
   return { _root: { children } };

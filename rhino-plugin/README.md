@@ -1,5 +1,7 @@
 # Sound is blue for Rhino 8 (prototype)
 
+To install the plugin and run the demo, follow [`DEMO.md`](DEMO.md); this page is the developer reference.
+
 A Rhino 8 plugin that keeps a Sound is blue project in step with the open Rhino document: move a wall in Rhino and,
 half a second after the move ends, the browser shows it. Plan: phase 6 of `docs/plans/2026-12-14-local-models.md`.
 Protocol: `docs/reference/plugin-protocol.md`. Blob format, ids and meshing rules: `docs/reference/model-format.md`.
@@ -71,8 +73,8 @@ so Rhino has render meshes).
 2. In Rhino: `SoundIsBlueConnect` → Enter (keeps `http://localhost:8000`) → type the code → "connected".
 3. `SoundIsBlueLink` → `0` → Enter (project named after the file). The command line prints
    `http://localhost:3000/?project=…`: open it in the browser.
-4. `SoundIsBlueSync` → "sent the whole document (version 1): N objects…". The model appears in the browser.
-5. Move a wall with the gumball. When you release it, Rhino says "sent 1 changed, 0 removed (version 2)" and the
+4. `SoundIsBlueSync` → "sent the whole document (v1 in the app): N objects…". The model appears in the browser.
+5. Move a wall with the gumball. When you release it, Rhino says "sent 1 changed, 0 removed (v1 in the app)" and the
    browser moves the wall. Rename it, switch a layer off, delete an object: each sends one update.
 6. `SoundIsBlueStatus`, then `SoundIsBlueSync` again to stop.
 

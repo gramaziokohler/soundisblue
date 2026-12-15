@@ -9,7 +9,7 @@ vi.mock('@speckle/viewer', () => ({
 }));
 import type { ModelRevisionImpactReport, ModelRevisionObjectImpact } from '@/types';
 import type { SimulationConfig } from '@/types/acoustics';
-import { buildSimulationImpactRequest, describeObjectChange, simulationModelState } from './modelVersionImpact';
+import { assignedMaterialId, buildSimulationImpactRequest, describeObjectChange, simulationModelState } from './modelVersionImpact';
 
 const TOLERANCE = { distance_m: 0.05, angle_deg: 1, area_ratio: 0.02 };
 
@@ -63,9 +63,18 @@ it('a card is compared from the revision it ran on, within its own region', () =
 
 it('an object that only changed its layer says where it came from', () => {
   const object: ModelRevisionObjectImpact = {
-    key: 'o', name: 'O', layer: 'Acoustics', application_id: 'o', raw_ids: ['o'], status: 'changed', in_region: true,
+    key: 'o', name: 'O', layer: 'Acoustics', status: 'changed', in_region: true,
     change: null, previous_name: null, previous_layer: 'Hall/Furniture',
   };
   expect(describeObjectChange(object)).toBe('moved from layer Furniture');
   expect(describeObjectChange({ ...object, previous_layer: null })).toBe('changed');
+});
+
+it('an object has the material assigned under its own id', () => {
+  const object: ModelRevisionObjectImpact = {
+    key: 'o', name: 'O', layer: null, status: 'added', in_region: true,
+    change: null, previous_name: null, previous_layer: null,
+  };
+  expect(assignedMaterialId(object, new Map([['o', 'concrete'], ['other', 'glass']]))).toBe('concrete');
+  expect(assignedMaterialId(object, new Map([['other', 'glass']]))).toBeNull();
 });

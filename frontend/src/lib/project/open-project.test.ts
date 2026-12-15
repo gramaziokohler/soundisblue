@@ -24,7 +24,7 @@ const project = (changes: Partial<ProjectInfo> = {}): ProjectInfo => ({
 });
 
 const savedScene = (): SoundscapeData => ({
-  version: '1.0', model_id: 'p1', model_name: 'Hall', model_revision: 6, created_at: '2026-12-14T10:00:00Z',
+  version: '1.0', project_id: 'p1', model_name: 'Hall', model_revision: 6, created_at: '2026-12-14T10:00:00Z',
   global_settings: { duration: 10, steps: 25, negative_prompt: '', audio_model: 'tangoflux' },
   sound_configs: [{
     index: 0, config_id: 'c1', prompt: 'Hum', display_name: 'Hum', duration: 5, steps: 25, seed_copies: 1, dbfs: 60,

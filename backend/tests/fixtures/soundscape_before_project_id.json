@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "model_id": "@@project@@",
+  "project_id": "speckle0project",
+  "model_name": "Hall",
+  "model_revision": 2,
+  "created_at": "2026-12-14T10:00:00+00:00",
+  "sound_events": [
+    {"id": "e1", "display_name": "Hum", "audio_filename": "hum.wav", "position": [1.0, 2.0, 3.0]}
+  ],
+  "simulation_configs": [
+    {"id": "s1", "display_name": "Run", "type": "resonance", "simulated_revision": 2}
+  ]
+}

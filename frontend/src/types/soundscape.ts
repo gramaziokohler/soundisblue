@@ -36,14 +36,15 @@ export interface SoundscapeSoundConfig {
   display_name?: string;
   dbfs?: number;
   interval_seconds?: number;
-  /** @deprecated use entity_indices instead */
+  /** @deprecated read from older saves only; no longer written. Use entity_indices. */
   entity_index?: number;
-  /** @deprecated use entity_node_ids instead */
-  entity_node_id?: string; // Full Speckle object hash ID for entity matching
-  entity_indices?: number[];     // All linked entity indices
-  entity_node_ids?: string[];    // Stable applicationIds for all linked entities
-  /** Per-entity display metadata (parallel to entity_indices) — fallback identity
-   *  used when an applicationId no longer resolves after a model update. */
+  /** @deprecated read from older saves only; no longer written. Use entity_node_ids. */
+  entity_node_id?: string;
+  /** Each linked entity's index in the card (what sound events' entity_index points at), aligned with entity_node_ids. */
+  entity_indices?: number[];
+  /** The linked objects' ids: the model's object ids (manifest id = viewer node id). */
+  entity_node_ids?: string[];
+  /** Per-entity display metadata (name, layer path), shown with the link. */
   entity_meta?: { name?: string; layer?: string }[];
   seed_copies: number;
   steps: number;
@@ -321,7 +322,7 @@ interface SoundscapeResonanceAudioConfig {
 export interface SoundscapeData {
   version: string;
   /** Project id and name; the server sets both when it saves. */
-  model_id: string;
+  project_id: string;
   model_name: string;
   /** Model revision that was open at the save; absent for a project without a model. */
   model_revision?: number;

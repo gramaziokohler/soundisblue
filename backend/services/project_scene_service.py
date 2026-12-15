@@ -124,7 +124,7 @@ class ProjectSceneService:
         """Replace the scene file if ``base_revision`` is still the last save; returns the new save revision."""
         folder = project_dir(space_id, project_id)
         folder.mkdir(parents=True, exist_ok=True)
-        scene.model_id = project_id
+        scene.project_id = project_id
         scene.created_at = scene.created_at or datetime.now(timezone.utc).isoformat()
         path = folder / SOUNDSCAPE_JSON_FILENAME
         tmp = folder / f"{SOUNDSCAPE_JSON_FILENAME}.{uuid.uuid4().hex}.tmp"

@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
 import { removalNote } from '@/lib/model/model-versions';
-import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
+import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, RHINO_CONNECT, SCENE_TRANSFER } from '@/utils/constants';
 import { VersionRow } from './VersionRow';
 
 export interface ModelVersionMenuProps {
@@ -33,6 +33,7 @@ const ICONS = {
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
   projects: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
   options: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  rhino: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
   warnings: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
 } as const;
 
@@ -140,6 +141,7 @@ export function ModelVersionMenu({
   const warningCount = useModelStore((s) => s.warnings.length);
   const isUploading = useModelStore(selectIsUploading);
   const removed = useModelStore((s) => removalNote(s.versions));
+  const liveSession = useModelStore((s) => s.pluginSession);
   const canEdit = useCanEdit();
   const sceneCount = useSoundScenes().length;
 
@@ -229,6 +231,14 @@ export function ModelVersionMenu({
         )}
         {kind === 'project' && canEdit && (
           <MenuRow icon={ICONS.upload} label="Attach a model…" hint="Upload a file" onClick={leaveWith(onOpenModelBrowser)} />
+        )}
+        {canEdit && (
+          <MenuRow
+            icon={ICONS.rhino}
+            label={RHINO_CONNECT.MENU_LABEL}
+            hint={liveSession?.active ? `Live from Rhino: ${liveSession.doc_name ?? 'untitled'}` : RHINO_CONNECT.MENU_HINT}
+            onClick={leaveWith(() => setModelDialog('connectRhino'))}
+          />
         )}
         <MenuRow
           icon={ICONS.send}

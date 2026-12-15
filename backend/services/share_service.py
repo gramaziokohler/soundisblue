@@ -112,7 +112,7 @@ class ShareService:
                 return cached[1]
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:  # nothing saved yet: the model alone
-            mtime, data = 0, SoundscapeData(model_id=project_id, model_name=project["name"]).model_dump()
+            mtime, data = 0, SoundscapeData(project_id=project_id, model_name=project["name"]).model_dump()
         payload, audio_files, ir_files = filter_soundscape(data)
         payload = without_private_text(payload, space_id)
         result = PublicShare(

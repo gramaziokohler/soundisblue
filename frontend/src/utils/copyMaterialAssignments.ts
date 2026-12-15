@@ -3,7 +3,7 @@
  * of the simulation card menus (Simple bubbles and Expert cards).
  *
  * Ray-tracing, wave-based and Import-IRs cards draw from the same material
- * library, so their Speckle assignments (applicationId → material id) transfer
+ * library, so their assignments (object id → material id) transfer
  * as-is. The copy also carries the acoustic region the assignments were made on.
  * A completed target keeps its results: the new assignments enter its generation
  * signature, which surfaces "Regenerate".

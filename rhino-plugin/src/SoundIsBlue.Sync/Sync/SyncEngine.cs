@@ -194,11 +194,11 @@ namespace SoundIsBlue.Sync.Sync
                 if (report != null)
                 {
                     LastReconcile = report;
-                    Say($"sent the whole document (version {result.Revision}): {report.Describe()}.");
+                    Say($"sent the whole document (v{result.Version} in the app): {report.Describe()}.");
                 }
                 else
                 {
-                    Say($"sent {push.Request.Upserts.Count} changed, {push.Request.Deletes.Count} removed (version {result.Revision}).");
+                    Say($"sent {push.Request.Upserts.Count} changed, {push.Request.Deletes.Count} removed (v{result.Version} in the app).");
                 }
             }
             catch (ApiException e)

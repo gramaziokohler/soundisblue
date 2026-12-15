@@ -7,15 +7,14 @@
  * (same visibility rules as the ObjectExplorer eye / isolate buttons).
  */
 
-import { useSpeckleStore, useAcousticLayerStore, useUIStore } from '@/store';
+import { useSpeckleStore, useAcousticLayerStore, useModelStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { getRootNodesForModel, getGeometryLeafIdsFromNode, getExplorerNodeId } from '@/hooks/useSpeckleTree';
 import { getHierarchyTree } from '@/lib/model/tree-source';
 
 type TreeNode = {
-  model?: { children?: TreeNode[]; raw?: { applicationId?: string } };
+  model?: { children?: TreeNode[] };
   children?: TreeNode[];
-  raw?: { applicationId?: string };
 };
 
 function findTreeNode(nodes: TreeNode[], id: string): TreeNode | null {
@@ -102,13 +101,10 @@ export function fitSelectionToView(): void {
   if (ids.length > 0 && camera) camera.setCameraView(ids, true);
 }
 
-/** Application id (e.g. Rhino GUID) of the first selected object that has one. */
-export function getSelectionApplicationId(): string | null {
-  const roots = getRootNodes();
-  for (const id of useSpeckleStore.getState().selectedObjectIds) {
-    const node = findTreeNode(roots, id);
-    const appId = node?.raw?.applicationId ?? node?.model?.raw?.applicationId;
-    if (appId) return appId;
-  }
-  return null;
+/** Id of the first selected model object (a Rhino GUID for a .3dm), skipping selected layers. */
+export function getSelectionObjectId(): string | null {
+  const objects = useModelStore.getState().manifest?.objects;
+  if (!objects) return null;
+  const objectIds = new Set(objects.map((object) => object.id));
+  return useSpeckleStore.getState().selectedObjectIds.find((id) => objectIds.has(id)) ?? null;
 }

@@ -129,6 +129,9 @@ class PluginSync:
             kind=PLUGIN_SOURCE_KIND, file_name=session["doc_name"] or None, format=None, units=units,
             scale_to_m=MODEL_UNITS_TO_M[units], up_axis="z")
         ids = {o.id for o in objects}
+        # The commit stays in the base's version when the base is this session's own revision (`_next_version`).
+        base_row = self._metadata.get_project_revision(project_id, request.base_revision) if base else None
+        in_place = base_row is not None and base_row["session_id"] == request.session_id
         try:
             info = self._store.commit(
                 space_id, project_id, source=source, layers=layers, objects=objects, blobs={}, warnings=warnings,
@@ -136,11 +139,12 @@ class PluginSync:
                 base_revision=request.base_revision, session_id=request.session_id)
         except ValueError as exc:
             raise _invalid_model(str(exc)) from None
-        self._announce(project_id, info.revision, base, objects)
+        self._announce(project_id, info.revision, base, objects, in_place)
         return PluginRevisionResponse(revision=info.revision, version=info.version)
 
     def _announce(
-        self, project_id: str, revision: int, base: Optional[ModelManifest], objects: list[ModelObject]
+        self, project_id: str, revision: int, base: Optional[ModelManifest], objects: list[ModelObject],
+        in_place: bool,
     ) -> None:
         """``model.revision`` with counts against the base. ``publish_revision`` would read the base from disk, but
         within a live session the commit has just retired it. The commit stands whatever happens here."""
@@ -149,7 +153,7 @@ class PluginSync:
         event = ModelRevisionEvent(
             revision=revision, source_kind=PLUGIN_SOURCE_KIND, n_added=len(new.keys() - old.keys()),
             n_changed=sum(1 for i, mesh in new.items() if i in old and old[i] != mesh),
-            n_removed=len(old.keys() - new.keys()))
+            n_removed=len(old.keys() - new.keys()), in_place=in_place)
         try:
             self._events.publish(project_id, PROJECT_EVENT_REVISION, event.model_dump())
         except (RedisError, OSError) as exc:

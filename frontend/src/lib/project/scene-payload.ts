@@ -19,10 +19,12 @@ import { buildAnalysisStateSave, buildSoundscapeSavePayload } from '@/utils/soun
 
 /**
  * Model revision the scene belongs to: the one on screen. Before it has loaded, the one the scene was
- * saved on, so that the first moments after a load do not look like a change.
+ * saved on, so that the first moments after a load do not look like a change. While an older version is
+ * looked at, the latest one: the scene's links are those of the latest version, and looking changes nothing.
  */
 function sceneModelRevision(): number | undefined {
-  const { manifest, comparisonBase } = useModelStore.getState();
+  const { manifest, comparisonBase, viewedRevision, headRevision } = useModelStore.getState();
+  if (viewedRevision !== null && headRevision !== null) return headRevision;
   return manifest?.revision ?? comparisonBase?.revision;
 }
 

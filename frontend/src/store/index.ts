@@ -98,6 +98,7 @@ export { useCardFlowStore };
 export { useAreaDrawingStore };
 
 export {
+  selectIsHeadOnScreen,
   selectRevisionOnScreen,
   useModelStore,
   selectTargetRevision,

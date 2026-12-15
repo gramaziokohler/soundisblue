@@ -57,6 +57,16 @@ export function jobProjectId(meta: JobRecord['meta']): string | undefined {
   return meta?.projectId ?? meta?.modelId;
 }
 
+/**
+ * Is the job this page's? A project page takes only the jobs of its project; a job that names no project (started on
+ * Home, or recorded before projects existed) belongs to Home only, so that its sounds never land in a project.
+ *
+ * @param projectId - The page's project; null on Home
+ */
+export function isJobOfPage(meta: JobRecord['meta'], projectId: string | null): boolean {
+  return (jobProjectId(meta) ?? null) === projectId;
+}
+
 export function recordInflightJob(
   jobId: string,
   jobType: JobType,

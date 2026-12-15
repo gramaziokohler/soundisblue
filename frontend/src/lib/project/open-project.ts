@@ -17,6 +17,20 @@ export function projectIdFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get(LOCAL_PROJECT.QUERY_PARAM);
 }
 
+/**
+ * A link from before projects (`/?model_id=…`, no `?project=`) opens Home: take the model id out of the address.
+ * True when there was one, so that the page can say why Home opened. Client only.
+ */
+export function dropOldModelLink(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(LOCAL_PROJECT.OLD_MODEL_QUERY_PARAM) || params.has(LOCAL_PROJECT.QUERY_PARAM)) return false;
+  params.delete(LOCAL_PROJECT.OLD_MODEL_QUERY_PARAM);
+  const query = params.toString();
+  const { pathname, hash } = window.location;
+  window.history.replaceState(null, '', `${pathname}${query ? `?${query}` : ''}${hash}`);
+  return true;
+}
+
 interface OpenedProject {
   project: ProjectInfo;
   /** False for a project nothing was saved in yet. */
@@ -37,10 +51,19 @@ export async function openSavedProject(
   saver: SceneSaver,
   suppressOrchestrateBakeRef: MutableFlag,
 ): Promise<OpenedProject> {
-  const [projects, loaded] = await Promise.all([apiService.listProjects(), apiService.loadScene(projectId)]);
+  const [projects, loaded, versions] = await Promise.all([
+    apiService.listProjects(),
+    apiService.loadScene(projectId),
+    // Only to check the revision the scene was saved on: without the list, it is taken as it is.
+    apiService.getProjectVersions(projectId).catch(() => null),
+  ]);
   const project = projects.find((p) => p.project_id === projectId);
   if (!project) throw new Error(LOCAL_PROJECT.NOT_FOUND);
   const scene = loaded.soundscape_data;
+  // A deleted version cannot be compared with: the scene then counts as saved on the latest one.
+  const savedOn = scene?.model_revision ?? null;
+  const baseRevision =
+    savedOn !== null && versions && !versions.some((v) => v.revision === savedOn) ? project.model_revision : savedOn;
 
   saver.close();
   clearScene();
@@ -54,7 +77,7 @@ export async function openSavedProject(
 
   const model = useModelStore.getState();
   model.openProject(project);
-  model.setSessionBaseRevision(projectId, scene?.model_revision ?? null);
+  model.setSessionBaseRevision(projectId, baseRevision);
   saver.open(projectId, loaded.save_revision);
   return { project, hasScene: scene !== null, missingAudio: loaded.missing_audio_filenames };
 }

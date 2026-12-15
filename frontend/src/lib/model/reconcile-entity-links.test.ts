@@ -25,13 +25,15 @@ type Places = Record<string, [number, number, number]>;
 let revision = 0;
 
 /** A version of the model on screen, its objects centred at `places`; returns the viewer's tree. */
-function show(places: Places) {
-  revision += 1;
+function show(places: Places, at?: number) {
+  if (at === undefined) revision += 1;
   const model = useModelStore.getState();
   model.beginUpdate();
   model.markApplying();
   model.commitRevision({
-    ...testManifest(Object.keys(places).map((id) => testObject(id)), [testLayer('walls')]), revision, project_id: 'p1',
+    ...testManifest(Object.keys(places).map((id) => testObject(id)), [testLayer('walls')]),
+    revision: at ?? revision,
+    project_id: 'p1',
   });
   const children = Object.entries(places).map(([id, center]) => {
     const aabb = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...center), new THREE.Vector3(1, 1, 1));
@@ -108,6 +110,21 @@ describe('reconcileEntityLinks', () => {
     const before = useSoundscapeStore.getState().soundConfigs;
     reconcileEntityLinks(show({ chair: [1, 1, 1] }));
     expect(useSoundscapeStore.getState().soundConfigs).toBe(before);
+    expect(report()).toBeNull();
+  });
+
+  it('changes no link while an older version is looked at, and none when the latest one is back', () => {
+    show({ table: [2, 2, 2] }); // v1: no chair yet
+    linkTo(chair([1, 1, 1]));
+    reconcileEntityLinks(show({ chair: [1, 1, 1], table: [2, 2, 2] })); // v2, the latest: the chair is added
+    const before = useSoundscapeStore.getState().soundConfigs;
+    useModelStore.getState().viewRevision(1);
+    reconcileEntityLinks(show({ table: [2, 2, 2] }, 1));
+    expect(useSoundscapeStore.getState().soundConfigs).toBe(before);
+    expect(report()).toBeNull();
+    useModelStore.getState().viewRevision(2);
+    reconcileEntityLinks(show({ chair: [1, 1, 1], table: [2, 2, 2] }, 2));
+    expect(card().entities?.map((e) => e.id)).toEqual(['chair']);
     expect(report()).toBeNull();
   });
 

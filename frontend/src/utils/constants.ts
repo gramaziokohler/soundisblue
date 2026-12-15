@@ -3586,6 +3586,10 @@ export const MODEL_REVISIONS_SEEN = {
 // Opening a project of the local model store by URL (hooks/useProjectSession.ts).
 export const LOCAL_PROJECT = {
   QUERY_PARAM: 'project',
+  /** What page links named before projects; nothing reads it any more. */
+  OLD_MODEL_QUERY_PARAM: 'model_id',
+  OLD_MODEL_LINK:
+    'This link points to a model from before projects. Open a project from the list or upload the model again.',
   NOT_FOUND: 'This project does not exist or belongs to someone else.',
   OPEN_FAILED: 'The project could not be opened',
   CREATE_FAILED: 'The project could not be created',

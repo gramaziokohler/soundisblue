@@ -6,7 +6,13 @@
  */
 
 import { buildEntityFromObjectId } from '@/lib/three/speckle-entity-utils';
-import { promptMatchesCard, useAudioControlsStore, useModelStore, useSoundscapeStore } from '@/store';
+import {
+  promptMatchesCard,
+  selectIsHeadOnScreen,
+  useAudioControlsStore,
+  useModelStore,
+  useSoundscapeStore,
+} from '@/store';
 import { entityIdentities, rebaseGeometryReconciliation, type EntityReconciliation } from '@/store/geometryReconciliationUndo';
 import type { SoundEntity } from '@/types';
 
@@ -58,14 +64,17 @@ function refresh(entity: SoundEntity, objectIds: ReadonlySet<string>, viewerTree
 
 /**
  * Does nothing until a version of the open project's model is on screen, so that a viewer that is still empty
- * never releases every sound. What moved and what was released goes to `modelStore.linkReconciliation`, and into
- * the undo history, so that Ctrl+Z / Cmd+Z never brings back a place of the previous geometry.
+ * never releases every sound. Does nothing either while an older version is on screen: looking at it must not
+ * release the sounds linked to objects added since, which the autosave would then save for good. What moved and
+ * what was released goes to `modelStore.linkReconciliation`, and into the undo history, so that Ctrl+Z / Cmd+Z
+ * never brings back a place of the previous geometry.
  *
  * @param viewerTree - The viewer's WorldTree, which has the bounds of the objects
  */
 export function reconcileEntityLinks(viewerTree: unknown): void {
-  const { manifest, loadedRevision, setLinkReconciliation } = useModelStore.getState();
-  if (!viewerTree || !manifest || loadedRevision === null) return;
+  const model = useModelStore.getState();
+  const { manifest, loadedRevision, setLinkReconciliation } = model;
+  if (!viewerTree || !manifest || loadedRevision === null || !selectIsHeadOnScreen(model)) return;
   const objectIds = new Set(manifest.objects.map((o) => o.id));
   const followed: LinkReport['followed'] = [];
   const lost: LinkReport['lost'] = [];

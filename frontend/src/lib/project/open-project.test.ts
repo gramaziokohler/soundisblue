@@ -13,10 +13,10 @@ import { buildScenePayload, sceneFingerprint } from '@/lib/project/scene-payload
 import { createSceneSaver } from '@/lib/project/scene-saver';
 import { apiService } from '@/services/api';
 import { selectPendingRevision, useModelStore, useReceiversStore, useSoundscapeStore } from '@/store';
-import type { ProjectInfo } from '@/types';
+import type { ProjectInfo, ProjectRevisionInfo } from '@/types';
 import type { SceneLoadResponse, SoundscapeData } from '@/types/soundscape';
 import { ApiError } from '@/utils/api-error';
-import { adoptHomeStage, openSavedProject } from './open-project';
+import { adoptHomeStage, dropOldModelLink, openSavedProject } from './open-project';
 
 const project = (changes: Partial<ProjectInfo> = {}): ProjectInfo => ({
   project_id: 'p1', name: 'Hall', save_revision: 4, model_revision: 7, import_units: null, import_up_axis: null,
@@ -34,6 +34,12 @@ const savedScene = (): SoundscapeData => ({
   receivers: [{ id: 'r1', name: 'Seat', position: [0, 0, 1.2] }],
 } as unknown as SoundscapeData);
 
+/** Version `revision - 5` of the project's model, as the version list has it. */
+const version = (revision: number): ProjectRevisionInfo => ({
+  project_id: 'p1', revision, parent_revision: null, version: revision - 5, session_id: null, geometry_deleted: false,
+  source_kind: 'upload', file_name: 'hall.3dm', n_objects: 1, n_triangles: 12, created_at: '',
+});
+
 const loaded = (scene: SoundscapeData | null): SceneLoadResponse => ({
   soundscape_data: scene, save_revision: scene ? 4 : 0, audio_base_url: '/a', ir_base_url: '/i',
   missing_audio_filenames: [],
@@ -43,6 +49,7 @@ vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeIt
 
 const listProjects = vi.spyOn(apiService, 'listProjects');
 const loadScene = vi.spyOn(apiService, 'loadScene');
+const getVersions = vi.spyOn(apiService, 'getProjectVersions');
 const send = vi.fn(async (_projectId: string, base: number) => ({ saveRevision: base + 1, fingerprint: sceneFingerprint() }));
 const newSaver = () => createSceneSaver({
   fingerprint: sceneFingerprint, send, isAutosaveOn: () => true, onState: () => {}, onError: (e) => { throw e; },
@@ -54,7 +61,7 @@ beforeEach(() => {
   useModelStore.getState().openProject(null);
   clearScene();
   send.mockClear();
-  vi.spyOn(apiService, 'getProjectVersions').mockResolvedValue([]);
+  getVersions.mockResolvedValue([version(7), version(6)]);
   listProjects.mockResolvedValue([project()]);
   loadScene.mockResolvedValue(loaded(savedScene()));
 });
@@ -96,6 +103,35 @@ describe('openSavedProject', () => {
     expect(buildScenePayload().soundscape_data.model_revision).toBe(7);
   });
 
+  it('compares with the latest version when the one the scene was saved on has been deleted', async () => {
+    getVersions.mockResolvedValue([version(7), version(5)]);
+    await openSavedProject('p1', newSaver(), bake);
+    expect(useModelStore.getState().comparisonBase).toEqual({ revision: 7, reason: 'session' });
+  });
+
+  it('keeps the revision the scene was saved on when the version list cannot be read', async () => {
+    getVersions.mockRejectedValue(new ApiError('down', 503));
+    await openSavedProject('p1', newSaver(), bake);
+    expect(useModelStore.getState().comparisonBase).toEqual({ revision: 6, reason: 'session' });
+  });
+
+  it('has nothing to save while an older version is looked at: the scene stays on the latest one', async () => {
+    const saver = newSaver();
+    await openSavedProject('p1', saver, bake);
+    const commit = (revision: number) => {
+      const model = useModelStore.getState();
+      model.beginUpdate();
+      model.markApplying();
+      model.commitRevision({ ...testManifest([testObject('chair')], [testLayer('walls')]), revision, project_id: 'p1' });
+    };
+    commit(7);
+    await saver.flush();
+    useModelStore.getState().viewRevision(6);
+    commit(6);
+    expect(buildScenePayload().soundscape_data.model_revision).toBe(7);
+    expect(saver.hasUnsavedChanges()).toBe(false);
+  });
+
   it('opens a project without a model or a scene, and leaves nothing of what was open before', async () => {
     useReceiversStore.getState().addReceiver('mono');
     listProjects.mockResolvedValue([project({ model_revision: null, save_revision: 0 })]);
@@ -116,6 +152,28 @@ describe('openSavedProject', () => {
     expect(useModelStore.getState().project).toBeNull();
     expect(await saver.save()).toBe('skipped');
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('dropOldModelLink', () => {
+  const at = (search: string) => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('window', { location: { pathname: '/', search, hash: '#top' }, history: { replaceState } });
+    return replaceState;
+  };
+
+  it('takes the model id of a link from before projects out of the address', () => {
+    const replaceState = at('?model_id=m1&mode=simple');
+    expect(dropOldModelLink()).toBe(true);
+    vi.stubGlobal('window', undefined);
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/?mode=simple#top');
+  });
+
+  it.each([['?project=p1&model_id=m1'], ['?mode=simple'], ['']])('leaves %j alone', (search) => {
+    const replaceState = at(search);
+    expect(dropOldModelLink()).toBe(false);
+    vi.stubGlobal('window', undefined);
+    expect(replaceState).not.toHaveBeenCalled();
   });
 });
 

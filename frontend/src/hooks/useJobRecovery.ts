@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
-import { getStoredJobs, jobProjectId, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
+import { getStoredJobs, isJobOfPage, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import {
   useSoundscapeStore,
   beginSoundGeneration,
@@ -160,12 +160,6 @@ function pageProjectId(): string | null {
   return new URLSearchParams(window.location.search).get(LOCAL_PROJECT.QUERY_PARAM);
 }
 
-/** A job submitted for another project belongs to that project's page, not this one. */
-function belongsToPage(record: JobRecord, projectId: string | null): boolean {
-  const jobProject = jobProjectId(record.meta);
-  return !jobProject || !projectId || jobProject === projectId;
-}
-
 /** A backend-listed job as a recovery record (meta = what the submitting browser published). */
 function toJobRecord(job: ActiveJob): JobRecord {
   return {
@@ -194,7 +188,7 @@ export async function discoverRunningJobs(): Promise<void> {
   const records = remote
     .filter((j) => RUNNING_JOB_STATUSES.has(j.status) && !_handledJobIds.has(j.jobId) && !ownJobIds.has(j.jobId))
     .map(toJobRecord)
-    .filter((r) => belongsToPage(r, projectId));
+    .filter((r) => isJobOfPage(r.meta, projectId));
   for (const record of records) {
     await recoverJob(record);
   }
@@ -261,7 +255,7 @@ export function useJobRecovery({ domainReady }: { domainReady: boolean }): {
         const { keep: records, superseded } = latestAcousticsJobPerCard(
           [...local, ...remoteRecords]
             .filter(isJobLikelyStillAlive)
-            .filter((r) => belongsToPage(r, projectId)),
+            .filter((r) => isJobOfPage(r.meta, projectId)),
         );
         // An older run of a re-run card must not overwrite the newer result.
         for (const r of superseded) {

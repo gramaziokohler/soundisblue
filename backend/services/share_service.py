@@ -24,6 +24,7 @@ from services.metadata_store import MetadataStore
 from services.model_versions import ProjectNotFoundError
 from services.paths import project_dir
 from services.project_service import ProjectService
+from services import simulation_owners
 from services.share_filter import filter_results, filter_soundscape, without_private_text
 from utils.safe_path import is_plain_name
 
@@ -154,12 +155,12 @@ class ShareService:
         if not engine or not is_plain_name(simulation_id):
             return None
         filename = f"{SHARE_RESULTS_FILE_PREFIXES[engine]}{simulation_id}{SIMULATION_RESULTS_FILE_SUFFIX}"
-        for directory in (project_dir(share.space_id, share.project_id), Path(TEMP_SIMULATIONS_DIR)):
-            path = directory / filename
-            if path.is_file():
-                break
-        else:
-            return None
+        path = project_dir(share.space_id, share.project_id) / filename
+        if not path.is_file():
+            # Not saved yet: temp/ holds every space's runs, and the scene may name any id, so only one of this space.
+            path = Path(TEMP_SIMULATIONS_DIR) / filename
+            if not path.is_file() or not simulation_owners.owns(simulation_id, share.space_id):
+                return None
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         return without_private_text(filter_results(data, share.receiver_ids, share.grid_ids), share.space_id)

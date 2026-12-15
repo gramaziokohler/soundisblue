@@ -199,3 +199,36 @@ def test_simulation_results_are_allowlisted_and_pruned(tmp_path, monkeypatch):
     assert [r["receiver_id"] for r in data["results"]] == ["r-pub"]
     assert service.simulation_results("share", "run-priv") is None
     assert service.simulation_results("share", "unknown") is None
+
+
+def test_a_grid_listener_names_its_own_points_only():
+    """A grid point id is ``<grid id>-<index>``: a grid named like the start of other ids exposes none of them."""
+    data = {"results": [{"receiver_id": "receiver-3"}, {"receiver_id": "receiver-x7"}, {"receiver_id": "receiver-3-1"},
+                        {"receiver_id": "receiver-12"}]}
+    assert filter_results(data, set(), {"receiver"}) == {"results": [{"receiver_id": "receiver-3"},
+                                                                     {"receiver_id": "receiver-12"}]}
+
+
+def test_a_run_in_temp_is_shared_only_when_the_sharing_space_owns_it(tmp_path, monkeypatch):
+    """The owner's scene may name any run id: another space's results in temp/ are never served through a share."""
+    from services import simulation_owners
+
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    for run in ("run-mine", "run-theirs"):
+        (temp / f"simulation_{run}_results.json").write_text(json.dumps({"results": [{"receiver_id": "r-pub"}]}))
+    monkeypatch.setattr(share_module, "project_dir", lambda _space, _project: tmp_path / "model")
+    monkeypatch.setattr(share_module, "TEMP_SIMULATIONS_DIR", str(temp))
+    monkeypatch.setattr(simulation_owners, "SIMULATION_OWNERS_DIR", str(tmp_path / "owners"))
+    monkeypatch.setattr(simulation_owners, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path / "finished"))
+    space = "a" * 32
+    simulation_owners.claim("run-mine", space)
+    simulation_owners.claim("run-theirs", "b" * 32)
+    share = PublicShare(payload={}, space_id=space,
+                        result_runs={"run-mine": "pyroomacoustics", "run-theirs": "pyroomacoustics"},
+                        receiver_ids={"r-pub"})
+    service = ShareService(metadata=None, projects=None)
+    monkeypatch.setattr(service, "get_public_share", lambda _share_id: share)
+
+    assert service.simulation_results("share", "run-mine")["results"] == [{"receiver_id": "r-pub"}]
+    assert service.simulation_results("share", "run-theirs") is None

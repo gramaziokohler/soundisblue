@@ -254,6 +254,63 @@ def test_an_import_can_be_exported_again(env):
     assert [s.get("simulated_revision") for s in sims[:2]] == [1, MODEL_REVISION_NOT_IN_PROJECT]
 
 
+def _with_run(env, project_id: str, run: str, space_id: str) -> None:
+    """A finished pyroomacoustics run ``run`` in the saved project: results, an IR, a grid, the card naming them."""
+    folder = paths.project_dir(space_id, project_id)
+    ir = f"sim_{run}_src_a_rcv_b.wav"
+    url = f"/project-files/{space_id}/{project_id}/ir_files/{ir}"
+    saved = json.loads((folder / "soundscape.json").read_text(encoding="utf-8"))
+    saved["simulation_configs"][0].update(current_simulation_id=run,
+                                          source_receiver_ir_mapping={"a": {"b": {"url": url, "filename": ir}}})
+    (folder / "soundscape.json").write_text(json.dumps(saved), encoding="utf-8")
+    (folder / f"simulation_{run}_results.json").write_text(
+        json.dumps({"simulation_id": run, "ir_files": [ir]}), encoding="utf-8")
+    (folder / "ir_files" / ir).write_bytes(b"IR")
+    (folder / "grid_heatmaps" / run).mkdir(parents=True)
+    (folder / "grid_heatmaps" / run / "grid_g.npz").write_bytes(b"grid")
+
+
+def test_an_import_gives_every_run_a_new_id(env, tmp_path, monkeypatch):
+    """A project file may name anyone's run id. The import renames each run (files, scene, results) to a fresh id,
+    so loading the project makes the importer owner of its own copy only, and nobody's run is claimed."""
+    from models.schemas import SoundscapeData
+    from services import project_scene_service, simulation_owners
+
+    monkeypatch.setattr(simulation_owners, "SIMULATION_OWNERS_DIR", str(tmp_path / "owners"))
+    monkeypatch.setattr(simulation_owners, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path / "finished"))
+    victims = str(uuid.uuid4())
+    simulation_owners.claim(victims, SPACE)
+    crafted = env.project(OTHER)
+    _with_run(env, crafted, victims, OTHER)
+    job = env.upload(env.export(crafted, OTHER), OTHER)
+    assert env.run(job)["status"] == "committed"
+
+    files = env.files(job["project_id"], OTHER)
+    assert not any(victims in name or victims.encode() in content for name, content in files.items())
+    saved = json.loads(files["soundscape.json"])
+    run = saved["simulation_configs"][0]["current_simulation_id"]
+    assert uuid.UUID(run) and run != victims
+    ir = f"sim_{run}_src_a_rcv_b.wav"
+    assert json.loads(files[f"simulation_{run}_results.json"]) == {"simulation_id": run, "ir_files": [ir]}
+    assert files[f"ir_files/{ir}"] == b"IR" and files[f"grid_heatmaps/{run}/grid_g.npz"] == b"grid"
+    assert saved["simulation_configs"][0]["source_receiver_ir_mapping"]["a"]["b"]["url"].endswith(f"/ir_files/{ir}")
+
+    folder = paths.project_dir(OTHER, job["project_id"])
+    loaded = SoundscapeData(project_id=job["project_id"], simulation_configs=[
+        {"id": "s1", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": run}])
+    project_scene_service._claim_saved_runs(OTHER, folder, loaded)
+    assert simulation_owners.owns(run, OTHER)
+    assert not simulation_owners.owns(victims, OTHER)
+
+
+def test_runs_without_a_server_id_keep_their_names(env):
+    """Only ids the server gives runs (uuid4) are renamed: other text that looks like a run name stays."""
+    job = env.upload(env.export(env.project()))
+    env.run(job)
+    assert {"simulation_sim-1_results.json", "pffdtd_sim-2_results.json", "grid_heatmaps/sim-1/grid_g.npz"} <= set(
+        env.files(job["project_id"]))
+
+
 # ── export ───────────────────────────────────────────────────────────────
 def test_export_refuses_what_an_import_would_refuse(env, monkeypatch):
     project_id = env.project()

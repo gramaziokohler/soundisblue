@@ -1065,6 +1065,7 @@ TEMP_FINISHED_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "finished_simulations
 # Which spaces may read a simulation's files (services/simulation_owners.py): one empty file per owner,
 # <simulation_id>/<space_id>, written when the run is queued or its project is loaded. Pruned by the janitor.
 SIMULATION_OWNERS_DIR = str(BACKEND_DIR / "temp" / "simulation_owners")
+SIMULATION_ID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"  # str(uuid4()), no anchors
 PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<space_id>/preflight_<id>.json
 TEMP_STATIC_DIR = str(BACKEND_DIR / "temp" / "static")
 TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")

@@ -24,10 +24,12 @@ _PRIVATE_LOCATION = re.compile(
 
 def _listener_allowed(receiver_id: str, receiver_ids: set[str], grid_ids: set[str]) -> bool:
     """Receiver keys in IR mappings are single-listener ids or grid point ids
-    (``${gridId}-${index}``)."""
+    (``${gridId}-${index}``, the index a whole number). Exact: a grid named like the start of other ids
+    exposes none of them."""
     if receiver_id in receiver_ids:
         return True
-    return any(receiver_id.startswith(f"{gid}-") for gid in grid_ids)
+    grid_id, dash, index = receiver_id.rpartition("-")
+    return bool(dash) and index.isdigit() and index.isascii() and grid_id in grid_ids
 
 
 def _is_scene_config(config: dict) -> bool:

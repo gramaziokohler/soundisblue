@@ -10,6 +10,7 @@ itself, not the Next.js port). Points this document fixes that the plan leaves o
 ## Changes
 
 - 2026-12-15: first version (P6.1).
+- 2026-12-15: `model.revision` of a push carries `in_place` (P6.2).
 - 2026-12-15: § Push a revision: the error order follows the implementation (`missing_blobs` before layer checks);
   the `model.revision` event of a push always has its counts.
 - 2026-12-15: § Live session: `doc_name` may be left out (or null) in a renewal: the name stays as it was.
@@ -228,7 +229,8 @@ Errors, roughly in the order they are checked: `401`, `404`, `422` (request shap
 by every call that gets past `no_session`.
 
 The browser's `model.revision` event of a push always carries the counts (`n_added`, `n_changed`, `n_removed`)
-against `base_revision`.
+against `base_revision`, and `in_place: true` when the push stayed in its base's version (the base was this session's own
+revision, now retired): the browser then updates the viewer without announcing a version (P6.2).
 
 **Warnings in deltas.** The plugin (P6.3) sends `warnings` in full pushes only; a delta sends null and keeps the
 base's. A delta therefore never adds a warning: an object that becomes unmeshable during a session is reported at the

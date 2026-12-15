@@ -353,6 +353,7 @@ export type {
   ModelReimportRequest,
   ModelReimportResponse,
 } from './project';
+export type { LiveSessionInfo, PluginDevice, PluginPairingCode } from './plugin';
 export type {
   ModelRevisionImpactReport,
   ModelRevisionImpactRequest,

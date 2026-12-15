@@ -28,13 +28,7 @@ import {
 } from '@/store/modelReviewSlice';
 import { createModelUploadSlice, type ModelUploadSlice } from '@/store/modelUploadSlice';
 import { isShareViewActive } from '@/store/shareViewStore';
-import type { ModelManifest, ModelWarning, ProjectInfo, ProjectRevisionInfo } from '@/types';
-
-/** Live Rhino session on the open project. */
-interface PluginSession {
-  active: boolean;
-  doc_name: string | null;
-}
+import type { LiveSessionInfo, ModelManifest, ModelWarning, ProjectInfo, ProjectRevisionInfo } from '@/types';
 
 /** What belongs to the open project; reset when another one opens. */
 interface ModelRevisionState {
@@ -49,6 +43,11 @@ interface ModelRevisionState {
   loadedRevision: number | null;
   /** Newest revision on the server; null without a model. */
   headRevision: number | null;
+  /**
+   * Every head since the revision on screen replaced its parent within the same version (a live Rhino session's
+   * pushes): loading it updates the viewer silently, with no banner. See `receiveHead`.
+   */
+  headInPlace: boolean;
   /** Older revision opened for this session; null = follow the head. */
   viewedRevision: number | null;
   updateStatus: 'idle' | 'fetching' | 'applying' | 'error';
@@ -58,7 +57,8 @@ interface ModelRevisionState {
   /** Kept versions, newest first. */
   versions: ProjectRevisionInfo[];
   versionsStatus: 'idle' | 'loading' | 'ready' | 'error';
-  pluginSession: PluginSession | null;
+  /** Live Rhino session on the open project; null = none, or not read yet. */
+  pluginSession: LiveSessionInfo | null;
 }
 
 interface ModelRevisionActions {
@@ -68,8 +68,11 @@ interface ModelRevisionActions {
   /** Open a project (null = close). For the open one it only refreshes the project's data. */
   openProject: (project: ProjectInfo | null) => void;
   fetchVersions: () => Promise<void>;
-  /** A head announced by the server. Older and repeated ones are ignored. */
-  receiveHead: (projectId: string, revision: number) => void;
+  /**
+   * A head announced by the server. Older and repeated ones are ignored. `inPlace`: it replaced its parent within
+   * the same version (`model.revision` of a live Rhino session's push).
+   */
+  receiveHead: (projectId: string, revision: number, inPlace?: boolean) => void;
   /** Take a head and show it, also when an older version is viewed: for a change the user just made here. */
   followHead: (projectId: string, revision: number) => void;
   /** Show a version: an older one for this session, or the head to follow it again. */
@@ -102,7 +105,7 @@ interface ModelRevisionActions {
   reloadViewer: () => void;
   /** The viewer that showed this project is gone: nothing is on screen, whatever it was doing. */
   detachViewer: (projectId: string) => void;
-  setPluginSession: (session: PluginSession | null) => void;
+  setPluginSession: (projectId: string, session: LiveSessionInfo | null) => void;
 }
 
 export type ModelStoreState = ModelRevisionState & ModelRevisionActions & ModelReviewSlice & ModelUploadSlice;
@@ -114,6 +117,7 @@ const INITIAL_REVISION_STATE: ModelRevisionState = {
   warnings: [],
   loadedRevision: null,
   headRevision: null,
+  headInPlace: false,
   viewedRevision: null,
   updateStatus: 'idle',
   updateError: null,
@@ -176,14 +180,16 @@ export const useModelStore = create<ModelStoreState>()(
         }
       },
 
-      receiveHead: (projectId, revision) => {
+      receiveHead: (projectId, revision, inPlace = false) => {
         const s = get();
         if (s.project?.project_id !== projectId || revision <= (s.headRevision ?? 0)) return;
+        const headInPlace = isStillInPlace(s, inPlace);
         set(
           s.viewedRevision === null
-            ? { headRevision: revision, ...withoutError(s) }
+            ? { headRevision: revision, headInPlace, ...withoutError(s) }
             : {
                 headRevision: revision,
+                headInPlace,
                 offeredHead: revision,
                 // Never replace a "loaded" banner the user has not dealt with.
                 banner: s.banner?.kind === 'loaded' ? s.banner : offerBanner(revision),
@@ -273,6 +279,7 @@ export const useModelStore = create<ModelStoreState>()(
         const headRevision = Math.max(s.headRevision ?? 0, revision);
         // When the target has moved on, the next update follows at once and only that one is introduced.
         const isTarget = revision === (s.viewedRevision ?? headRevision);
+        const silent = isTarget && s.viewedRevision === null && s.headInPlace && revision === s.headRevision;
         set(
           {
             manifest,
@@ -282,7 +289,8 @@ export const useModelStore = create<ModelStoreState>()(
             headRevision,
             updateStatus: 'idle',
             ...NO_ERROR,
-            ...(isTarget ? reviewAfterLoad(s, projectId, revision) : {}),
+            headInPlace: false,
+            ...(isTarget ? reviewAfterLoad(s, projectId, revision, silent) : {}),
           },
           false,
           'model/commitRevision',
@@ -344,13 +352,27 @@ export const useModelStore = create<ModelStoreState>()(
         set({ loadedRevision: null, updateStatus: 'idle', ...NO_ERROR }, false, 'model/detachViewer');
       },
 
-      setPluginSession: (pluginSession) => set({ pluginSession }, false, 'model/setPluginSession'),
+      setPluginSession: (projectId, pluginSession) => {
+        if (get().project?.project_id === projectId) set({ pluginSession }, false, 'model/setPluginSession');
+      },
     }),
     { name: 'modelStore' },
   ),
 );
 
 // ─── Selectors / helpers ───────────────────────────────────────────────────────
+
+/**
+ * Whether every head up to a new one stays in the version on screen: the new one is in place, and so was each head
+ * that arrived since the loaded revision. Before the first load nothing is on screen, so nothing is silent.
+ */
+function isStillInPlace(
+  state: Pick<ModelStoreState, 'loadedRevision' | 'headRevision' | 'headInPlace'>,
+  inPlace: boolean,
+): boolean {
+  if (!inPlace || state.loadedRevision === null) return false;
+  return state.headRevision === state.loadedRevision || state.headInPlace;
+}
 
 /** Revision the viewer should show: the older one the user opened, else the head. */
 export function selectTargetRevision(

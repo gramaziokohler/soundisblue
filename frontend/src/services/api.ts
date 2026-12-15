@@ -9,6 +9,7 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type { LiveSessionInfo, PluginDevice, PluginPairingCode } from '@/types/plugin';
 import type { ModelImportJob,
   ModelImportResult,
   ProjectExportResult,
@@ -2156,6 +2157,28 @@ export const apiService = {
   openProjectEvents(projectId: string): EventSource {
     if (isShareViewActive()) throw new Error(SHARE_VIEW.BLOCKED_REQUEST);
     return new EventSource(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/events`, { withCredentials: true });
+  },
+
+  // ─── Rhino plugin, owner side (routers/plugin.py) ──────────────────────────
+
+  /** Single-use code for `SoundIsBlueConnect` in Rhino. */
+  async createPluginPairingCode(): Promise<PluginPairingCode> {
+    return requestJson(`${API_BASE_URL}/api/plugin/pairing-codes`, { method: 'POST' }, 'Pairing code');
+  },
+
+  async getPluginDevices(): Promise<PluginDevice[]> {
+    return requestJson(`${API_BASE_URL}/api/plugin/devices`, undefined, 'Paired devices');
+  },
+
+  async revokePluginDevice(deviceId: string): Promise<void> {
+    await requestOk(
+      `${API_BASE_URL}/api/plugin/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }, 'Revoke device');
+  },
+
+  /** Live Rhino session on a project; the `plugin.session` event announces its changes. */
+  async getLiveSession(projectId: string): Promise<LiveSessionInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/live-session`, undefined, 'Live session');
   },
 
   /** Model storage used per project and version, the largest project first. */

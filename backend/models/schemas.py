@@ -1787,6 +1787,9 @@ class ModelRevisionEvent(BaseModel):
     n_added: Optional[int]
     n_changed: Optional[int]
     n_removed: Optional[int]
+    # True when the revision replaced its parent within the same version (a live plugin session): the parent is gone,
+    # and the browser updates the viewer silently instead of announcing a new version.
+    in_place: bool = False
 
 
 class StorageVersionUsage(BaseModel):

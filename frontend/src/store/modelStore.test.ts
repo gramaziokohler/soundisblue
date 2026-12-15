@@ -287,6 +287,77 @@ describe('"vN was loaded" banner', () => {
   });
 });
 
+describe('live Rhino session (in-place revisions)', () => {
+  it('updates the viewer silently when a push stays in the version on screen', () => {
+    load();
+    store().receiveHead('p1', 6); // the session's first push opens a version: announced
+    load();
+    expect(store().banner).toMatchObject({ kind: 'loaded', fromRevision: 5, toRevision: 6 });
+    store().dismissBanner();
+    store().receiveHead('p1', 7, true);
+    expect(pending()).toBe(7);
+    load();
+    expect(store()).toMatchObject({ loadedRevision: 7, banner: null, review: null, headInPlace: false });
+    expect(store().comparisonBase).toEqual({ revision: 7, reason: 'switch' });
+  });
+
+  it('moves a banner and a review that pointed at the replaced revision on to the new one', () => {
+    load();
+    store().receiveHead('p1', 6);
+    load();
+    store().openReview(5, 6);
+    store().receiveHead('p1', 7, true);
+    load();
+    expect(store().banner).toEqual({ kind: 'loaded', fromRevision: 5, toRevision: 7, reason: 'switch' });
+    expect(store().review).toEqual({ fromRevision: 5, toRevision: 7 });
+  });
+
+  it('stays silent across a burst of in-place heads that arrive during an update', () => {
+    load();
+    store().receiveHead('p1', 6, true);
+    expect(store().beginUpdate()).toBe(true);
+    store().receiveHead('p1', 7, true);
+    store().receiveHead('p1', 8, true);
+    store().abandonUpdate();
+    load();
+    expect(store()).toMatchObject({ loadedRevision: 8, banner: null });
+  });
+
+  it('announces the head when one of the heads since the loaded revision opened a new version', () => {
+    load();
+    store().receiveHead('p1', 6, true);
+    expect(store().beginUpdate()).toBe(true);
+    store().receiveHead('p1', 7, false);
+    store().receiveHead('p1', 8, true);
+    store().abandonUpdate();
+    load();
+    expect(store().banner).toMatchObject({ kind: 'loaded', fromRevision: 5, toRevision: 8 });
+  });
+
+  it('is never silent for the first load, which compares with the saved scene', () => {
+    store().setSessionBaseRevision('p1', 4);
+    store().receiveHead('p1', 6, true);
+    load();
+    expect(store().banner).toMatchObject({ kind: 'loaded', fromRevision: 4, toRevision: 6, reason: 'session' });
+  });
+
+  it('keeps an older version on screen and offers the in-place head', () => {
+    load();
+    store().viewRevision(4);
+    load();
+    store().dismissBanner();
+    store().receiveHead('p1', 6, true);
+    expect(pending()).toBeNull();
+    expect(store().banner).toEqual({ kind: 'published', revision: 6 });
+  });
+
+  it('keeps the live session of the open project only', () => {
+    store().setPluginSession('p1', { active: true, doc_name: 'hall.3dm' });
+    store().setPluginSession('p2', { active: false });
+    expect(store().pluginSession).toEqual({ active: true, doc_name: 'hall.3dm' });
+  });
+});
+
 describe('versions', () => {
   it('finds and labels a revision by its version number', async () => {
     await vi.waitFor(() => expect(store().versionsStatus).toBe('ready'));
@@ -407,7 +478,7 @@ describe('review', () => {
     store().requestRevealSimulation(null);
     expect(store().revealSimulation).toEqual({ configId: null, seq: 2 });
     store().setTolerance({ angle_deg: 3 });
-    store().setPluginSession({ active: true, doc_name: 'hall.3dm' });
+    store().setPluginSession('p1', { active: true, doc_name: 'hall.3dm' });
     store().openReview(4, 5);
     store().closeReview();
     expect(store()).toMatchObject({ acknowledgedRows: ['row1'], review: null, pluginSession: { active: true } });

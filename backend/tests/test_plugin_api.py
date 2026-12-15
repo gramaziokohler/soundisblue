@@ -271,8 +271,9 @@ def test_a_full_push_then_a_delta(env, alice, rhino, synced, published):
     assert second["source"]["units"] == "mm"
     assert [(o["id"], o["mesh"]) for o in second["objects"]] == [(NORTH, mesh_hash(moved)), (SOUTH, mesh_hash(south))]
     assert second["objects"][0]["bbox"] == [20, 0, 0, 21, 1, 0]
-    assert ("model.revision", {"revision": 2, "source_kind": "plugin", "n_added": 0, "n_changed": 1, "n_removed": 0}) \
-        in published()
+    # The push stayed in the session's version, whose previous revision is gone: the browser updates silently.
+    assert ("model.revision", {"revision": 2, "source_kind": "plugin", "n_added": 0, "n_changed": 1, "n_removed": 0,
+                               "in_place": True}) in published()
 
     # A delete and a new object on a new layer table.
     chair = triangle(40)

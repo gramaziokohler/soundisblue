@@ -22,10 +22,13 @@ export class FakeEventSource implements ProjectEventSource {
     this.emit('model.head', JSON.stringify({ revision, source_kind: revision === null ? null : 'upload' }));
   }
 
-  revision(revision: number) {
+  /** `inPlace`: a live Rhino session's push that stayed in its version. */
+  revision(revision: number, inPlace = false) {
     this.emit(
       'model.revision',
-      JSON.stringify({ revision, source_kind: 'upload', n_added: 0, n_changed: 1, n_removed: 0 }),
+      JSON.stringify({
+        revision, source_kind: inPlace ? 'plugin' : 'upload', n_added: 0, n_changed: 1, n_removed: 0, in_place: inPlace,
+      }),
     );
   }
 }

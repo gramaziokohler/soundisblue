@@ -3570,6 +3570,8 @@ export const MODEL_UPLOAD = {
 export const PROJECT_EVENTS = {
   HEAD: 'model.head',
   REVISION: 'model.revision',
+  /** Live Rhino session started or ended (`LiveSessionInfo` without `started_at`). */
+  PLUGIN_SESSION: 'plugin.session',
   /** Revisions arriving within this window are handed on as one, the newest. */
   BURST_WINDOW_MS: 200,
   /** Wait before the first reconnect; doubles for each later one, up to the maximum. */

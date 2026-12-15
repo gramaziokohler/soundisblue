@@ -71,12 +71,10 @@ import { useApplySavedObjectVisibility } from "@/hooks/useApplySavedObjectVisibi
 import { useProjectSession } from "@/hooks/useProjectSession";
 import { useSceneSave } from "@/hooks/useSceneSave";
 import { reconcileEntityLinks } from "@/lib/model/reconcile-entity-links";
-import { buildScenePayload } from "@/lib/project/scene-payload";
 import { clearScene } from "@/lib/project/scene-restore";
 import { openSharedProject } from "@/lib/project/open-shared-project";
 import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
-import { useStudyLogging } from "@/hooks/useStudyLogging";
 import { apiService } from "@/services/api";
 import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, DEFAULT_NUM_SOUNDS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
 import { parseAuthoredSeconds } from "@/lib/audio/utils/timeline-utils";
@@ -1316,22 +1314,6 @@ function HomeContent() {
       handleApiError(error, LOCAL_PROJECT.DELETE_FAILED);
     }
   }, [projects, handleApiError]);
-
-  // Research-study interaction logging — inert unless the backend enables it.
-  // Snapshots reuse exactly what autosave persists.
-  useStudyLogging({
-    orchestrator: audioOrchestrator.orchestrator,
-    buildSnapshot: () => {
-      const payload = buildScenePayload();
-      return {
-        data: payload.soundscape_data,
-        analysis_ids: payload.analysis_ids ?? null,
-        scenario_ids: payload.scenario_ids ?? null,
-      };
-    },
-    listener: { fpsActive: isFPSModeActive, activeListenerId: activeIRGroupId },
-    activeGridListenerId,
-  });
 
   // Wrapped file change handler to clear SED results and load audio info
   const handleFileChangeWithSEDClear = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {

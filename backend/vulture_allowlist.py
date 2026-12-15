@@ -80,7 +80,6 @@ get_share_model_meshes
 get_share_simulation_results
 get_project_stats
 get_status
-get_study_config
 get_voxel_preview
 get_voxel_preview_points
 grid_point_ir
@@ -97,10 +96,6 @@ list_screenshots
 load_scene
 orchestrate
 post_process_audio
-post_study_events
-post_study_moment
-post_study_moment_note
-post_study_snapshot
 run_preflight
 queue_status
 read_root
@@ -305,20 +300,13 @@ _._check_sound_detail
 _._coerce_timestamps
 _._strip_name
 
-# --- Constants kept as the single declaration of a documented setting (deploy/README.md env table), or read by
-# --- name through getattr (services/study_config.py maps each study feature to its STUDY_FEATURE_* flag)
+# --- Constants kept as the single declaration of a documented setting (deploy/README.md env table)
 STABLE_AUDIO_PYTHON
 STABLE_AUDIO_LOCAL_DIR
 GPU_WORKER_SLOTS
 SA3_WORKER_SLOTS
 PFFDTD_WORKER_SLOTS
 CORS_ALLOW_ALL
-STUDY_FEATURE_SNAPSHOTS
-STUDY_FEATURE_STATE_DIFF
-STUDY_FEATURE_POSE_SAMPLING
-STUDY_FEATURE_AUDIO_ARCHIVE
-STUDY_FEATURE_SERVER_JOB_EVENTS
-STUDY_FEATURE_MOMENT_SCREENSHOT
 
 # --- Hooks and protocols called by a framework: Starlette middleware, module __getattr__, import system, pytest
 _.dispatch  # middleware/session.py (BaseHTTPMiddleware)
@@ -329,7 +317,7 @@ pytest_collection_modifyitems
 pytestmark
 
 # --- Attributes written onto objects of another library or onto a pydantic model
-_.row_factory  # sqlite3 connection (scripts/list_users.py, services/metadata_store.py, services/study_log_store.py)
+_.row_factory  # sqlite3 connection (scripts/list_users.py, services/metadata_store.py)
 _.system_instruction  # google-genai config object (services/llm_service.py)
 _.limit_output  # compas_acoustics method patched by the engine wrapper (services/compas_acoustics_engine.py)
 _.get_volume  # pyroomacoustics Room, stubbed in services/pyroomacoustics_room_builder.py

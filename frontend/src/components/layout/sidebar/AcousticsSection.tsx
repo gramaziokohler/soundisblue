@@ -132,7 +132,6 @@ import { comparisonCardName, isComparableConfig } from '@/lib/acoustics/band-com
 import { groupSimulationSources } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
-import { logSimulationLaunch, logSimulationResult } from '@/lib/study/simulationEvents';
 import { recordInflightJob, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
 import { captureGenerationSignature, getGenerationRevertPatch, getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
@@ -787,7 +786,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
           const irImportResult = result.ir_files?.length
             ? await importPyroomIRFiles(result.simulation_id, result.ir_files)
             : EMPTY_IR_IMPORT;
-          logSimulationResult(index, 'pyroomacoustics', result.simulation_id, irImportResult);
 
           if (irImportResult.importedCount > 0 || gridOnly) {
             const resultsText = await buildSimulationResultsText(result.simulation_id, irImportResult.sourceReceiverMapping);
@@ -853,7 +851,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     if (!config) return;
 
     if (isEngineSimulation(config)) {
-      logSimulationLaunch(index, config);
       // A refused run leaves the results, and the region they belong to, as they are.
       if (buildCardRequest(config).ok) {
         runWithoutUndo(() => handleUpdateConfig(index, { speckleAcousticSelection: liveAcousticSelection() }));

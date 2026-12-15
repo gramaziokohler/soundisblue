@@ -1,4 +1,4 @@
-"""Decode ``data:image/...;base64,`` URLs (bug-report and study-moment screenshots)."""
+"""Decode ``data:image/...;base64,`` URLs (bug-report screenshots)."""
 
 import base64
 import binascii

@@ -38,7 +38,6 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/healthz": "production supervisor health probe (outside the repo); middleware/session.py skips the session for it",
     "/api/me": "scripts/loadtest/scenarios.py (which user each virtual user is)",
     "/api/queue/status": "scripts/loadtest (payloads.py, run.py) and the manual checks in deploy/README.md",
-    "/api/study/snapshots/known": "backend/scripts/smoke_study_log.py",
     "/api/pyroomacoustics/run-simulation-geometry": "scripts/loadtest/scenarios.py",
     # Share view (anonymous): the paths are built from SHARE_VIEW.PUBLIC_API_PREFIX or returned by the backend.
     "/api/public/share/{share_id}": "share view: frontend/src/services/api.ts (loadSharedSoundscape, SHARE_VIEW.PUBLIC_API_PREFIX)",

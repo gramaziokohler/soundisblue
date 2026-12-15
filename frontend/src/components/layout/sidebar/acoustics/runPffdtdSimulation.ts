@@ -10,7 +10,6 @@
 import { apiService, isLegacyJobTerminal } from '@/services/api';
 import { useUIStore } from '@/store/uiStore';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
-import { logSimulationResult } from '@/lib/study/simulationEvents';
 import { importPffdtdIRFiles, buildPffdtdSimulationResultsText } from '@/utils/acousticMetrics';
 import { captureGenerationSignature } from '@/utils/generationSignature';
 import { SIMULATION_STATUS_MISS_TOLERANCE, PFFDTD } from '@/utils/constants';
@@ -111,7 +110,6 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
       // ── Import IRs + build results text ──────────────────────────────
       update({ status: 'Importing impulse responses...' });
       const irImportResult = await importPffdtdIRFiles(result.simulation_id, result.ir_files);
-      logSimulationResult(index, 'pffdtd', result.simulation_id, irImportResult);
       if (irImportResult.importedCount === 0) {
         update({ isRunning: false, error: 'Simulation completed but failed to import impulse responses.', currentSimulationRunId: null });
         return;

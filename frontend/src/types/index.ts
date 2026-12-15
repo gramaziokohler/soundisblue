@@ -298,8 +298,6 @@ export type {
   BugReportCreated,
 } from './bugReport';
 
-// Research-study interaction logging
-
 // Send sound scenes to another model
 export * from './share';
 export * from './sceneEdit';

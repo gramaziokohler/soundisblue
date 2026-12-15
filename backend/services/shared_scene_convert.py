@@ -16,15 +16,22 @@ the id of one of their display meshes, and by ``<mesh id>#<n>``: the viewer (``@
 therefore the first owner's node under its bare id and the second owner's as ``#<n>``; owners are listed in the order
 the export walked them, which is the order the viewer added them. (Checked on the one real export: every object of
 such a pair also has its own GUID key, and those agree with this rule in all six simulations where the two differ.)
+
+**Relink to an uploaded model** (``ObjectIds.for_manifest``): the same ids reach the objects of a project whose .3dm
+the user uploaded, through their GUIDs. Blocks: the export has each definition member once, as a "def-geo-…" object
+without GUID, and the viewer named the node of each placed copy ``<id>~<n>``, ``n`` counting the nodes of all copies
+(the copy's object, then its display mesh at ``n + 1``). The copy's placement cannot be told from ``n``, so a copy id
+stands for every copy of its member in the new model (``block_targets`` finds the member by its box). An object
+without faces (curve, point) has no object in the new model: its ids are counted apart, not as dropped.
 """
 
 import json
 import re
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 import numpy as np
 
@@ -43,15 +50,24 @@ from config.constants import (
     SCENE_OBJECT_ID_LINK_FIELDS,
     SCENE_OBJECT_ID_LINK_KEY,
     SCENE_OBJECT_ID_LIST_KEYS,
+    SHARE_IMPORT_BLOCK_BOX_TOLERANCE_M,
     SHARE_IMPORT_SOURCE_FORMAT,
 )
 from models.schemas import ConvertedModel, ModelLayer, ModelSource
 from services.model_import.converted import convert
 from services.model_import.normalize import ImportOptions, ImportResult
+from services.model_import.rhino3dm_reader import BlockMembers
 from services.model_import.stable_ids import layer_id
 
 _SPECKLE_LAYER_SEPARATOR = "::"
 _DUPLICATE_MARK = "#"
+_COPY_MARK = "~"
+_ID_PARTS = re.compile(r"(?P<base>[^#~]+)(?:(?P<mark>[#~])(?P<n>\d+))?")
+_BLOCK_KINDS = ("block", "block_ambiguous")
+_INSTANCE_TYPE = "InstanceProxy"
+# Lists of the scene whose items are cards: the report names a card by its list and position.
+_CARD_LISTS = ("simulation_configs", "analysis_state.configs")
+_VISIBILITY_FIELD = "saved_object_visibility"
 _COLLECTION_TYPE = "Collection"
 _OLD_ID = re.compile(OLD_OBJECT_ID_PATTERN, re.IGNORECASE)
 _GUID = re.compile(GUID_PATTERN)
@@ -88,13 +104,21 @@ class ShareExport:
     geometry: dict  # geometry/model.npz, by array name
 
 
-def read_export(folder: Path) -> ShareExport:
+def read_export(folder: Path, *, geometry: bool = True) -> ShareExport:
+    """``geometry``: also read ``geometry/model.npz`` (a relink to an uploaded model does not need it)."""
     share = json.loads((folder / "share.json").read_text(encoding="utf-8"))
     with open(folder / "objects.jsonl", encoding="utf-8") as f:
         lines = [json.loads(line) for line in f if line.strip()]
-    with np.load(folder / "geometry" / "model.npz") as arrays:
-        geometry = {name: arrays[name] for name in arrays.files}
-    return ShareExport(share, lines, geometry)
+    arrays_by_name: dict = {}
+    if geometry:
+        with np.load(folder / "geometry" / "model.npz") as arrays:
+            arrays_by_name = {name: arrays[name] for name in arrays.files}
+    return ShareExport(share, lines, arrays_by_name)
+
+
+def count_instances(lines: Iterable[dict]) -> int:
+    """Block instances of the exported model: the export does not place their copies (see the module docstring)."""
+    return sum(_INSTANCE_TYPE in (line.get("speckle_type") or "") for line in lines)
 
 
 def derived_object_id(speckle_id: str) -> str:
@@ -107,43 +131,128 @@ def derived_object_id(speckle_id: str) -> str:
 @dataclass
 class Resolved:
     ids: list[str]
-    kind: str  # guid | object | display_mesh | layer | root | unknown
+    kind: str  # guid | object | display_mesh | layer | root | block | block_ambiguous | no_geometry | unknown
+    group: Optional[str] = None  # block kinds: Speckle id of the definition object the copy shows
+    copy: Optional[int] = None  # block kinds: the viewer's number of the copy's object node
+
+
+@dataclass(frozen=True)
+class BlockTargets:
+    """Where block copies of the old scene go in the uploaded model."""
+    members: Mapping[str, list[str]]  # Speckle id of a definition object -> GUIDs of the members it may be
+    copies: Mapping[str, list[str]]  # member GUID -> manifest ids of its copies
+
+
+def _is_guid(value: str) -> bool:
+    return bool(_GUID.fullmatch(value))
+
+
+def block_targets(lines: Iterable[dict], members: BlockMembers, *, scale_to_m: float) -> BlockTargets:
+    """Each exported definition object (no GUID, a box) → the members of the uploaded file with that box (in metres,
+    each side within SHARE_IMPORT_BLOCK_BOX_TOLERANCE_M). Two equal members both match: the caller decides."""
+    guids = list(members.boxes)
+    boxes = np.array([members.boxes[g] for g in guids], dtype=np.float64).reshape(-1, 6) * scale_to_m
+    found: dict[str, list[str]] = {}
+    for line in lines:
+        if (line.get("role") != "object" or _is_guid((line.get("applicationId") or "").lower())
+                or not line.get("bbox_min") or not line.get("bbox_max") or not len(guids)):
+            continue
+        box = np.array([*line["bbox_min"], *line["bbox_max"]], dtype=np.float64)
+        near = np.flatnonzero(np.abs(boxes - box).max(axis=1) <= SHARE_IMPORT_BLOCK_BOX_TOLERANCE_M)
+        if len(near):
+            found[line["id"]] = sorted(guids[i] for i in near)
+    return BlockTargets(found, members.copies)
 
 
 class ObjectIds:
     """Old object ids → ids of the new manifest (objects, and layers or the root where a tree node is meant)."""
 
-    def __init__(self, lines: list[dict], new_ids: dict[str, str], layer_ids: dict[str, str], root_id: Optional[str]):
+    def __init__(
+        self, lines: list[dict], new_ids: dict[str, str], layer_ids: dict[str, str], root_id: Optional[str], *,
+        guids: Iterable[str] = (), blocks: Optional[BlockTargets] = None,
+    ):
+        """``guids``: manifest ids that a GUID key names directly; ``blocks``: where block copies go (relink only)."""
         self._lines = {line["id"]: line for line in lines if line.get("id")}
         self._new = new_ids  # Speckle id of an object with geometry -> manifest id
-        self._by_guid = {new.lower(): new for new in new_ids.values()}
+        self._by_guid = {new.lower(): new for new in (*new_ids.values(), *guids)}
+        self._line_by_guid = {}
+        for line in lines:
+            guid = (line.get("applicationId") or "").lower()
+            if _is_guid(guid):
+                self._line_by_guid.setdefault(guid, line)
         for speckle_id, new in new_ids.items():
             guid = (self._lines.get(speckle_id, {}).get("applicationId") or "").lower()
             if guid:
                 self._by_guid.setdefault(guid, new)
         self._layers = layer_ids  # Speckle id of a layer collection -> layer id
         self._root = root_id
+        self._blocks = blocks
+
+    @classmethod
+    def for_manifest(
+        cls, lines: list[dict], object_ids: Iterable[str], layer_ids_by_path: Mapping[str, str], *,
+        blocks: Optional[BlockTargets] = None,
+    ) -> "ObjectIds":
+        """Ids of an uploaded model's manifest: an exported object is the manifest object with its GUID, a layer
+        collection the manifest layer with its path."""
+        object_ids = set(object_ids)
+        roots = [line for line in lines if line.get("role") == "container" and not line.get("parent_id")]
+        root = roots[0] if len(roots) == 1 else None
+        root_name = root.get("name") if root else None
+        new_ids = {line["id"]: (line.get("applicationId") or "").lower() for line in lines if line.get("id")
+                   and (line.get("applicationId") or "").lower() in object_ids}
+        layers = {}
+        for line in lines:
+            if line.get("role") == "container" and line is not root and _COLLECTION_TYPE in (
+                    line.get("speckle_type") or ""):
+                path = MODEL_LAYER_SEPARATOR.join(_layer_segments(line.get("layer"), root_name))
+                if path in layer_ids_by_path:
+                    layers[line["id"]] = layer_ids_by_path[path]
+        return cls(lines, new_ids, layers, root["id"] if root else None, guids=object_ids, blocks=blocks)
+
+    def block_members(self, group: str) -> list[str]:
+        return list((self._blocks.members if self._blocks else {}).get(group, []))
+
+    def block_copies(self, member: str) -> list[str]:
+        return list((self._blocks.copies if self._blocks else {}).get(member, []))
 
     def resolve(self, raw: Any, project_id: str, *, nodes: bool = False) -> Resolved:
         """``nodes``: the id names an explorer row, which may be a layer or the whole model."""
         if not isinstance(raw, str) or not _OLD_ID.fullmatch(raw):
             return Resolved([], "unknown")
-        base, mark, _ = raw.partition(_DUPLICATE_MARK)
+        parts = _ID_PARTS.fullmatch(raw)
+        base, mark = parts["base"], parts["mark"]
+        if mark == _COPY_MARK:
+            return self._copy(base, int(parts["n"]))
         if base in self._new:
             return Resolved([self._new[base]], "object")
         if base.lower() in self._by_guid:
             return Resolved([self._by_guid[base.lower()]], "guid")
-        line = self._lines.get(base) or {}
+        line = self._lines.get(base) or self._line_by_guid.get(base.lower()) or {}
         owners = [self._new[o] for o in line.get("owner_ids") or [] if o in self._new]
         if line.get("role") == "display_mesh" and owners:
             # Bare id: the first owner's node. "#<n>": a later owner's; with more than two the number cannot tell
             # which one, so it stands for all of them.
             return Resolved(owners[1:] if mark and len(owners) > 1 else owners[:1], "display_mesh")
+        if line.get("role") == "object" and line.get("face_count") == 0:
+            return Resolved([], "no_geometry")
         if nodes and base == self._root:
             return Resolved([f"{MODEL_TREE_ROOT_ID_PREFIX}{project_id}"], "root")
         if nodes and base in self._layers:
             return Resolved([self._layers[base]], "layer")
         return Resolved([], "unknown")
+
+    def _copy(self, base: str, number: int) -> Resolved:
+        """``<id>~<n>``: the node of one block copy, the definition object's or (at n + 1) its display mesh's."""
+        line = self._lines.get(base) or {}
+        group, copy = base, number
+        if line.get("role") == "display_mesh":
+            group, copy = (line.get("owner_ids") or [""])[0], number - 1
+        members = self.block_members(group)
+        ids = _unique(i for member in members for i in self.block_copies(member))
+        if not ids:
+            return Resolved([], "unknown")
+        return Resolved(ids, "block" if len(members) == 1 else "block_ambiguous", group, copy)
 
 
 # ── the model ────────────────────────────────────────────────────────────
@@ -245,9 +354,24 @@ def project_name(export: ShareExport) -> str:
 
 # ── the scene ────────────────────────────────────────────────────────────
 @dataclass
+class PartialHide:
+    """A card that hid some copies of block members only: now all of their copies are hidden."""
+    where: str  # "simulation_configs[2]"
+    path: str  # the field
+    members: int
+    copies_hidden: int  # copies the old scene hid
+    copies: int  # copies of these members in the new model, all hidden now
+
+
+@dataclass
 class ConversionReport:
     rewritten: Counter = field(default_factory=Counter)  # old references turned into new ids, by field
     dropped: Counter = field(default_factory=Counter)  # references to nothing in the new model, by field
+    no_geometry: Counter = field(default_factory=Counter)  # references to objects without faces (none in the model)
+    blocks_exact: Counter = field(default_factory=Counter)  # block copies whose member is hidden in every copy
+    blocks_partial: Counter = field(default_factory=Counter)  # block copies of members hidden in some copies only
+    blocks_unmatched: Counter = field(default_factory=Counter)  # block copies of an unknown member (also dropped)
+    partial_hides: list[PartialHide] = field(default_factory=list)
     conflicts: Counter = field(default_factory=Counter)  # two keys of one dict on one object with other values
     ambiguous: int = 0  # "<mesh>#<n>" of a mesh shown by more than two objects: given to all but the first
     not_converted: Counter = field(default_factory=Counter)  # model ids left in fields this conversion does not know
@@ -264,20 +388,72 @@ class _Converter:
         self.ids, self.project_id = ids, project_id
         self.old_prefix, self.new_prefix, self.workspace_id = old_prefix, new_prefix, workspace_id
         self.report = ConversionReport()
+        self.card = ""  # the card being converted, for the report
 
     def resolve(self, raw: Any, path: str, *, nodes: bool = False) -> Resolved:
         found = self.ids.resolve(raw, self.project_id, nodes=nodes)
-        if found.kind == "unknown":
-            self.report.dropped[path] += 1
-        else:
-            self.report.rewritten[path] += 1
-            self.report.ambiguous += found.kind == "display_mesh" and _DUPLICATE_MARK in raw and len(found.ids) > 1
+        self.count(found.kind, path)
+        self.report.ambiguous += found.kind == "display_mesh" and _DUPLICATE_MARK in raw and len(found.ids) > 1
         return found
+
+    def count(self, kind: str, path: str) -> None:
+        if kind == "block_unmatched":
+            self.report.blocks_unmatched[path] += 1
+            kind = "unknown"
+        counter = {"unknown": self.report.dropped, "no_geometry": self.report.no_geometry,
+                   "block": self.report.blocks_exact, "block_ambiguous": self.report.blocks_exact,
+                   "block_exact": self.report.blocks_exact, "block_partial": self.report.blocks_partial,
+                   }.get(kind, self.report.rewritten)
+        counter[path] += 1
+
+    def id_list(self, raw_ids: list, path: str) -> list[str]:
+        """A list of ids, such as the hidden objects of a card. A block copy hides every copy of its member; the
+        card's copies of one member decide whether that is what it showed (exact) or more (partial)."""
+        found = [self.ids.resolve(raw, self.project_id) for raw in raw_ids]
+        by_copy = {f.copy: f for f in found if f.kind in _BLOCK_KINDS}
+        for i, raw in enumerate(raw_ids):
+            parts = _ID_PARTS.fullmatch(raw) if isinstance(raw, str) else None
+            if found[i].kind == "unknown" and parts and parts["mark"] == _COPY_MARK and int(parts["n"]) in by_copy:
+                # The object node of a copy whose display mesh (n + 1) is known: an older version's id.
+                found[i] = by_copy[int(parts["n"])]
+        copies: dict[str, set[int]] = defaultdict(set)
+        for f in found:
+            if f.kind in _BLOCK_KINDS:
+                copies[f.group].add(f.copy)
+        groups_by_members = Counter(tuple(self.ids.block_members(group)) for group in copies)
+        verdict, partial = {}, []
+        for group, numbers in copies.items():
+            members = self.ids.block_members(group)
+            if len(members) > 1 and groups_by_members[tuple(members)] < len(members):
+                verdict[group] = "block_unmatched"  # equal members, not all hidden: which one is unknown
+                continue
+            total = max(len(self.ids.block_copies(m)) for m in members)
+            verdict[group] = "block_exact" if len(numbers) >= total else "block_partial"
+            if verdict[group] == "block_partial":
+                partial.append((len(numbers), total))
+        if partial:
+            self.report.partial_hides.append(PartialHide(
+                self.card, path, len(partial), sum(n for n, _ in partial), sum(t for _, t in partial)))
+        out = []
+        for raw, f in zip(raw_ids, found):
+            kind = verdict[f.group] if f.kind in _BLOCK_KINDS else f.kind
+            self.count(kind, path)
+            self.report.ambiguous += kind == "display_mesh" and _DUPLICATE_MARK in raw and len(f.ids) > 1
+            if kind != "block_unmatched":
+                out.extend(f.ids)
+        return _unique(out)
 
     def value(self, node: Any, path: str) -> Any:
         if isinstance(node, dict):
             return self.mapping(node, path)
         if isinstance(node, list):
+            if path in _CARD_LISTS:
+                out = []
+                for i, item in enumerate(node):
+                    self.card = f"{path}[{i}]"
+                    out.append(self.value(item, f"{path}[]"))
+                self.card = ""
+                return out
             return [self.value(item, f"{path}[]") for item in node]
         if isinstance(node, str):
             return self.text(node)
@@ -307,7 +483,7 @@ class _Converter:
             if key in SCENE_OBJECT_ID_DICT_KEYS and isinstance(item, dict):
                 out[key] = self.id_dict(item, f"{child}.<key>", boxes=key == _GROUP_OBJECT_IDS)
             elif key in SCENE_OBJECT_ID_LIST_KEYS and isinstance(item, list):
-                out[key] = _unique(i for raw in item for i in self.resolve(raw, f"{child}[]").ids)
+                out[key] = self.id_list(item, f"{child}[]")
             elif key in _KEYED_BY_SOUND and isinstance(item, dict):
                 out[key] = {name: self.value(value, _child(child, _ANY_KEY)) for name, value in item.items()}
             elif key in ("node_ids", "entity_node_ids", "entity_node_id", SCENE_OBJECT_ID_LINK_KEY):
@@ -472,9 +648,10 @@ def convert_file(
 
 def convert_scene(
     scene: dict, ids: ObjectIds, *, project_id: str, space_id: str, name: str, workspace_id: str, model_id: str,
-    loaded_version_id: Optional[str],
+    loaded_version_id: Optional[str], head_revision: int = 1,
 ) -> tuple[dict, ConversionReport]:
-    """``soundscape.json`` of the new project, as a dict: validate it with ``SoundscapeData`` before saving."""
+    """``soundscape.json`` of the new project, as a dict: validate it with ``SoundscapeData`` before saving.
+    ``head_revision``: the model revision the scene is of; a simulation of the version the share showed ran on it."""
     converter = _converter(ids, project_id=project_id, space_id=space_id, workspace_id=workspace_id,
                            model_id=model_id)
     report = converter.report
@@ -484,7 +661,7 @@ def convert_scene(
             report.removed_fields.append(key)
         elif key not in ("project_id", "model_name"):
             out[key] = converter.value({key: value}, "")[key]
-    out.update(project_id=project_id, model_name=name, model_revision=1)
+    out.update(project_id=project_id, model_name=name, model_revision=head_revision)
     converter.links(scene, out)
     for simulation in out.get("simulation_configs") or []:
         if not isinstance(simulation, dict):
@@ -495,13 +672,24 @@ def convert_scene(
         if ran_on is None:
             report.simulations_unknown += 1
         elif ran_on == loaded_version_id:
-            simulation["simulated_revision"] = 1
+            simulation["simulated_revision"] = head_revision
             report.simulations_on_loaded += 1
         else:
             simulation["simulated_revision"] = MODEL_REVISION_NOT_IN_PROJECT
             report.simulations_outdated += 1
     report.not_converted = unconverted_references(out, ids, project_id)
     return out, report
+
+
+def visibility_summary(report: ConversionReport) -> tuple[int, int, int, int, int]:
+    """References of the cards' saved visibility (hidden, isolated, excluded objects): (kept exactly, all,
+    approximated, lost, naming an object without geometry)."""
+    def total(counter: Counter) -> int:
+        return sum(n for path, n in counter.items() if _VISIBILITY_FIELD in path)
+
+    kept = total(report.rewritten) + total(report.blocks_exact)
+    approximated, lost, no_geometry = total(report.blocks_partial), total(report.dropped), total(report.no_geometry)
+    return kept, kept + approximated + lost + no_geometry, approximated, lost, no_geometry
 
 
 def unconverted_references(

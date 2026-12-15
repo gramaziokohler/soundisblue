@@ -1733,13 +1733,18 @@ SIMULATION_RESULTS_FILE_PREFIXES = tuple(dict.fromkeys(SHARE_RESULTS_FILE_PREFIX
 SHARE_EXPORT_DIRNAME = "share_export"
 SHARE_IMPORT_STAGING_DIRNAME = "share_import.partial"  # beside data/projects: same disk, so a folder rename moves it
 SHARE_IMPORT_SOURCE_FORMAT = "speckle"  # ModelSource.format of a model converted from the old Speckle model
+# Relink to an uploaded .3dm: an exported block definition object ("def-geo-…") is the definition member whose box,
+# in the definition's own coordinates, is within this distance on every side (the export rounds to 1 µm; display
+# meshes and Rhino's boxes differ by up to about a millimetre).
+SHARE_IMPORT_BLOCK_BOX_TOLERANCE_M = 0.002
 OLD_SCENES_URL_PREFIX = "/soundscapes"  # mount of data/soundscapes/<workspace>/<model>/ in the old app
 # Id of the explorer's root node, frontend MODEL_TREE.ROOT_ID_PREFIX + project id (lib/model/model-tree.ts)
 MODEL_TREE_ROOT_ID_PREFIX = "model:"
 # An object id as the old scenes stored it: a Speckle hash or a GUID, with the viewer's "#<n>" for a second node
-# of the same id. Speckle ids are 32 hex characters.
+# of the same id, or its "~<n>" for the node of one block copy (@speckle/viewer getCompoundId, n counts the nodes of
+# all copies). Speckle ids are 32 hex characters.
 OLD_OBJECT_ID_PATTERN = (
-    r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#\d+)?")
+    r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[#~]\d+)?")
 GUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # Scene fields that name model objects: lists of ids, and dicts keyed by id (export_shared_scenes.py names the same).
 # "objectsInvolved": a scenario's or foley event's objects; "object_ids": an analysis group's objects, a dict keyed

@@ -15,6 +15,7 @@ import pytest
 from config.constants import MODEL_REVISION_NOT_IN_PROJECT, MODEL_TREE_ROOT_ID_PREFIX
 from services import paths
 from services.metadata_store import user_hash_for_email
+from models.schemas import ModelLayer
 from services.model_import import ImportOptions, read_model
 from services.model_import.converted import convert
 from services.model_import.rhino3dm_reader import read_block_members
@@ -40,6 +41,7 @@ OLD2 = hx(0x380)  # the object node of a copy, from an older version: not in the
 CURVE, NOGUID = hx(0x400), hx(0x401)  # no faces: a curve with a GUID, and one without
 GCURVE = "0c0c0c0c-0000-4000-8000-000000000001"
 UNKNOWN = hx(0x999)
+OLD_WALLS = hx(0x998)  # the layer collection of an older version
 
 
 def model_file() -> tuple[RhinoFile, dict]:
@@ -127,7 +129,7 @@ def old_scene(names: dict) -> dict:
             {"id": "sim-1", "display_name": "Rays", "type": "pyroomacoustics", "current_simulation_id": "run1",
              "simulated_version_id": "v2",
              "speckle_material_assignments": {TOP: "concrete", GCURVE: "glass", names["top"]: "carpet"},
-             "speckle_acoustic_selection": {"node_ids": [ROOT], "node_names": [ROOT_NAME], "geometry_ids": [MT]},
+             "speckle_acoustic_selection": {"node_ids": [OLD_WALLS], "node_names": ["Walls"], "geometry_ids": [MT]},
              "saved_object_visibility": {"hidden_ids": SIM_1_HIDDEN, "isolated_ids": [], "excluded_ids": []}},
             {"id": "sim-2", "display_name": "Old", "type": "pffdtd", "current_simulation_id": "run2",
              "simulated_version_id": "v1",
@@ -174,8 +176,13 @@ def test_definition_objects_match_members_by_their_box(targets):
 
 
 def relinked_ids(blocks: BlockTargets, names: dict, path: str) -> ObjectIds:
-    manifest = {o.id for o in read_model(path).objects}
-    return ObjectIds.for_manifest(export_lines(names), manifest, {"Walls": "layer-walls"}, blocks=blocks)
+    result = read_model(path)
+    return ObjectIds.for_manifest(export_lines(names), {o.id: o.layer for o in result.objects}, result.layers,
+                                  blocks=blocks)
+
+
+def walls_layer(path: str) -> str:
+    return next(layer.id for layer in read_model(path).layers if layer.path == "Walls")
 
 
 def test_old_ids_reach_the_uploaded_objects_and_block_copies(targets, rhino):
@@ -195,7 +202,7 @@ def test_old_ids_reach_the_uploaded_objects_and_block_copies(targets, rhino):
     assert resolve(CURVE) == ("no_geometry", set()) and resolve(GCURVE) == ("no_geometry", set())
     assert resolve(NOGUID) == ("no_geometry", set())
     assert resolve(f"{OLD2}~7") == ("unknown", set()) and resolve(UNKNOWN) == ("unknown", set())
-    assert ids.resolve(WALLS, "p" * 16, nodes=True).ids == ["layer-walls"]
+    assert ids.resolve(WALLS, "p" * 16, nodes=True).ids == [walls_layer(rhino[0])]
     assert ids.resolve(ROOT, "p" * 16, nodes=True).ids == [f"{MODEL_TREE_ROOT_ID_PREFIX}{'p' * 16}"]
 
 
@@ -229,6 +236,24 @@ def test_hidden_block_copies_hide_every_copy_and_partial_ones_are_reported(targe
     assert sorted((p.where, p.members, p.copies_hidden, p.copies) for p in report.partial_hides) == [
         ("analysis_state.configs[0]", 1, 1, 2), ("simulation_configs[0]", 1, 1, 2)]
     assert visibility_summary(report) == (7, 14, 3, 2, 2)
+
+
+def test_a_layer_name_held_by_several_layers_takes_the_one_with_most_of_the_selection():
+    layers = [ModelLayer(id="l-walls", name="Walls", path="Walls"), ModelLayer(id="l-inner", name="Inner", path="Inner"),
+              ModelLayer(id="l-inner-walls", name="Walls", path="Inner/Walls", parent="l-inner")]
+    o1, o2, o3 = (f"0000000{n}-0000-4000-8000-000000000000" for n in (1, 2, 3))
+    objects = {o1: "l-walls", o2: "l-inner-walls", o3: "l-inner-walls"}
+    ids = ObjectIds.for_manifest([], objects, layers)
+    selection = {"node_ids": [hx(0x701), hx(0x702), hx(0x703)], "node_names": ["Walls", "inner", "Gone"],
+                 "geometry_ids": [o1, o2, o3]}
+    out, report = convert_scene({"acoustic_region": selection}, ids, project_id="p" * 16, space_id="a" * 32,
+                                name="Hall", workspace_id=WS, model_id=MODEL, loaded_version_id=None)
+    region = out["acoustic_region"]
+    assert region["node_ids"] == ["l-inner-walls", "l-inner"]  # "inner": no exact name, the same name in any case
+    assert region["node_names"] == ["Walls", "Inner"]
+    assert [(c.name, c.path, c.candidates, c.objects) for c in report.layer_choices] == [("Walls", "Inner/Walls", 2, 2)]
+    path = "acoustic_region.node_ids[]"
+    assert (report.nodes_by_name[path], report.dropped[path]) == (2, 1)
 
 
 # ── the whole relink ─────────────────────────────────────────────────────
@@ -333,6 +358,10 @@ def test_the_old_link_opens_the_uploaded_project_with_its_scene(env, relink, ali
     assert "  visibility saves: 7 of 14 references kept exactly, 3 approximated, 2 lost; 2 name objects " \
            "without geometry in the new model" in lines
     assert any(line.startswith("    simulation_configs[0]: hides all 2 copies of 1 member") for line in lines)
+    walls = walls_layer(str(relink.model_path))
+    assert saved["simulation_configs"][0]["speckle_acoustic_selection"]["node_ids"] == [walls]
+    assert saved["acoustic_region"]["node_ids"] == [walls]
+    assert "  region layers: node ids resolved by id 1, by name 1, unresolved 1" in lines
 
 
 def test_dry_run_writes_nothing(env, relink):

@@ -23,6 +23,11 @@ without GUID, and the viewer named the node of each placed copy ``<id>~<n>``, ``
 (the copy's object, then its display mesh at ``n + 1``). The copy's placement cannot be told from ``n``, so a copy id
 stands for every copy of its member in the new model (``block_targets`` finds the member by its box). An object
 without faces (curve, point) has no object in the new model: its ids are counted apart, not as dropped.
+
+**Kept as they are.** A tree node (layer) id that is not in the export, typically one of an older version, finds its
+layer through the name stored beside it (``node_names``), so an acoustic region keeps its layer. A key of an analysis
+group's ``object_ids`` that names nothing keeps its box under the old key, and an ``objectsInvolved`` entry that names
+nothing stays: the readers use the box, and treat an id the model lacks like that of a deleted object.
 """
 
 import json
@@ -31,7 +36,7 @@ import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, Sequence
 
 import numpy as np
 
@@ -68,6 +73,8 @@ _INSTANCE_TYPE = "InstanceProxy"
 # Lists of the scene whose items are cards: the report names a card by its list and position.
 _CARD_LISTS = ("simulation_configs", "analysis_state.configs")
 _VISIBILITY_FIELD = "saved_object_visibility"
+_NODE_NAMES = "node_names"
+_INVOLVED = "objectsInvolved"  # lists whose unknown entries stay (see the module docstring)
 _COLLECTION_TYPE = "Collection"
 _OLD_ID = re.compile(OLD_OBJECT_ID_PATTERN, re.IGNORECASE)
 _GUID = re.compile(GUID_PATTERN)
@@ -143,6 +150,16 @@ class BlockTargets:
     copies: Mapping[str, list[str]]  # member GUID -> manifest ids of its copies
 
 
+@dataclass(frozen=True)
+class LayerMatch:
+    """A layer of the new model found by the name of an old tree node."""
+    id: str
+    name: str
+    path: str
+    candidates: int  # layers with that name
+    objects: int  # of the selection's objects, how many the layer holds
+
+
 def _is_guid(value: str) -> bool:
     return bool(_GUID.fullmatch(value))
 
@@ -169,9 +186,11 @@ class ObjectIds:
 
     def __init__(
         self, lines: list[dict], new_ids: dict[str, str], layer_ids: dict[str, str], root_id: Optional[str], *,
-        guids: Iterable[str] = (), blocks: Optional[BlockTargets] = None,
+        guids: Iterable[str] = (), blocks: Optional[BlockTargets] = None, layers: Sequence[ModelLayer] = (),
+        object_layers: Optional[Mapping[str, str]] = None,
     ):
-        """``guids``: manifest ids that a GUID key names directly; ``blocks``: where block copies go (relink only)."""
+        """``guids``: manifest ids that a GUID key names directly; ``blocks``: where block copies go (relink only);
+        ``layers`` and ``object_layers`` (object id -> layer id): the new model's layers, found by name."""
         self._lines = {line["id"]: line for line in lines if line.get("id")}
         self._new = new_ids  # Speckle id of an object with geometry -> manifest id
         self._by_guid = {new.lower(): new for new in (*new_ids.values(), *guids)}
@@ -186,29 +205,62 @@ class ObjectIds:
                 self._by_guid.setdefault(guid, new)
         self._layers = layer_ids  # Speckle id of a layer collection -> layer id
         self._root = root_id
+        self._root_name = (self._lines.get(root_id or "") or {}).get("name")
         self._blocks = blocks
+        self._model_layers = list(layers)
+        self._object_layers = dict(object_layers or {})
 
     @classmethod
     def for_manifest(
-        cls, lines: list[dict], object_ids: Iterable[str], layer_ids_by_path: Mapping[str, str], *,
+        cls, lines: list[dict], object_layers: Mapping[str, str], layers: Sequence[ModelLayer], *,
         blocks: Optional[BlockTargets] = None,
     ) -> "ObjectIds":
-        """Ids of an uploaded model's manifest: an exported object is the manifest object with its GUID, a layer
-        collection the manifest layer with its path."""
-        object_ids = set(object_ids)
+        """Ids of an uploaded model's manifest (``object_layers``: object id -> layer id): an exported object is the
+        manifest object with its GUID, a layer collection the manifest layer with its path."""
+        object_ids = set(object_layers)
+        layer_ids_by_path = {layer.path: layer.id for layer in layers}
         roots = [line for line in lines if line.get("role") == "container" and not line.get("parent_id")]
         root = roots[0] if len(roots) == 1 else None
         root_name = root.get("name") if root else None
         new_ids = {line["id"]: (line.get("applicationId") or "").lower() for line in lines if line.get("id")
                    and (line.get("applicationId") or "").lower() in object_ids}
-        layers = {}
+        found_layers = {}
         for line in lines:
             if line.get("role") == "container" and line is not root and _COLLECTION_TYPE in (
                     line.get("speckle_type") or ""):
                 path = MODEL_LAYER_SEPARATOR.join(_layer_segments(line.get("layer"), root_name))
                 if path in layer_ids_by_path:
-                    layers[line["id"]] = layer_ids_by_path[path]
-        return cls(lines, new_ids, layers, root["id"] if root else None, guids=object_ids, blocks=blocks)
+                    found_layers[line["id"]] = layer_ids_by_path[path]
+        return cls(lines, new_ids, found_layers, root["id"] if root else None, guids=object_ids, blocks=blocks,
+                   layers=layers, object_layers=object_layers)
+
+    def layer_by_name(self, name: Any, project_id: str, geometry_ids: Iterable[str]) -> Optional["LayerMatch"]:
+        """The new model's layer that an old tree node's name (or full path, "A::B") names: exact first, then in any
+        case; of several, the one holding most of ``geometry_ids`` (its sublayers included), else the first. The
+        name of the old model's root stands for the root."""
+        if not isinstance(name, str) or not name:
+            return None
+        if name == self._root_name:
+            return LayerMatch(f"{MODEL_TREE_ROOT_ID_PREFIX}{project_id}", name, "", 1, 0)
+        path = name.replace(_SPECKLE_LAYER_SEPARATOR, MODEL_LAYER_SEPARATOR)
+        found: list[ModelLayer] = []
+        for fold in (str, str.casefold):
+            found = [layer for layer in self._model_layers if fold(name) == fold(layer.name)
+                     or fold(path) == fold(layer.path)]
+            if found:
+                break
+        if not found:
+            return None
+        parents = {layer.id: layer.parent for layer in self._model_layers}
+        held: Counter = Counter()
+        for object_id in set(geometry_ids):
+            layer, seen = self._object_layers.get(object_id), set()
+            while layer and layer not in seen:
+                seen.add(layer)
+                held[layer] += 1
+                layer = parents.get(layer)
+        best = max(found, key=lambda layer: held[layer.id])  # max keeps the first of equals
+        return LayerMatch(best.id, best.name, best.path, len(found), held[best.id])
 
     def block_members(self, group: str) -> list[str]:
         return list((self._blocks.members if self._blocks else {}).get(group, []))
@@ -342,8 +394,9 @@ def build_model(export: ShareExport, name: str) -> BuiltModel:
         kind="import", file_name=name, format=SHARE_IMPORT_SOURCE_FORMAT, units=_METRES, scale_to_m=1.0,
         up_axis=_Z_UP)})
     report.n_objects = len(model.objects)
-    return BuiltModel(model, blobs, ObjectIds(export.lines, new_ids, container_layers, root["id"] if root else None),
-                      report)
+    ids = ObjectIds(export.lines, new_ids, container_layers, root["id"] if root else None, layers=model.layers,
+                    object_layers={o.id: o.layer for o in model.objects})
+    return BuiltModel(model, blobs, ids, report)
 
 
 def project_name(export: ShareExport) -> str:
@@ -364,6 +417,16 @@ class PartialHide:
 
 
 @dataclass
+class LayerChoice:
+    """An old tree node whose name several layers of the new model carry: the one chosen."""
+    where: str  # the card, or the field
+    name: str
+    path: str  # the chosen layer's
+    candidates: int
+    objects: int  # of the selection's objects, how many it holds
+
+
+@dataclass
 class ConversionReport:
     rewritten: Counter = field(default_factory=Counter)  # old references turned into new ids, by field
     dropped: Counter = field(default_factory=Counter)  # references to nothing in the new model, by field
@@ -371,7 +434,11 @@ class ConversionReport:
     blocks_exact: Counter = field(default_factory=Counter)  # block copies whose member is hidden in every copy
     blocks_partial: Counter = field(default_factory=Counter)  # block copies of members hidden in some copies only
     blocks_unmatched: Counter = field(default_factory=Counter)  # block copies of an unknown member (also dropped)
+    kept_old_ids: Counter = field(default_factory=Counter)  # unresolved entries kept as they are (boxes, involved)
+    nodes_by_id: Counter = field(default_factory=Counter)  # tree node ids found by their id (also rewritten)
+    nodes_by_name: Counter = field(default_factory=Counter)  # ... by the name beside them (also rewritten)
     partial_hides: list[PartialHide] = field(default_factory=list)
+    layer_choices: list[LayerChoice] = field(default_factory=list)  # a name held by several layers
     conflicts: Counter = field(default_factory=Counter)  # two keys of one dict on one object with other values
     ambiguous: int = 0  # "<mesh>#<n>" of a mesh shown by more than two objects: given to all but the first
     not_converted: Counter = field(default_factory=Counter)  # model ids left in fields this conversion does not know
@@ -406,9 +473,10 @@ class _Converter:
                    }.get(kind, self.report.rewritten)
         counter[path] += 1
 
-    def id_list(self, raw_ids: list, path: str) -> list[str]:
+    def id_list(self, raw_ids: list, path: str, *, keep_unknown: bool = False) -> list[str]:
         """A list of ids, such as the hidden objects of a card. A block copy hides every copy of its member; the
-        card's copies of one member decide whether that is what it showed (exact) or more (partial)."""
+        card's copies of one member decide whether that is what it showed (exact) or more (partial).
+        ``keep_unknown``: an entry that names nothing of the model stays as it is."""
         found = [self.ids.resolve(raw, self.project_id) for raw in raw_ids]
         by_copy = {f.copy: f for f in found if f.kind in _BLOCK_KINDS}
         for i, raw in enumerate(raw_ids):
@@ -437,6 +505,10 @@ class _Converter:
         out = []
         for raw, f in zip(raw_ids, found):
             kind = verdict[f.group] if f.kind in _BLOCK_KINDS else f.kind
+            if keep_unknown and (kind in ("unknown", "no_geometry", "block_unmatched")):
+                self.report.kept_old_ids[path] += 1
+                out.append(raw)
+                continue
             self.count(kind, path)
             self.report.ambiguous += kind == "display_mesh" and _DUPLICATE_MARK in raw and len(f.ids) > 1
             if kind != "block_unmatched":
@@ -483,7 +555,7 @@ class _Converter:
             if key in SCENE_OBJECT_ID_DICT_KEYS and isinstance(item, dict):
                 out[key] = self.id_dict(item, f"{child}.<key>", boxes=key == _GROUP_OBJECT_IDS)
             elif key in SCENE_OBJECT_ID_LIST_KEYS and isinstance(item, list):
-                out[key] = self.id_list(item, f"{child}[]")
+                out[key] = self.id_list(item, f"{child}[]", keep_unknown=key == _INVOLVED)
             elif key in _KEYED_BY_SOUND and isinstance(item, dict):
                 out[key] = {name: self.value(value, _child(child, _ANY_KEY)) for name, value in item.items()}
             elif key in ("node_ids", "entity_node_ids", "entity_node_id", SCENE_OBJECT_ID_LINK_KEY):
@@ -545,7 +617,11 @@ class _Converter:
         ``boxes``: the values are bounds of an analysis group's objects, merged into the box of both instead."""
         chosen: dict[str, tuple[int, Any]] = {}
         for raw, value in values.items():
-            found = self.resolve(raw, path)
+            if boxes and not self.ids.resolve(raw, self.project_id).ids:
+                found = Resolved([raw], "kept")  # names nothing of the model: its box stays, under the old key
+                self.report.kept_old_ids[path] += 1
+            else:
+                found = self.resolve(raw, path)
             rank = _DIRECT_KINDS.index(found.kind) if found.kind in _DIRECT_KINDS else len(_DIRECT_KINDS)
             for new_id in found.ids:
                 if new_id in chosen and boxes:
@@ -560,15 +636,35 @@ class _Converter:
         return {new_id: value for new_id, (_, value) in chosen.items()}
 
     def aligned(self, node: dict, key: str, others: tuple[str, ...], path: str, *, nodes: bool = False) -> None:
-        """One new id per entry; an entry that resolves to nothing goes, with the entries aligned with it."""
+        """One new id per entry; an entry that resolves to nothing goes, with the entries aligned with it. ``nodes``:
+        a tree node not found by its id is found by its name (``node_names``), which then becomes the layer's."""
         raw_ids = node[key]
+        names = node.get(_NODE_NAMES) if nodes else None
+        names = list(names) if isinstance(names, list) and len(names) == len(raw_ids) else None
         keep, new_ids = [], []
         for i, raw in enumerate(raw_ids):
-            ids = self.resolve(raw, path, nodes=nodes).ids
+            if not nodes:
+                ids = self.resolve(raw, path).ids
+            else:
+                ids = self.ids.resolve(raw, self.project_id, nodes=True).ids
+                match = None if ids or names is None else self.ids.layer_by_name(
+                    names[i], self.project_id, node.get("geometry_ids") or [])
+                if ids:
+                    self.report.nodes_by_id[path] += 1
+                elif match:
+                    ids = [match.id]
+                    names[i] = match.name
+                    self.report.nodes_by_name[path] += 1
+                    if match.candidates > 1:
+                        self.report.layer_choices.append(
+                            LayerChoice(self.card or path, match.name, match.path, match.candidates, match.objects))
+                self.count("layer" if ids else "unknown", path)
             if ids and ids[0] not in new_ids:
                 keep.append(i)
                 new_ids.append(ids[0])
         node[key] = new_ids
+        if names is not None:
+            node[_NODE_NAMES] = names
         for other in others:
             values = node.get(other)
             if isinstance(values, list) and len(values) == len(raw_ids):

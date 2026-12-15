@@ -59,7 +59,7 @@ from services.directivity_service import ensure_presets_built
 from services.study_log_store import study_log_store
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -256,7 +256,7 @@ async def lifespan(app: FastAPI):
     print("Starting up: ensuring temp directories...")
     ensure_all_temp_directories()
 
-    # Metadata store (users/sessions/workspaces). Durable, so initialize before
+    # Metadata store (users, projects, …). Durable, so initialize before
     # the middleware starts resolving identities.
     metadata_store.init_db()
     # Research-study log: separate SQLite file, created only when
@@ -348,7 +348,6 @@ app.include_router(materials.router)
 app.include_router(directivities.router)
 app.include_router(bug_reports.router)
 app.include_router(study.router)
-app.include_router(workspaces.router)
 app.include_router(projects.router)
 app.include_router(project_scene.router)
 app.include_router(project_archive.router)

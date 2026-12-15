@@ -377,14 +377,14 @@ def test_failed_transaction_changes_nothing(store, second_store):
 
 
 def test_commit_hidden_in_a_transaction_is_reported(store):
-    """Older methods that commit by themselves would silently split the transaction."""
+    """A method that commits by itself would silently split the transaction."""
     with pytest.raises(RuntimeError):
         with store.transaction():
             store.create_project(SPACE_A, "Hall")
-            store.touch_session("token")
+            store._connect().commit()
     with pytest.raises(RuntimeError):
         with store.transaction():
-            store.touch_session("token")
+            store._connect().commit()
             store.create_project(SPACE_B, "After the hidden commit")  # must not open a new transaction unnoticed
     assert store.list_projects(SPACE_B) == []
 

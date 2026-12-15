@@ -637,8 +637,8 @@ export function buildSoundscapeSavePayload(
     });
   }
 
-  // Snapshot every custom material a card uses, so collaborators (and this
-  // soundscape after the material is edited/deleted) still resolve it.
+  // Snapshot every custom material a card uses, so share-link visitors and imported
+  // project files (and this soundscape after the material is edited/deleted) still resolve it.
   const customMaterials = customMaterialRecordsFor(
     serializedSimConfigs.flatMap((c) => Object.values(c.speckle_material_assignments ?? {})),
   );

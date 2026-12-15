@@ -131,8 +131,8 @@ class FinishedSimulationRecord(BaseModel):
 
 
 class JobClientMetaRequest(BaseModel):
-    """Client card mapping (model id, config ids, …) attached to a job so any
-    member of the workspace can reattach it to the right cards."""
+    """Client card mapping (model id, config ids, …) attached to a job so that
+    any of the user's browsers can reattach it to the right cards."""
     meta: dict
 
 
@@ -813,13 +813,6 @@ class SoundscapeData(BaseModel):
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
     # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
-
-
-class LegacySoundscapeData(SoundscapeData):
-    """A scene saved on a Speckle model. Only for scripts/transfer_scenes.py (step S3.2 removes both)."""
-    project_id: str = ""
-    version_id: str = ""
-    auth_token: str = ""
 
 
 class SceneSaveRequest(BaseModel):

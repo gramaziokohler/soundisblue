@@ -30,7 +30,8 @@ from config.constants import (
     TEMP_STATIC_DIR,
 )
 from models.schemas import SoundscapeData
-from services.paths import GENERATED_SOUNDS_PARENT, is_plain_name, project_file_from_url, user_sounds_dir
+from services.paths import GENERATED_SOUNDS_PARENT, project_file_from_url, user_sounds_dir
+from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ def _audio_name(url: str) -> str:
     return unquote(os.path.basename(urlparse(url).path))
 
 
-def _audio_source(url: str, session_id: str, space_id: str) -> Optional[Path]:
+def _audio_source(url: str, space_id: str) -> Optional[Path]:
     """File behind a sound URL: under ``/static``, in one of the caller's own projects, or, when the file is not
     where the URL says, the generated sound of that name. Never a file of another space."""
     name = _audio_name(url)
@@ -80,15 +81,15 @@ def _audio_source(url: str, session_id: str, space_id: str) -> Optional[Path]:
             candidates.append(direct)
     elif own := project_file_from_url(url, space_id):
         candidates.append(own)
-    candidates += [user_sounds_dir(session_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name]
+    candidates += [user_sounds_dir(space_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name]
     return next((c for c in candidates if c.is_file()), None)
 
 
-def copy_audio(folder: Path, urls: Iterable[str], session_id: str, space_id: str) -> int:
+def copy_audio(folder: Path, urls: Iterable[str], space_id: str) -> int:
     """Copy the sounds behind ``urls`` into the project; how many are there now."""
     copied, missing = 0, []
     for url in urls:
-        source = _audio_source(url, session_id, space_id)
+        source = _audio_source(url, space_id)
         if source is None:
             missing.append(url)
         else:
@@ -124,7 +125,7 @@ def _visit_audio_refs(scene: SoundscapeData, visit: Callable[[str], Optional[str
     walk(scene.analysis_state)
 
 
-def recover_audio(folder: Path, scene: SoundscapeData, session_id: str) -> list[str]:
+def recover_audio(folder: Path, scene: SoundscapeData, space_id: str) -> list[str]:
     """Make the scene's audio names match the project's files.
 
     A sound generated after the last copy may still be in ``temp/``: it is copied in. The references to one that is
@@ -137,7 +138,7 @@ def recover_audio(folder: Path, scene: SoundscapeData, session_id: str) -> list[
             dest = folder / PROJECT_AUDIO_SUBDIR / name
             if dest.is_file():
                 return None
-            sources = (user_sounds_dir(session_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name)
+            sources = (user_sounds_dir(space_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name)
             if any(source.is_file() and _copy(source, dest) for source in sources):
                 return None
         missing[name] = None
@@ -148,13 +149,13 @@ def recover_audio(folder: Path, scene: SoundscapeData, session_id: str) -> list[
 
 
 # ── impulse responses ────────────────────────────────────────────────────
-def _ir_library_dir(session_id: str) -> Path:
-    return Path(IMPULSE_RESPONSE_DIR) / session_id
+def _ir_library_dir(space_id: str) -> Path:
+    return Path(IMPULSE_RESPONSE_DIR) / space_id
 
 
-def copy_irs(folder: Path, urls: Iterable[str], session_id: str) -> int:
-    """Copy impulse responses from the session's library or the solvers' output into the project."""
-    roots = (_ir_library_dir(session_id), Path(IMPULSE_RESPONSE_DIR), Path(PYROOMACOUSTICS_RIR_DIR), Path(PFFDTD_RIR_DIR))
+def copy_irs(folder: Path, urls: Iterable[str], space_id: str) -> int:
+    """Copy impulse responses from the user's library or the solvers' output into the project."""
+    roots = (_ir_library_dir(space_id), Path(IMPULSE_RESPONSE_DIR), Path(PYROOMACOUSTICS_RIR_DIR), Path(PFFDTD_RIR_DIR))
     copied = 0
     for url in urls:
         name = os.path.basename(url)
@@ -166,9 +167,9 @@ def copy_irs(folder: Path, urls: Iterable[str], session_id: str) -> int:
     return copied
 
 
-def restore_irs(folder: Path, session_id: str) -> None:
+def restore_irs(folder: Path, space_id: str) -> None:
     for source in (folder / PROJECT_IR_SUBDIR).glob("*.wav"):
-        dest = _ir_library_dir(session_id) / source.name
+        dest = _ir_library_dir(space_id) / source.name
         if not dest.exists():
             _copy(source, dest)
 

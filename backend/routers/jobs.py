@@ -49,12 +49,11 @@ def _to_response(view) -> JobStatusResponse:
 
 @router.get("/api/jobs", response_model=list[JobStatusResponse])
 async def list_jobs(request: Request):
-    """List all jobs for the caller's workspace.
+    """List all jobs of the caller.
 
-    Lets the client reattach to jobs that started before the window was closed
-    (or after local storage was cleared), and lets other members of a shared
-    workspace see the owner's in-flight jobs. Scoped by the session cookie —
-    never by a query parameter.
+    Lets the client reattach to jobs that started before the window was closed,
+    after local storage was cleared, or on another device. Scoped by the
+    verified identity, never by a query parameter.
     """
     views = await job_store.list_session_jobs(_session_id(request))
     return [_to_response(v) for v in views]
@@ -62,7 +61,7 @@ async def list_jobs(request: Request):
 
 @router.get("/api/finished-simulations", response_model=list[FinishedSimulationRecord])
 async def list_finished_simulations(model_id: str, request: Request):
-    """Finished simulation jobs of one model in the caller's workspace, newest first.
+    """Finished simulation jobs of one model of the caller, newest first.
 
     Outlives the job hash's JOB_RESULT_TTL_S, so a client that lost track of a
     run (closed or crashed tab, expired local record) can still apply its result.
@@ -81,7 +80,7 @@ async def get_job(job_id: str):
 
 @router.post("/api/jobs/{job_id}/meta")
 async def set_job_client_meta(job_id: str, payload: JobClientMetaRequest, request: Request) -> dict:
-    """Attach the submitting client's card mapping to a job of this workspace."""
+    """Attach the submitting client's card mapping to one of the caller's jobs."""
     if len(json.dumps(payload.meta)) > JOB_CLIENT_META_MAX_BYTES:
         raise HTTPException(status_code=413, detail="Job meta too large")
     if not await job_store.set_client_meta(job_id, _session_id(request), payload.meta):

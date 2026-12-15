@@ -1,22 +1,21 @@
 # Multi-user load test
 
 `run.py` simulates N concurrent users (default 20) against a running deployment. Each virtual
-user (`vu-01` … `vu-20`) has **its own identity and workspace** and does the following, all at the
+user (`vu-01` … `vu-20`) has **its own identity and private space** and does the following, all at the
 same time:
 
 1. **Page load:** `GET /`, then the `/_next/static/*` JS/CSS chunks, then the bootstrap burst
-   (`/api/me`, `/api/workspaces`, `/api/me/preferences`, `/api/versions`, `/api/tokens`, `/api/jobs`).
-2. **Presence heartbeat:** every 25 s.
-3. **Browsing:** materials, IRs, TTS dialects and library search, with a 2–5 s pause between requests.
-4. **Scene persistence:** a save/load round-trip on a project of the user's own every ~15 s, each save based on
+   (`/api/me`, `/api/projects`, `/api/me/preferences`, `/api/versions`, `/api/tokens`, `/api/jobs`).
+2. **Browsing:** materials, IRs, TTS dialects and library search, with a 2–5 s pause between requests.
+3. **Scene persistence:** a save/load round-trip on a project of the user's own every ~15 s, each save based on
    the last revision. The project is deleted at the end of the run.
-5. **Jobs**, started at random times in the first half of the run:
+4. **Jobs**, started at random times in the first half of the run:
    - pyroomacoustics box-room simulations (CPU queue);
    - text-to-audio generations (SA3/GPU queue, ≤ 3 per user);
    - LLM SSE streams (`/api/generate-prompts-stream`).
 
 It then runs these checks:
-- every user got a **distinct workspace**;
+- every user is a **distinct user** of the app;
 - users resolved to `loadtest-*` identities;
 - `GET /api/jobs` never shows another user's jobs;
 - there were no 5xx or transport errors;
@@ -54,7 +53,7 @@ python scripts/loadtest/run.py --users 1 --duration 30 --sounds 0 --llm 0
 python scripts/loadtest/run.py --users 20 --ramp 60 --duration 600
 
 # Options
-#   --base-url http://localhost:8000   local backend (no token needed; users become anonymous workspaces)
+#   --base-url http://localhost:8000   local backend (no token needed; users become anonymous users)
 #   --pyroom N --sounds N --llm N       total jobs of each kind (defaults 20 / 5 / 5)
 #   --audio-model tangoflux             override the server's default text-to-audio model
 ```
@@ -72,6 +71,6 @@ informational, not a test failure.
   the service token in Cloudflare.
 - **Remove the synthetic users** on the server, with the backend stopped:
   ```powershell
-  python scripts/loadtest/cleanup_db.py                  # dry run: lists users, workspaces and folders
-  python scripts/loadtest/cleanup_db.py --apply --files  # delete DB rows and workspace folders
+  python scripts/loadtest/cleanup_db.py                  # dry run: lists users, projects and folders
+  python scripts/loadtest/cleanup_db.py --apply --files  # delete DB rows and the files of their projects
   ```

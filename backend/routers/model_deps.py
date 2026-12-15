@@ -1,7 +1,7 @@
 """What the routes of the local model store share: the caller's space, and blocking calls with their errors.
 
-These routes act in the user's private space, not in the workspace of ``request.state.session_id``. A project or an
-upload of another space does not exist for the caller: 404, never 403.
+The space is ``request.state.session_id`` (``middleware/session.py``). A project or an upload of another space does not
+exist for the caller: 404, never 403.
 """
 
 import asyncio
@@ -15,7 +15,6 @@ from redis.exceptions import RedisError
 from services import model_versions as store_errors
 from services import project_exports as export_errors
 from services import upload_sessions as upload_errors
-from services.metadata_store import metadata_store
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -61,13 +60,12 @@ async def in_thread(work: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> 
         return await asyncio.to_thread(work, *args, **kwargs)
 
 
-def _space_id(request: Request) -> str:
+async def _space_id(request: Request) -> str:
     """The verified user's private space. It never appears in a response."""
-    user_hash = getattr(request.state, "user_hash", None)
-    if not user_hash:
-        raise HTTPException(status_code=401, detail="No identity for this session")
-    with http_errors():
-        return metadata_store.ensure_space_id(user_hash)
+    space_id = request.state.session_id
+    if not space_id:
+        raise HTTPException(status_code=401, detail="No identity for this request")
+    return space_id
 
 
-SpaceId = Annotated[str, Depends(_space_id)]  # FastAPI runs the plain function in a thread
+SpaceId = Annotated[str, Depends(_space_id)]

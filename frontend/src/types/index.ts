@@ -257,8 +257,8 @@ export interface JobRecord {
      *  index for tts) → owning card's `config_id`, so recovery re-keys results
      *  onto the same config-keyed ids the live path assigns. */
     configIdByPromptIndex?: Record<number, string>;
-    /** Model the job was submitted for — lets other members' browsers (and other
-     *  models of the same workspace) ignore jobs that belong elsewhere. */
+    /** Model the job was submitted for — lets another tab or device (and other
+     *  models of the same user) ignore jobs that belong elsewhere. */
     modelId?: string;
   };
 }

@@ -74,14 +74,10 @@ async def extract_sed_segments(
     if _audio_service is None:
         raise HTTPException(status_code=503, detail="Audio service not initialized")
 
-    workspace_id = getattr(getattr(req, "state", None), "session_id", None)
-    if not workspace_id:
-        raise HTTPException(status_code=400, detail="No session cookie")
-
     os.makedirs(TEMP_UPLOADS_DIR, exist_ok=True)
-    # SED segments are written into the caller's workspace generated dir (not a
+    # SED segments are written into the caller's generated dir (not a
     # global pool) so they can never collide with or be served to another user.
-    seg_out_dir = user_sounds_dir(workspace_id)
+    seg_out_dir = user_sounds_dir(req.state.session_id)
     os.makedirs(seg_out_dir, exist_ok=True)
 
     # Parse segments JSON
@@ -150,7 +146,7 @@ async def extract_sed_segments(
                     )
                     duration = float(end_sec - start_sec)
                     variants.append({
-                        "url": f"{GENERATED_SOUND_URL_PREFIX}/{workspace_id}/{out_filename}",
+                        "url": f"{GENERATED_SOUND_URL_PREFIX}/{req.state.session_id}/{out_filename}",
                         "duration": round(duration, 3),
                     })
                 except Exception as e:
@@ -205,14 +201,10 @@ async def delete_sed_segment(
     if not filename.startswith("sed_") or not filename.endswith(".wav"):
         raise HTTPException(status_code=400, detail="Only extracted SED segment files can be deleted")
 
-    session_id = getattr(getattr(request, "state", None), "session_id", None)
-
-    candidates: list[Path] = []
-    if session_id:
-        candidates.append(Path(GENERATED_SOUNDS_PARENT) / session_id / filename)
+    candidates = [Path(GENERATED_SOUNDS_PARENT) / space_id / filename]
     if project_id:
         candidates.append(project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR / filename)
-    # Legacy global root (pre-workspace-scoping extractions).
+    # Legacy global root (extractions before the folders per user).
     candidates.append(Path(GENERATED_SOUNDS_PARENT) / filename)
 
     removed: list[str] = []

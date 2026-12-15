@@ -4,8 +4,8 @@
  * Source directivities a sound can be assigned: the built-in presets (analytical
  * Cardioid family + measured loudspeaker / HATS balloons), the current user's
  * imported library (backend `/api/me/directivities`, keyed by user identity) and
- * the read-only snapshot embedded in the loaded soundscape (so a shared
- * workspace's directivities resolve for collaborators).
+ * the read-only snapshot embedded in the loaded soundscape (so share-link
+ * visitors and imported project files resolve them).
  *
  * Not undoable and not persisted: the backend is the source of truth for the
  * library, `soundscape.json` (`directivities`) for the snapshot.

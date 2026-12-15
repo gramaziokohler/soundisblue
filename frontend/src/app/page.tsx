@@ -36,7 +36,6 @@ import {
   useGridListenersStore,
   useErrorsStore,
   useCardFlowStore,
-  useWorkspaceStore,
   notifyError,
   runWithoutUndo,
   clearUndoHistory,
@@ -158,7 +157,7 @@ function HomeContent() {
   const [domainRestored, setDomainRestored] = useState(false);
 
   // 2. Job recovery — resume in-flight jobs that survived a page refresh / window
-  //    close, and reattach jobs another member of a shared workspace is running
+  //    close, and reattach jobs another tab or device of the user is running
   const { hasInflightJobs, recoveryResolved, recoveredSomething } = useJobRecovery({ domainReady: domainRestored });
 
   // 3. Saving the open project's scene, and opening projects.
@@ -243,12 +242,6 @@ function HomeContent() {
       }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // The user's own workspace still scopes generated files and jobs (steps S3.2); projects are never shared.
-  useEffect(() => {
-    if (useShareViewStore.getState().isShareView) return;
-    void useWorkspaceStore.getState().init({ preferOwn: true });
   }, []);
 
   const fileUpload = useFileUploadStore();

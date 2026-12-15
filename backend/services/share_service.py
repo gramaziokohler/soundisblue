@@ -22,9 +22,10 @@ from config.constants import (
 from models.schemas import ShareLinkResponse, SharedProject, SoundscapeData
 from services.metadata_store import MetadataStore
 from services.model_versions import ProjectNotFoundError
-from services.paths import is_plain_name, project_dir
+from services.paths import project_dir
 from services.project_service import ProjectService
 from services.share_filter import filter_results, filter_soundscape, without_private_text
+from utils.safe_path import is_plain_name
 
 
 class ShareNotFound(Exception):

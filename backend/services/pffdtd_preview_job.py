@@ -4,7 +4,7 @@ PFFDTD voxel preview -- runs in a CPU-worker child process (variant "pffdtd_voxe
 Same inputs and mesh preparation as the simulation (services/pffdtd_job.py), then the
 soundisblue-pffdtd pipeline in ``voxel_preview`` mode: voxelise only (no materials fit, no GPU)
 and check the grid (seed clearance / clashes, leaks, unreachable listeners, materials lost
-to thin geometry, voxeliser stability). Writes into the caller's workspace folder:
+to thin geometry, voxeliser stability). Writes into the caller's folder:
 
     pffdtd_preview_<id>.json   grid, material legend, problems (positions for the viewer)
     pffdtd_preview_<id>.bin    float32 [N, 3] boundary-node positions + uint8 [N] material (255 = rigid)

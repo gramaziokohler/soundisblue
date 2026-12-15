@@ -23,7 +23,6 @@ DEFAULT_LLM_STREAMS = 5
 
 # ─── Timing (mirrors the frontend) ───────────────────────────────────────────
 JOB_POLL_INTERVAL_S = 1.0          # frontend/src/utils/constants.ts job polling
-PRESENCE_INTERVAL_S = 25.0         # workspaceStore presence heartbeat
 QUEUE_SAMPLE_INTERVAL_S = 5.0
 BROWSE_PAUSE_RANGE_S = (2.0, 5.0)
 SOUNDSCAPE_SAVE_INTERVAL_S = 15.0  # well above the 3 s autosave, to keep disk churn sane

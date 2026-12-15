@@ -1,11 +1,11 @@
 """
-Remove synthetic load-test users (loadtest-*@loadtest.local) and their workspaces
+Remove synthetic load-test users (loadtest-*@loadtest.local) and their projects
 from the metadata DB. Dry run by default; stop the backend before using --apply.
 
 Usage (on the server, from repo root):
     python scripts/loadtest/cleanup_db.py                 # show what would be removed
     python scripts/loadtest/cleanup_db.py --apply         # delete DB rows
-    python scripts/loadtest/cleanup_db.py --apply --files # also delete workspace folders
+    python scripts/loadtest/cleanup_db.py --apply --files # also delete the folders of their spaces
 """
 
 from __future__ import annotations
@@ -17,8 +17,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB = REPO_ROOT / "backend" / "data" / "app.db"
-WORKSPACE_DIRS = (
-    REPO_ROOT / "backend" / "data" / "soundscapes",
+# One folder per space id in each.
+SPACE_DIRS = (
+    REPO_ROOT / "backend" / "data" / "projects",
     REPO_ROOT / "backend" / "temp" / "static" / "sounds" / "generated",
 )
 LOADTEST_EMAIL_LIKE = "loadtest-%@loadtest.local"   # backend LOADTEST_EMAIL_DOMAIN
@@ -28,24 +29,25 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--db", type=Path, default=DEFAULT_DB)
     p.add_argument("--apply", action="store_true", help="actually delete (default: dry run)")
-    p.add_argument("--files", action="store_true", help="also delete workspace folders on disk")
+    p.add_argument("--files", action="store_true", help="also delete the folders of their spaces on disk")
     args = p.parse_args()
 
     con = sqlite3.connect(args.db)
-    users = [r[0] for r in con.execute("SELECT user_hash FROM users WHERE email LIKE ?", (LOADTEST_EMAIL_LIKE,))]
+    rows = con.execute("SELECT user_hash, space_id FROM users WHERE email LIKE ?", (LOADTEST_EMAIL_LIKE,)).fetchall()
+    users = [user_hash for user_hash, _ in rows]
+    spaces = [space_id for _, space_id in rows if space_id]  # none: a user of an older build, without projects
     uq = ",".join("?" * len(users))
-    workspaces = [r[0] for r in con.execute(f"SELECT id FROM workspaces WHERE owner_hash IN ({uq})", users)]
-    wq = ",".join("?" * len(workspaces))
-    print(f"{len(users)} load-test users, {len(workspaces)} workspaces in {args.db}")
+    sq = ",".join("?" * len(spaces))
+    projects = [r[0] for r in con.execute(f"SELECT project_id FROM projects WHERE space_id IN ({sq})", spaces)]
+    pq = ",".join("?" * len(projects))
+    print(f"{len(users)} load-test users, {len(projects)} projects in {args.db}")
 
     if args.apply:
         statements = (
-            (f"DELETE FROM workspace_members WHERE workspace_id IN ({wq}) OR user_hash IN ({uq})", workspaces + users),
-            (f"DELETE FROM model_workspaces WHERE workspace_id IN ({wq})", workspaces),
-            (f"DELETE FROM model_workspace WHERE workspace_id IN ({wq})", workspaces),
-            (f"DELETE FROM sessions WHERE user_hash IN ({uq})", users),
+            (f"DELETE FROM project_shares WHERE project_id IN ({pq})", projects),
+            (f"DELETE FROM project_revisions WHERE project_id IN ({pq})", projects),
+            (f"DELETE FROM projects WHERE project_id IN ({pq})", projects),
             (f"DELETE FROM user_preferences WHERE user_hash IN ({uq})", users),
-            (f"DELETE FROM workspaces WHERE id IN ({wq})", workspaces),
             (f"DELETE FROM users WHERE user_hash IN ({uq})", users),
         )
         with con:
@@ -54,9 +56,9 @@ def main() -> None:
         print("Deleted DB rows.")
     con.close()
 
-    for base in WORKSPACE_DIRS:
-        for ws in workspaces:
-            folder = base / ws
+    for base in SPACE_DIRS:
+        for space in spaces:
+            folder = base / space
             if folder.is_dir():
                 if args.apply and args.files:
                     shutil.rmtree(folder)

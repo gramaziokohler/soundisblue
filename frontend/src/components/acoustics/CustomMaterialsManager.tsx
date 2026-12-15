@@ -108,7 +108,7 @@ export function CustomMaterialsManager() {
     <ModalShell title={CUSTOM_MATERIAL.MANAGE_LABEL} onClose={closeDialog} width={CUSTOM_MATERIAL.MANAGER_WIDTH}>
       <div className="flex flex-col gap-3">
         <p className="text-[11px] text-secondary-hover">
-          Your materials are private to your account and available in every workspace. Soundscapes you share keep a
+          Your materials are private to your account and available in all your projects. Soundscapes you share keep a
           read-only copy of the materials they use.
         </p>
 

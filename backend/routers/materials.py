@@ -7,7 +7,7 @@ PUT    /api/me/materials/{id}   Update name / description / coefficients
 DELETE /api/me/materials/{id}   Delete one
 
 Materials are keyed by ``request.state.user_hash`` (they follow the user across
-workspaces, like preferences) and stored in SQLite (services/metadata_store.py).
+browsers, like preferences) and stored in SQLite (services/metadata_store.py).
 Simulations receive them inline — see services/custom_materials_service.py.
 """
 from __future__ import annotations

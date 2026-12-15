@@ -35,10 +35,10 @@ class ProjectExports:
             raise ProjectNotFoundError(project_id)
         check_disk()
 
-    async def enqueue(self, space_id: str, session_id: str, project_id: str) -> JobEnqueueResponse:
-        """``session_id``: whose job list shows the job. The export's id is in the job's result."""
+    async def enqueue(self, space_id: str, project_id: str) -> JobEnqueueResponse:
+        """The export's id is in the job's result."""
         job_id = await self._jobs.enqueue(
-            JOB_TYPE_PROJECT_EXPORT, session_id,
+            JOB_TYPE_PROJECT_EXPORT, space_id,
             {"variant": "project_export", "kwargs": {
                 "space_id": space_id, "project_id": project_id, "export_id": uuid.uuid4().hex}})
         view = await self._jobs.get(job_id)

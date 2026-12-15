@@ -51,9 +51,9 @@ from config.constants import (
     SIM_LEASE_LOCK_KEY,
     SIM_LEASE_LOCK_MS,
     SIM_QUEUE_PREFIX,
-    SIM_WORKSPACES_KEY,
+    SIM_SPACES_KEY,
 )
-from services.sim_scheduler import is_sim_queue, pick_workspace, queue_for, queue_position
+from services.sim_scheduler import is_sim_queue, pick_space, queue_for, queue_position
 from services.study_server_events import log_job_enqueued
 
 
@@ -121,7 +121,7 @@ def _queue_key_for_type(job_type: str) -> Optional[str]:
 
 
 def _queue_of(data: dict) -> Optional[str]:
-    """The list a job waits in: the one stored at enqueue (simulations: their workspace's list),
+    """The list a job waits in: the one stored at enqueue (simulations: their space's list),
     else its type's queue (jobs enqueued before the field existed)."""
     return data.get("queue") or _queue_key_for_type(data.get("type", ""))
 
@@ -141,7 +141,7 @@ class AsyncJobStore:
 
         ``job_id``: a uuid4 hex the caller chose, to record it before the job can start.
 
-        Card simulations go to their workspace's list of the simulation scheduler
+        Card simulations go to their space's list of the simulation scheduler
         (services/sim_scheduler.py); everything else to its type's queue.
         """
         queue_key = queue_for(job_type, payload, session_id)
@@ -180,7 +180,7 @@ class AsyncJobStore:
         pipe.hset(job_key(job_id), mapping=mapping)
         pipe.rpush(queue_key, job_id)
         if is_sim_queue(queue_key):
-            pipe.sadd(SIM_WORKSPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
+            pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
         if job_type in GPU_LIKE_JOB_TYPES and session_id:
             pipe.sadd(pending_gpu_key(session_id), job_id)
         await pipe.execute()
@@ -230,11 +230,11 @@ class AsyncJobStore:
         if index is None:
             return None, None
         lengths = {}
-        for ws in await self.redis.smembers(SIM_WORKSPACES_KEY):
-            lengths[ws] = await self.redis.llen(SIM_QUEUE_PREFIX + ws)
-        workspace = queue_key[len(SIM_QUEUE_PREFIX):]
-        lengths[workspace] = max(lengths.get(workspace, 0), index + 1)
-        return queue_position(index, workspace, lengths)
+        for space in await self.redis.smembers(SIM_SPACES_KEY):
+            lengths[space] = await self.redis.llen(SIM_QUEUE_PREFIX + space)
+        space = queue_key[len(SIM_QUEUE_PREFIX):]
+        lengths[space] = max(lengths.get(space, 0), index + 1)
+        return queue_position(index, space, lengths)
 
     async def cancel(self, job_id: str) -> bool:
         """Cancel a queued job immediately, or signal a running job to stop.
@@ -272,8 +272,8 @@ class AsyncJobStore:
     async def set_client_meta(self, job_id: str, session_id: str, meta: dict) -> bool:
         """Attach the submitting client's card mapping to a job.
 
-        Only the job's own workspace may write it. Returns False when the job
-        does not exist or belongs to another workspace.
+        Only the job's own space may write it. Returns False when the job
+        does not exist or belongs to another space.
         """
         key = job_key(job_id)
         owner = await self.redis.hget(key, "session_id")
@@ -293,13 +293,13 @@ class AsyncJobStore:
         }.items():
             depths[role] = await self.redis.llen(queue_key)
         depths["sim"] = 0
-        for ws in await self.redis.smembers(SIM_WORKSPACES_KEY):
-            depths["sim"] += await self.redis.llen(SIM_QUEUE_PREFIX + ws)
+        for space in await self.redis.smembers(SIM_SPACES_KEY):
+            depths["sim"] += await self.redis.llen(SIM_QUEUE_PREFIX + space)
         depths["sim_running"] = await self.redis.hlen(SIM_ACTIVE_KEY)
         return depths
 
     async def list_session_jobs(self, session_id: str) -> list[JobView]:
-        """Return every job hash belonging to a workspace.
+        """Return every job hash belonging to a space.
 
         Used by the client to reattach to work that started before the window
         was closed (see ``GET /api/jobs``). This scans ``job:*`` rather than
@@ -402,7 +402,7 @@ class AsyncJobStore:
                 pipe.rpush(queue_key, job_id)
                 pipe.hdel(SIM_ACTIVE_KEY, job_id)
                 if is_sim_queue(queue_key):
-                    pipe.sadd(SIM_WORKSPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
+                    pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
                 await pipe.execute()
             else:
                 pipe = self.redis.pipeline()
@@ -637,7 +637,7 @@ class WorkerJobStore:
         return self.redis.hget(job_key(job_id), "cancel_requested") == "1"
 
     def unfinished_payloads(self) -> list[dict]:
-        """Payloads of all queued and running jobs, of every workspace."""
+        """Payloads of all queued and running jobs, of every space."""
         keys = list(self.redis.scan_iter(match="job:*", count=JOB_SCAN_COUNT))
         pipe = self.redis.pipeline(transaction=False)
         for key in keys:
@@ -674,7 +674,7 @@ class WorkerJobStore:
         pipe.rpush(queue_key, job_id)
         pipe.hdel(SIM_ACTIVE_KEY, job_id)
         if is_sim_queue(queue_key):
-            pipe.sadd(SIM_WORKSPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
+            pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
         pipe.execute()
 
     def lease_simulation(self, max_concurrent: int, min_free_gb: float, available_gb=None) -> Optional[Job]:
@@ -682,7 +682,7 @@ class WorkerJobStore:
 
         None while ``max_concurrent`` simulations run, or while one runs and the host has less than
         ``min_free_gb`` free (``available_gb()``: free RAM in GB, None = unknown). Otherwise the head
-        job of the workspace with the fewest simulations running (sim_scheduler.pick_workspace).
+        job of the space with the fewest simulations running (sim_scheduler.pick_space).
         Non-blocking; a short Redis lock keeps two slots from taking a place at once.
         """
         token = uuid.uuid4().hex
@@ -701,24 +701,24 @@ class WorkerJobStore:
                 if free is not None and free < min_free_gb:
                     return None
             waiting: dict[str, float] = {}
-            for ws in self.redis.smembers(SIM_WORKSPACES_KEY):
-                head = self.redis.lindex(SIM_QUEUE_PREFIX + ws, 0)
+            for space in self.redis.smembers(SIM_SPACES_KEY):
+                head = self.redis.lindex(SIM_QUEUE_PREFIX + space, 0)
                 if head is None:
-                    self.redis.srem(SIM_WORKSPACES_KEY, ws)
-                    if self.redis.llen(SIM_QUEUE_PREFIX + ws):  # pushed meanwhile
-                        self.redis.sadd(SIM_WORKSPACES_KEY, ws)
+                    self.redis.srem(SIM_SPACES_KEY, space)
+                    if self.redis.llen(SIM_QUEUE_PREFIX + space):  # pushed meanwhile
+                        self.redis.sadd(SIM_SPACES_KEY, space)
                     continue
-                waiting[ws] = float(self.redis.hget(job_key(head), "created") or 0.0)
+                waiting[space] = float(self.redis.hget(job_key(head), "created") or 0.0)
             running: dict[str, int] = {}
-            for ws in active.values():
-                running[ws] = running.get(ws, 0) + 1
-            workspace = pick_workspace(waiting, running)
-            if workspace is None:
+            for space in active.values():
+                running[space] = running.get(space, 0) + 1
+            space = pick_space(waiting, running)
+            if space is None:
                 return None
-            job_id = self.redis.lpop(SIM_QUEUE_PREFIX + workspace)
+            job_id = self.redis.lpop(SIM_QUEUE_PREFIX + space)
             if job_id is None:
                 return None
-            self.redis.hset(SIM_ACTIVE_KEY, job_id, workspace)
+            self.redis.hset(SIM_ACTIVE_KEY, job_id, space)
             return self._start(job_id)
         finally:
             if self.redis.get(SIM_LEASE_LOCK_KEY) == token:

@@ -3,9 +3,9 @@
  *
  * The current user's library of user-defined acoustic materials
  * (backend `/api/me/materials`, keyed by user identity — follows the user
- * across workspaces) plus the read-only snapshot of custom materials embedded
- * in the loaded soundscape (so a shared workspace's materials resolve for
- * collaborators without entering their library).
+ * across projects) plus the read-only snapshot of custom materials embedded
+ * in the loaded soundscape (so share-link visitors and imported project files
+ * resolve them without entering their library).
  *
  * Not undoable and not persisted: the backend is the source of truth for the
  * library, `soundscape.json` (`custom_materials`) for the snapshot.

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import middleware.session as session
 from config.constants import MODEL_MAX_OBJECTS, SHARE_ID_BYTES
-from routers import model_deps, share
+from routers import share
 from services import paths, share_service as share_module
 from services.metadata_store import MetadataStore
 from services.model_store import ModelStore
@@ -86,8 +86,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(session, "cf_configured", lambda: False)
     monkeypatch.setattr(session, "AUTH_DEV_BYPASS", False)
     env = Env(tmp_path)
-    for module in (session, model_deps):
-        monkeypatch.setattr(module, "metadata_store", env.metadata)
+    monkeypatch.setattr(session, "metadata_store", env.metadata)
     yield env
     env.metadata.close()
 

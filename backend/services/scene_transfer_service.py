@@ -4,15 +4,12 @@ The pure merge (re-indexing, fresh ids, entity stripping) lives in
 ``services/scene_transfer_core.py``; this module plans and copies the media,
 writes the merged scene as a new save of the target project.
 
-Used by ``POST /api/projects/{project_id}/scene/send-scenes``; the admin CLI for
-the old per-workspace storage, ``scripts/transfer_scenes.py``, shares
-``plan_audio`` and ``write_json_atomic``.
+Used by ``POST /api/projects/{project_id}/scene/send-scenes``.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import shutil
@@ -26,7 +23,7 @@ from config.constants import (
     SCENE_TRANSFER_RENAME_HEX_LEN,
 )
 from models.schemas import SendScenesRequest, SendScenesResponse, SoundscapeData
-from services.paths import is_plain_name, project_dir
+from services.paths import project_dir
 from services.project_scene_files import ANALYSIS_SUBDIR
 from services.project_scene_service import ProjectSceneService, SceneConflictError
 from services.scene_transfer_core import (
@@ -37,13 +34,11 @@ from services.scene_transfer_core import (
     package_analysis_files,
     package_audio_files,
 )
+from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
 
 _HASH_CHUNK_BYTES = 1 << 20
-
-
-# ── media / io helpers (shared with scripts/transfer_scenes.py) ─────────────
 
 
 def _sha256(path: Path) -> str:
@@ -81,13 +76,6 @@ def plan_audio(
         if dest_name != name:
             renames[name] = dest_name
     return copies, renames, missing
-
-
-def write_json_atomic(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
 
 
 class SceneTransferError(Exception):

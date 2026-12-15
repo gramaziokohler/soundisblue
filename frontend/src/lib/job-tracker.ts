@@ -11,11 +11,11 @@ import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
  * Backed by `localStorage` (NOT `sessionStorage`) so a job keeps being tracked
  * after the window/tab is closed and reopened. The backend keeps computing in
  * its resident worker processes; on reopen `useJobRecovery` reads these records
- * (plus a backend per-workspace listing) and reattaches to the jobs.
+ * (plus the backend's job listing) and reattaches to the jobs.
  *
  * Every record's meta (stamped with the current model id) is also published to
- * the backend job hash, so other members of a shared workspace — whose browsers
- * have no local record — can reattach the job to the same cards.
+ * the backend job hash, so another tab or device — whose browser has no local
+ * record — can reattach the job to the same cards.
  */
 const STORAGE_KEY = 'soundisblue-inflight-jobs';
 

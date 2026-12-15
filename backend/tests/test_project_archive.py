@@ -27,7 +27,7 @@ from config.constants import (
     QUEUE_CPU_LIGHT,
 )
 from models.schemas import ModelLayer, ModelObject, ModelSource
-from routers import model_deps, project_archive as archive_routes, projects
+from routers import project_archive as archive_routes, projects
 from services import paths, project_archive, project_archive_reader, upload_sessions
 from services import project_archive_worker as worker
 from services.job_store import AsyncJobStore, WorkerJobStore
@@ -767,8 +767,7 @@ class Api:
 def api(env, monkeypatch):
     monkeypatch.setattr(session, "cf_configured", lambda: False)
     monkeypatch.setattr(session, "AUTH_DEV_BYPASS", False)
-    for module in (session, model_deps):
-        monkeypatch.setattr(module, "metadata_store", env.metadata)
+    monkeypatch.setattr(session, "metadata_store", env.metadata)
     monkeypatch.setattr(worker, "ProjectEvents", quiet_events)
     api = Api(env)
     monkeypatch.setattr(worker, "open_model_store", partial(open_model_store, jobs=api.queue))

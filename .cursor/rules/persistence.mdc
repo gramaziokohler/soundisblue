@@ -192,9 +192,9 @@ const storage: PersistStorage<State> = {
   processes completed results or resumes polling for in-progress jobs
 - Job recording is wired in `soundscapeStore.ts` and `textGenerationStore.ts` where
   module-level `_currentGenerationId` / `_currentTtsGenerationId` are set
-- Records live in `localStorage` (`soundisblue-inflight-jobs`), unioned with `GET /api/jobs` (workspace
-  listing). `recordInflightJob` also publishes the meta + `modelId` to the backend job hash, so a
-  **viewer of a shared workspace** reattaches the owner's jobs: sound/tts cards are marked
+- Records live in `localStorage` (`soundisblue-inflight-jobs`), unioned with `GET /api/jobs` (all jobs of
+  the user). `recordInflightJob` also publishes the meta + `modelId` to the backend job hash, so
+  **another tab or device of the same user** reattaches the job: sound/tts cards are marked
   generating (`markRecoveredGenerationCards`), partial clips stream in, sims show progress, and
   scene bubbles derive a running step from the card state (`deriveObservedSceneStep`). Jobs whose
   `meta.modelId` is another model are skipped.
@@ -204,30 +204,21 @@ const storage: PersistStorage<State> = {
   acoustics job whose hash expired (`JOB_NOT_FOUND_ERROR`) is looked up in the backend's
   finished-simulation records instead of failing the card.
 - **Finished-simulation reconcile** (`reconcileFinishedSimulations`): after discovery, every
-  `FINISHED_SIMULATION_RECONCILE_INTERVAL_MS` while a card runs or holds a run id, and after **Load
-  latest**, the page applies `GET /api/finished-simulations` records to their cards
+  `FINISHED_SIMULATION_RECONCILE_INTERVAL_MS` while a card runs or holds a run id, the page applies
+  `GET /api/finished-simulations` records to their cards
   (`shouldApplyFinished`: the card waits on that run, or holds no newer result and no other run owns
-  it). It survives what the submitting poll does not: a crashed/closed tab, a remount, Load latest,
+  it). It survives what the submitting poll does not: a crashed/closed tab, a remount,
   a 409 that kept the run id out of the save. `claimSimulationResult` (lib/job-tracker.ts) makes the
   submitting poll and the recovery paths import a result once.
-- Viewers never auto-reload domain state. The heartbeat's workspace `revision` vs the store's
-  `loadedRevision` lights the **Load latest** bar button (`selectHasNewerSave`); clicking it
-  re-applies the owner's saved `soundscape.json` and calls `discoverRunningWorkspaceJobs()` for jobs
-  started since the page loaded.
 
-## Send Scenes to Another Model (writes a model that is not open)
+## Send Scenes to Another Project (writes a project that is not open)
 
-Model pill menu → "Send scenes to another model…" (`SendScenesModal`, `useSendScenesToModel`) copies
-scenes of the open model into another model / Homepage project of the **same workspace**:
-`POST /api/speckle/soundscape/{source}/send-scenes` → `services/scene_transfer_service.py`
-(merge engine `services/scene_transfer_core.py`, shared with the admin CLI `backend/scripts/transfer_scenes.py`).
+"Send scenes" (`SendScenesModal`) copies scenes of the open project into another project of the same user:
+`POST /api/projects/{project_id}/scene/send-scenes` → `services/scene_transfer_service.py`
+(merge engine `services/scene_transfer_core.py`).
 
-- The backend reads the source from **disk**, so the client first runs `flushSoundscapeSave()` (page.tsx):
-  wait for an in-flight save, save if the content differs from `lastSavedSignatureRef`.
+- The backend reads the source from **disk**, so the client first saves (`flush()` of `lib/project/scene-saver.ts`)
+  and passes the source's save revision as `base_revision` (409 when the source was saved again since).
 - Copies get fresh card/event ids, lose object links, and are reset to `[0,0,0]` (placed in front of the
   camera) unless "Keep sound positions". Simulations, receivers, IRs stay in the source.
-- A target with no `soundscape.json` yet is seeded from the request (`model_name` = model id for Speckle,
-  matching the save convention) and linked to the workspace.
-- It bumps the **workspace** revision and takes `base_revision` (409 like `/save`). The sender then calls
-  `setLoadedRevision(result.revision)` — the open model did not change, so its next autosave must not 409
-  and "Load latest" must not light up. A tab that has the *target* open gets the normal 409 conflict.
+- Only the target's save revision moves on. A tab that has the *target* open gets the normal 409 conflict.

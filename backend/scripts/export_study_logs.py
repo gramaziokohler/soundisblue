@@ -20,6 +20,7 @@ Output: one folder per group (see services/study_export.py) plus top-level
 import argparse
 import csv
 import shutil
+import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
@@ -48,6 +49,18 @@ def _parse_iso_ms(value: Optional[str]) -> Optional[int]:
     return int(dt.timestamp() * 1000)
 
 
+def _owned_workspace(email: str) -> Optional[str]:
+    """The workspace this user owned while the study ran: its tables are kept, nothing writes them any more."""
+    con = sqlite3.connect(f"file:{constants.APP_DB_PATH}?mode=ro", uri=True)
+    try:
+        row = con.execute(
+            "SELECT id FROM workspaces WHERE owner_hash = ? ORDER BY created_at LIMIT 1", (user_hash_for_email(email),)
+        ).fetchone()
+        return row[0] if row else None
+    finally:
+        con.close()
+
+
 def _resolve_groups(groups_csv: Optional[str]) -> dict[str, list[str]]:
     """``{folder_name: [workspace_id, ...]}``."""
     if not groups_csv:
@@ -62,11 +75,10 @@ def _resolve_groups(groups_csv: Optional[str]) -> dict[str, list[str]]:
             workspace_id = (row.get("workspace_id") or "").strip()
             email = (row.get("owner_email") or "").strip()
             if not workspace_id and email:
-                ws = metadata_store.get_owned_workspace(user_hash_for_email(email))
-                if ws is None:
+                workspace_id = _owned_workspace(email)
+                if workspace_id is None:
                     print(f"warning: no workspace owned by {email} — skipped", file=sys.stderr)
                     continue
-                workspace_id = ws["id"]
             if not label or not workspace_id:
                 print(f"warning: incomplete groups.csv row {row} — skipped", file=sys.stderr)
                 continue

@@ -162,7 +162,7 @@ export function restoreScene(
   // The domain was reset before this load — re-apply the model's saved region.
   restoreAcousticSelection(restored.acousticRegion);
   // User preferences win over the project's saved generation settings so the
-  // person's Advanced Settings follow them across models/workspaces.
+  // person's Advanced Settings follow them across models.
   reapplyUserPreferences();
   resetUndoAfterLoad();
 }

@@ -23,7 +23,7 @@ from config.constants import (  # noqa: E402
     SESSION_COOKIE,
 )
 from models.schemas import ModelLayer, ModelObject, ModelSource  # noqa: E402
-from routers import hybrid, model_deps, pffdtd, pyroomacoustics, simulation_deps, simulation_preflight  # noqa: E402
+from routers import hybrid, pffdtd, pyroomacoustics, simulation_deps, simulation_preflight  # noqa: E402
 from services import finished_simulations, hybrid_job, paths, pffdtd_job, pffdtd_preview_job  # noqa: E402
 from services import simulation_geometry_loader as loader  # noqa: E402
 from services.job_store import AsyncJobStore, WorkerJobStore  # noqa: E402
@@ -116,8 +116,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(pffdtd, "pffdtd_available", lambda: None)
     monkeypatch.setattr(hybrid, "hybrid_unavailable", lambda _parts: None)
     e = Env(tmp_path, monkeypatch)
-    for module in (session, model_deps):
-        monkeypatch.setattr(module, "metadata_store", e.metadata)
+    monkeypatch.setattr(session, "metadata_store", e.metadata)
     e.commit(3.0)
     e.commit(4.0)
     yield e

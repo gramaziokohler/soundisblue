@@ -1,6 +1,6 @@
 ---
 description: Public read-only share view (/share/<id>): what an anonymous visitor may call and receive, the share filter, Cloudflare bypass paths, embedding
-globs: frontend/src/app/share/**,frontend/src/components/share/**,frontend/src/store/shareViewStore.ts,frontend/src/store/shareConfigStore.ts,frontend/src/hooks/useCanEdit.ts,frontend/src/lib/three/speckle-share-view-picking.ts,frontend/next.config.ts,backend/services/share_service.py,backend/routers/share.py,backend/routers/client_diagnostics.py,backend/services/client_diagnostics_service.py
+globs: frontend/src/app/share/**,frontend/src/components/share/**,frontend/src/store/shareViewStore.ts,frontend/src/store/shareConfigStore.ts,frontend/src/hooks/useCanEdit.ts,frontend/src/lib/three/speckle-share-view-picking.ts,frontend/next.config.ts,backend/services/share_service.py,backend/services/share_filter.py,backend/routers/share.py,frontend/src/lib/project/open-shared-project.ts,backend/routers/client_diagnostics.py,backend/services/client_diagnostics_service.py
 ---
 
 # Public Share View (read-only, anonymous, embeddable)
@@ -10,18 +10,21 @@ an iframe. The visitor has no identity, so everything here is a security boundar
 
 ## What the visitor may call
 
-- Only `/api/public/*` (`PUBLIC_API_PREFIX`) and Speckle. `fetchWithErrorHandling` throws
-  `SHARE_VIEW.BLOCKED_REQUEST` for any other backend URL: never bypass it with a raw `fetch`. A new need gets
-  a route under `/api/public`, built from the filtered payload.
-- `middleware/session.py` skips identity, DB and cookies for `/api/public`, `/static` and `/soundscapes`
-  (`_SKIP_PREFIXES`). `/static` and `/soundscapes/<ws>/…` have no identity check (the workspace id is the
+- Only `/api/public/*` (`PUBLIC_API_PREFIX`). The geometry comes from our backend too, so no request goes to a
+  Speckle host. `fetchWithErrorHandling` throws `SHARE_VIEW.BLOCKED_REQUEST` for any other backend URL: never
+  bypass it with a raw `fetch`. A new need gets a route under `/api/public`, built from the filtered payload.
+- `middleware/session.py` skips identity, DB and cookies for `/api/public`, `/static` and `/project-files`
+  (`_SKIP_PREFIXES`). `/static` and `/project-files/<space id>/…` have no identity check (the space id is the
   only guard): never put those URLs in a share payload.
-- Public routes: `GET /api/public/share/{id}` and its `/audio/<file>`, `/ir/<file>`, `/materials`,
-  `/results/{simulation_id}`, plus the write-only `POST /api/public/client-diagnostics` (no listing endpoint).
-- Creating, regenerating and revoking a link is owner-only (`owner_router`, `ROLE_OWNER`): one live link per
-  workspace and model (`model_shares`); a revoked or regenerated id answers 404.
+- Public routes (`routers/share.py`): `GET /api/public/share/{id}` and its `/model` (manifest of the latest
+  revision only), `POST /model/meshes` (a hash outside that manifest refuses the whole request with 404),
+  `/audio/<file>`, `/ir/<file>`, `/materials`, `/results/{simulation_id}`, plus the write-only
+  `POST /api/public/client-diagnostics` (no listing endpoint). Every public answer is `Cache-Control: no-store`, and an
+  unknown and a revoked link answer the same 404.
+- Creating, regenerating and revoking a link is owner-only (`owner_router`, `/api/projects/{pid}/share`, own space
+  only): one link per project (`project_shares`); a revoked or regenerated id answers 404.
 
-## What the filter sends (`share_service.filter_soundscape`)
+## What the filter sends (`share_filter.filter_soundscape`)
 
 - **Allow-list for what is shared.** Scenes, simulations and listeners named in `share_config`; events,
   IR mappings and `receiver_positions` of anything else are dropped. A share is live: it re-reads the saved
@@ -35,16 +38,19 @@ an iframe. The visitor has no identity, so everything here is a security boundar
   `directivity` / `directivities` (visitors hear sources omnidirectionally), unassigned `custom_materials`,
   `active_simulation_index`; `share_config` is rebuilt with `sceneIds`, `simulationIds`, `listenerIds`, `links`
   only (so `linksInEditor` never leaves).
-- **Token.** `auth_token` becomes `SPECKLE_SHARE_TOKEN`, a read-only token (`streams:read`) that anyone with
-  the link can read, because the browser loads geometry from Speckle itself. Never send `SPECKLE_TOKEN` (it
-  can write). Unset → 503.
+- **No token, no private address.** There is no share token: visitors load geometry from the two public model
+  routes. The filter empties every text that holds a private mount (`SHARE_PRIVATE_URL_PREFIXES`) or a disk
+  path, and a payload never holds the space id. A new per-listener or path-like field of a simulation must be
+  pruned in `share_filter.py` too.
 - **Media.** Audio and IRs only via `/api/public/share/{id}/audio|ir/<file>`, allow-listed to the filtered
   payload (bare file names). Results JSON only for shared runs, pruned to shared listeners.
 
 ## Frontend
 
 - `app/share/[shareId]/page.tsx` calls `enterShareView` during its first render, before any child mount
-  effect, then renders the normal `Home`. The share view never saves and skips workspace init and job recovery.
+  effect, then renders the normal `Home`; `openSharedProject` (`lib/project/open-shared-project.ts`) loads the filtered
+  scene and then the model. The share view never saves, has no event stream and skips job recovery. Gate editing with
+  `useCanEdit()`, never with `selectHasProject` (true in the share view).
 - Gate every new editing control (and editing shortcuts) with `useCanEdit()`.
 - Files the player loads go in `frontend/public/assets/` (the only bypassed public folder).
 - Model objects are pickable only while the Object Explorer is open (`isModelPickingBlocked()`); keep
@@ -53,7 +59,7 @@ an iframe. The visitor has no identity, so everything here is a security boundar
 
 ## Cloudflare Access and embedding (production)
 
-- Bypass paths: `share`, `api/public`, `_next`, `assets`. Never `/soundscapes` or `/static`
+- Bypass paths: `share`, `api/public`, `_next`, `assets`. Never `/project-files` or `/static`
   (`deploy/PRODUCTION.md` § Public share links).
 - `next.config.ts` sets CSP `frame-ancestors` on `/share/*` from `SHARE_FRAME_ANCESTORS` (default `*`); nginx
   must not add `X-Frame-Options` there.

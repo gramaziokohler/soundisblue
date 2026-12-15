@@ -46,3 +46,13 @@ Start here when a request uses one of these words: open the file, find the symbo
 | bug report | report a problem | `backend/services/bug_report_service.py` | `BugReportService` |
 | generation signature | regenerate, settings dirty | `frontend/src/utils/generationSignature.ts` | `captureGenerationSignature` |
 | load-test identity | service token, virtual users | `backend/services/access_service.py` | `extract_loadtest_email` |
+| project | saved scene + model, `?project=` | `backend/services/project_service.py` | `ProjectService` |
+| model store | geometry store, revisions, mesh blobs, commit | `backend/services/model_store.py` | `ModelStore` |
+| model format | manifest, SBM1 blob, object ids | `docs/reference/model-format.md` | — |
+| model import | upload conversion, file readers | `backend/services/model_import_worker.py` | `run_model_import` |
+| custom loader | local model loader, buckets | `frontend/src/lib/model/LocalModelLoader.ts` | `LocalModelLoader` |
+| in-place update | model swap, apply revision, camera kept | `frontend/src/lib/model/apply-model-revision.ts` | `applyModelRevision` |
+| version | model versions, version menu, make latest | `frontend/src/components/scene/model-version/ModelVersionMenu.tsx` | `ModelVersionMenu` |
+| storage limit | 10 GB, free space, `needs_space` | `frontend/src/components/scene/StorageDialog.tsx` | `StorageDialog` |
+| project events | push channel, SSE, `model.revision` | `backend/services/project_events.py` | `ProjectEvents` |
+| project file | `.sibproj`, export / import a project | `backend/services/project_archive.py` | `export_project` |

@@ -429,6 +429,9 @@ macOS regressions go unnoticed. Reason through both platforms before you ship in
   never hardcoded "Ctrl". Use `detectMac()` / `detectWindows()` from the same file. Don't parse
   `navigator` yourself.
 - macOS Option+key produces special characters in `e.key`. Match on `e.code` when Alt is involved.
+- Register a key listener once (`useEffect` with no dependency on the handler) and keep its callback in a ref that
+  each render updates, so the listener is not removed and added again whenever the callback changes. (Pitfall noted
+  in the local-models plan, S5.2.)
 
 **Mouse / pointer**
 - **`contextmenu` timing differs.** Windows fires it after `pointerup`. macOS and Linux fire it on

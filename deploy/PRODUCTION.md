@@ -22,7 +22,7 @@ The operational scripts live **outside this repo**, in `C:\soundisblue\`. Their 
 | Supervisor | Scheduled task `SoundIsBlueSupervisor` (SYSTEM, at boot) → `soundisblue-supervisor.ps1` |
 | Request path | Cloudflare Access → tunnel → nginx :80 → `/api/*` FastAPI :8000, `/` Next :3000 |
 | Logs | `C:\soundisblue\logs\`: `supervisor.log`, `<Service>.out.log` / `.err.log`, `frontend-build.log`, `pip-install.log`, `pyroomacoustics-build.log`, `pffdtd-build.log`, `pffdtd-setup.log`, `health-state.json`, `*.stamp` / `*.failed` |
-| App config | repo-root `.env.local` only (`CF_ACCESS_*`, API keys, `SPECKLE_TOKEN`); untracked, so a pull never touches it. `.env.example` is the tracked template without values; production has no `.env` |
+| App config | repo-root `.env.local` only (`CF_ACCESS_*`, API keys); untracked, so a pull never touches it. `.env.example` is the tracked template without values; production has no `.env` |
 
 ## How a deploy happens
 
@@ -150,8 +150,8 @@ To enable it:
      tab icon.
 
    Path applications take precedence over the root one, so everything else stays behind Access.
-   Do **not** bypass `/project-files`, `/soundscapes` or `/static`: the share page never uses them, and
-   their addresses hold private ids.
+   Do **not** bypass `/project-files` or `/static`: the share page never uses them, and
+   their addresses hold private ids. (The old `/soundscapes` mount is no longer served.)
 2. Embedding: `SHARE_FRAME_ANCESTORS` (frontend env, default `*`) sets
    `Content-Security-Policy: frame-ancestors` on `/share/*`. Make sure nginx does not add
    `X-Frame-Options` on that path.
@@ -159,27 +159,43 @@ To enable it:
 Share viewers hear sources omnidirectionally, because directivity balloons are behind the
 authenticated API.
 
-## Research study logging
+## Models, uploads and storage
 
-Study interaction logging is off by default. While it is off, every `/api/study/*` route returns 404 and no server hooks run.
+- **Python packages.** Reading model files needs `rhino3dm` and `trimesh` (pinned in `requirements.txt`). The
+  supervisor installs them when the file's hash changes; per the rule on this host, ask the user before
+  installing into the `soundisblue` env by hand. `specklepy` and `gql` are no longer used.
+- **Where it lives.** Models are stored under `backend/data/projects/<space id>/<project id>/model/` and in
+  `app.db`. An upload is converted by a cpu worker (`queue:cpu-light`): without a running `SoundIsBlueWorkerCpu`
+  an import stays queued.
+- **Limits.** Per user: 10 GiB of model geometry (`MODEL_STORAGE_LIMIT_BYTES`), the 10 newest versions of each
+  project. Uploads are refused while the data disk has less than `MODEL_DISK_MIN_FREE_GB` (20 GB) free: check the
+  disk against the number of users before a deploy that adds users. A file is at most 500 MB, sent in parts of at
+  most 16 MiB.
+- **Outside the repo (nginx, `C:\soundisblue\`).** The reverse proxy must accept request bodies of at least one part
+  on `/api/uploads` (`client_max_body_size`), must not buffer `GET /api/projects/<id>/events` (server-sent events;
+  the API sends `X-Accel-Buffering: no`), and must route the `/project-files` mount of the API like `/static`.
+  `deploy/` does not hold these files: read them, and ask the user to change them.
+- **Not read any more.** The code ignores `SPECKLE_TOKEN`, `SPECKLE_SHARE_TOKEN`, `SPECKLE_PROJECT_NAME` and the
+  `STUDY_*` variables, and the Redis keys `config:speckle_token` and `speckle:legacy_version:*`. They can be removed
+  from `.env.local` and Redis at the user's word (check first that `STUDY_DIR` was the default).
 
-1. Before day 1, check free disk on the host. The audio archive stops copying below `STUDY_ARCHIVE_MIN_FREE_GB` (5 GB).
-2. Set `STUDY_LOGGING_ENABLED=1` in the repo-root `.env.local`. Optional kill switches (they default to on while the master switch is on): `STUDY_FEATURE_SNAPSHOTS`, `STUDY_FEATURE_STATE_DIFF`, `STUDY_FEATURE_POSE_SAMPLING`, `STUDY_FEATURE_AUDIO_ARCHIVE`, `STUDY_FEATURE_SERVER_JOB_EVENTS`, `STUDY_FEATURE_MOMENT_SCREENSHOT` (`=0` disables one).
-3. Run `soundisblue restart backend`. The frontend reads `/api/study/config`, so it does not need a redeploy.
-4. During the study, from `backend/`, run `python scripts/export_study_logs.py --summary`. It shows event counts per group and participant (last hour and total), archive size and free disk.
-5. After the study, run `python scripts/export_study_logs.py --out <dir> --groups groups.csv` (columns `workspace_id,group_label` or `owner_email,group_label`). Keep `participants_key.csv` (pseudonym → email) apart from the pseudonymised group folders.
+## Research study data (archived)
 
-The data lives in `backend/data/study/`: `study_log.db`, `audio/` and `moments/`.
+The study logging code is gone, and `/api/study/*` no longer exists. `backend/data/study/` (`study_log.db`,
+`audio/`, `moments/`) still holds the recorded participant data: never delete, move or read it. To export it, check
+out the tag `pre-local-models-2026-12` and run `python scripts/export_study_logs.py` from there (see that
+version of this file for the options).
 
 ## Data backups
 
-`backend/scripts/backup_data.py` snapshots everything needed to rebuild every model from its
-Speckle version: `data/soundscapes/` (soundscape.json, audio, IRs, analysis, results per model),
-`data/directivities/`, `data/bug_reports/`, `data/study/` and `app.db`. Not included: `temp/`
-(loading a soundscape restores its IRs from `ir_files/`), the ML weights in `data/models` and
-`data/tfhub_modules` (downloadable), and the load-test folders `loadtest-*`. The Speckle geometry
-itself stays on Speckle; each snapshot's `models.json` lists the server, project and version
-every soundscape was built on.
+`backend/scripts/backup_data.py` snapshots the app's own data: `data/soundscapes/` (scenes of the old
+system, kept as an archive), `data/directivities/`, `data/bug_reports/`, `data/study/` and `app.db`. Not
+included: `temp/` (loading a project restores its IRs from `ir_files/`), the ML weights in `data/models` and
+`data/tfhub_modules` (downloadable), and the load-test folders `loadtest-*`. **The projects of the new
+store (`data/projects/`: scenes, audio, results and the model geometry) are added to the snapshot by plan step S5.4
+(`docs/plans/2026-12-14-local-models.md`): check that this has merged before relying on a snapshot for a project,
+and update this section then.** Geometry is no longer on a Speckle server, so a project that is not in the
+snapshot cannot be rebuilt. Model blobs are immutable files, so the hardlinks below store each one once.
 
 **Schedule.** The `SoundIsBlueBackup` task (SYSTEM) runs `soundisblue backup run` every night at
 `BackupTime` (02:00). It snapshots only when one is due:
@@ -202,8 +218,8 @@ read-only: never edit them in place, since every hardlinked snapshot would chang
 `SoundIsBlueBackupOffsite` task then mirrors the latest snapshot there at `BackupOffsiteTime` as the
 logged-on user (SYSTEM cannot see the Drive mount), plus a zip of the small state files per
 snapshot in `history/`. `study/` (participant data) is left out unless
-`BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails) and the Speckle
-tokens stored in `soundscape.json`, so keep the offsite folder private.
+`BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails) and every user's scenes, so keep
+the offsite folder private. A version deleted in the app stays in older snapshots until they expire.
 
 ```
 soundisblue backup-setup                    # once, elevated: registers the task(s)

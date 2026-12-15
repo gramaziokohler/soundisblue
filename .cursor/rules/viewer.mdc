@@ -1,13 +1,35 @@
 ---
-description: Speckle viewer (rendering library only) — colours, per-object geometry, render styles, filtering
-globs: frontend/src/components/scene/SpeckleScene.tsx,frontend/src/store/speckleStore.ts,frontend/src/lib/three/speckle-*.ts,frontend/src/components/scene/hooks/useSpeckleViewerInit.ts
+description: The 3D viewer (@speckle/viewer as a rendering library) — custom model loader and in-place swap, colours, per-object geometry, render styles, filtering
+globs: frontend/src/components/scene/SpeckleScene.tsx,frontend/src/store/speckleStore.ts,frontend/src/lib/three/speckle-*.ts,frontend/src/components/scene/hooks/useSpeckleViewerInit.ts,frontend/src/lib/model/**
 ---
 
-# Speckle Viewer Rules
+# Viewer Rules
 
-The Speckle server is gone (plan `docs/plans/2026-12-14-local-models.md`): models live in the app's own store
-(`backend/services/model_store.py`) and reach the viewer through `frontend/src/lib/model/`. `@speckle/viewer` is
-pinned to an exact version and used as a rendering library only.
+The Speckle server is gone (ADR `docs/decisions/2026-12-local-model-store.md`): models live in the app's own store
+(`backend/services/model_store.py`, `model-geometry.mdc`) and reach the viewer through `frontend/src/lib/model/`.
+`@speckle/viewer` is pinned to an exact version (`package.json`) and used as a rendering library only; its licence
+notice is in `README.md`. The `speckle*` file and symbol names in the frontend are the viewer, not a server.
+
+## Loading a model: the custom loader and the swap rules
+
+- `LocalModelLoader` (`lib/model/LocalModelLoader.ts`) extends the viewer's exported `Loader`: one subtree per
+  bucket, one `Objects.Geometry.Mesh` node per object, with `id = applicationId = object id`. Object ids must not
+  contain `~` or `#` (the WorldTree parses them). Do not use `SpeckleOfflineLoader`: in 2.26.9 it ignores the data
+  it is given.
+- Buckets: `bucketOf(id, k)` hashes the object id (`lib/model/chunking.ts`), so an object keeps its bucket across
+  revisions; `K` follows the model size (`MODEL_CHUNK` in `utils/constants.ts`: triangles per chunk, objects per
+  chunk, 1 to 16 buckets), fixed for the viewer session.
+- A new revision is applied in place by `applyModelRevision` (`lib/model/apply-model-revision.ts`), never by
+  disposing the viewer; the camera is never touched. Order: diff the manifests, load every changed bucket as a new
+  resource while the old one stays drawn, then in ONE task swap the resources (`unloadObject`), rebuild the world box
+  from the live batches (`rebuildWorldBounds`: the viewer's own bookkeeping drops the wrong box in 2.26.9), commit to
+  `modelStore`, reconcile hidden ids, force `applyVisibility`, re-select, refresh the render style, and call
+  `incrementWorldTreeVersion()` last. Viewer disposal remains only for opening another project and for WebGL crash
+  recovery.
+- New render views start with default materials: everything the app sets on the viewer (filters, colours, hover
+  outline, selection, render style) is reapplied after a swap (`reapplyViewerState`). A bucket that is still loading
+  stays invisible (`PendingSubtrees`). If one bucket fails to load, the old revision stays on screen.
+- The mesh cache hands out fresh copies (`mesh-cache.ts`) because the converter consumes its input.
 
 ## Frontend Viewer — Color Rendering
 

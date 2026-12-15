@@ -13,6 +13,7 @@ existed is found once through the space's finished-simulation records (``service
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -54,17 +55,24 @@ def owns(simulation_id: str, space_id: str) -> bool:
 
 
 def _in_finished_records(simulation_id: str, space_id: str) -> bool:
-    """A finished run of this space names the simulation (runs queued before the owner records existed)."""
+    """A finished run of this space produced the simulation (runs queued before the owner records existed).
+
+    Only ``result.simulation_id`` counts: the worker writes it from the id the server gave the run. ``meta`` (and
+    anything else) is the client's (POST /api/jobs/{id}/meta), so a mere mention of the id proves nothing.
+    """
     folder = Path(TEMP_FINISHED_SIMULATIONS_DIR) / space_id
     if not folder.is_dir():
         return False
-    needle = f'"simulation_id": "{simulation_id}"'.encode()
-    compact = f'"simulation_id":"{simulation_id}"'.encode()
+    needle = simulation_id.encode()
     for path in folder.glob("*.json"):
         try:
             data = path.read_bytes()
-        except OSError:
+            if needle not in data:  # cheap test first: the records can be megabytes long
+                continue
+            record = json.loads(data)
+        except (OSError, ValueError):
             continue
-        if needle in data or compact in data:
+        result = record.get("result") if isinstance(record, dict) else None
+        if isinstance(result, dict) and result.get("simulation_id") == simulation_id:
             return True
     return False

@@ -123,3 +123,17 @@ def test_a_run_queued_before_owner_records_is_found_in_the_spaces_finished_recor
     assert not simulation_owners.owns(older, OTHER)
     assert simulation_owners.owns(older, OWNER)
     assert (tmp_path / "owners" / older / OWNER).is_file()  # recorded, so the next check reads no record
+
+
+def test_a_run_id_the_client_put_into_job_meta_claims_nothing(env, tmp_path, monkeypatch):
+    """A finished record's ``meta`` is the client's (POST /api/jobs/{id}/meta): only the server-written result counts."""
+    monkeypatch.setattr(simulation_owners, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path / "finished"))
+    victims = env.sim
+    records = tmp_path / "finished" / OTHER
+    records.mkdir(parents=True)
+    record = {"job_id": "j", "meta": {"simulation_id": victims, "nested": {"simulation_id": victims}},
+              "result": {"simulation_id": str(uuid.uuid4()), "note": f'"simulation_id": "{victims}"'}}
+    (records / "p_r1_j.json").write_text(json.dumps(record), encoding="utf-8")
+    assert not simulation_owners.owns(victims, OTHER)
+    url = f"/api/pyroomacoustics/get-result-file/{victims}/json"
+    assert env.client.get(url, headers={"x-space": OTHER}).status_code == 404

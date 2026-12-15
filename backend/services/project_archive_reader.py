@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import stat
+import uuid
 import zipfile
 import zlib
 from dataclasses import dataclass
@@ -35,6 +36,10 @@ from config.constants import (
     PROJECT_ARCHIVE_MAX_UNPACKED_BYTES,
     PROJECT_ARCHIVE_RATIO_MIN_BYTES,
     PROJECT_SCENE_FOLDERS,
+    SIMULATION_ID_PATTERN,
+    SIMULATION_RESULTS_FILE_PREFIXES,
+    SIMULATION_RESULTS_FILE_SUFFIX,
+    GRID_HEATMAP_SAVED_DIRNAME,
     SOUNDSCAPE_JSON_FILENAME,
 )
 from models.schemas import ConvertedModel, ModelManifest, ProjectArchiveHeader
@@ -65,6 +70,10 @@ _ENCRYPTED = 0x1  # flag bit of a ZIP entry
 _SCENE_FOLDER = "scene"
 _ASSEMBLED_FOLDER = "assembled"
 _INDEX = "unpacked.json"
+_RUN_FILE = re.compile(
+    rf"(?:{'|'.join(map(re.escape, SIMULATION_RESULTS_FILE_PREFIXES))})({SIMULATION_ID_PATTERN})"
+    rf"{re.escape(SIMULATION_RESULTS_FILE_SUFFIX)}|{re.escape(GRID_HEATMAP_SAVED_DIRNAME)}/({SIMULATION_ID_PATTERN})/.+")
+_RUN_ID = re.compile(SIMULATION_ID_PATTERN)
 
 
 @dataclass
@@ -187,18 +196,48 @@ def _read(
         raise _unexpected(leftover)
 
     (folder / _SCENE_FOLDER).mkdir(parents=True)
+    runs = _new_run_ids(archive, entries)
     files = []
     for n, (name, info) in enumerate(entries.items()):
         path = _scene_file(folder, n)
         if is_json(name):
-            path.write_bytes(_scene_json(name, _content(archive, info), header, space_id, project_id))
+            path.write_bytes(_renamed(_scene_json(name, _content(archive, info), header, space_id, project_id), runs))
         else:
             with open(path, "wb") as target:
                 for chunk in _chunks(archive, info):
                     target.write(chunk)
-        files.append((name, path.stat().st_size))
+        files.append((_renamed(name, runs), path.stat().st_size))
         advance(info)
     return UnpackedProject(folder, header, files, model, blobs)
+
+
+def _new_run_ids(archive: zipfile.ZipFile, entries: dict[str, zipfile.ZipInfo]) -> dict[str, str]:
+    """Every run of the file, by the id it has there, with a fresh id for the imported project.
+
+    A project file may name any run id, also one of another space whose files wait in temp/. With its own ids an
+    imported run never shares a name with one there, so loading the project claims nothing of anybody else
+    (``project_scene_service._claim_saved_runs``). Runs are the ids the server gives (uuid4) of a results file, a grid
+    folder or a card's ``current_simulation_id``; ids are the same length, so no path grows.
+    """
+    found = {run for name in entries if (match := _RUN_FILE.fullmatch(name)) for run in match.groups() if run}
+    if SOUNDSCAPE_JSON_FILENAME in entries:
+        try:
+            scene = json.loads(_content(archive, entries[SOUNDSCAPE_JSON_FILENAME]))
+            simulations = scene.get("simulation_configs") if isinstance(scene, dict) else None
+            for simulation in simulations if isinstance(simulations, list) else []:
+                run = simulation.get("current_simulation_id") if isinstance(simulation, dict) else None
+                if isinstance(run, str) and _RUN_ID.fullmatch(run):
+                    found.add(run)
+        except (ValueError, RecursionError):
+            pass  # _scene_json says what is wrong with it
+    return {run: str(uuid.uuid4()) for run in found}
+
+
+def _renamed(value, runs: dict[str, str]):
+    """``value`` (a path, or the bytes of a JSON file) with every old run id replaced by the new one."""
+    for old, new in runs.items():
+        value = value.replace(old, new) if isinstance(value, str) else value.replace(old.encode(), new.encode())
+    return value
 
 
 def _unexpected(name: str) -> ProjectArchiveError:

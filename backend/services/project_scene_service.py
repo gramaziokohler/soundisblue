@@ -223,8 +223,13 @@ def _simulation_ids(scene: SoundscapeData) -> list[Optional[str]]:
 
 
 def _claim_saved_runs(space_id: str, folder: Path, scene: SoundscapeData) -> None:
-    """Make the space an owner again of the runs whose files the project holds (a save copied them, so they were
-    the space's), once the temp records of their owners have been pruned (``services/simulation_owners.py``)."""
+    """Make the space an owner again of the runs whose files the project holds, once the temp records of their owners
+    have been pruned (``services/simulation_owners.py``).
+
+    Safe because only the server puts a run's files into a project folder, under an id that is the space's: a save
+    copies only runs the space owns, a project file's runs get fresh ids on import
+    (``project_archive_reader._new_run_ids``), and ``scripts/import_shared_scene.py`` brings the share owner's own runs
+    into that owner's space. A new way of writing run files into a project must keep that true."""
     saved = {path.name for path in files.results_files(folder)}
     grids = saved_root(folder)
     for simulation_id in filter(None, _simulation_ids(scene)):

@@ -41,6 +41,11 @@ export replaces the space id by `@@sib-space@@` and the project id by `@@sib-pro
 ids, the space id only in fields whose name ends with `url`, so that no file can put it into a visible name. A new field
 that stores a file URL must be named accordingly. `auth_token` of `soundscape.json` is emptied. The manifest keeps the old project id, which opens nothing.
 
+Every simulation run gets a new id on import: each run id (a uuid4, as the server gives runs) of a results file name, a
+`grid_heatmaps/<id>/` folder or a card's `current_simulation_id` is replaced by a fresh one in every path and every JSON
+file (IR file names start with it too). A file can therefore never name a run of another space: the project's runs are
+the importer's (`project_archive_reader._new_run_ids`). Ids of another form are kept as they are; no run has one.
+
 `soundscape.json` names the project `project_id`. Files exported before 2026-12-15 name it `model_id`; they stay
 `format: 1` and import unchanged, because the scene schema reads `model_id` as `project_id`
 (`SoundscapeData._project_id_from_model_id` in `backend/models/schemas.py`). The scene is written with `project_id`
@@ -54,8 +59,8 @@ file name of the original model. Its meshes count towards the storage limit, as 
 A simulation that ran on the exported head refers to revision 1 afterwards. One that ran on an older revision refers to
 −1 (`MODEL_REVISION_NOT_IN_PROJECT`): it is outdated, and what changed since cannot be told, because that revision is
 not in the file. No value still means unknown. This is the case for `simulated_revision` (number) and for
-`simulated_version_id` (text), until the latter is gone. Results JSON files are not changed:
-`model_source.model_revision` in them is the number the revision had in the exported project.
+`simulated_version_id` (text), until the latter is gone. Results JSON files are not changed, apart from the new run
+ids: `model_source.model_revision` in them is the number the revision had in the exported project.
 
 Before anything is written to `backend/data/` the import refuses
 

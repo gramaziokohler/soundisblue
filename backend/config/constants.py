@@ -1062,6 +1062,9 @@ TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
 # written by the worker so a client can apply the result after the Redis job hash
 # expired (JOB_RESULT_TTL_S). Pruned by the temp janitor with the IR files it points to.
 TEMP_FINISHED_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "finished_simulations")
+# Which spaces may read a simulation's files (services/simulation_owners.py): one empty file per owner,
+# <simulation_id>/<space_id>, written when the run is queued or its project is loaded. Pruned by the janitor.
+SIMULATION_OWNERS_DIR = str(BACKEND_DIR / "temp" / "simulation_owners")
 PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<space_id>/preflight_<id>.json
 TEMP_STATIC_DIR = str(BACKEND_DIR / "temp" / "static")
 TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")
@@ -1386,6 +1389,15 @@ MODEL_MAX_OBJECTS = 50_000
 MODEL_MAX_BLOCK_DEPTH = 32
 MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so nested blocks cannot run forever
 
+# Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
+# a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one
+# per object; placement points are the scene's listeners and free sounds; the storage dialog lists the space's
+# versions (MODEL_VERSIONS_KEEP per project) and projects.
+MODEL_REQUEST_MAX_REGION_IDS = 4 * MODEL_MAX_OBJECTS
+MODEL_REQUEST_MAX_REGION_LAYERS = MODEL_MAX_OBJECTS
+MODEL_REQUEST_MAX_POINTS = 10_000
+STORAGE_REQUEST_MAX_ITEMS = 10_000
+
 # Object, block member and layer ids (services/model_import/stable_ids.py). Part of the model format: changing the
 # namespace gives every stored object a new id (docs/reference/model-format.md).
 MODEL_ID_NAMESPACE = "8d8e0f05-4be8-54b4-93ff-690841510427"  # uuid5(NAMESPACE_URL, "https://soundisblue.com/model-format/1")
@@ -1658,6 +1670,10 @@ CF_ACCESS_JWKS_CACHE_TTL_S = int(os.environ.get("CF_ACCESS_JWKS_CACHE_TTL_S", "3
 # every freshly issued token, so only older sessions resolve and new logins
 # silently fall back to anonymous. Default 60 s.
 CF_ACCESS_JWT_LEEWAY_S = int(os.environ.get("CF_ACCESS_JWT_LEEWAY_S", "60"))
+# Administrators: comma-separated emails (case-insensitive) of verified Access identities that may change the
+# server's API keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may,
+# once Access is configured; without Access (local development) everyone may.
+ADMIN_EMAILS_ENV = "ADMIN_EMAILS"
 
 # Load testing through Cloudflare Access (scripts/loadtest/). A service-token JWT
 # carries `common_name` (the token's client id) but no `email`. When that client
@@ -1747,6 +1763,13 @@ CLIENT_DIAGNOSTICS_LOG = BACKEND_DIR / "data" / "logs" / "client_diagnostics.jso
 CLIENT_DIAGNOSTICS_MAX_LOG_BYTES = 5 * 1024 * 1024  # rotated to .1 beyond this
 CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES = 16 * 1024
 CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS = 512
+# Rate limit (429 above it), so a flood cannot rotate real crash reports away. A client is the visitor's address
+# (Cloudflare's CF-Connecting-IP, else the socket peer); the global cap holds when that header is forged.
+CLIENT_DIAGNOSTICS_RATE_PER_CLIENT = 30
+CLIENT_DIAGNOSTICS_RATE_GLOBAL = 300
+CLIENT_DIAGNOSTICS_RATE_WINDOW_S = 60.0
+CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS = 10_000  # clients remembered; the oldest are forgotten beyond this
+CLIENT_IP_HEADER = "CF-Connecting-IP"  # set by Cloudflare at its edge, replacing what the visitor sent
 
 # ============================================================================
 # Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)

@@ -24,6 +24,12 @@ describe('uploadSceneMedia', () => {
     expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: text });
   });
 
+  it('passes on the server’s text when its disk is nearly full', async () => {
+    const text = "The server's disk is nearly full, so it stores no new files now. Tell the administrator.";
+    uploadSceneAudio.mockRejectedValue(new ApiError(text, 507));
+    expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: text });
+  });
+
   it('gives no refusal for a failure that another try may fix', async () => {
     uploadSceneAudio.mockRejectedValue(new ApiError('Save sound failed (HTTP 503)', 503));
     expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: undefined });

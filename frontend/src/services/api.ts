@@ -322,6 +322,8 @@ export interface TokenStatus {
   google_api_key_set: boolean;
   openai_api_key_set: boolean;
   anthropic_api_key_set: boolean;
+  /** Whether this user may change the server keys (an administrator, or local development without Access). */
+  can_edit: boolean;
 }
 
 export interface TokenUpdate {

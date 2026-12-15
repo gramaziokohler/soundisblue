@@ -65,7 +65,7 @@ from models.schemas import GridPointIRRequest
 from models.schemas import GridPointIRResponse
 from models.schemas import JobEnqueueResponse
 from models.schemas import MeshPrepSettings
-from routers.simulation_deps import SimulationModel
+from routers.simulation_deps import SimulationModel, new_simulation_id, require_own_simulation
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import attach_directivity_specs
 from services.job_store import job_store
@@ -166,11 +166,12 @@ async def get_materials():
 # ─── File download endpoint ────────────────────────────────────────────────────
 
 @router.get("/pyroomacoustics/get-result-file/{simulation_id}/{file_type}")
-async def get_result_file(simulation_id: str, file_type: str, ir_filename: Optional[str] = None):
+async def get_result_file(simulation_id: str, file_type: str, req: Request, ir_filename: Optional[str] = None):
     if file_type not in ("wav", "json", "jpg"):
         raise HTTPException(status_code=400, detail="file_type must be 'wav', 'json', or 'jpg'")
     if not is_plain_name(simulation_id):
         raise HTTPException(status_code=400, detail="Invalid simulation id")
+    await require_own_simulation(req, simulation_id)
 
     if file_type == "json":
         filename = f"simulation_{simulation_id}_results.json"
@@ -201,11 +202,12 @@ async def get_result_file(simulation_id: str, file_type: str, ir_filename: Optio
 # ─── Grid listeners: heatmap and on-demand IRs (services/grid_heatmap_service.py) ─
 
 @router.get("/pyroomacoustics/grid-heatmap/{simulation_id}/{grid_id}")
-async def get_grid_heatmap(simulation_id: str, grid_id: str):
+async def get_grid_heatmap(simulation_id: str, grid_id: str, req: Request):
     """The heatmap a ray-tracing run wrote for one of its grid listeners."""
     from services.grid_heatmap_store import heatmap_path
 
     _check_uuid(simulation_id)
+    await require_own_simulation(req, simulation_id)
     path = heatmap_path(simulation_id, grid_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Grid heatmap not found (expired, or the run had no such grid)")
@@ -220,6 +222,7 @@ async def grid_point_ir(body: GridPointIRRequest, req: Request):
     from services.grid_point_ir_service import point_paths, rendered_files
 
     _check_uuid(body.simulation_id)
+    await require_own_simulation(req, body.simulation_id)
     if not store_path(body.simulation_id, body.grid_id).exists():
         raise HTTPException(status_code=404, detail="This run kept no data for that grid (expired, or not a grid run)")
     files = rendered_files(body.simulation_id, body.grid_id, body.point_index)
@@ -236,12 +239,13 @@ async def grid_point_ir(body: GridPointIRRequest, req: Request):
 
 
 @router.get("/pyroomacoustics/grid-point-paths/{simulation_id}/{grid_id}/{point_index}")
-async def grid_point_paths(simulation_id: str, grid_id: str, point_index: int):
+async def grid_point_paths(simulation_id: str, grid_id: str, point_index: int, req: Request):
     """The sound paths a ray-tracing run recorded at one grid point (the image sources up to its paths order),
     without rendering anything: what the card draws on IR hover once the point's IRs are already held."""
     from services.grid_point_ir_service import point_paths
 
     _check_uuid(simulation_id)
+    await require_own_simulation(req, simulation_id)
     paths = point_paths(simulation_id, grid_id, point_index)
     if paths is None:
         raise HTTPException(status_code=404, detail="This run recorded no paths for that grid (expired, or not a grid run)")
@@ -298,8 +302,8 @@ async def run_simulation(
     position, total} immediately — reading the model and computing happen in a
     worker child process. Poll GET /api/jobs/{job_id} for updates.
     """
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     user_hash = getattr(getattr(req, "state", None), "user_hash", None)
 
     try:
@@ -410,8 +414,8 @@ async def run_simulation_geometry(body: PyroomacousticsGeometryRequest, http_req
     meters. Returns {job_id, position, total} immediately — poll
     GET /api/jobs/{job_id}.
     """
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(http_req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     req = body
 
     try:

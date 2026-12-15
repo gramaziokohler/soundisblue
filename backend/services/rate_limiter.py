@@ -1,5 +1,6 @@
 """
-Request-rate limiting for external APIs called from the API process.
+Request-rate limiting: for external APIs called from the API process (``RpmLimiter``), and for clients of a public
+route (``ClientRateLimiter``).
 
 Gemini TTS quotas count requests per minute (RPM) and per day (RPD) for each
 project; there is no concurrency limit. So TTS calls are not capped by a
@@ -14,8 +15,9 @@ before running the API with ``--workers``.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from typing import Awaitable, Callable, Optional
 
 from config.constants import (
@@ -78,3 +80,52 @@ class RpmLimiter:
 
 
 TTS_LIMITER = RpmLimiter(TTS_RPM_LIMIT)
+
+
+class ClientRateLimiter:
+    """Sliding-window cap per client, plus one over all clients, for a route that answers 429 instead of waiting.
+
+    ``allow(client)`` counts the request and returns True while the client is under ``per_client`` and everyone
+    together under ``overall`` within ``window_s``; a refused request is not counted. At most ``max_clients`` clients
+    are remembered (the least recently seen are forgotten), so a flood of new addresses cannot grow memory. In this
+    process only, like ``RpmLimiter``.
+    """
+
+    def __init__(
+        self,
+        per_client: int,
+        overall: int,
+        window_s: float,
+        max_clients: int = 10_000,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.per_client = max(1, per_client)
+        self.overall = max(1, overall)
+        self.window_s = window_s
+        self.max_clients = max(1, max_clients)
+        self._clock = clock
+        self._clients: OrderedDict[str, deque[float]] = OrderedDict()
+        self._all: deque[float] = deque()
+        self._lock = threading.Lock()
+
+    def _prune(self, stamps: deque[float], now: float) -> None:
+        while stamps and now - stamps[0] >= self.window_s:
+            stamps.popleft()
+
+    def allow(self, client: str) -> bool:
+        with self._lock:
+            now = self._clock()
+            self._prune(self._all, now)
+            stamps = self._clients.get(client)
+            if stamps is None:
+                stamps = self._clients[client] = deque()
+                while len(self._clients) > self.max_clients:
+                    self._clients.popitem(last=False)
+            else:
+                self._clients.move_to_end(client)
+            self._prune(stamps, now)
+            if len(stamps) >= self.per_client or len(self._all) >= self.overall:
+                return False
+            stamps.append(now)
+            self._all.append(now)
+            return True

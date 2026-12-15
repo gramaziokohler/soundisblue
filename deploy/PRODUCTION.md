@@ -81,6 +81,10 @@ overwriting them). If a build fails, the old files are put back. A failure is re
   (2.18's Windows files belong to `tensorflow_intel`, which pip would otherwise leave behind).
   To fall back to the legacy engine, set `ACOUSTICS_ENGINE=pyroomacoustics` in `.env.local` and restart
   `api` and `cpu`.
+- **Administrators:** `ADMIN_EMAILS` in `.env.local` (comma-separated Cloudflare Access emails,
+  case-insensitive) names who may change the server's Google / OpenAI / Anthropic keys from Settings.
+  Unset or empty: nobody can from the app (403; edit the keys in `.env.local` and restart `api`).
+  After changing it, `soundisblue restart api`.
 - **PFFDTD:** provisioned with `soundisblue pffdtd-setup` (CUDA compiler env, `soundisblue-pffdtd` env,
   engine, worker service; idempotent). To force an engine rebuild, run `soundisblue pffdtd-build`. For a
   different GPU, change `PffdtdCudaArch` in `config.psd1`; the next cycle rebuilds.

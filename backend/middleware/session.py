@@ -11,7 +11,10 @@
 Every user has one private space (``users.space_id``: random, so it cannot be
 guessed from the email). ``request.state.session_id`` is that space id: the
 folder of the user's files, the owner of their jobs and the scope of their
-projects. ``user_email`` / ``user_hash`` name the user. The cookie only says
+projects. ``user_email`` / ``user_hash`` name the user. ``access_email`` is the
+email verified from a Cloudflare Access JWT, and None for every other identity
+(anonymous, dev bypass, load-test token): what an administrator check reads
+(``access_service.may_change_api_keys``). The cookie only says
 which anonymous user this is. It never holds the space id, which is in the
 owner's media addresses and must not work as a credential.
 """
@@ -71,11 +74,14 @@ class SessionMiddleware(BaseHTTPMiddleware):
             request.state.session_id = ""
             request.state.user_email = None
             request.state.user_hash = None
+            request.state.access_email = None
             return await call_next(request)
 
         email = None
+        access_email = None
         if cf_configured():
-            email = extract_email(request) or extract_loadtest_email(request)
+            access_email = extract_email(request)
+            email = access_email or extract_loadtest_email(request)
             if not email:
                 # Diagnostic: Cloudflare is configured but this request carried
                 # no verifiable Access token (missing/expired/rotated/clock-skew
@@ -114,6 +120,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         request.state.session_id = space_id
         request.state.user_email = email
         request.state.user_hash = user_hash
+        request.state.access_email = access_email
 
         response = await call_next(request)
         if new_token:

@@ -198,6 +198,7 @@ repo root. Both are gitignored: on a new machine copy the tracked template
 | `GPU_WORKER_SLOTS`, `CPU_WORKER_SLOTS`, `SA3_WORKER_SLOTS`, `PFFDTD_WORKER_SLOTS` | Slot counts read by `--slots` defaults / docs | optional |
 | `LLM_MAX_CONCURRENT` (8), `TTS_MAX_CONCURRENT` (2), `GPU_QUEUE_PER_SESSION_MAX` (3) | Concurrency tuning | optional |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Cloudflare Access team domain + app Audience tag. When set, the verified Access email is the user identity (multi-user mode). | for multi-user behind Cloudflare |
+| `ADMIN_EMAILS` | Comma-separated emails (case-insensitive) of verified Cloudflare Access users who may change the server's API keys in Settings (`POST /api/tokens`). With Access configured and the list empty, nobody can (403); without Access (local dev) everyone can. | in production, to edit keys from the app |
 | `LOADTEST_SERVICE_TOKEN_IDS` | Comma-separated Cloudflare service-token client ids allowed to act as synthetic load-test users (`X-Loadtest-User` header). Unset = disabled. See `scripts/loadtest/README.md`. | only while load testing |
 | `AUTH_DEV_BYPASS`, `DEV_USER_EMAIL` | Local dev identity without Cloudflare | optional |
 | `COOKIE_SECURE` (default `true`) | Secure session cookie; set `false` only for plain-HTTP LAN tests | optional |

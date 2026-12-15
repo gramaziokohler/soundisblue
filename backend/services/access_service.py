@@ -12,11 +12,13 @@ local development without Cloudflare keeps working.
 """
 
 import logging
+import os
 import re
 import threading
 from typing import Optional
 
 from config.constants import (
+    ADMIN_EMAILS_ENV,
     CF_ACCESS_AUD,
     CF_ACCESS_COOKIE,
     CF_ACCESS_JWT_HEADER,
@@ -49,6 +51,25 @@ _jwks_lock = threading.Lock()
 def cf_configured() -> bool:
     """True when Cloudflare Access enforcement is enabled via env."""
     return bool(CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD)
+
+
+def admin_emails() -> frozenset[str]:
+    """The administrators' emails, lower case, from ``ADMIN_EMAILS`` as it is now (comma-separated)."""
+    return frozenset(e.strip().lower() for e in os.environ.get(ADMIN_EMAILS_ENV, "").split(",") if e.strip())
+
+
+def may_change_api_keys(request) -> bool:
+    """Whether the caller may replace the server's API keys (POST /api/tokens).
+
+    Without Cloudflare Access (local development: anonymous cookie or dev bypass) everyone may. Once Access is
+    configured, only a caller whose verified Access email (``request.state.access_email``, set by
+    ``middleware/session.py``) is in ``ADMIN_EMAILS``: a request without a valid token falls back to an anonymous
+    identity and is refused, as is a load-test token. Depends on the server's configuration, never on the request.
+    """
+    if not cf_configured():
+        return True
+    email = getattr(request.state, "access_email", None)
+    return bool(email) and email.strip().lower() in admin_emails()
 
 
 def _get_jwks_client():

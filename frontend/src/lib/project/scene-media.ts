@@ -18,13 +18,16 @@ interface UploadedMedia {
   filenames: Record<string, string>;
   /** False when a file could not be uploaded: the scene is not fully on the server, so it must be saved again. */
   isComplete: boolean;
-  /** The server's text when it refused a file for good (too large): trying again will not help. */
+  /** The server's text when it refused a file (too large, or its disk is nearly full): trying again will not help. */
   refusal?: string;
 }
 
-/** The server's text of a refusal that another try cannot fix (413: the file is too large). */
+/** HTTP statuses of a refusal another try cannot fix: 413 the file is too large, 507 the server's disk is nearly full. */
+const REFUSAL_STATUSES = new Set([413, 507]);
+
+/** The server's text of a refusal that another try cannot fix. */
 function refusalOf(error: unknown): string | undefined {
-  return error instanceof ApiError && error.status === 413 ? error.message : undefined;
+  return error instanceof ApiError && error.status !== null && REFUSAL_STATUSES.has(error.status) ? error.message : undefined;
 }
 
 /** Library and uploaded sounds. */

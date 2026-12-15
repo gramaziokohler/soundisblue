@@ -62,7 +62,7 @@ from config.constants import (
     TEMP_SIMULATIONS_DIR,
 )
 from models.schemas import JobEnqueueResponse
-from routers.simulation_deps import ModelRef, SimulationModel
+from routers.simulation_deps import ModelRef, SimulationModel, new_simulation_id, require_own_simulation
 from routers.simulation_preflight import _space_dir
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import any_directional, attach_directivity_specs, directional_run_count
@@ -157,13 +157,14 @@ async def get_gpu_memory():
 
 @router.get("/pffdtd/get-result-file/{simulation_id}/{file_type}")
 async def get_result_file(
-    simulation_id: str, file_type: str, ir_filename: Optional[str] = None, name: Optional[str] = None,
+    simulation_id: str, file_type: str, req: Request, ir_filename: Optional[str] = None, name: Optional[str] = None,
 ):
     """json / wav (``ir_filename``) / field: a plane or volume binary named in the results JSON ``field`` block."""
     if file_type not in ("wav", "json", "field"):
         raise HTTPException(status_code=400, detail="file_type must be 'wav', 'json' or 'field'")
     if not is_plain_name(simulation_id):
         raise HTTPException(status_code=400, detail="Invalid simulation id")
+    await require_own_simulation(req, simulation_id)
     if file_type == "field":
         if (not name or not _SAFE_NAME.match(name) or not name.startswith(f"{FILE_PREFIX}{simulation_id}_")
                 or not name.endswith(FIELD_FILE_SUFFIXES)):
@@ -233,8 +234,8 @@ async def run_simulation(
         raise HTTPException(status_code=400, detail=f"Invalid free_mode: {free_mode}")
     _check_range("free_grid_spacing", free_grid_spacing, PFFDTD_FREE_GRID_SPACING_MIN, PFFDTD_FREE_GRID_SPACING_MAX)
 
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     pairs_data, object_materials_dict, object_ids_filter = _parse_geometry_fields(
         req, model, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials,
     )
@@ -296,6 +297,7 @@ async def generate_animation(
         uuid.UUID(simulation_id)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid simulation id")
+    await require_own_simulation(req, simulation_id)
     _check_range("animation_ms", animation_ms, PFFDTD_ANIMATION_MS_MIN, PFFDTD_ANIMATION_MS_MAX)
     if not (TEMP_DIR / f"{FILE_PREFIX}{simulation_id}_results.json").exists():
         raise HTTPException(status_code=404, detail="Simulation results not found (expired); re-run the simulation")

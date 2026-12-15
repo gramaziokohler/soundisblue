@@ -3,11 +3,12 @@
 Every route acts in the caller's private space (``SpaceId``); blocking service calls run in a thread.
 """
 
+import asyncio
 import os
 from contextlib import contextmanager
 from typing import Iterator
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from starlette.datastructures import UploadFile as FormFile
 
@@ -23,6 +24,7 @@ from models.schemas import (
 from routers.model_deps import SpaceId, capped_form, in_thread
 from services.project_scene_service import ProjectSceneService, SceneConflictError, SceneUnreadableError
 from services.scene_transfer_service import SceneTransferError, SceneTransferService
+from services.upload_sessions import DiskFullError, check_disk
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["project scene"])
 
@@ -45,6 +47,16 @@ def _scene_errors() -> Iterator[None]:
         raise HTTPException(400, str(e)) from e
     except SceneUnreadableError as e:
         raise HTTPException(500, str(e)) from e
+
+
+async def _check_media_room(space_id: str, project_id: str, max_bytes: int) -> None:
+    """404 for a project of another space, 507 when the server's free-disk reserve would not hold ``max_bytes`` more
+    (the reserve model uploads keep, ``upload_sessions.check_disk``); both before the body is read."""
+    await in_thread(_scenes.project, space_id, project_id)
+    try:
+        await asyncio.to_thread(check_disk, max_bytes)  # not in_thread: that answers 503 for a full disk
+    except DiskFullError as e:
+        raise HTTPException(507, str(e)) from e
 
 
 @router.get("/scene", response_model=SceneLoadResponse)
@@ -71,7 +83,7 @@ async def save_scene(
 async def upload_scene_audio(project_id: str, request: Request, space_id: SpaceId) -> dict[str, str]:
     """Keep a sound that exists only in the browser (library and uploaded sounds). The scene refers to it by the
     returned ``filename``. Multipart: ``sound_id`` and the file ``audio``, at most SCENE_AUDIO_MAX_BYTES in all."""
-    await in_thread(_scenes.project, space_id, project_id)  # 404 before reading the body
+    await _check_media_room(space_id, project_id, SCENE_AUDIO_MAX_BYTES)
     too_large = f"The sound file is larger than {SCENE_AUDIO_MAX_BYTES // 1024**2} MB. Use a shorter or compressed file."
     async with capped_form(request, SCENE_AUDIO_MAX_BYTES, too_large) as form:
         sound_id, audio = form.get("sound_id"), form.get("audio")
@@ -84,14 +96,19 @@ async def upload_scene_audio(project_id: str, request: Request, space_id: SpaceI
 
 
 @router.post("/scene/image")
-async def upload_scene_image(project_id: str, space_id: SpaceId, image: UploadFile = File(...)) -> dict[str, str]:
-    """Keep a sound scene's reference image; it is served under the scene's ``audio_base_url``."""
-    extension = SCENE_IMAGE_TYPES.get((image.content_type or "").lower())
-    if not extension:
-        raise HTTPException(415, f"Unsupported image type; use one of {', '.join(SCENE_IMAGE_TYPES)}")
-    if (image.size or 0) > SCENE_IMAGE_MAX_BYTES:
-        raise HTTPException(413, "Image too large")
-    return {"filename": await in_thread(_scenes.add_image, space_id, project_id, extension, image.file)}
+async def upload_scene_image(project_id: str, request: Request, space_id: SpaceId) -> dict[str, str]:
+    """Keep a sound scene's reference image; it is served under the scene's ``audio_base_url``. Multipart: the file
+    ``image``, at most SCENE_IMAGE_MAX_BYTES in all (cut off while it streams in)."""
+    await _check_media_room(space_id, project_id, SCENE_IMAGE_MAX_BYTES)
+    too_large = f"The image is larger than {SCENE_IMAGE_MAX_BYTES // 1024**2} MB. Use a smaller image."
+    async with capped_form(request, SCENE_IMAGE_MAX_BYTES, too_large) as form:
+        image = form.get("image")
+        if not isinstance(image, FormFile):
+            raise HTTPException(422, "An image upload needs an image file")
+        extension = SCENE_IMAGE_TYPES.get((image.content_type or "").lower())
+        if not extension:
+            raise HTTPException(415, f"Unsupported image type; use one of {', '.join(SCENE_IMAGE_TYPES)}")
+        return {"filename": await in_thread(_scenes.add_image, space_id, project_id, extension, image.file)}
 
 
 @router.post("/scene/send-scenes", response_model=SendScenesResponse)

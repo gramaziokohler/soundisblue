@@ -56,10 +56,9 @@ from services.share_service import ShareService
 from services.scene_transfer_service import SceneTransferService
 from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
-from services.study_log_store import study_log_store
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -259,12 +258,6 @@ async def lifespan(app: FastAPI):
     # Metadata store (users, projects, …). Durable, so initialize before
     # the middleware starts resolving identities.
     metadata_store.init_db()
-    # Research-study log: separate SQLite file, created only when
-    # STUDY_LOGGING_ENABLED is on (no-op otherwise). Never blocks startup.
-    try:
-        study_log_store.init_db()
-    except Exception as exc:
-        print(f"[study] study log DB init failed (logging will retry lazily): {exc}")
 
     _end_event_streams_on_exit()
     job_store_task = asyncio.create_task(_job_store_loop())
@@ -347,7 +340,6 @@ app.include_router(preferences.router)
 app.include_router(materials.router)
 app.include_router(directivities.router)
 app.include_router(bug_reports.router)
-app.include_router(study.router)
 app.include_router(projects.router)
 app.include_router(project_scene.router)
 app.include_router(project_archive.router)

@@ -1750,74 +1750,14 @@ MODEL_VERSION_SOLID_MAX_THICKNESS_M = 1.0
 MODEL_VERSION_ENCLOSED_RAY_SHARE = 0.75
 
 # ============================================================================
-# Research-study interaction logging (routers/study.py, services/study_*.py,
-# scripts/export_study_logs.py). Inert unless STUDY_LOGGING_ENABLED is set:
-# every /api/study route 404s and no server hook runs. Sub-flags are kill
-# switches for the risk-gated features and only apply while the master is on
-# (read at call time through services/study_config.py).
-# ============================================================================
-def _study_flag(name: str, default: bool) -> bool:
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
-    return raw.strip().lower() in ("true", "1", "yes", "on")
-
-
-STUDY_LOGGING_ENABLED = _study_flag("STUDY_LOGGING_ENABLED", False)
-STUDY_FEATURE_SNAPSHOTS = _study_flag("STUDY_FEATURE_SNAPSHOTS", True)
-STUDY_FEATURE_STATE_DIFF = _study_flag("STUDY_FEATURE_STATE_DIFF", True)
-STUDY_FEATURE_POSE_SAMPLING = _study_flag("STUDY_FEATURE_POSE_SAMPLING", True)
-STUDY_FEATURE_AUDIO_ARCHIVE = _study_flag("STUDY_FEATURE_AUDIO_ARCHIVE", True)
-STUDY_FEATURE_SERVER_JOB_EVENTS = _study_flag("STUDY_FEATURE_SERVER_JOB_EVENTS", True)
-STUDY_FEATURE_MOMENT_SCREENSHOT = _study_flag("STUDY_FEATURE_MOMENT_SCREENSHOT", True)
-
-# Own SQLite file + media, durable (never temp/). STUDY_DIR is overridable for tests.
-STUDY_DIR = Path(os.environ.get("STUDY_DIR") or (BACKEND_DIR / "data" / "study"))
-STUDY_DB_PATH = str(STUDY_DIR / "study_log.db")
-STUDY_AUDIO_DIR = STUDY_DIR / "audio"        # + /<workspace_id>/<mount>/<relative path>
-STUDY_MOMENTS_DIR = STUDY_DIR / "moments"    # + /<workspace_id>/<moment_id>.jpg
-
-# Client batching (sent to the frontend by GET /api/study/config).
-STUDY_FLUSH_INTERVAL_MS = 5000
-STUDY_MAX_BATCH_EVENTS = 200
-STUDY_MAX_BATCH_BYTES = 1_000_000
-STUDY_MAX_SNAPSHOT_BYTES = 5_000_000
-# The snapshot JSON travels as an escaped string inside the request body.
-STUDY_MAX_SNAPSHOT_BODY_BYTES = STUDY_MAX_SNAPSHOT_BYTES * 2
-STUDY_MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
-# Moment body = screenshot data URL (base64 inflates by 4/3) + small fields.
-STUDY_MAX_MOMENT_BODY_BYTES = STUDY_MAX_SCREENSHOT_BYTES * 4 // 3 + 64 * 1024
-STUDY_MAX_NOTE_CHARS = 10_000
-STUDY_MAX_TAGS = 20
-STUDY_MAX_ID_CHARS = 128
-STUDY_MAX_KNOWN_HASHES = 500
-STUDY_PSEUDONYM_PREFIX = "P"
-
-# Payload sanitizer (server events and client payloads): data: URLs and strings
-# longer than STUDY_MAX_FIELD_CHARS become "<omitted, N chars>"; deeper levels
-# and longer lists are truncated so a job payload is logged as a summary.
-STUDY_MAX_FIELD_CHARS = 20_000
-STUDY_MAX_PAYLOAD_DEPTH = 8
-STUDY_MAX_LIST_ITEMS = 200
-
-# Audio archive (services/study_audio_archive.py): URL prefix -> served root.
-# Mirrors the static mounts in main.py ("/static" wins over its sub-mounts).
-STUDY_ARCHIVE_URL_ROOTS = {
-    "/static": BACKEND_DIR / "temp" / "static",
-    "/soundscapes": BACKEND_DIR / "data" / "soundscapes",
-}
-STUDY_ARCHIVE_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm")
-STUDY_ARCHIVE_MIN_FREE_GB = 5
-STUDY_EXPORT_SUMMARY_WINDOW_S = 3600
-
-# ============================================================================
 # Data backups (scripts/backup_data.py, scheduled by `soundisblue backup-setup`)
 # ============================================================================
 # Server of the models the archived scenes (data/soundscapes) were made on, for a snapshot's models.json.
 SPECKLE_SERVER_URL = "app.speckle.systems"
 # Everything needed to rebuild a model's soundscape from its Speckle version:
 # soundscape.json + audio/ + ir_files/ + analysis/ + results per model, the
-# directivity library, app.db (users, projects, the owners of the archived scenes) and the study data.
+# directivity library, app.db (users, projects, the owners of the archived scenes) and the past study data
+# (data/study/: its logging code is gone, the recorded data stays in every snapshot).
 # Not backed up: temp/ (rebuilt on load from these copies) and data/models,
 # data/tfhub_modules (downloadable ML weights). Snapshots hardlink unchanged
 # files to the previous snapshot, so each one only costs the changed bytes.
@@ -1826,7 +1766,7 @@ BACKUP_DIR = Path(os.environ.get("SOUNDISBLUE_BACKUP_DIR") or (BACKEND_DIR / "ba
 # backup API (consistent even while the API writes); the rest file by file.
 BACKUP_SQLITE_SOURCES = (
     ("app.db", Path(APP_DB_PATH)),
-    ("study/study_log.db", Path(STUDY_DB_PATH)),
+    ("study/study_log.db", BACKEND_DIR / "data" / "study" / "study_log.db"),
 )
 # Left out of the DB change check (still copied): rewritten on every visit.
 BACKUP_SQLITE_VOLATILE_TABLES = ("sessions",)
@@ -1834,8 +1774,8 @@ BACKUP_TREE_SOURCES = (
     ("soundscapes", Path(SOUNDSCAPE_DATA_DIR)),
     ("directivities", Path(DIRECTIVITY_DATA_DIR)),
     ("bug_reports", BUG_REPORTS_DIR),
-    ("study/audio", STUDY_AUDIO_DIR),
-    ("study/moments", STUDY_MOMENTS_DIR),
+    ("study/audio", BACKEND_DIR / "data" / "study" / "audio"),
+    ("study/moments", BACKEND_DIR / "data" / "study" / "moments"),
 )
 # Model folders the load tests create (scripts/loadtest): never worth keeping.
 BACKUP_EXCLUDE_DIR_PREFIXES = ("loadtest-",)

@@ -112,6 +112,11 @@ def _parse_json_field(raw: str) -> Optional[Any]:
         return None
 
 
+def _owned_by(data: dict, owner: Optional[str]) -> bool:
+    """True when no owner is asked for, or the job hash belongs to this (non-empty) space."""
+    return owner is None or (bool(owner) and data.get("session_id") == owner)
+
+
 def _queue_key_for_type(job_type: str) -> Optional[str]:
     """Return the Redis list key for a queued (GPU/CPU) job type, or
     None for IO job types (llm/model_analysis/tts) which run immediately as
@@ -185,9 +190,11 @@ class AsyncJobStore:
         await pipe.execute()
         return job_id
 
-    async def get(self, job_id: str) -> JobView:
+    async def get(self, job_id: str, owner: Optional[str] = None) -> JobView:
+        """Full state of one job. With ``owner`` (a caller's space id), a job of another space, or any job when
+        the caller has no space, raises ``JobNotFoundError`` like an unknown id."""
         data = await self.redis.hgetall(job_key(job_id))
-        if not data:
+        if not data or not _owned_by(data, owner):
             raise JobNotFoundError(job_id)
 
         status = data.get("status", JOB_STATUS_QUEUED)
@@ -233,14 +240,15 @@ class AsyncJobStore:
         lengths[space] = max(lengths.get(space, 0), index + 1)
         return queue_position(index, space, lengths)
 
-    async def cancel(self, job_id: str) -> bool:
+    async def cancel(self, job_id: str, owner: Optional[str] = None) -> bool:
         """Cancel a queued job immediately, or signal a running job to stop.
 
-        Returns False if the job doesn't exist or is already finished.
+        Returns False if the job is already finished. Raises ``JobNotFoundError`` if it does not exist or, with
+        ``owner``, belongs to another space.
         """
         key = job_key(job_id)
         data = await self.redis.hgetall(key)
-        if not data:
+        if not data or not _owned_by(data, owner):
             raise JobNotFoundError(job_id)
 
         status = data.get("status", JOB_STATUS_QUEUED)
@@ -274,7 +282,7 @@ class AsyncJobStore:
         """
         key = job_key(job_id)
         owner = await self.redis.hget(key, "session_id")
-        if owner is None or owner != (session_id or ""):
+        if owner is None or not _owned_by({"session_id": owner}, session_id or ""):
             return False
         await self.redis.hset(key, "client_meta", json.dumps(meta))
         return True

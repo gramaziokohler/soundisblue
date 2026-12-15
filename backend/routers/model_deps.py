@@ -6,11 +6,13 @@ exist for the caller: 404, never 403.
 
 import asyncio
 import sqlite3
-from contextlib import contextmanager
-from typing import Annotated, Callable, Iterator, ParamSpec, TypeVar
+from contextlib import asynccontextmanager, contextmanager
+from typing import Annotated, AsyncIterator, Callable, Iterator, ParamSpec, TypeVar
 
 from fastapi import Depends, HTTPException, Request
 from redis.exceptions import RedisError
+from starlette.datastructures import FormData
+from starlette.types import Message
 
 from services import model_versions as store_errors
 from services import project_exports as export_errors
@@ -69,3 +71,31 @@ async def _space_id(request: Request) -> str:
 
 
 SpaceId = Annotated[str, Depends(_space_id)]
+
+
+@asynccontextmanager
+async def capped_form(request: Request, max_bytes: int, too_large: str) -> AsyncIterator[FormData]:
+    """The multipart form of a request whose body may hold at most ``max_bytes``, else 413 with ``too_large``.
+
+    A declared length above the cap is refused before anything is read; a body that grows past it (no length, or a
+    false one) is cut off while it streams in, so an oversized upload is never held whole. The route must declare no
+    ``File``/``Form`` parameter, or FastAPI reads the whole body before the route runs.
+    """
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(status_code=413, detail=too_large)
+    received = 0
+
+    async def receive() -> Message:
+        nonlocal received
+        message = await request.receive()
+        received += len(message.get("body", b""))
+        if received > max_bytes:
+            raise HTTPException(status_code=413, detail=too_large)
+        return message
+
+    form = await Request(request.scope, receive).form()
+    try:
+        yield form
+    finally:
+        await form.close()

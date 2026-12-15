@@ -7,10 +7,11 @@ import os
 from contextlib import contextmanager
 from typing import Iterator
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
+from starlette.datastructures import UploadFile as FormFile
 
-from config.constants import SCENE_AUDIO_EXTENSIONS, SCENE_IMAGE_MAX_BYTES, SCENE_IMAGE_TYPES
+from config.constants import SCENE_AUDIO_EXTENSIONS, SCENE_AUDIO_MAX_BYTES, SCENE_IMAGE_MAX_BYTES, SCENE_IMAGE_TYPES
 from models.schemas import (
     ProjectStats,
     SceneLoadResponse,
@@ -19,7 +20,7 @@ from models.schemas import (
     SendScenesRequest,
     SendScenesResponse,
 )
-from routers.model_deps import SpaceId, in_thread
+from routers.model_deps import SpaceId, capped_form, in_thread
 from services.project_scene_service import ProjectSceneService, SceneConflictError, SceneUnreadableError
 from services.scene_transfer_service import SceneTransferError, SceneTransferService
 
@@ -67,15 +68,19 @@ async def save_scene(
 
 
 @router.post("/scene/audio")
-async def upload_scene_audio(
-    project_id: str, space_id: SpaceId, sound_id: str = Form(...), audio: UploadFile = File(...)
-) -> dict[str, str]:
+async def upload_scene_audio(project_id: str, request: Request, space_id: SpaceId) -> dict[str, str]:
     """Keep a sound that exists only in the browser (library and uploaded sounds). The scene refers to it by the
-    returned ``filename``."""
-    extension = os.path.splitext(audio.filename or "")[1].lower() or ".wav"
-    if extension not in SCENE_AUDIO_EXTENSIONS:
-        raise HTTPException(415, f"Unsupported sound file; use one of {', '.join(SCENE_AUDIO_EXTENSIONS)}")
-    return {"filename": await in_thread(_scenes.add_audio, space_id, project_id, sound_id, extension, audio.file)}
+    returned ``filename``. Multipart: ``sound_id`` and the file ``audio``, at most SCENE_AUDIO_MAX_BYTES in all."""
+    await in_thread(_scenes.project, space_id, project_id)  # 404 before reading the body
+    too_large = f"The sound file is larger than {SCENE_AUDIO_MAX_BYTES // 1024**2} MB. Use a shorter or compressed file."
+    async with capped_form(request, SCENE_AUDIO_MAX_BYTES, too_large) as form:
+        sound_id, audio = form.get("sound_id"), form.get("audio")
+        if not isinstance(sound_id, str) or not sound_id or not isinstance(audio, FormFile):
+            raise HTTPException(422, "A sound upload needs a sound_id and an audio file")
+        extension = os.path.splitext(audio.filename or "")[1].lower() or ".wav"
+        if extension not in SCENE_AUDIO_EXTENSIONS:
+            raise HTTPException(415, f"Unsupported sound file; use one of {', '.join(SCENE_AUDIO_EXTENSIONS)}")
+        return {"filename": await in_thread(_scenes.add_audio, space_id, project_id, sound_id, extension, audio.file)}
 
 
 @router.post("/scene/image")

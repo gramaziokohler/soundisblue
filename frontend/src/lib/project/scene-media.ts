@@ -6,6 +6,7 @@
 import { runWithoutUndo, useAnalysisStore, useSoundscapeStore } from '@/store';
 import { apiService } from '@/services/api';
 import type { AnalysisConfig } from '@/types/analysis';
+import { ApiError } from '@/utils/api-error';
 import { urlToBlob } from '@/utils/dataUrl';
 import { getBlobUrlSounds } from '@/utils/soundscape-serializer';
 
@@ -17,11 +18,19 @@ interface UploadedMedia {
   filenames: Record<string, string>;
   /** False when a file could not be uploaded: the scene is not fully on the server, so it must be saved again. */
   isComplete: boolean;
+  /** The server's text when it refused a file for good (too large): trying again will not help. */
+  refusal?: string;
+}
+
+/** The server's text of a refusal that another try cannot fix (413: the file is too large). */
+function refusalOf(error: unknown): string | undefined {
+  return error instanceof ApiError && error.status === 413 ? error.message : undefined;
 }
 
 /** Library and uploaded sounds. */
 async function uploadBlobSounds(projectId: string): Promise<UploadedMedia> {
   let isComplete = true;
+  let refusal: string | undefined;
   const filenames: Record<string, string> = {};
   await Promise.all(
     getBlobUrlSounds(useSoundscapeStore.getState().soundscapeData ?? []).map(async (event) => {
@@ -34,11 +43,12 @@ async function uploadBlobSounds(projectId: string): Promise<UploadedMedia> {
         filenames[event.id] = filename;
       } catch (error) {
         isComplete = false;
+        refusal ??= refusalOf(error);
         console.warn(`[scene-media] Could not upload the sound ${event.id}:`, error);
       }
     }),
   );
-  return { filenames, isComplete };
+  return { filenames, isComplete, refusal };
 }
 
 /** Write the file name a card's file was kept under, wherever the card is by now. Not an edit of the user. */
@@ -48,8 +58,9 @@ function setOnCard(isCard: (config: AnalysisConfig) => boolean, change: Partial<
 }
 
 /** Source recordings of the audio cards, and the reference images of the scenes; false when one failed. */
-async function uploadCardFiles(projectId: string): Promise<boolean> {
+async function uploadCardFiles(projectId: string): Promise<Omit<UploadedMedia, 'filenames'>> {
   let isComplete = true;
+  let refusal: string | undefined;
   for (const [index, config] of useAnalysisStore.getState().analysisConfigs.entries()) {
     try {
       if (config.type === 'audio' && config.audioFile && !config.persistedAudioFilename) {
@@ -64,15 +75,20 @@ async function uploadCardFiles(projectId: string): Promise<boolean> {
       }
     } catch (error) {
       isComplete = false;
+      refusal ??= refusalOf(error);
       console.warn(`[scene-media] Could not upload the file of card ${index}:`, error);
     }
   }
-  return isComplete;
+  return { isComplete, refusal };
 }
 
 /** Upload what the server does not have yet. */
 export async function uploadSceneMedia(projectId: string): Promise<UploadedMedia> {
   const sounds = await uploadBlobSounds(projectId);
-  const cardsComplete = await uploadCardFiles(projectId);
-  return { filenames: sounds.filenames, isComplete: sounds.isComplete && cardsComplete };
+  const cards = await uploadCardFiles(projectId);
+  return {
+    filenames: sounds.filenames,
+    isComplete: sounds.isComplete && cards.isComplete,
+    refusal: sounds.refusal ?? cards.refusal,
+  };
 }

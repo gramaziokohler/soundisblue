@@ -1332,6 +1332,9 @@ PROJECT_FILES_URL_PREFIX = "/project-files"
 PROJECT_AUDIO_SUBDIR = "audio"    # sounds and scene images
 PROJECT_IR_SUBDIR = "ir_files"
 SCENE_AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm", ".aif", ".aiff")
+# One sound kept in a project (POST /api/projects/{id}/scene/audio), the whole request: like the other request bodies,
+# well under the 100 MB request cap of the Cloudflare tunnel. Checked while the body streams in.
+SCENE_AUDIO_MAX_BYTES = 64 * 1024**2
 # Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
 PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"

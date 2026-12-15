@@ -348,6 +348,57 @@ def test_uploaded_audio_and_images_land_in_the_media_folder(env):
     assert odd.status_code == 415
 
 
+def test_an_oversized_sound_is_refused_with_a_clear_message(env, monkeypatch):
+    monkeypatch.setattr(project_scene, "SCENE_AUDIO_MAX_BYTES", 1024)
+    user = env.client
+    pid = user.project()
+    response = user.http.post(
+        f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files={"audio": ("a.wav", b"x" * 4096)})
+    assert response.status_code == 413
+    assert "MB" in response.json()["detail"]
+    assert not (user.folder(pid) / "audio").exists()
+    small = user.http.post(f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files={"audio": ("a.wav", b"x")})
+    assert small.status_code == 200
+
+
+def test_a_sound_upload_stops_reading_once_past_the_cap(env, monkeypatch):
+    """A body without a length, or with a false one, is cut off while it streams in, never held whole."""
+    import asyncio
+
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from routers.model_deps import capped_form
+
+    chunk, cap = b"x" * 1024, 8 * 1024
+    reads = 0
+
+    head = b'--b\r\nContent-Disposition: form-data; name="audio"; filename="a.wav"\r\n\r\n'
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        return {"type": "http.request", "body": head if reads == 1 else chunk, "more_body": True}
+
+    def request(headers: list) -> Request:
+        content_type = (b"content-type", b"multipart/form-data; boundary=b")
+        return Request({"type": "http", "method": "POST", "headers": [content_type, *headers]}, receive)
+
+    async def read(headers: list):
+        async with capped_form(request(headers), cap, "too large"):
+            pass
+
+    for headers in ([], [(b"content-length", b"10")]):
+        reads = 0
+        with pytest.raises(HTTPException) as refused:
+            asyncio.run(read(headers))
+        assert refused.value.status_code == 413 and reads <= cap // len(chunk) + 1
+    reads = 0
+    with pytest.raises(HTTPException) as declared:
+        asyncio.run(read([(b"content-length", str(10 * cap).encode())]))
+    assert declared.value.status_code == 413 and reads == 0
+
+
 def test_stats_count_what_is_in_the_folder(env):
     user = env.client
     pid = user.project()

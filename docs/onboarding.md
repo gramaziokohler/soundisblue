@@ -4,7 +4,7 @@ Two pages for a person joining the project. Agents read `AGENTS.md` instead; thi
 
 ## What the app does
 
-A web app for designing the soundscape of an architectural space. You open a 3D model from Speckle, place
+A web app for designing the soundscape of an architectural space. You upload a 3D model file into a project, place
 sound sources and listeners, generate or search sounds (AI text-to-audio, Freesound, BBC), simulate the room
 acoustics (geometric engine *compas_acoustics*, wave solver *PFFDTD*, or a hybrid of both), and listen to the
 result binaurally or in ambisonics. An LLM (Gemini) can orchestrate the whole scene from a text prompt.
@@ -13,10 +13,10 @@ result binaurally or in ambisonics. An LLM (Gemini) can orchestrate the whole sc
 
 | Part | Tech | Where |
 | --- | --- | --- |
-| Frontend | Next.js + React, Zustand stores, Three.js through the Speckle viewer, Web Audio | `frontend/src` |
+| Frontend | Next.js + React, Zustand stores, Three.js through the `@speckle/viewer` library (rendering only), Web Audio | `frontend/src` |
 | API | FastAPI; routers validate and dispatch, services hold logic | `backend/routers`, `backend/services` |
 | Heavy jobs | Redis job store + resident workers (`gpu`, `cpu`, `sa3`, `pffdtd`) | `backend/services/job_store.py`, `backend/workers` |
-| Data | SQLite metadata (`backend/data/app.db`), media on disk (`backend/data/`, transient `backend/temp/`) | |
+| Data | SQLite metadata (`backend/data/app.db`), projects, model geometry and media on disk (`backend/data/projects/`, transient `backend/temp/`) | `backend/services/model_store.py` |
 | Acoustics library | `compas_acoustics` (separate repo, fork `bouiz/compas_acoustics`) | pinned in `requirements.txt` |
 | Production | one Windows server, nssm services, Cloudflare Access + tunnel, auto-deploy from `master` | `deploy/PRODUCTION.md` |
 
@@ -28,7 +28,8 @@ System overview: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Product term → file:
    `soundisblue-pffdtd`), Memurai (Redis), `pnpm install` in `frontend/`, `.env` keys.
 2. Start Redis, the backend, the frontend, and the workers you need — commands in
    [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000`.
-3. A real scene to try things on: `http://localhost:3000/?model_id=d6aae1de14`.
+3. A scene to try things on: start a `cpu` worker, then upload any .3dm, .obj, .stl, .glb or .ply on Home. It
+   becomes a project at `http://localhost:3000/?project=<project_id>`.
 
 ## Day-to-day rules
 

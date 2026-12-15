@@ -190,7 +190,7 @@ export function hybridRoomForRun(info: HybridRunInfo | null | undefined, estimat
   return null;
 }
 
-/** Form fields of POST /api/hybrid/run-simulation-speckle for the card's settings. */
+/** Form fields of POST /api/hybrid/run-simulation for the card's settings. */
 export function hybridFormFields(settings: HybridSettings, soundSpeed: number, room: HybridRoom | null = null): Record<string, string> {
   const fields: Record<string, string> = {
     simulation_mode: settings.simulation_mode,

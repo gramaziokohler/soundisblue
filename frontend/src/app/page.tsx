@@ -5,7 +5,6 @@
 import { isEngineSimulation, type AcousticSimulationMode as SimulationCardMode } from '@/types/acoustics';
 import { getSandboxResonanceBoundsFromScene } from '@/lib/three/placeholder-room-manager';
 import { useEffect, useState, useCallback, useRef, useMemo, Suspense } from "react";
-import { useRouter } from "next/navigation";
 import { SpeckleScene } from "@/components/scene/SpeckleScene";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { RightSidebar } from "@/components/layout/RightSidebar";
@@ -21,47 +20,35 @@ import { CustomMaterialDialogsHost } from "@/components/acoustics/CustomMaterial
 import { DirectivityDialogsHost } from "@/components/acoustics/DirectivityDialogsHost";
 import { useApiErrorHandler } from "@/hooks/useApiErrorHandler";
 import { useObjectSelectionPhase } from "@/hooks/useObjectSelectionPhase";
-import { buildEntityFromObjectId, resolveEntityByNameLayer } from "@/lib/three/speckle-entity-utils";
+import { buildEntityFromObjectId } from "@/lib/three/speckle-entity-utils";
 import {
   useAudioControlsStore,
-  useFileUploadStore,
   useSoundscapeStore,
   useAnalysisStore,
   useSpeckleStore,
   useReceiversStore,
   useAcousticsSimulationStore,
-  usePyroomAcousticsStore,
   useSEDStore,
   useRightSidebarStore,
-  useAcousticLayerStore,
-  useShareConfigStore,
   useShareViewStore,
-  selectShareConfig,
-  pruneShareConfig,
-  getAcousticSelectionForSave,
-  restoreAcousticSelection,
   useUIStore,
-  selectHasSaveTarget,
   useGridListenersStore,
   useErrorsStore,
   useCardFlowStore,
-  useWorkspaceStore,
-  selectIsReadOnlyWorkspace,
-  useAreaDrawingStore,
   notifyError,
   runWithoutUndo,
   clearUndoHistory,
-  useModelVersionStore,
-  useStudyStore,
+  useModelStore,
+  selectHasProject,
+  hasOpenModel,
+  useHasOpenModel,
 } from "@/store";
-import { entityIdentities, rebaseGeometryReconciliation, type EntityReconciliation } from "@/store/geometryReconciliationUndo";
-import type { LinkReconciliationItem } from "@/store";
 import { useSpeckleEngineStore } from "@/store/speckleEngineStore";
 import { syncExpertNavigation } from "@/store/sceneWorkflowStore";
 import * as THREE from "three";
 import { useAudioNormalization } from "@/hooks/useAudioNormalization";
 import { useUserPreferencesSync } from "@/hooks/useUserPreferencesSync";
-import { clearChosenModels, reapplyUserPreferences } from "@/lib/user-preferences-sync";
+import { clearChosenModels } from "@/lib/user-preferences-sync";
 import { useAudioOrchestrator } from "@/hooks/useAudioOrchestrator";
 import { useAudioOutputDeviceSync } from "@/hooks/useAudioOutputDeviceSync";
 import { useAmbisonicSendSync } from "@/hooks/useAmbisonicSendSync";
@@ -78,20 +65,23 @@ import { useViewportScale } from "@/hooks/useViewportScale";
 import { useUndoRedo } from "@/hooks/useUndoRedo";
 import { scheduleUndoSafeDeletion } from "@/lib/undo-safe-deletion";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
-import { useJobRecovery, discoverRunningWorkspaceJobs, reconcileFinishedSimulations } from "@/hooks/useJobRecovery";
+import { useJobRecovery } from "@/hooks/useJobRecovery";
 import { useApplySavedObjectVisibility } from "@/hooks/useApplySavedObjectVisibility";
-import { useModelVersionSession } from "@/hooks/useModelVersionSession";
+import { useProjectSession } from "@/hooks/useProjectSession";
+import { useSceneSave } from "@/hooks/useSceneSave";
+import { reconcileEntityLinks } from "@/lib/model/reconcile-entity-links";
+import { clearScene } from "@/lib/project/scene-restore";
+import { dropOldModelLink } from "@/lib/project/open-project";
+import { openSharedProject } from "@/lib/project/open-shared-project";
+import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
-import { useStudyLogging } from "@/hooks/useStudyLogging";
-import { logStudyEvent } from "@/lib/study/studyLogger";
 import { apiService } from "@/services/api";
-import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, DEFAULT_NUM_SOUNDS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SANDBOX_MODEL_ID, WORKSPACE_MESSAGES, STUDY_LOG, SCENE_TRANSFER, SHARE_VIEW, VIEWER_RECOVERY } from "@/utils/constants";
-import { notifyPrivateWorkspaceModel } from "@/utils/workspaceNotifications";
+import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
 import { parseAuthoredSeconds } from "@/lib/audio/utils/timeline-utils";
 import { isCardInActiveScene } from "@/lib/audio/utils/mute-solo";
 import { getCameraFrontSpiralPosition } from "@/lib/three/spiral-placement";
 import type { SoundGenerationConfig } from "@/types";
-import type { SoundscapeData } from "@/types/soundscape";
+import type { ProjectInfo } from "@/types";
 import { useShareLinkActivation } from "@/hooks/useShareLinkActivation";
 import type { ListenerExpandRequest } from "@/types/receiver";
 import { gridPointOf, parseGridPointId } from "@/utils/gridListenerPoints";
@@ -100,52 +90,18 @@ import { arrowDirection, listenerInDirection, type ListenerArrow, type PlacedLis
 const LISTENER_ARROWS: ReadonlySet<string> = new Set<ListenerArrow>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 import { isPendingActiveGridPoint } from "@/utils/gridPointAudio";
 import { deselectActiveScene } from "@/utils/sceneSelection";
-import { captureHomeElements, mergeHomeElements, type HomeElementsSnapshot } from "@/utils/home-elements-import";
 import type { AcousticSimulationMode, ActiveIRSimulation, ResonanceRoomSpec, SourceReceiverIRMapping } from "@/types/audio";
-import type { AudioAnalysisConfig, AnalysisConfig } from "@/types/analysis";
+import { AudioAnalysisConfig } from "@/types/analysis";
 import { CARD_TYPE_LABELS } from "@/types/card";
-import type { SelectedGeometry, AcousticMaterial } from "@/types/materials";
 import type { AudioRenderingMode } from "@/components/audio/AudioRenderingModeSelector";
-import { buildSoundscapeSavePayload, restoreSoundscapeState, getBlobUrlSounds, buildAnalysisStateSave, restoreAnalysisState } from "@/utils/soundscape-serializer";
-import { urlToBlob } from "@/utils/dataUrl";
 import { getStoredJobs } from "@/lib/job-tracker";
 import { ImportSandboxModal } from "@/components/scene/ImportSandboxModal";
 import { SendScenesModal } from "@/components/scene/SendScenesModal";
-import { homeStageHasWork } from "@/hooks/useHomeStageHasWork";
-import { HomeProjectModal } from "@/components/scene/HomeProjectModal";
-import { WorkspaceJoinDialog } from "@/components/ui/WorkspaceJoinDialog";
-
-/**
- * Build a map from applicationId (Rhino GUID) → current Speckle tree ID.
- * Walks the raw WorldTree nodes recursively. Used to remap entity links
- * from saved soundscapes (Speckle IDs change on every commit, but
- * applicationId stays stable).
- */
-function buildAppIdMap(node: any, map: Map<string, string> = new Map()): Map<string, string> {
-  if (!node) return map;
-  const raw = node?.raw || node?.model?.raw;
-  const treeId: string | undefined = node?.model?.id || raw?.id;
-  const appId: string | undefined = raw?.applicationId;
-  if (appId && treeId) {
-    map.set(appId, treeId);
-  }
-  const children = node?.model?.children || node?.children || [];
-  for (const child of children) {
-    buildAppIdMap(child, map);
-  }
-  return map;
-}
-
-/** Saved "Homepage project" (no-model soundscape) id for a user-given name. */
-function homeProjectIdFromName(name: string): string {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
-  return `home-${slug}`;
-}
-
-/** Page URL that reopens a saved Homepage project (read by the URL bootstrap). */
-function homeProjectUrl(modelId: string): string {
-  return `/?home=${encodeURIComponent(modelId)}`;
-}
+import { ProjectNameForm } from "@/components/scene/ProjectNameForm";
+import { ProjectsModal } from "@/components/scene/ProjectsModal";
+import { SaveConflictDialog } from "@/components/scene/SaveConflictDialog";
+import { StorageDialog } from "@/components/scene/StorageDialog";
+import { ModalShell } from "@/components/ui/ModalShell";
 
 /**
  * Collapse every floating panel — Settings, Object Explorer, and the DAW
@@ -161,176 +117,6 @@ function collapseFloatingPanels() {
   ui.setExpandedSimulationTabIndex(null);
   // Panels holding their open state locally (bubble pop-ups, DAW auto-open latch).
   ui.requestFloatingPanelsCollapse();
-}
-
-/**
- * Deterministic JSON stringify with recursively sorted object keys. Used to
- * fingerprint the persisted soundscape content so autosave can skip a save when
- * nothing actually changed (key order / object identity must not matter).
- */
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val) => {
-    if (val && typeof val === 'object' && !Array.isArray(val)) {
-      const sorted: Record<string, unknown> = {};
-      for (const k of Object.keys(val as Record<string, unknown>).sort()) {
-        sorted[k] = (val as Record<string, unknown>)[k];
-      }
-      return sorted;
-    }
-    return val;
-  });
-}
-
-/**
- * A project / model was (re)loaded or reset: nothing before this point may be
- * undone (Ctrl+Z must never "undo the load"). Cleared again one macrotask later
- * so the load's follow-up effects (material / entity syncs) don't become steps.
- */
-function resetUndoAfterLoad() {
-  clearUndoHistory();
-  setTimeout(clearUndoHistory, 0);
-}
-
-/** Record the workspace revision of the soundscape now shown (drives "Load latest"). */
-function markSoundscapeLoaded(revision: number | undefined) {
-  if (typeof revision === 'number') useWorkspaceStore.getState().setLoadedRevision(revision);
-}
-
-/** Point the viewer at the Speckle model a saved soundscape was made on. */
-function applySavedSpeckleModel(data: SoundscapeData, setModelName: (name: string) => void) {
-  if (!data.project_id) return;
-  const speckleData = {
-    model_id: data.model_id,
-    version_id: data.version_id || '',
-    file_id: '',
-    url: `https://app.speckle.systems/projects/${data.project_id}/models/${data.model_id}`,
-    object_id: '',
-    display_name: data.model_name || data.model_id,
-    auth_token: data.auth_token || undefined,
-  };
-  useUIStore.getState().setGlobalSpeckleData(speckleData);
-  useUIStore.getState().setSpeckleModelUrl(speckleData.url);
-  if (speckleData.display_name) setModelName(speckleData.display_name);
-}
-
-/** Upload scenario cards' reference images not saved yet and record their server filename. */
-async function persistSceneReferenceImages(modelId: string): Promise<void> {
-  const configs = useAnalysisStore.getState().analysisConfigs;
-  for (let i = 0; i < configs.length; i++) {
-    const cfg = configs[i];
-    const dataUrl = cfg?.type === 'scenario' ? cfg.referenceImages?.[0] : undefined;
-    if (!dataUrl || cfg.type !== 'scenario' || cfg.referenceImageFilename) continue;
-    try {
-      const { filename } = await apiService.uploadSceneImage(modelId, await urlToBlob(dataUrl));
-      // Match the card by its image: indices may shift while the upload runs.
-      const live = useAnalysisStore.getState().analysisConfigs;
-      const idx = live.findIndex((c) => c.type === 'scenario' && c.referenceImages?.[0] === dataUrl);
-      if (idx < 0) continue;
-      runWithoutUndo(() =>
-        useAnalysisStore.getState().handleUpdateConfig(idx, { referenceImageFilename: filename } as Partial<AnalysisConfig>),
-      );
-    } catch (err) {
-      console.warn(`[page:save] Failed to save the reference image of scene ${i}:`, err);
-    }
-  }
-}
-
-function applyRestoredSoundscapePayload(
-  data: SoundscapeData,
-  audioBaseUrl: string,
-  irBaseUrl: string | undefined,
-  suppressOrchestrateBakeRef: { current: boolean },
-) {
-  const restored = restoreSoundscapeState(data, audioBaseUrl, irBaseUrl);
-  useShareConfigStore.getState().restore(data.share_config);
-  const soundGen = useSoundscapeStore.getState();
-  if (restored.soundEvents.length > 0) {
-    suppressOrchestrateBakeRef.current = true;
-  }
-  soundGen.restoreSoundscape(restored.soundConfigs, restored.soundEvents, {
-    duration: restored.globalSettings.duration,
-    steps: restored.globalSettings.steps,
-    negativePrompt: restored.globalSettings.negativePrompt,
-    audioModel: restored.globalSettings.audioModel,
-    ttsModel: restored.globalSettings.ttsModel,
-    orchestrateSoundsEnabled: restored.globalSettings.orchestrateSoundsEnabled,
-  });
-  void soundGen.rehydrateSampleAudioConfigs();
-  useAudioControlsStore.getState().restoreVolumes(restored.soundVolumes);
-  useAudioControlsStore.getState().restoreSoundTimestamps(restored.soundTimestamps);
-
-  let maxEndSec = 0;
-  for (const timestamps of Object.values(restored.soundTimestamps)) {
-    for (const ts of timestamps) maxEndSec = Math.max(maxEndSec, ts + 10);
-  }
-  if (maxEndSec > 0) {
-    const audioDurMs = Math.ceil((maxEndSec + 10) / 30) * 30 * 1000;
-    const currentDurMs = useAudioControlsStore.getState().timelineDurationMs;
-    if (audioDurMs > currentDurMs) {
-      useAudioControlsStore.getState().setTimelineDurationMs(audioDurMs);
-    }
-  }
-
-  useAudioControlsStore.getState().restoreIterationLinks(restored.iterationLinks);
-  useAudioControlsStore.getState().restoreIterationTrims(restored.iterationTrims);
-  useAudioControlsStore.getState().restoreVariations(restored.iterationVariations, restored.soundVariationModes);
-  useAudioControlsStore.getState().restoreMuteSolo(restored.mutedSounds, restored.soloedSounds);
-  useAudioControlsStore.getState().restoreExclusions(restored.excludedIterations, restored.exclusionReasons);
-
-  if (restored.receivers.length > 0) {
-    useReceiversStore.getState().restoreReceivers(restored.receivers, restored.selectedReceiverId);
-  }
-  if (restored.gridListeners.length > 0) {
-    useGridListenersStore.getState().restoreGridListeners(restored.gridListeners);
-  }
-  if (restored.simulationConfigs.length > 0) {
-    restored.simulationConfigs.forEach(config => {
-      if (config.type === 'pyroomacoustics' && config.simulationInstanceId) {
-        usePyroomAcousticsStore.getState().seedInstance(config.simulationInstanceId, {});
-      }
-    });
-    useAcousticsSimulationStore.getState().restoreSimulationState(
-      restored.simulationConfigs,
-      restored.activeSimulationIndex,
-    );
-  }
-  if (data.analysis_state) {
-    const analysisRestored = restoreAnalysisState(data.analysis_state);
-    useAnalysisStore.getState().restoreAnalysisState({
-      analysisConfigs: analysisRestored.analysisConfigs,
-      analysisResults: analysisRestored.analysisResults,
-      activeTab: analysisRestored.activeTab,
-    });
-    useAreaDrawingStore.getState().hydrateFromConfigs(analysisRestored.analysisConfigs);
-    useAnalysisStore.getState().rehydrateAudioContextSources(audioBaseUrl);
-    useAnalysisStore.getState().rehydrateSceneImages(audioBaseUrl);
-    if (analysisRestored.soundConfigParentIndices.size > 0) {
-      const storeState = useSoundscapeStore.getState();
-      const configs = storeState.soundConfigs.map((c, i) => {
-        const parent = analysisRestored.soundConfigParentIndices.get(i);
-        return parent !== undefined ? { ...c, parentUsageOriginalIndex: parent } : c;
-      });
-      useSoundscapeStore.setState({ soundConfigs: configs });
-    }
-    if (analysisRestored.cardFlowState) {
-      const cf = analysisRestored.cardFlowState;
-      useCardFlowStore.setState({
-        contextAdvanced: new Set(cf.contextAdvanced),
-        usageAdvanced: new Set(cf.usageAdvanced),
-        contextToUsageMap: new Map(Object.entries(cf.contextToUsage).map(([k, v]) => [Number(k), v])),
-        usageToSoundMap: new Map(Object.entries(cf.usageToSound).map(([k, v]) => [Number(k), v])),
-      });
-      if (cf.usageAdvanced.length > 0) {
-        useUIStore.getState().setActiveSoundParentIndex(cf.usageAdvanced[0]);
-      }
-    }
-  }
-  // The domain was reset before this load — re-apply the model's saved region.
-  restoreAcousticSelection(restored.acousticRegion);
-  // User preferences win over the project's saved generation settings so the
-  // person's Advanced Settings follow them across models/workspaces.
-  reapplyUserPreferences();
-  resetUndoAfterLoad();
 }
 
 /**
@@ -360,7 +146,6 @@ function HomeContent() {
   // Use window.location.search directly (not useSearchParams) because
   // useSearchParams can return empty values during SSR/hydration in Next.js,
   // causing the bootstrap to never fire on a cold page refresh.
-  const router = useRouter();
   const bootstrappedRef = useRef(false);
 
   // True once the mount bootstrap has restored (or ruled out) the saved soundscape.
@@ -369,12 +154,25 @@ function HomeContent() {
   const [domainRestored, setDomainRestored] = useState(false);
 
   // 2. Job recovery — resume in-flight jobs that survived a page refresh / window
-  //    close, and reattach jobs another member of a shared workspace is running
+  //    close, and reattach jobs another tab or device of the user is running
   const { hasInflightJobs, recoveryResolved, recoveredSomething } = useJobRecovery({ domainReady: domainRestored });
 
-  // 3. Model version watcher — offer to switch when a newer version is published
-  //    (the switch itself is `handleSwitchToLatestVersion`, next to the autosave refs).
-  const modelVersion = useModelVersionSession();
+  // 3. Saving the open project's scene, and opening projects.
+  // Set when a restored schedule must not be baked again (see the orchestrate effect below).
+  const suppressOrchestrateBakeRef = useRef(false);
+  const { state: { hasConflict }, saver, methods: { flushBeforeLeaving } } = useSceneSave();
+  const handleSceneReplaced = useCallback((project: ProjectInfo) => {
+    // Opening a project always starts with the floating panels reduced.
+    collapseFloatingPanels();
+    const ui = useUIStore.getState();
+    if (project.model_revision === null) ui.setIsInSoundsStep(true);
+  }, []);
+  // The mounted Sidebar goes to the sounds that came along from Home.
+  const handleHomeWorkImported = useCallback(() => setStepAdvanceTrigger((t) => t + 1), []);
+  const { state: projectState, methods: projects } = useProjectSession({
+    saver, flushBeforeLeaving, suppressOrchestrateBakeRef, onSceneReplaced: handleSceneReplaced,
+    onHomeWorkImported: handleHomeWorkImported,
+  });
 
   // Loading the Home stage starts from a clean layout: sidebars collapsed and
   // every floating panel (settings, object explorer, timeline) hidden. Auto-save
@@ -392,39 +190,22 @@ function HomeContent() {
   // Fresh Home stage: an empty domain on a small empty grid. Simple mode opens
   // the new-scene panel over it (SimpleSoundscapes); nothing is pre-seeded.
   const startEmptyHomeStage = () => {
-    resetDomainForFreshModel();
+    clearScene();
     useCardFlowStore.getState().reset();
-    const ui = useUIStore.getState();
-    ui.setActiveSoundParentIndex(null);
-    // Fresh stage → no active No-model project.
-    ui.setHomeProject(null);
+    useUIStore.getState().setActiveSoundParentIndex(null);
   };
 
   useEffect(() => {
     if (bootstrappedRef.current) return;
     // Only read the URL on the client — window is not available during SSR
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const urlModelId = params.get('model_id');
-    const homeProjectId = params.get('home');
-    // Public share view: anonymous, read-only — only /api/public + Speckle.
-    // Must run before the no-model_id Home branch: share URLs carry no model_id.
+    bootstrappedRef.current = true;
+    // Public share view: anonymous, read-only — only /api/public.
     const shareId = useShareViewStore.getState().shareId;
     if (shareId) {
-      bootstrappedRef.current = true;
       collapseFloatingPanels();
       setIsBootstrappingModel(true);
-      resetDomainForFreshModel();
-      apiService.loadSharedSoundscape(shareId).then((res) => {
-        const data = res.soundscape_data;
-        useShareViewStore.getState().setLinks(res.share_config?.links ?? []);
-        applySavedSpeckleModel(data, setModelFileName);
-        applyRestoredSoundscapePayload(
-          data,
-          `${API_BASE_URL}${res.audio_base_url}`,
-          res.ir_base_url || undefined,
-          suppressOrchestrateBakeRef,
-        );
+      openSharedProject(shareId, suppressOrchestrateBakeRef).then(() => {
         // The player opens idle: no scene powered (simulations and listeners
         // already restore inactive), so the model shows at the reset view.
         const ui = useUIStore.getState();
@@ -441,334 +222,26 @@ function HomeContent() {
       return;
     }
 
-    if (!urlModelId) {
-      bootstrappedRef.current = true;
+    // A project, or Home: a stage that starts empty on every load.
+    if (isFreshHomeUrl()) {
+      if (dropOldModelLink()) notifyError(LOCAL_PROJECT.OLD_MODEL_LINK, 'warning');
       resetHomeLayout();
-      // Loading a saved Homepage project onto the sandbox stage (no Speckle
-      // geometry). Otherwise the Home stage is rebuilt deterministically.
-      if (homeProjectId) {
-        setIsBootstrappingModel(true);
-        apiService.loadSoundscapeFromSpeckle(homeProjectId).then((loadResponse) => {
-          if (loadResponse.found && loadResponse.soundscape_data) {
-            const audioBaseUrl = `${API_BASE_URL}${loadResponse.audio_base_url}`;
-            const irBaseUrl = loadResponse.ir_base_url || undefined;
-            applyRestoredSoundscapePayload(
-              loadResponse.soundscape_data,
-              audioBaseUrl,
-              irBaseUrl,
-              suppressOrchestrateBakeRef,
-            );
-            // A loaded No-model project is the active project → enables the
-            // Home button and auto-save.
-            useUIStore.getState().setHomeProject({
-              modelId: homeProjectId,
-              name: loadResponse.soundscape_data.model_name || homeProjectId,
-            });
-          }
-          // Sync the mounted Sidebar to the restored usage parent, then collapse.
-          setStepAdvanceTrigger((t) => t + 1);
-          useUIStore.getState().setLeftSidebarExpandCommand(false);
-          setIsBootstrappingModel(false);
-          console.log('[page:bootstrap] Homepage project loaded:', homeProjectId);
-        }).catch((err) => {
-          console.warn('[page:bootstrap] Failed to load homepage project:', err);
-          startEmptyHomeStage();
-          setIsBootstrappingModel(false);
-        }).finally(() => setDomainRestored(true));
-        return;
-      }
-      // Fresh Home stage — empty on every load.
-      setDomainRestored(true);
       startEmptyHomeStage();
-      useUIStore.getState().setLeftSidebarExpandCommand(false);
-      console.log('[page:bootstrap] Empty Home stage');
-      return;
-    }
-
-    // An invite token with a model means the invite flow owns navigation: it
-    // joins the workspace, then reloads to this model. Don't pre-load here —
-    // it would race the join and may show a spurious "requires invite".
-    if (params.get('invite')) {
-      bootstrappedRef.current = true;
-      setIsBootstrappingModel(true);
-      return;
-    }
-
-    const gsd = useUIStore.getState().globalSpeckleData;
-    if (gsd !== null) {
       setDomainRestored(true);
-      return; // model already loaded via normal flow
+      return;
     }
-    bootstrappedRef.current = true;
-    // Opening a model / refreshing a model page always starts reduced.
     collapseFloatingPanels();
-    // Show a loading state (not the Home model browser) while the model loads.
-    setIsBootstrappingModel(true);
-
-    // Clean slate — never inherit a previous model's configs/events into this one.
-    resetDomainForFreshModel();
-
-    void (async () => {
-      // Resolve the active workspace first so the model loads under the
-      // workspace the user is currently in (matters when the same model is
-      // saved in several workspaces — see the workspace switcher / invite flow).
-      if (!useWorkspaceStore.getState().workspace) {
-        await useWorkspaceStore.getState().init();
+    void projects.openFromUrl().then((isOpen) => {
+      if (isOpen) {
+        setDomainRestored(true); // without the project, its jobs have no cards to come back to
+      } else {
+        resetHomeLayout();
+        startEmptyHomeStage();
       }
-      const activeWorkspaceId = useWorkspaceStore.getState().workspace?.id ?? null;
-      console.log('[page:bootstrap] Loading soundscape for model_id from URL:', urlModelId);
-      await apiService.loadSoundscapeFromSpeckle(urlModelId, activeWorkspaceId).then(loadResponse => {
-      markSoundscapeLoaded(loadResponse.revision);
-      if (loadResponse.requires_invite) {
-        notifyPrivateWorkspaceModel();
-      }
-      if (!loadResponse.found || !loadResponse.soundscape_data) {
-        console.log('[page:bootstrap] No saved soundscape found for', urlModelId, '- looking up model from Speckle API');
-        apiService.getSpeckleModels().then(speckleResponse => {
-          const model = speckleResponse.models.find(m => m.id === urlModelId);
-          if (!model || !model.latest_version) {
-            console.log('[page:bootstrap] Model not found in Speckle project:', urlModelId);
-            setIsBootstrappingModel(false);
-            return;
-          }
-          const v = model.latest_version;
-          const speckleData = {
-            model_id: model.id,
-            version_id: v.id,
-            file_id: '',
-            url: `https://app.speckle.systems/projects/${speckleResponse.project_id}/models/${model.id}`,
-            object_id: v.referenced_object ?? v.id,
-            display_name: model.display_name ?? model.name,
-            auth_token: speckleResponse.auth_token || undefined,
-          };
-          useUIStore.getState().setGlobalSpeckleData(speckleData);
-          useUIStore.getState().setSpeckleModelUrl(speckleData.url);
-          if (speckleData.display_name) {
-            setModelFileName(speckleData.display_name);
-          }
-          console.log('[page:bootstrap] Viewer reconstructed from Speckle API for', urlModelId);
-        }).catch(err => {
-          console.error('[page:bootstrap] Failed to look up model from Speckle API:', err);
-          setIsBootstrappingModel(false);
-        });
-        return;
-      }
-
-      const data = loadResponse.soundscape_data;
-      const audioBaseUrl = `${API_BASE_URL}${loadResponse.audio_base_url}`;
-      const irBaseUrl = loadResponse.ir_base_url || undefined;
-      if (loadResponse.missing_audio_filenames?.length) {
-        notifyError(
-          `${loadResponse.missing_audio_filenames.length} saved sound file(s) could not be found on the server and were skipped.`,
-          'warning',
-        );
-      }
-
-      // Reconstruct SpeckleData from the saved fields so the viewer can load geometry
-      applySavedSpeckleModel(data, setModelFileName);
-
-      if (data.model_id) useModelVersionStore.getState().setSessionBaseVersion(data.model_id, data.version_id || null);
-      applyRestoredSoundscapePayload(data, audioBaseUrl, irBaseUrl, suppressOrchestrateBakeRef);
-      console.log('[page:bootstrap] Soundscape restored from URL param');
-      setIsBootstrappingModel(false);
-    }).catch(err => {
-      console.error('[page:bootstrap] Failed to load soundscape:', err);
-      setIsBootstrappingModel(false);
     });
-    setDomainRestored(true);
-    })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 4. Autosave — debounced save on domain state mutations
-  // Uses a ref for the save handler so it can be called before it's defined
-  const saveSoundscapeRef = useRef<((overrides?: { modelId?: string; modelName?: string }) => Promise<void>) | null>(null);
-  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autosaveEnabledRef = useRef(true);
-  const lastSaveSourceRef = useRef<string>('manual');
-  // Snapshot of the most recent save payload so a 409 conflict can offer a
-  // "download my changes" escape hatch instead of silently discarding edits.
-  const lastSavePayloadRef = useRef<{ modelId: string; savedAt: number; payload: unknown } | null>(null);
-  // Content fingerprint of the last successfully saved soundscape. The debounced
-  // autosave compares against it and skips network saves when nothing changed.
-  // `null` forces the next autosave to run (fresh model / after a load).
-  const lastSavedSignatureRef = useRef<string | null>(null);
-  // Latest signature builder (assigned every render after it is defined). Read
-  // from the mount-only autosave effect so it never captures a stale closure.
-  const computeSaveSignatureRef = useRef<(() => string) | null>(null);
-  // Set when a content change arrives while a save is already in flight, so the
-  // debounced save is re-run once the in-flight save finishes.
-  const pendingAutosaveRef = useRef(false);
-  useEffect(() => {
-    const unsubUI = useUIStore.subscribe((_state, _prev) => {
-      autosaveEnabledRef.current = _state.enableAutoSave;
-    });
-    const scheduleAutosave = (_source?: string) => {
-      // Read live store state instead of the render closure — this effect only
-      // runs once at mount (deps=[]), so a captured `globalSpeckleData` variable
-      // would be frozen at its mount-time value (null on a cold refresh) forever.
-      // Never autosave on the bare Home page — saving there is manual
-      // (Save → Homepage project). A model or a saved Homepage project autosaves.
-      if (!selectHasSaveTarget(useUIStore.getState())) return;
-      if (!autosaveEnabledRef.current) return;
-      // Only the workspace owner's changes are saved: non-owners are view-only
-      // (the backend would reject the save). The owner autosaves even while
-      // others are present — viewers never write, so nothing can collide.
-      if (selectIsReadOnlyWorkspace(useWorkspaceStore.getState())) return;
-      // The public share view never saves (it has no identity).
-      if (useShareViewStore.getState().isShareView) return;
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-      autosaveTimerRef.current = setTimeout(() => {
-        // Only save when the persisted content actually changed since the last
-        // successful save — otherwise this is a no-op (e.g. transient store
-        // ticks like simulation/analysis progress updates).
-        const signature = computeSaveSignatureRef.current?.() ?? null;
-        if (signature !== null && signature === lastSavedSignatureRef.current) {
-          console.log('[autosave] no content change — save skipped');
-          return;
-        }
-        lastSaveSourceRef.current = 'autosave';
-        void saveSoundscapeRef.current?.();
-      }, 3000);
-    };
-    // Refresh / tab close: the 3s debounce (and an in-flight save) would drop the
-    // last edits. Flush the pending save right away and, while content differs
-    // from the last saved fingerprint, ask the browser to confirm leaving (a
-    // keepalive/beacon save is not an option: the payload exceeds their 64 KB cap).
-    const hasUnsavedChanges = () => {
-      if (!selectHasSaveTarget(useUIStore.getState())) return false;
-      if (!autosaveEnabledRef.current) return false;
-      if (selectIsReadOnlyWorkspace(useWorkspaceStore.getState())) return false;
-      if (useShareViewStore.getState().isShareView) return false;
-      // Nothing saved yet on this page (fresh load): the pending save only
-      // re-writes what was just loaded.
-      const baseline = lastSavedSignatureRef.current;
-      if (baseline === null) return false;
-      const signature = computeSaveSignatureRef.current?.() ?? null;
-      return signature !== null && signature !== baseline;
-    };
-    const flushAutosaveNow = () => {
-      if (autosaveTimerRef.current) {
-        clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
-      lastSaveSourceRef.current = 'autosave';
-      void saveSoundscapeRef.current?.();
-    };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!hasUnsavedChanges()) return;
-      flushAutosaveNow();
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && hasUnsavedChanges()) flushAutosaveNow();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    const unsubSoundscape = useSoundscapeStore.subscribe(() => scheduleAutosave('soundscapeStore'));
-    const unsubAudio = useAudioControlsStore.subscribe(() => scheduleAutosave('audioControlsStore'));
-    const unsubReceivers = useReceiversStore.subscribe(() => scheduleAutosave('receiversStore'));
-    const unsubGridListeners = useGridListenersStore.subscribe(() => scheduleAutosave('gridListenersStore'));
-    const unsubSim = useAcousticsSimulationStore.subscribe(() => scheduleAutosave('acousticsSimulationStore'));
-    const unsubAnalysis = useAnalysisStore.subscribe(() => scheduleAutosave('analysisStore'));
-    // Region edits are saved too; derived ticks (face counts) are no-ops via the signature.
-    const unsubAcousticLayer = useAcousticLayerStore.subscribe(() => scheduleAutosave('acousticLayerStore'));
-    const unsubShare = useShareConfigStore.subscribe(() => scheduleAutosave('shareConfigStore'));
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      unsubUI();
-      unsubSoundscape();
-      unsubAudio();
-      unsubReceivers();
-      unsubGridListeners();
-      unsubSim();
-      unsubAnalysis();
-      unsubAcousticLayer();
-      unsubShare();
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Workspace/collaboration state (shared sessions): load the active workspace
-  // and start the presence heartbeat. Skipped when an invite token is present —
-  // the invite effect below owns init so the join result is not overwritten.
-  // On Home (no model open) the user is always in their own workspace, as owner:
-  // owner/viewer only matters once a shared model is opened.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("invite")) return;
-    if (useShareViewStore.getState().isShareView) return;
-    void useWorkspaceStore.getState().init({ preferOwn: !params.get("model_id") });
-  }, []);
-
-  // Accept an invite link (?invite=<token>&model_id=<id>): join the shared
-  // workspace, then open the model the invite was scoped to. If the recipient
-  // already has their own saved soundscape for that model, ask which version to
-  // open (they can switch later in Advanced settings → Workspaces). The token is
-  // stripped from the URL so it is not bookmarked/reshared accidentally.
-  const [workspaceJoinChoice, setWorkspaceJoinChoice] = useState<{
-    modelId: string;
-    ownWorkspaceId: string | null;
-    sharedName: string;
-  } | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("invite");
-    if (!token) return;
-    const stripInvite = () => {
-      params.delete("invite");
-      const qs = params.toString();
-      window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
-    };
-    void (async () => {
-      try {
-        await useWorkspaceStore.getState().init();
-        await useWorkspaceStore.getState().loadWorkspaces();
-        const wsState = useWorkspaceStore.getState();
-        // "My version" always means the user's personal (owned) workspace.
-        const ownWorkspaceId =
-          wsState.workspaces.find((w) => w.role === "owner")?.id ??
-          wsState.workspace?.id ??
-          null;
-        const modelId = params.get("model_id");
-        // Does the recipient already have their own soundscape for this model?
-        let hasOwn = false;
-        if (modelId && ownWorkspaceId) {
-          const probe = await apiService.soundscapeExists(modelId, ownWorkspaceId);
-          hasOwn = probe.found;
-        }
-        await useWorkspaceStore.getState().join(token);
-        const sharedName = useWorkspaceStore.getState().workspace?.name ?? "the shared workspace";
-        // Keep model_id so the model can be opened under the joined workspace.
-        stripInvite();
-
-        if (modelId && hasOwn) {
-          setWorkspaceJoinChoice({ modelId, ownWorkspaceId, sharedName });
-          return;
-        }
-        notifyError(
-          selectIsReadOnlyWorkspace(useWorkspaceStore.getState())
-            ? WORKSPACE_MESSAGES.JOINED_AS_VIEWER
-            : WORKSPACE_MESSAGES.JOINED_AS_OWNER,
-          "info",
-        );
-        if (modelId) {
-          window.location.replace(`${window.location.pathname}?model_id=${encodeURIComponent(modelId)}`);
-        }
-      } catch (err) {
-        notifyError(err instanceof Error ? err.message : "Failed to join workspace", "warning");
-        stripInvite();
-      }
-    })();
-  }, []);
-
-  const fileUpload = useFileUploadStore();
   const handleApiError = useApiErrorHandler();
   const addError = useErrorsStore((s) => s.addError);
   const soundGen = useSoundscapeStore();
@@ -809,7 +282,6 @@ function HomeContent() {
   //
   // When restoring a saved soundscape we already have the exact baked timestamps + iteration
   // links, so a one-shot suppression flag skips the auto-rebake to avoid clobbering them.
-  const suppressOrchestrateBakeRef = useRef(false);
   useEffect(() => {
     if (!soundGen.generatedSounds.length) return;
     if (suppressOrchestrateBakeRef.current) {
@@ -849,7 +321,6 @@ function HomeContent() {
     linkObjectToSound,
     unlinkObjectFromSound,
     setSelectedEntity,
-    setModelFileName,
     getViewerRef,
   } = useSpeckleStore.getState();
   // Non-reactive compat shim — .current always returns latest viewer via getter
@@ -887,210 +358,17 @@ function HomeContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewerRef?.current, worldTreeVersion]);
 
-  // Map applicationId (Rhino GUID) → current Speckle tree ID.
-  // Rebuilt when worldTree becomes ready AND on every worldTreeVersion bump (a new
-  // model version loaded / in-place reload), so late-arriving nodes are included.
-  // Used to remap entity links from saved soundscapes (Speckle object IDs change on
-  // every commit, applicationId stays stable).
-  const appIdToTreeIdMap = useMemo<Map<string, string>>(() => {
-    if (!worldTreeReady || !viewerRef?.current) return new Map();
-    const worldTree = viewerRef.current.getWorldTree() as any;
-    const root = worldTree?.tree?._root || worldTree?._root || worldTree?.root || worldTree;
-    return buildAppIdMap(root);
-  }, [worldTreeReady, worldTreeVersion]);
+  // Id of the object an entity is linked to. Objects keep their id over all versions of a model.
+  const resolveEntityObjectId = useCallback(
+    (ent: { nodeId?: string; id?: string } | null | undefined): string | null => ent?.nodeId || ent?.id || null,
+    [],
+  );
 
-  /**
-   * Resolve a persisted entity to a current tree id:
-   *  1. applicationId → current tree id (the stable path), else
-   *  2. name + layer fallback (object replaced but name/layer still present), else
-   *  3. the entity's stored node/id (unchanged model).
-   * Returns null when nothing resolves.
-   */
-  const resolveEntityObjectId = useCallback((ent: any): string | null => {
-    let objectId = ent?.nodeId || ent?.id;
-    if (ent?.applicationId && appIdToTreeIdMap.size > 0) {
-      const mapped = appIdToTreeIdMap.get(ent.applicationId);
-      if (mapped) return mapped;
-    }
-    try {
-      const worldTree = viewerRef.current?.getWorldTree();
-      if (worldTree && ent?.name) {
-        const node = resolveEntityByNameLayer(worldTree, ent.name, ent.layer);
-        if (node) {
-          const treeId = node?.model?.id || node?.raw?.id || node?.id;
-          if (treeId) return treeId;
-        }
-      }
-    } catch { /* ignore */ }
-    return objectId || null;
-  }, [appIdToTreeIdMap, viewerRef]);
-
-  // ============================================================================
-  // Refresh loaded entity links after a model (re)load:
-  //  - objects that moved → re-derive bounds and move the sound marker/audio
-  //  - objects that were deleted → detach the sound, reverting it to a free sphere
-  // ============================================================================
-  const refreshEntityLinksAndPositions = useCallback(() => {
-    const worldTree = viewerRef.current?.getWorldTree?.();
-    if (!worldTree) return;
-    const configs = useSoundscapeStore.getState().soundConfigs;
-    if (!configs.some((c) => c.entities?.length)) return;
-
-    const mapReady = appIdToTreeIdMap.size > 0;
-    let movedCount = 0;
-    let detachedCount = 0;
-    // Reported in the model-version review panel, and re-based into undo history.
-    const followedItems: LinkReconciliationItem[] = [];
-    const lostItems: LinkReconciliationItem[] = [];
-    // Per-entity outcome (keyed by every identity of the previous entity), replayed
-    // onto undo history so Ctrl+Z / Ctrl+Y never restore the previous geometry.
-    const reconciliation: EntityReconciliation = new Map();
-
-    configs.forEach((config, index) => {
-      if (!config.entities?.length) return;
-      let changed = false;
-      // entity.index → new center, only for entities whose object actually moved.
-      const movedCenters = new Map<number, [number, number, number]>();
-      const survivors: any[] = [];
-      const lostNames: string[] = [];
-      let movedObjectName = '';
-      let movedDistance = 0;
-
-      config.entities.forEach((ent: any, entIdx: number) => {
-        const resolvedId = resolveEntityObjectId(ent);
-        // buildEntityFromObjectId returns null ONLY when the node is absent from the
-        // tree (not merely missing a render view), so it is a reliable existence check.
-        const fresh = resolvedId ? buildEntityFromObjectId(worldTree, resolvedId, []) : null;
-
-        if (!fresh) {
-          // AppId map not populated yet → don't misclassify valid links as deleted.
-          if (ent.applicationId && !mapReady) {
-            survivors.push(ent);
-            return;
-          }
-          // Object genuinely gone → drop it (changed so the config is rewritten).
-          changed = true;
-          if (ent.name) lostNames.push(ent.name);
-          for (const key of entityIdentities(ent)) reconciliation.set(key, null);
-          return;
-        }
-
-        const newCenter: number[] | undefined = fresh.bounds?.center || fresh.position;
-        if (!newCenter) {
-          survivors.push(ent);
-          return;
-        }
-        const oldCenter: number[] | undefined = ent.bounds?.center || ent.position;
-        const isZero = newCenter.every((v) => Math.abs(v) < 1e-6);
-        if (isZero && !(oldCenter && oldCenter.every((v) => Math.abs(v) < 1e-6))) {
-          survivors.push(ent);
-          return;
-        }
-        const moved =
-          !oldCenter || oldCenter.some((v, i) => Math.abs(v - (newCenter[i] ?? 0)) > 1e-4);
-        const identityChanged =
-          (fresh.name && fresh.name !== ent.name) ||
-          (fresh.applicationId && fresh.applicationId !== ent.applicationId);
-        if (!moved && !identityChanged) {
-          survivors.push(ent);
-          return;
-        }
-        changed = true;
-        if (moved) {
-          movedCenters.set(
-            ent.index ?? entIdx,
-            [newCenter[0], newCenter[1], newCenter[2]] as [number, number, number],
-          );
-          const distance = oldCenter
-            ? Math.hypot(...newCenter.map((v, i) => v - (oldCenter[i] ?? 0)))
-            : 0;
-          if (distance >= movedDistance) {
-            movedDistance = distance;
-            movedObjectName = fresh.name || ent.name || '';
-          }
-        }
-        const reconciled = {
-          ...ent,
-          name: fresh.name || ent.name,
-          layer: fresh.layer || ent.layer,
-          position: newCenter,
-          bounds: fresh.bounds || ent.bounds,
-          applicationId: fresh.applicationId || ent.applicationId,
-        };
-        survivors.push(reconciled);
-        for (const key of entityIdentities(ent)) reconciliation.set(key, reconciled);
-      });
-
-      if (!changed) return;
-      const soundName = config.display_name || config.prompt || `Sound ${index + 1}`;
-      if (survivors.length === 0 || lostNames.length > 0) {
-        if (config.config_id) {
-          lostItems.push({ configId: config.config_id, configIndex: index, soundName, objectName: lostNames[0] ?? '' });
-        }
-      }
-      if (movedCenters.size > 0 && survivors.length > 0 && config.config_id) {
-        followedItems.push({ configId: config.config_id, configIndex: index, soundName, objectName: movedObjectName, movedM: movedDistance });
-      }
-
-      const soundsForPrompt = () =>
-        useSoundscapeStore
-          .getState()
-          .generatedSounds.filter(
-            (s: any) =>
-              s.prompt_index === index ||
-              (s.prompt_index >= 10000 && Math.floor(s.prompt_index / 10000) === index),
-          );
-
-      if (survivors.length === 0) {
-        // Every linked object is gone → revert the sound to a free sphere.
-        useSoundscapeStore.getState().handleDetachSoundFromEntity(index);
-        soundsForPrompt().forEach((s: any) =>
-          useAudioControlsStore.getState().clearAllIterationLinksForSound(s.id),
-        );
-        detachedCount++;
-        return;
-      }
-
-      useSoundscapeStore.getState().handleUpdateConfig(index, 'entities', survivors);
-      if (movedCenters.size === 0) return;
-      movedCount++;
-      const fallbackCenter = movedCenters.values().next().value as
-        | [number, number, number]
-        | undefined;
-      soundsForPrompt().forEach((s: any) => {
-        const center =
-          (s.entity_index !== undefined && movedCenters.get(s.entity_index)) || fallbackCenter;
-        if (center) useSoundscapeStore.getState().updateSoundPosition(s.id, center);
-      });
-    });
-
-    // Refresh per-iteration link positions so the DAW per-entity markers and any
-    // persisted snapshots follow the moved object.
-    useAudioControlsStore.getState().refreshIterationEntityPositions();
-
-    // Undo/redo must never restore links / positions of the previous geometry.
-    rebaseGeometryReconciliation(reconciliation);
-    if (followedItems.length > 0 || lostItems.length > 0) {
-      useModelVersionStore.getState().setLinkReconciliation({
-        versionId: useSpeckleEngineStore.getState().loadedModelVersionId,
-        followed: followedItems,
-        lost: lostItems,
-      });
-    }
-
-    if (movedCount > 0 || detachedCount > 0) {
-      console.log(
-        `[page:entity-refresh] v${worldTreeVersion} map=${appIdToTreeIdMap.size} ` +
-          `moved=${movedCount} detached=${detachedCount}`,
-      );
-    }
-  }, [appIdToTreeIdMap, resolveEntityObjectId, viewerRef, worldTreeVersion]);
-
+  // A (new) version of the model is on screen: sounds follow the objects they are linked to, and are released
+  // from those that are gone. Reconciling links with the geometry is not a user edit.
   useEffect(() => {
-    if (!worldTreeReady) return;
-    // Reconciling links with the (re)loaded geometry is not a user edit.
-    runWithoutUndo(refreshEntityLinksAndPositions);
-  }, [worldTreeReady, worldTreeVersion, refreshEntityLinksAndPositions]);
+    if (worldTreeReady) runWithoutUndo(() => reconcileEntityLinks(viewerRef.current?.getWorldTree()));
+  }, [worldTreeReady, worldTreeVersion, viewerRef]);
 
   // Restore the Object Explorer view saved on a scene / simulation when it is powered on.
   // Ready = domain restored AND the viewer's world tree loaded (a new viewer resets
@@ -1156,12 +434,7 @@ function HomeContent() {
     selectedIRMetadata, setSelectedIRMetadata,
     irRefreshTrigger, triggerIRRefresh,
     audioRenderingMode, setAudioRenderingMode,
-    setSpeckleModelUrl,
-    globalModelFile, setGlobalModelFile,
-    globalSpeckleData, setGlobalSpeckleData,
-    isUploadingGlobalModel, setIsUploadingGlobalModel,
-    isSavingSoundscape, setIsSavingSoundscape,
-    homeProject,
+    isSavingSoundscape,
     isLeftSidebarExpanded, setIsLeftSidebarExpanded,
     speckleBounds, setSpeckleBounds,
     hoveredIRSourceReceiver, setHoveredIRSourceReceiver,
@@ -1187,22 +460,23 @@ function HomeContent() {
   const [leftSidebarContentWidth, setLeftSidebarContentWidth] = useState<number | undefined>(undefined);
   const [rightSidebarWidth, setRightSidebarWidth] = useState<number | undefined>(undefined);
 
-  // True while the ?model_id= URL bootstrap is fetching the saved soundscape /
-  // model data. Used to show a loading state instead of the Home model browser
-  // on a refresh of an existing model page.
-  //
-  // Always initialise to `false` — never read `window.location` in a useState
-  // initializer. The server has no `window`, so a URL-derived initial value
-  // renders `false` on the server but `true` on the client's first render,
-  // producing a hydration mismatch (server: no loading overlay; client: overlay).
-  // The bootstrap effect below flips it to `true` after mount.
+  // True while the share view fetches its scene: a loading state instead of the empty room. Set after mount only,
+  // never from `window.location` during render (hydration mismatch).
   const [isBootstrappingModel, setIsBootstrappingModel] = useState(false);
+  const hasProject = useModelStore(selectHasProject);
+  const hasModel = useHasOpenModel();
 
-  // Homepage project save/reload modal.
-  const [showHomeProjectModal, setShowHomeProjectModal] = useState(false);
-  const [isSavingHomeProject, setIsSavingHomeProject] = useState(false);
-  // Model pill "Send scenes to another model…" dialog.
+  // Autosave is the rule for a project: switching it off holds until the next one is opened. It is never
+  // switched off for Home, because the value is synced back as the user's preference.
+  useEffect(() => {
+    if (hasProject) useUIStore.getState().setEnableAutoSave(true);
+  }, [hasProject]);
+
+  // Name of a new project for the Home stage (the bar's Save button).
+  const [isNamingProject, setIsNamingProject] = useState(false);
   const [showSendScenesModal, setShowSendScenesModal] = useState(false);
+  const showProjects = useUIStore((st) => st.showLoadModelPanel);
+  const isStorageOpen = useModelStore((st) => st.modelDialog === 'storage');
 
   // Fill Resonance cards that were restored without bounds once the model AABB is known.
   useEffect(() => {
@@ -1252,37 +526,6 @@ function HomeContent() {
     } | undefined) ?? null;
   }, [acousticsSimulation.activeSimulationIndex, acousticsSimulation.simulationConfigs]);
 
-  // Once the model data is available, the viewer loading overlay takes over
-  useEffect(() => {
-    if (globalSpeckleData) {
-      setIsBootstrappingModel(false);
-    }
-    // Autosave is effective only with a save target (a model or a saved Homepage
-    // project, see `selectHasSaveTarget`) — the bare Home page never autosaves.
-    // The preference itself is never switched off here: it is restored later
-    // from localStorage / server preferences, and writing `false` on Home would
-    // be synced back as the user's choice. Opening a target turns it on by itself.
-    if (globalSpeckleData || homeProject) useUIStore.getState().setEnableAutoSave(true);
-  }, [globalSpeckleData, homeProject]);
-
-  // Callback when Speckle viewer is loaded — always frame the model exactly like
-  // the "Reset camera view" button (no camera POV is persisted across loads).
-  const handleSpeckleViewerLoaded = useCallback((viewer: import('@speckle/viewer').Viewer) => {
-    // Sandbox has no Speckle worldBox — the placeholder hook frames the room.
-    if (!useUIStore.getState().globalSpeckleData) {
-      return;
-    }
-    setTimeout(() => {
-      const cc = useSpeckleEngineStore.getState().cameraController;
-      if (cc?.setCameraView) {
-        cc.setCameraView([], true);
-        viewer.requestRender(8);
-      } else {
-        console.warn('[page:camera] CameraController not available for initial fit');
-      }
-    }, 800);
-  }, []);
-   
   // Sync audioRenderingMode with orchestrator only when IR state changes
   useEffect(() => {
     if (!audioOrchestrator.status) return;
@@ -1386,11 +629,6 @@ function HomeContent() {
   const [isLinkingEntity, setIsLinkingEntity] = useState(false);
   const [linkingConfigIndex, setLinkingConfigIndex] = useState<number | null>(null);
 
-  // Material assignment state (NEW)
-  const [selectedGeometry, setSelectedGeometry] = useState<SelectedGeometry | null>(null);
-  const [, setHoveredGeometry] = useState<SelectedGeometry | null>(null);
-  const [modelType, setModelType] = useState<'3dm' | 'obj' | 'ifc' | null>(null);
-
   // Go to receiver state (triggers first-person view at specific receiver)
   const [goToReceiverId, setGoToReceiverId] = useState<string | null>(null);
   // Go to a grid listener point directly by position (when no receiver mesh exists)
@@ -1434,30 +672,6 @@ function HomeContent() {
   // FPS listener orientation lives in uiStore (persisted + synced to the user's
   // preferences) so it survives refresh.
 
-  // Detect model type from file extension and set model filename in context
-  useEffect(() => {
-    const modelFile = fileUpload.modelFile || globalModelFile;
-    if (modelFile) {
-      const fileName = modelFile.name.toLowerCase();
-      console.log('[page.tsx] Setting model filename in context:', modelFile.name);
-      if (fileName.endsWith('.3dm')) {
-        setModelType('3dm');
-      } else if (fileName.endsWith('.obj')) {
-        setModelType('obj');
-      } else if (fileName.endsWith('.ifc')) {
-        setModelType('ifc');
-      } else {
-        setModelType(null);
-      }
-      // Update model filename in Speckle viewer context
-      setModelFileName(modelFile.name);
-    } else {
-      console.log('[page.tsx] Clearing model filename from context');
-      setModelType(null);
-      setModelFileName(null);
-    }
-  }, [fileUpload.modelFile, globalModelFile, setModelFileName]);
-
   // ============================================================================
   // Effect - Register Entity-Sound Links When Sounds Are Generated
   // This ensures filtering colors are applied for entity-linked sounds from Analysis
@@ -1490,8 +704,6 @@ function HomeContent() {
 
       // Resolve and register each entity in the config
       for (const ent of config.entities) {
-        // Resolve the stable object ID to the current Speckle tree ID (appId, then
-        // name+layer fallback). Speckle content hashes change on every commit.
         const objectId = resolveEntityObjectId(ent);
         if (!objectId) continue;
 
@@ -1500,7 +712,8 @@ function HomeContent() {
         linkObjectToSound(objectId, cardIndex, true);
       }
     });
-  }, [soundGen.generatedSounds, soundGen.soundConfigs, soundGen.soundscapeData, linkObjectToSound, resolveEntityObjectId]);
+    // worldTreeVersion: a viewer that has just loaded a model has none of the link colours yet.
+  }, [soundGen.generatedSounds, soundGen.soundConfigs, soundGen.soundscapeData, linkObjectToSound, resolveEntityObjectId, worldTreeVersion]);
 
   // ============================================================================
   // Effect - Apply Pre-Gen Entity Selection After Generation
@@ -1542,8 +755,6 @@ function HomeContent() {
     soundGen.soundConfigs.forEach((config, index) => {
       if (!config.entities?.length) return;
       for (const ent of config.entities) {
-        // Resolve the stable id to the current Speckle tree ID (appId → tree id,
-        // then name+layer fallback).
         const objectId = resolveEntityObjectId(ent);
         if (!objectId || linkedObjectIds.has(objectId)) continue;
         // Register as pending (no generated sound yet) → light pink
@@ -1817,8 +1028,6 @@ function HomeContent() {
           objectData?.model?.name || objectData?.raw?.name || undefined;
         const speckleType: string | undefined =
           objectData?.raw?.speckle_type || undefined;
-        const applicationId: string | undefined =
-          objectData?.raw?.applicationId || undefined;
 
         let position: [number, number, number] = [0, 0, 0];
         let entityBounds: any;
@@ -1851,7 +1060,6 @@ function HomeContent() {
         return {
           id: treeId,
           nodeId: treeId,
-          applicationId,
           name: objectName,
           type: speckleType,
           position,
@@ -2005,38 +1213,19 @@ function HomeContent() {
     return () => registerSendToSoundGeneration(null);
   }, [handleSendAnalysisToGeneration]);
 
-  // Handler: Add analysis config with global model inheritance
   const handleAddAnalysisConfig = useCallback((type: import('@/types/card').CardType) => {
-    // For model-analysis configs, pass globalSpeckleData so a new card inherits the loaded model
-    if (type === 'model-analysis' && globalSpeckleData) {
-      analysis.handleAddConfig(type, globalSpeckleData);
-    } else {
-      analysis.handleAddConfig(type);
-    }
-  }, [analysis, globalSpeckleData]);
+    analysis.handleAddConfig(type);
+  }, [analysis]);
 
   // Handler: Add acoustics simulation config. On the Home stage (no model) a new
   // ShoeBox room is fitted to the pending/generated sounds instead of the fixed
   // placeholder room (which is the fallback when there are no sounds).
   const handleAddSimulationConfig = useCallback((mode: SimulationCardMode) => {
-    const resonanceBounds = mode === 'resonance' && !useUIStore.getState().globalSpeckleData
+    const resonanceBounds = mode === 'resonance' && !hasOpenModel()
       ? getSandboxResonanceBoundsFromScene()
       : undefined;
     useAcousticsSimulationStore.getState().handleAddConfig(mode, resonanceBounds);
   }, []);
-
-  // Handler: Analyze sound events when audio file is uploaded
-  const handleAnalyzeSoundEvents = useCallback(async () => {
-    if (!fileUpload.audioFile) return;
-
-    try {
-      // Use numSounds from text generation settings
-      await sed.analyzeSoundEvents(fileUpload.audioFile, DEFAULT_NUM_SOUNDS);
-      console.log('✓ Sound event analysis complete');
-    } catch (error) {
-      console.error('Failed to analyze sound events:', error);
-    }
-  }, [fileUpload.audioFile, sed]);
 
   // Handler: Load detected sounds to sound generation tab
   const handleLoadSoundsFromSED = useCallback(() => {
@@ -2053,918 +1242,32 @@ function HomeContent() {
   }, [sed, soundGen]);
 
   // ============================================================================
-  // Home stage → model transition
+  // Saving and leaving
   // ============================================================================
-  type SpeckleModelSelectPayload = {
-    model_id: string;
-    version_id: string;
-    file_id: string;
-    url: string;
-    object_id: string;
-    auth_token?: string;
-    display_name?: string;
-  };
+  const handleSave = useCallback(() => {
+    if (useModelStore.getState().project) void saver.save();
+    else setIsNamingProject(true);
+  }, [saver]);
 
-  // Pending model switch awaiting the user's import / start-fresh choice.
-  const [pendingModelSwitch, setPendingModelSwitch] = useState<{
-    speckleData: SpeckleModelSelectPayload;
-    home: HomeElementsSnapshot;
-    isUpload: boolean;
-  } | null>(null);
-  const [isApplyingModelSwitch, setIsApplyingModelSwitch] = useState(false);
+  // "Send scenes" and the server work from the saved scene: make it match the screen first.
+  const flushForSending = useCallback(async () => ((await saver.flush()) ? saver.saveRevision() : null), [saver]);
 
-  /** True when the Home stage holds any work (it starts empty on every load). */
-  const homeHasImportableWork = homeStageHasWork;
+  const handleLoadSavedVersion = useCallback(() => {
+    saver.close();
+    window.location.reload();
+  }, [saver]);
 
-  /** True when a real Speckle model (not the Home sandbox) is the open project. */
-  const hasOpenSpeckleModel = () => {
-    const modelId = useUIStore.getState().globalSpeckleData?.model_id;
-    return !!modelId && modelId !== SANDBOX_MODEL_ID;
-  };
-
-  /**
-   * Save the open soundscape right away (skipping the 3 s debounce) before it is
-   * swapped out by a model switch or a page reload. Best-effort.
-   */
-  const flushPendingAutosave = async (context: string) => {
-    if (autosaveTimerRef.current) {
-      clearTimeout(autosaveTimerRef.current);
-      autosaveTimerRef.current = null;
-    }
-    if (!autosaveEnabledRef.current || !selectHasSaveTarget(useUIStore.getState())) return;
-    if (selectIsReadOnlyWorkspace(useWorkspaceStore.getState())) return;
-    if (useShareViewStore.getState().isShareView) return;
-    lastSaveSourceRef.current = 'autosave';
+  const handleDeleteProject = useCallback(async () => {
+    const project = useModelStore.getState().project;
+    if (!project) return;
     try {
-      await saveSoundscapeRef.current?.();
-    } catch (err) {
-      console.warn(`[page.tsx] Could not save before ${context}:`, err);
-    }
-  };
-
-  /** Empty every domain store so a model opens without the Home elements. */
-  const resetDomainForFreshModel = () => {
-    // Swapping models invalidates the autosave fingerprint — force the next save.
-    lastSavedSignatureRef.current = null;
-    pendingAutosaveRef.current = false;
-    useSoundscapeStore.getState().restoreSoundscape([], [], {});
-    useReceiversStore.getState().clearReceivers();
-    useGridListenersStore.getState().restoreGridListeners([]);
-    useAcousticsSimulationStore.getState().restoreSimulationState([], null);
-    useAnalysisStore.getState().restoreAnalysisState({
-      analysisConfigs: [],
-      analysisResults: [],
-      activeTab: 0,
-    });
-    const audio = useAudioControlsStore.getState();
-    audio.stopAll();
-    audio.restoreVolumes({});
-    audio.restoreSoundTimestamps({});
-    audio.restoreIterationLinks({});
-    audio.restoreIterationTrims({});
-    audio.restoreExclusions({}, {});
-    audio.restoreMuteSolo([], []);
-    useAcousticLayerStore.getState().clearAcousticLayer();
-    resetUndoAfterLoad();
-  };
-
-  // Viewer of a shared workspace: pull the owner's last saved soundscape on demand
-  // (never automatically — the viewer may be exploring their own local edits).
-  const [isLoadingLatest, setIsLoadingLatest] = useState(false);
-  const handleLoadLatestSoundscape = useCallback(async () => {
-    const ui = useUIStore.getState();
-    const modelId = ui.globalSpeckleData?.model_id ?? ui.homeProject?.modelId;
-    if (!modelId || isLoadingLatest) return;
-    setIsLoadingLatest(true);
-    try {
-      const loadResponse = await apiService.loadSoundscapeFromSpeckle(
-        modelId,
-        useWorkspaceStore.getState().workspace?.id,
-      );
-      if (loadResponse.found && loadResponse.soundscape_data) {
-        // Same domain swap as opening the model (stops playback); viewer, camera and panels stay.
-        resetDomainForFreshModel();
-        applyRestoredSoundscapePayload(
-          loadResponse.soundscape_data,
-          `${API_BASE_URL}${loadResponse.audio_base_url}`,
-          loadResponse.ir_base_url || undefined,
-          suppressOrchestrateBakeRef,
-        );
-        setStepAdvanceTrigger((t) => t + 1);
-      }
-      markSoundscapeLoaded(loadResponse.revision);
-      // Jobs the owner started since this page loaded show up as generating too.
-      await discoverRunningWorkspaceJobs();
-      // The reload replaced the cards: re-apply results that finished meanwhile.
-      await reconcileFinishedSimulations();
-    } catch (err) {
-      console.error('[page:loadLatest] Failed to load the latest soundscape:', err);
-      notifyError(WORKSPACE_MESSAGES.LOAD_LATEST_FAILED, 'warning');
-    } finally {
-      setIsLoadingLatest(false);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoadingLatest]);
-
-  // Handler: Upload model file from right sidebar (direct Speckle upload, bypasses useAnalysis)
-  const handleRightSidebarModelUpload = useCallback(async (file: File) => {
-    console.log('[page.tsx] Model file dropped in right sidebar:', file.name);
-
-    if (isUploadingGlobalModel) {
-      console.log('[page.tsx] Global upload already in progress');
-      return;
-    }
-
-    setIsUploadingGlobalModel(true);
-    const { setGlobalModelUploadProgress } = useUIStore.getState();
-    // Study: baseline acoustic intent for a newly imported design.
-    if (STUDY_LOG.ASK_INTENT_ON_IMPORT) {
-      useStudyStore.getState().requestIntentPrompt({
-        kind: 'initial', fromVersionId: null, toVersionId: null, modelId: null, startedAt: Date.now(),
-      });
-    }
-    logStudyEvent('model.import.start', { file_name: file.name });
-
-    try {
-      // Upload directly to backend for Speckle conversion; ingestion polls stream
-      // live stage / % into the scene loading overlay.
-      const uploadResponse = await apiService.uploadFile(file, setGlobalModelUploadProgress);
-
-      // Extract speckle data from response
-      // (`apiService.uploadFile` already waited for Speckle ingestion, so version_id
-      // / object_id are resolved by the time we get here.)
-      const speckleData = 'speckle' in uploadResponse ? uploadResponse.speckle : undefined;
-
-      if (speckleData) {
-        console.log('[page.tsx] Model uploaded to Speckle:', speckleData.url);
-        setGlobalModelFile(file);
-        setGlobalModelUploadProgress({ stage: 'loading', message: null, progress: null, phase: null, attempt: null });
-        // Route through the shared select flow so the Home import prompt applies.
-        // The upload response carries no display name — label it with the file name
-        // (otherwise the import prompt falls back to the raw model id).
-        await handleSpeckleModelSelect(
-          { ...speckleData, display_name: file.name },
-          true,
-        );
-      } else {
-        console.warn('[page.tsx] No Speckle data in upload response');
-        setGlobalModelFile(null);
-      }
+      await apiService.deleteProject(project.project_id);
+      projects.leaveDeletedProject();
     } catch (error) {
-      console.error('[page.tsx] Failed to upload model:', error);
-      logStudyEvent('model.import.failed', { file_name: file.name, error: error instanceof Error ? error.message : String(error) });
-      useStudyStore.getState().clearIntentPrompt(); // the typed draft stays in localStorage
-      handleApiError(error, 'Failed to upload model');
-      setGlobalModelFile(null);
-    } finally {
-      setIsUploadingGlobalModel(false);
-      setGlobalModelUploadProgress(null);
+      handleApiError(error, LOCAL_PROJECT.DELETE_FAILED);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isUploadingGlobalModel, handleApiError]);
+  }, [projects, handleApiError]);
 
-  /**
-   * Make `speckleData` the active project: viewer target, save target and URL.
-   * Leaves the domain stores untouched — callers decide whether to reset them.
-   */
-  const switchToModelTarget = (speckleData: SpeckleModelSelectPayload) => {
-    // Opening a model always starts with the floating panels reduced.
-    collapseFloatingPanels();
-    // A persisted Acoustic view would auto-open the Object Explorer to define the
-    // acoustic region as soon as the model's tree loads — start in Default view.
-    if (useUIStore.getState().viewMode === 'acoustic') {
-      useUIStore.getState().setViewMode('default');
-    }
-    setGlobalSpeckleData(speckleData);
-    setSpeckleModelUrl(speckleData.url);
-    // New model target — invalidate the autosave fingerprint so its content is
-    // saved even if it happens to resemble the previous model's.
-    lastSavedSignatureRef.current = null;
-    // A Speckle model is now the active project.
-    useUIStore.getState().setHomeProject(null);
-    if (speckleData.display_name) {
-      setModelFileName(speckleData.display_name);
-    }
-    // Persist model_id in URL so a page refresh can restore this session
-    router.replace(`/?model_id=${encodeURIComponent(speckleData.model_id)}`, { scroll: false });
-  };
-
-  // Load an existing Speckle model directly (no upload needed)
-  const handleSpeckleModelSelect = useCallback(async (speckleData: SpeckleModelSelectPayload, isUpload = false) => {
-    console.log('[page.tsx] Speckle model selected:', speckleData.url);
-    if (hasOpenSpeckleModel()) {
-      // Model → model: the current elements belong to the open model's own
-      // soundscape (saved with it), so there is nothing to import — save it and
-      // open the new model on its own soundscape, without the import prompt.
-      await flushPendingAutosave('opening another model');
-    } else if (homeHasImportableWork()) {
-      // Attaching a model to a saved No-model project whose model has no soundscape
-      // yet: move the whole soundscape onto the model as-is (scenes, cards, events,
-      // DAW state, listeners). No reset, no merge — ids and parent links stay intact.
-      if (useUIStore.getState().homeProject) {
-        const { found } = await apiService.soundscapeExists(
-          speckleData.model_id,
-          useWorkspaceStore.getState().workspace?.id,
-        );
-        if (!found) {
-          console.log('[page.tsx] Attaching model to the No-model project in place:', speckleData.model_id);
-          switchToModelTarget(speckleData);
-          lastSaveSourceRef.current = 'autosave';
-          await saveSoundscapeRef.current?.();
-          return;
-        }
-      }
-      // Home stage (or a model with its own soundscape): ask before switching.
-      setPendingModelSwitch({ speckleData, home: captureHomeElements(), isUpload });
-      return;
-    }
-    // Always start from a clean domain before opening a model. Without this, a
-    // model whose saved soundscape is missing (or has fewer entries) inherits
-    // the previous model's configs/events — fresh cards then render as "already
-    // generated" because they reuse a stale prompt_index.
-    resetDomainForFreshModel();
-    switchToModelTarget(speckleData);
-
-    // Auto-load the saved soundscape for this model
-    try {
-      const loadResponse = await apiService.loadSoundscapeFromSpeckle(speckleData.model_id, useWorkspaceStore.getState().workspace?.id);
-      markSoundscapeLoaded(loadResponse.revision);
-      if (loadResponse.requires_invite) {
-        notifyPrivateWorkspaceModel();
-      }
-      if (loadResponse.found && loadResponse.soundscape_data) {
-        console.log('[page.tsx] Restoring saved soundscape:', loadResponse.soundscape_data);
-        const audioBaseUrl = `${API_BASE_URL}${loadResponse.audio_base_url}`;
-        // IR base URL is kept as a relative path (e.g. "/soundscapes/{model_id}/ir_files")
-        // because AudioOrchestrator prepends the host when fetching IR files
-        const irBaseUrl = loadResponse.ir_base_url || undefined;
-        useModelVersionStore.getState().setSessionBaseVersion(speckleData.model_id, loadResponse.soundscape_data.version_id || null);
-        const restored = restoreSoundscapeState(loadResponse.soundscape_data, audioBaseUrl, irBaseUrl);
-        useShareConfigStore.getState().restore(loadResponse.soundscape_data.share_config);
-        if (loadResponse.missing_audio_filenames?.length) {
-          notifyError(
-            `${loadResponse.missing_audio_filenames.length} saved sound file(s) could not be found on the server and were skipped.`,
-            'warning',
-          );
-        }
-
-        // We restore the exact baked timestamps + iteration links below, so suppress the
-        // one-shot auto-rebake that the generatedSounds change would otherwise trigger.
-        // Only arm it when there are events to restore, so the bake effect is guaranteed
-        // to run (and consume the flag) instead of leaving it armed for a later generation.
-        if (restored.soundEvents.length > 0) {
-          suppressOrchestrateBakeRef.current = true;
-        }
-
-        // Atomically restore all soundscape state (configs + events + settings)
-        soundGen.restoreSoundscape(
-          restored.soundConfigs,
-          restored.soundEvents,
-          {
-            duration: restored.globalSettings.duration,
-            steps: restored.globalSettings.steps,
-            negativePrompt: restored.globalSettings.negativePrompt,
-            audioModel: restored.globalSettings.audioModel,
-            ttsModel: restored.globalSettings.ttsModel,
-            orchestrateSoundsEnabled: restored.globalSettings.orchestrateSoundsEnabled,
-          }
-        );
-
-        // sample-audio cards lost their (blob) clip on refresh — reload the bundled sample.
-        void soundGen.rehydrateSampleAudioConfigs();
-
-        // Restore user-adjusted volume values
-        useAudioControlsStore.getState().restoreVolumes(restored.soundVolumes);
-
-        // Restore stored per-track schedules. Only baked/edited tracks have an
-        // entry — the rest stay "auto" and re-derive a default loop from
-        // interval_seconds.
-        useAudioControlsStore.getState().restoreSoundTimestamps(restored.soundTimestamps);
-
-        // Extend timeline duration to accommodate all restored timestamps
-        // (bakeOrchestrateSchedule is suppressed during load, so auto-extend
-        //  doesn't fire — we must do it here so iterations beyond the default
-        //  60 s are not filtered out by extractTimelineSoundsFromData.)
-        let maxEndSec = 0;
-        for (const timestamps of Object.values(restored.soundTimestamps)) {
-          for (const ts of timestamps) {
-            maxEndSec = Math.max(maxEndSec, ts + 10); // 10 s default per-sound duration
-          }
-        }
-        if (maxEndSec > 0) {
-          const audioDurMs = Math.ceil((maxEndSec + 10) / 30) * 30 * 1000;
-          const currentDurMs = useAudioControlsStore.getState().timelineDurationMs;
-          console.log('[page:load] timeline — maxEndSec:', maxEndSec.toFixed(1),
-            'computedDurMs:', audioDurMs, 'currentDurMs:', currentDurMs);
-          if (audioDurMs > currentDurMs) {
-            useAudioControlsStore.getState().setTimelineDurationMs(audioDurMs);
-            console.log('[page:load] extended timeline from', currentDurMs, 'to', audioDurMs);
-          }
-        }
-
-        // Restore the parametric per-iteration variant/entity links between sounds.
-        useAudioControlsStore.getState().restoreIterationLinks(
-          restored.iterationLinks,
-        );
-        // Restore per-clip DAW trims (same keys as the iteration links).
-        useAudioControlsStore.getState().restoreIterationTrims(
-          restored.iterationTrims,
-        );
-        // Restore hand-set per-occurrence variations and per-sound ranges.
-        useAudioControlsStore.getState().restoreVariations(
-          restored.iterationVariations,
-          restored.soundVariationModes,
-        );
-
-        // Restore DAW mute/solo states
-        useAudioControlsStore.getState().restoreMuteSolo(
-          restored.mutedSounds,
-          restored.soloedSounds,
-        );
-
-        // Restore persisted solver exclusions (marks in the DAW timeline).
-        useAudioControlsStore.getState().restoreExclusions(
-          restored.excludedIterations,
-          restored.exclusionReasons,
-        );
-
-        // Restore receivers (authoritative — the domain was reset above)
-        receivers.restoreReceivers(restored.receivers, restored.selectedReceiverId);
-        if (restored.receivers.length > 0) {
-          console.log(`[page.tsx] Restored ${restored.receivers.length} receivers`);
-        }
-
-        // Restore grid listeners
-        gridListeners.restoreGridListeners(restored.gridListeners);
-        if (restored.gridListeners.length > 0) {
-          console.log(`[page.tsx] Restored ${restored.gridListeners.length} grid listeners`);
-        }
-
-        // Restore simulation state (authoritative — the domain was reset above)
-        // Seed pyroom persistent states BEFORE restoring configs
-        // so that when hooks mount they find the correct saved state
-        restored.simulationConfigs.forEach(config => {
-          if (config.type === 'pyroomacoustics' && config.simulationInstanceId) {
-            const pyConfig = config as any;
-            usePyroomAcousticsStore.getState().seedInstance(config.simulationInstanceId, {
-              simulationSettings: pyConfig.settings,
-              simulationResults: pyConfig.simulationResults,
-              currentSimulationId: pyConfig.currentSimulationId,
-              importedIRIds: pyConfig.importedIRIds,
-              sourceReceiverIRMapping: pyConfig.sourceReceiverIRMapping,
-              irImported: !!(pyConfig.importedIRIds?.length),
-            });
-          }
-        });
-
-        acousticsSimulation.restoreSimulationState(
-          restored.simulationConfigs,
-          restored.activeSimulationIndex,
-        );
-        if (restored.simulationConfigs.length > 0) {
-          console.log(
-            `[page.tsx] Restored ${restored.simulationConfigs.length} simulations, ` +
-            `active index: ${restored.activeSimulationIndex}`
-          );
-        }
-
-        // Legacy resonance_audio_config may still carry ambisonic order.
-        if (restored.resonanceAudioConfig?.ambisonicOrder) {
-          await audioOrchestrator.setAmbisonicOrder(
-            restored.resonanceAudioConfig.ambisonicOrder as 1 | 2 | 3,
-          );
-        }
-
-        // Restore the acoustic region (reset with the domain above)
-        restoreAcousticSelection(restored.acousticRegion);
-
-        console.log(
-          `[page.tsx] Restored ${restored.soundConfigs.length} configs, ` +
-          `${restored.soundEvents.length} events`
-        );
-
-        // Restore analysis state (cards, results)
-        if (loadResponse.soundscape_data.analysis_state) {
-          const analysisRestored = restoreAnalysisState(loadResponse.soundscape_data.analysis_state);
-          analysis.restoreAnalysisState({
-            analysisConfigs: analysisRestored.analysisConfigs,
-            analysisResults: analysisRestored.analysisResults,
-            activeTab: analysisRestored.activeTab,
-          });
-          useAreaDrawingStore.getState().hydrateFromConfigs(analysisRestored.analysisConfigs);
-          // Rebuild persisted audio-context source Files so the SED waveform/results
-          // render after a model reload (the original File object is not JSON-serializable).
-          analysis.rehydrateAudioContextSources(audioBaseUrl);
-          analysis.rehydrateSceneImages(audioBaseUrl);
-          // Rebuild parentUsageOriginalIndex on sound configs from hierarchical save data
-          if (analysisRestored.soundConfigParentIndices.size > 0) {
-            const storeState = useSoundscapeStore.getState();
-            const configs = storeState.soundConfigs.map((c, i) => {
-              const parent = analysisRestored.soundConfigParentIndices.get(i);
-              return parent !== undefined ? { ...c, parentUsageOriginalIndex: parent } as typeof c : c;
-            });
-            useSoundscapeStore.setState({ soundConfigs: configs });
-          }
-          // Restore breadcrumb navigation state and auto-navigate to the first
-          // context→usage→sounds chain so only relevant child cards are shown.
-          if (analysisRestored.cardFlowState) {
-            const cf = analysisRestored.cardFlowState;
-            useCardFlowStore.setState({
-              contextAdvanced: new Set(cf.contextAdvanced),
-              usageAdvanced: new Set(cf.usageAdvanced),
-              contextToUsageMap: new Map(Object.entries(cf.contextToUsage).map(([k, v]) => [Number(k), v])),
-              usageToSoundMap: new Map(Object.entries(cf.usageToSound).map(([k, v]) => [Number(k), v])),
-            });
-            // Find the first usage card that has child sounds and pre-set it
-            // as the active sound parent so the sidebar filters to only its children.
-            // usageAdvanced holds usage card indices, which match parentUsageOriginalIndex
-            // on sound configs (contextAdvanced holds context card indices, which don't match).
-            if (cf.usageAdvanced.length > 0) {
-              useUIStore.getState().setActiveSoundParentIndex(cf.usageAdvanced[0]);
-            }
-            // Auto-advance to Sounds step — sidebar will pick up activeSoundParentIndex
-            setStepAdvanceTrigger(t => t + 1);
-          }
-          console.log(`[page.tsx] Restored analysis state: ${analysisRestored.analysisConfigs.length} cards, active tab ${analysisRestored.activeTab}`);
-        }
-        resetUndoAfterLoad();
-      }
-    } catch (err) {
-      console.warn('[page.tsx] Failed to auto-load soundscape:', err);
-    }
-  }, [
-    soundGen.restoreSoundscape,
-    receivers.restoreReceivers,
-    acousticsSimulation.restoreSimulationState,
-    analysis.restoreAnalysisState,
-    audioOrchestrator.setAmbisonicOrder,
-    audioOrchestrator.setNoIRPreference,
-  ]);
-
-  // Model browser selection. With a model already open ("Open another model…"),
-  // handleSpeckleModelSelect flushes its autosave and skips the Home import prompt.
-  const handleOpenSpeckleModel = useCallback(async (speckleData: SpeckleModelSelectPayload) => {
-    await handleSpeckleModelSelect(speckleData);
-  }, [handleSpeckleModelSelect]);
-
-  // Refresh button / "vN was published" → Load: wait until the latest version is
-  // loadable by the viewer, flush the pending autosave, then reload the page so
-  // the viewer, world tree and version store all start clean on the new version.
-  const { reloadToLatest } = modelVersion;
-  const handleSwitchToLatestVersion = useCallback(async () => {
-    try {
-      await reloadToLatest(() => flushPendingAutosave('loading the new model version'));
-    } catch (error) {
-      handleApiError(error, 'Failed to load the new model version');
-    }
-    // flushPendingAutosave only touches refs and live stores.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadToLatest, handleApiError]);
-
-  // Model pill "Upload new version…": add the file to the OPEN model (whatever its
-  // file name), then load the new latest in place — the banner reports its impact.
-  const handleUploadNewVersion = useCallback(async (file: File) => {
-    const modelId = useUIStore.getState().globalSpeckleData?.model_id;
-    const versionsStore = useModelVersionStore.getState();
-    if (!modelId || versionsStore.isUploadingVersion) return;
-    const fromVersionId = useSpeckleEngineStore.getState().loadedModelVersionId;
-    // Study: ask what changed in this version while the shared loading overlay is up.
-    useStudyStore.getState().requestIntentPrompt({
-      kind: 'version', fromVersionId, toVersionId: null, modelId, startedAt: Date.now(),
-    });
-    logStudyEvent('model.version_upload.start', { model_id: modelId, from_version_id: fromVersionId, file_name: file.name });
-    versionsStore.setUploadingVersion(true);
-    const { setGlobalModelUploadProgress } = useUIStore.getState();
-    try {
-      await apiService.uploadFile(file, setGlobalModelUploadProgress, modelId);
-      await useModelVersionStore.getState().fetchVersions();
-      const latest = useModelVersionStore.getState().versions[0];
-      if (latest) {
-        useStudyStore.getState().setIntentTargetVersion(latest.id);
-        logStudyEvent('model.version_upload.done', { model_id: modelId, from_version_id: fromVersionId, to_version_id: latest.id });
-        useModelVersionStore.getState().switchToVersion(latest.id, useSpeckleEngineStore.getState().loadedModelVersionId);
-      }
-    } catch (error) {
-      logStudyEvent('model.version_upload.failed', { model_id: modelId, error: error instanceof Error ? error.message : String(error) });
-      useStudyStore.getState().clearIntentPrompt(); // the typed draft stays in localStorage
-      handleApiError(error, 'Failed to upload the new model version');
-    } finally {
-      useModelVersionStore.getState().setUploadingVersion(false);
-      setGlobalModelUploadProgress(null);
-    }
-  }, [handleApiError]);
-
-  // Resolve the Home import prompt: import / save as a Homepage project / start fresh / cancel.
-  const handleImportDecision = useCallback(async (
-    choice: 'import' | 'save' | 'fresh' | 'cancel',
-    projectName?: string,
-  ) => {
-    const pending = pendingModelSwitch;
-    if (!pending) return;
-    if (choice === 'cancel') {
-      setPendingModelSwitch(null);
-      return;
-    }
-    setIsApplyingModelSwitch(true);
-    setPendingModelSwitch(null);
-    try {
-      if (choice === 'import') {
-        // Persist the Home stage first so nothing is lost, then load the model
-        // base and append the Home elements on top.
-        lastSaveSourceRef.current = 'autosave';
-        await saveSoundscapeRef.current?.();
-        const home = pending.home;
-        resetDomainForFreshModel();
-        await handleSpeckleModelSelect(pending.speckleData, pending.isUpload);
-        mergeHomeElements(home, suppressOrchestrateBakeRef);
-        // Sync the mounted Sidebar to the imported scene.
-        setStepAdvanceTrigger((t) => t + 1);
-        // The imported Home elements are part of opening the model.
-        resetUndoAfterLoad();
-        lastSaveSourceRef.current = 'autosave';
-        saveSoundscapeRef.current?.();
-      } else if (choice === 'save') {
-        // Keep the Home work as a Homepage project (the active one, or a new
-        // one named by the user), then open the model on its own soundscape.
-        const active = useUIStore.getState().homeProject;
-        const name = active?.name ?? (projectName?.trim() || 'Homepage project');
-        const modelId = active?.modelId ?? homeProjectIdFromName(name);
-        await saveSoundscapeRef.current?.({ modelId, modelName: name });
-        resetDomainForFreshModel();
-        await handleSpeckleModelSelect(pending.speckleData, pending.isUpload);
-      } else {
-        resetDomainForFreshModel();
-        await handleSpeckleModelSelect(pending.speckleData, pending.isUpload);
-      }
-    } finally {
-      setIsApplyingModelSwitch(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingModelSwitch, handleSpeckleModelSelect]);
-
-  // Resolve the target model for a save from live store state. Autosave calls
-  // this without overrides; manual/Home-project saves pass an override.
-  const resolveSaveTarget = useCallback((overrides?: { modelId?: string; modelName?: string }) => {
-    const uiState = useUIStore.getState();
-    const activeHomeProject = uiState.homeProject;
-    const overrideModelId =
-      overrides?.modelId ?? (uiState.globalSpeckleData ? undefined : activeHomeProject?.modelId);
-    const modelId = overrideModelId ?? uiState.globalSpeckleData?.model_id ?? SANDBOX_MODEL_ID;
-    const modelName =
-      overrides?.modelName ??
-      (uiState.globalSpeckleData ? modelId : activeHomeProject?.name ?? modelId);
-    return {
-      modelId,
-      modelName,
-      hasTarget: !!overrideModelId || !!uiState.globalSpeckleData,
-    };
-  }, []);
-
-  // Build the full save payload. Shared by the real save and by the change
-  // detector so the fingerprint covers exactly what gets persisted. Reads LIVE
-  // store state (never render snapshots): saves run right after imperative store
-  // writes (model attach, Home import), before React has re-rendered.
-  const buildSavePayload = useCallback(
-    (modelId: string, modelName: string, uploadedFilenames: Record<string, string>) => {
-      const cardFlowState = useCardFlowStore.getState();
-      const liveAnalysis = useAnalysisStore.getState();
-      const liveSound = useSoundscapeStore.getState();
-      const liveReceivers = useReceiversStore.getState();
-      const liveSims = useAcousticsSimulationStore.getState();
-      const analysisStateData = buildAnalysisStateSave(
-        liveAnalysis.analysisConfigs,
-        liveAnalysis.analysisResults,
-        liveAnalysis.activeAnalysisTab,
-        liveSound.soundConfigs.map(c => ({ parentUsageOriginalIndex: (c as any).parentUsageOriginalIndex })),
-        {
-          contextAdvanced: [...cardFlowState.contextAdvanced],
-          usageAdvanced: [...cardFlowState.usageAdvanced],
-          contextToUsage: Object.fromEntries(cardFlowState.contextToUsageMap),
-          usageToSound: Object.fromEntries(cardFlowState.usageToSoundMap),
-        },
-      );
-
-      const payload = buildSoundscapeSavePayload(
-        modelId,
-        modelName,
-        liveSound.soundConfigs,
-        liveSound.soundscapeData ?? [],
-        {
-          duration: liveSound.globalDuration,
-          steps: liveSound.globalSteps,
-          negativePrompt: liveSound.globalNegativePrompt,
-          audioModel: liveSound.audioModel,
-          ttsModel: liveSound.ttsModel,
-          orchestrateSoundsEnabled: liveSound.orchestrateSoundsEnabled,
-        },
-        useAudioControlsStore.getState().soundVolumes,
-        uploadedFilenames,
-        liveReceivers.receivers,
-        useGridListenersStore.getState().gridListeners,
-        liveReceivers.selectedReceiverId,
-        liveSims.simulationConfigs,
-        liveSims.activeSimulationIndex,
-        undefined,
-        useAudioControlsStore.getState().soundTimestamps,
-        useAudioControlsStore.getState().iterationLinks,
-        [...useAudioControlsStore.getState().mutedSounds],
-        [...useAudioControlsStore.getState().soloedSounds],
-        useAudioControlsStore.getState().excludedIterations,
-        useAudioControlsStore.getState().exclusionReasons,
-        useAudioControlsStore.getState().iterationTrims,
-        getAcousticSelectionForSave(),
-      );
-
-      // Embed analysis state in the soundscape data
-      payload.soundscape_data.analysis_state = analysisStateData.analysis_state;
-
-      // Per-occurrence variation (clip-variation.ts): only hand-set values are stored.
-      const { iterationVariations, soundVariationModes } = useAudioControlsStore.getState();
-      payload.soundscape_data.iteration_variations =
-        Object.keys(iterationVariations).length > 0 ? iterationVariations : undefined;
-      payload.soundscape_data.sound_variation_modes =
-        Object.keys(soundVariationModes).length > 0 ? soundVariationModes : undefined;
-
-      // Public share selection, pruned of deleted scenes / simulations / listeners.
-      const shareConfig = pruneShareConfig(selectShareConfig(useShareConfigStore.getState()), {
-        scene: new Set(liveAnalysis.analysisConfigs.map((c) => c.scene_id).filter((id): id is string => !!id)),
-        simulation: new Set(liveSims.simulationConfigs.map((c) => c.id)),
-        listener: new Set([
-          ...liveReceivers.receivers.map((r) => r.id),
-          ...useGridListenersStore.getState().gridListeners.map((g) => g.id),
-        ]),
-      });
-      const hasShareSelection =
-        shareConfig.sceneIds.length + shareConfig.simulationIds.length + shareConfig.listenerIds.length > 0 ||
-        shareConfig.links.length > 0 ||
-        !!shareConfig.linksInEditor;
-      if (hasShareSelection) payload.soundscape_data.share_config = shareConfig;
-
-      // Persist project_id and version_id so the URL bootstrap can reconstruct the viewer
-      const speckle = useUIStore.getState().globalSpeckleData;
-      if (speckle?.url) {
-        const urlMatch = speckle.url.match(/\/projects\/([^/]+)\/models\/([^/@]+)(?:@([^/?]+))?/);
-        if (urlMatch) {
-          payload.soundscape_data.project_id = urlMatch[1] || '';
-          // The version actually loaded (latest or the one chosen in the model menu) —
-          // the next open compares the latest with it (model-version banner).
-          payload.soundscape_data.version_id =
-            useSpeckleEngineStore.getState().loadedModelVersionId || speckle.version_id || urlMatch[3] || '';
-        }
-      }
-      // Persist auth_token for non-public Speckle streams
-      if (speckle?.auth_token) {
-        payload.soundscape_data.auth_token = speckle.auth_token;
-      }
-
-      // Attach analysis/scenario IDs for backend file persistence
-      payload.analysis_ids = analysisStateData.analysis_ids.length > 0 ? analysisStateData.analysis_ids : undefined;
-      payload.scenario_ids = analysisStateData.scenario_ids.length > 0 ? analysisStateData.scenario_ids : undefined;
-
-      return payload;
-    },
-    [],
-  );
-
-  // Fingerprint of everything that gets persisted. Excludes volatile fields
-  // (`base_revision`, derived audio/ir URL lists, and `created_at`, which the
-  // serializer stamps with the current time on every build — keeping it would
-  // make two fingerprints never match). Blob audio URLs are stable within a
-  // session, so uploaded sounds do not cause save churn.
-  const computeSaveSignature = useCallback((): string => {
-    const { modelId, modelName } = resolveSaveTarget();
-    const payload = buildSavePayload(modelId, modelName, {});
-    const { created_at: _createdAt, ...stableData } = payload.soundscape_data;
-    return stableStringify({
-      data: stableData,
-      analysis_ids: payload.analysis_ids ?? null,
-      scenario_ids: payload.scenario_ids ?? null,
-    });
-  }, [buildSavePayload, resolveSaveTarget]);
-
-  // Save current soundscape state to Speckle + local storage
-  const handleSaveSoundscape = useCallback(async (overrides?: { modelId?: string; modelName?: string }) => {
-    // A loaded Speckle model always wins; the No-model project only applies when
-    // no model is open.
-    const { modelId, modelName, hasTarget } = resolveSaveTarget(overrides);
-    // Nothing to save on the fresh Home sandbox (no model, no No-model project).
-    if (!hasTarget) return;
-    // The public share view never saves.
-    if (useShareViewStore.getState().isShareView) return;
-    // View-only member of someone else's workspace: never save (manual or shortcut).
-    if (selectIsReadOnlyWorkspace(useWorkspaceStore.getState())) return;
-    const saveSource = lastSaveSourceRef.current;
-    lastSaveSourceRef.current = 'manual';
-    if (useUIStore.getState().isSavingSoundscape) {
-      // Don't drop a change that arrives mid-save: queue a single follow-up run.
-      if (saveSource === 'autosave') pendingAutosaveRef.current = true;
-      return;
-    }
-    setIsSavingSoundscape(true);
-    try {
-      // 1. Upload blob-URL audio files (library/uploaded sounds) to the server
-      const blobSounds = getBlobUrlSounds(useSoundscapeStore.getState().soundscapeData ?? []);
-      const uploadedFilenames: Record<string, string> = {};
-
-      if (blobSounds.length > 0) {
-        console.log(`[page.tsx] Uploading ${blobSounds.length} blob audio file(s) to server...`);
-        const uploadPromises = blobSounds.map(async (event) => {
-          try {
-            const response = await fetch(event.url);
-            const blob = await response.blob();
-            const result = await apiService.uploadSoundscapeAudio(modelId, event.id, blob);
-            uploadedFilenames[event.id] = result.filename;
-            console.log(`[page.tsx] Uploaded blob audio: ${event.display_name} -> ${result.filename}`);
-          } catch (err) {
-            console.warn(`[page.tsx] Failed to upload blob audio for ${event.id}:`, err);
-          }
-        });
-        await Promise.all(uploadPromises);
-      }
-
-      // 2. Persist audio-context source files that don't have a persisted copy yet, so the
-      // SED waveform + detected-sounds results can be rebuilt after a refresh. This covers
-      // cards whose audio was loaded before persistence existed and never re-saved.
-      const liveAnalysis = useAnalysisStore.getState();
-      for (let i = 0; i < liveAnalysis.analysisConfigs.length; i++) {
-        const cfg = liveAnalysis.analysisConfigs[i] as AudioAnalysisConfig;
-        if (cfg?.type !== 'audio' || !cfg.audioFile || cfg.persistedAudioFilename) continue;
-        try {
-          const { filename } = await apiService.uploadSoundscapeAudio(
-            modelId,
-            `ctx-audio-${i}-${Date.now()}`,
-            cfg.audioFile,
-          );
-          useAnalysisStore
-            .getState()
-            .handleUpdateConfig(i, { persistedAudioFilename: filename } as Partial<AnalysisConfig>);
-        } catch (err) {
-          console.warn(`[page:save] Failed to persist audio context source for config ${i}:`, err);
-        }
-      }
-
-      // 2b. Save each scene's composer reference image once (data URI → model media dir),
-      // so the Scene settings preview and a regenerated scenario survive a reload.
-      await persistSceneReferenceImages(modelId);
-
-      // 3. Build save payload (with server filenames for blob sounds + simulation state).
-      // Reads live store state, so the freshly-persisted analysis audio filenames
-      // from step 2 are included.
-      const payload = buildSavePayload(modelId, modelName, uploadedFilenames);
-      // Fingerprint of exactly what this save sends (built from the same live
-      // state, same moment). Edits made while the request is in flight must NOT
-      // be baselined as saved — otherwise the pending autosave sees "no change"
-      // and the edit never reaches disk.
-      const sentSignature = computeSaveSignatureRef.current?.() ?? null;
-
-      // Optimistic-concurrency token for shared workspaces. The backend rejects
-      // the save with 409 if another member has written since we last loaded.
-      payload.base_revision = useWorkspaceStore.getState().revision;
-
-      // 4. Save Soundscape
-      lastSavePayloadRef.current = { modelId, savedAt: Date.now(), payload };
-      const result = await apiService.saveSoundscapeToSpeckle(payload);
-      if (typeof result.revision === 'number') {
-        // Our own save is what is shown now.
-        markSoundscapeLoaded(result.revision);
-      }
-      // Re-baseline to what was actually sent (after step-2 side effects) so the
-      // next autosave skips identical content but still saves mid-flight edits.
-      lastSavedSignatureRef.current = sentSignature;
-      console.log('[page.tsx] Soundscape saved:', result.message);
-    } catch (err) {
-      const conflictRevision = (err as { conflictRevision?: number }).conflictRevision;
-      if (conflictRevision !== undefined) {
-        useWorkspaceStore.setState({ conflictRevision });
-        console.warn('[page.tsx] Save rejected (workspace changed); refreshing.', conflictRevision);
-        notifyError(
-          'This shared workspace changed while you were editing. Your changes were not saved \u2014 reload to get the latest version.',
-          'warning',
-          {
-            label: 'Download my changes',
-            onClick: () => {
-              const snap = lastSavePayloadRef.current;
-              if (!snap) return;
-              const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `soundscape-unsaved-${snap.modelId}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            },
-          },
-        );
-        void useWorkspaceStore.getState().refresh();
-        return;
-      }
-      console.error('[page.tsx] Failed to save soundscape:', err);
-      handleApiError(err, 'Failed to save soundscape');
-    } finally {
-      setIsSavingSoundscape(false);
-      // A content change arrived while this save was running — run one follow-up
-      // autosave (next tick, so `isSavingSoundscape` is false and the latest save
-      // handler is used) unless the content is now identical to what we saved.
-      if (pendingAutosaveRef.current) {
-        pendingAutosaveRef.current = false;
-        setTimeout(() => {
-          const signature = computeSaveSignatureRef.current?.() ?? null;
-          if (signature !== null && signature === lastSavedSignatureRef.current) return;
-          lastSaveSourceRef.current = 'autosave';
-          void saveSoundscapeRef.current?.();
-        }, 0);
-      }
-    }
-  }, [
-    resolveSaveTarget,
-    buildSavePayload,
-    handleApiError,
-  ]);
-
-  // Keep the autosave refs in sync with the latest builders/handlers
-  saveSoundscapeRef.current = handleSaveSoundscape;
-  computeSaveSignatureRef.current = computeSaveSignature;
-
-  // Research-study interaction logging — inert unless the backend enables it.
-  // Snapshots reuse exactly what autosave persists (credentials are dropped).
-  useStudyLogging({
-    orchestrator: audioOrchestrator.orchestrator,
-    buildSnapshot: () => {
-      const { modelId, modelName } = resolveSaveTarget();
-      const payload = buildSavePayload(modelId, modelName, {});
-      return {
-        data: payload.soundscape_data,
-        analysis_ids: payload.analysis_ids ?? null,
-        scenario_ids: payload.scenario_ids ?? null,
-      };
-    },
-    listener: { fpsActive: isFPSModeActive, activeListenerId: activeIRGroupId },
-    activeGridListenerId,
-  });
-
-  // Save the Home sandbox as a named local "Homepage project" (home-<slug>).
-  const handleSaveHomeProject = useCallback(async (name: string) => {
-    const modelId = homeProjectIdFromName(name);
-    setIsSavingHomeProject(true);
-    try {
-      await handleSaveSoundscape({ modelId, modelName: name });
-      // The saved project becomes the active one → Home button + auto-save on,
-      // and the URL points at it so a refresh reopens the project directly.
-      useUIStore.getState().setHomeProject({ modelId, name });
-      window.history.replaceState(null, '', homeProjectUrl(modelId));
-      // Re-baseline against the now-active project so the first autosave does
-      // not re-save content identical to what was just written.
-      lastSavedSignatureRef.current = computeSaveSignatureRef.current?.() ?? null;
-    } finally {
-      setIsSavingHomeProject(false);
-      setShowHomeProjectModal(false);
-    }
-  }, [handleSaveSoundscape]);
-
-  // Reload a saved Homepage project onto the sandbox stage via the URL bootstrap.
-  const handleOpenHomeProject = useCallback((modelId: string) => {
-    setShowHomeProjectModal(false);
-    window.location.href = homeProjectUrl(modelId);
-  }, []);
-
-  // Make the saved soundscape.json match what is on screen (Send scenes reads the
-  // source from disk). Waits for an in-flight save, then saves only when the
-  // content differs from the last save. Resolves false when the save failed —
-  // a successful save re-baselines `lastSavedSignatureRef` to the live content.
-  const flushSoundscapeSave = useCallback(async (): Promise<boolean> => {
-    const isSaved = () => {
-      const signature = computeSaveSignatureRef.current?.() ?? null;
-      return signature !== null && signature === lastSavedSignatureRef.current;
-    };
-    for (let attempt = 0; attempt < SCENE_TRANSFER.SAVE_MAX_ATTEMPTS; attempt++) {
-      const waitStart = Date.now();
-      while (useUIStore.getState().isSavingSoundscape) {
-        if (Date.now() - waitStart > SCENE_TRANSFER.SAVE_WAIT_TIMEOUT_MS) return false;
-        await new Promise((resolve) => setTimeout(resolve, SCENE_TRANSFER.SAVE_POLL_MS));
-      }
-      if (isSaved()) return true;
-      lastSaveSourceRef.current = 'manual';
-      await saveSoundscapeRef.current?.();
-      if (isSaved()) return true;
-    }
-    return false;
-  }, []);
-
-  // Wrapped file change handler to clear SED results and load audio info
-  const handleFileChangeWithSEDClear = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    fileUpload.handleFileChange(e);
-
-    // Only clear SED results if it's an audio file (to replace previous audio)
-    const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      // Check if it's an audio file by extension
-      const isAudio = /\.(wav|mp3|flac|ogg|m4a|aac)$/i.test(selectedFile.name);
-      if (isAudio) {
-        sed.clearSEDResults();
-        await sed.loadAudioInfo(selectedFile);
-      }
-    }
-  }, [fileUpload, sed]);
 
   // Note: model upload for context cards is handled at load time (global Speckle data).
 
@@ -3051,15 +1354,11 @@ function HomeContent() {
 
     const currentConfig = soundGen.soundConfigs[configIndex];
     const existingEntities: any[] = currentConfig?.entities || [];
-    // Dedupe by stable identity (applicationId) AND current tree id, so clicking a
-    // display mesh whose host is already linked does not create a duplicate.
+    // Dedupe by object id: an object already linked to the card is not linked twice.
     const existingIds = new Set<string>();
     existingEntities.forEach((e: any) => {
-      if (e.applicationId) existingIds.add(e.applicationId);
       const current = resolveEntityObjectId(e);
       if (current) existingIds.add(current);
-      if (e.nodeId) existingIds.add(e.nodeId);
-      if (e.id) existingIds.add(e.id);
     });
 
     // Dedupe against already-linked entities, then append each new one.
@@ -3070,7 +1369,7 @@ function HomeContent() {
         ? buildEntityFromObjectId(worldTree, id, [...existingEntities, ...newEntities])
         : null;
       if (!entity) continue;
-      const stableKey = entity.applicationId || entity.nodeId || entity.id;
+      const stableKey = resolveEntityObjectId(entity);
       if (stableKey && existingIds.has(stableKey)) continue;
       if (stableKey) existingIds.add(stableKey);
       newEntities.push(entity);
@@ -3295,21 +1594,6 @@ function HomeContent() {
       setGlobalSoundSpeed,
       setShowGroundGrid, setGroundGridSpacing, setGroundGridColor]);
 
-  const handleDeleteHistory = useCallback(async () => {
-    // Fall back to the reserved sandbox id so Home-stage history can be deleted
-    // too (autosave/stats already use this fallback).
-    const modelId =
-      useUIStore.getState().globalSpeckleData?.model_id ?? SANDBOX_MODEL_ID;
-    if (!modelId) return;
-    try {
-      await apiService.deleteSoundscapeHistory(modelId);
-    } catch {
-      // proceed with reload even if API fails
-    }
-    // The acoustic region lives in the deleted soundscape.json — nothing else to reset.
-    window.location.reload();
-  }, []);
-
   /**
    * Remove a simulation card, then delete the IRs it exclusively owned from the
    * backend library. Scoped to 'import-irs' cards and reference-counted against
@@ -3334,94 +1618,6 @@ function HomeContent() {
       });
     }
   }, []);
-
-  // Handler: Material assignment selection (NEW)
-  const handleSelectGeometry = useCallback((selection: SelectedGeometry | null) => {
-    setSelectedGeometry(selection);
-  }, []);
-
-  // Handler: Geometry hover (NEW - for hover highlighting)
-  const handleHoverGeometry = useCallback((selection: SelectedGeometry | null) => {
-    setHoveredGeometry(selection);
-  }, []);
-
-  // Handler: Material assignment (NEW)
-  const handleAssignMaterial = useCallback((selection: SelectedGeometry, material: AcousticMaterial | null) => {
-    console.log('[Page] Material assigned:', { selection, material });
-
-    // Update the active simulation's faceToMaterialMap for immediate 3D coloring
-    if (acousticsSimulation.activeSimulationIndex !== null) {
-      const activeConfig = acousticsSimulation.simulationConfigs[acousticsSimulation.activeSimulationIndex];
-
-      if (activeConfig && (activeConfig as any).faceToMaterialMap) {
-        const updatedMap = new Map((activeConfig as any).faceToMaterialMap);
-
-        // Get the geometry data to find all faces affected by this assignment
-        const geometryData = fileUpload.geometryData;
-
-        // Strip prefix from material ID (pyroom_) to match backend format
-        const materialId = material ? (
-          material.id.startsWith('pyroom_') ? material.id.substring(7) :
-          material.id
-        ) : null;
-
-        if (selection.type === 'face' && selection.faceIndex !== undefined) {
-          // Single face assignment
-          if (materialId) {
-            updatedMap.set(selection.faceIndex, materialId);
-          } else {
-            updatedMap.delete(selection.faceIndex);
-          }
-        } else if (selection.type === 'entity' && selection.entityIndex !== undefined && geometryData?.face_entity_map) {
-          // Entity-level assignment: update all faces of this entity
-          geometryData.face_entity_map.forEach((entityIndex, faceIndex) => {
-            if (entityIndex === selection.entityIndex) {
-              if (materialId) {
-                updatedMap.set(faceIndex, materialId);
-              } else {
-                updatedMap.delete(faceIndex);
-              }
-            }
-          });
-        } else if (selection.type === 'layer' && selection.layerId && geometryData?.face_entity_map) {
-          // Layer-level assignment: update all faces of entities in this layer
-          geometryData.face_entity_map.forEach((entityIndex, faceIndex) => {
-            const entity = fileUpload.modelEntities.find(e => e.index === entityIndex);
-            if (entity && entity.layer === selection.layerId) {
-              if (materialId) {
-                updatedMap.set(faceIndex, materialId);
-              } else {
-                updatedMap.delete(faceIndex);
-              }
-            }
-          });
-        } else if (selection.type === 'global' && geometryData?.faces) {
-          // Global assignment: update all faces
-          if (materialId) {
-            for (let i = 0; i < geometryData.faces.length; i++) {
-              updatedMap.set(i, materialId);
-            }
-          } else {
-            updatedMap.clear();
-          }
-        }
-
-        // Update the simulation config with the new faceToMaterialMap
-        acousticsSimulation.handleUpdateConfig(acousticsSimulation.activeSimulationIndex, {
-          faceToMaterialMap: updatedMap
-        } as any);
-
-        console.log('[Page] Updated active simulation faceToMaterialMap:', {
-          simulationIndex: acousticsSimulation.activeSimulationIndex,
-          mapSize: updatedMap.size,
-          selection,
-          material: material?.name,
-          materialId: materialId,
-          originalId: material?.id
-        });
-      }
-    }
-  }, [acousticsSimulation, fileUpload.geometryData, fileUpload.modelEntities]);
 
   // Handler: Audio Rendering Mode Change (unified handler for all 3 modes)
   const handleAudioRenderingModeChange = useCallback(async (mode: AudioRenderingMode) => {
@@ -3836,20 +2032,6 @@ function HomeContent() {
   // Props shared by the expert Sidebar and the Simple-mode scene panel
   // (which renders the same SoundGenerationSection for one scene).
   const sidebarProps: SidebarProps = {
-    // File upload props
-    audioFile: fileUpload.audioFile,
-    uploadError: fileUpload.uploadError,
-    isUploading: fileUpload.isUploading,
-    isDragging: fileUpload.isDragging,
-    modelEntities: fileUpload.modelEntities,
-    isAnalyzingModel: fileUpload.isAnalyzingModel,
-    analysisProgress: fileUpload.analysisProgress,
-    onFileChange: handleFileChangeWithSEDClear,
-    onDragOver: fileUpload.handleDragOver,
-    onDragLeave: fileUpload.handleDragLeave,
-    onDrop: fileUpload.handleDrop,
-    onUploadModel: fileUpload.handleUploadModel,
-    onLoadSampleIfc: () => {},
     activeLoadTab: activeLoadTab,
     setActiveLoadTab: setActiveLoadTab,
     onWidthChange: setLeftSidebarContentWidth,
@@ -3860,7 +2042,6 @@ function HomeContent() {
     sedDetectedSounds: sed.sedDetectedSounds,
     sedError: sed.sedError,
     sedAnalysisOptions: sed.sedAnalysisOptions,
-    onAnalyzeSoundEvents: handleAnalyzeSoundEvents,
     onToggleSEDOption: sed.toggleSEDOption,
     onLoadSoundsFromSED: handleLoadSoundsFromSED,
     // Sound generation props
@@ -3915,7 +2096,7 @@ function HomeContent() {
     stepAdvanceTrigger: stepAdvanceTrigger,
     isAnalyzing: analysis.isAnalyzing,
     analysisResult: analysis.analysisResults,
-    hasGlobalModelLoaded: globalSpeckleData !== null,
+    hasGlobalModelLoaded: hasModel,
     onAddAnalysisConfig: handleAddAnalysisConfig,
     onRemoveAnalysisConfig: analysis.handleRemoveConfig,
     onUpdateAnalysisConfig: analysis.handleUpdateConfig,
@@ -3952,67 +2133,66 @@ function HomeContent() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-background">
-      {/* Home stage → model import prompt */}
       <ImportSandboxModal
-        open={pendingModelSwitch !== null}
-        modelName={
-          pendingModelSwitch?.speckleData.display_name ||
-          pendingModelSwitch?.speckleData.model_id ||
-          'this model'
-        }
+        open={projectState.pendingOpen !== null}
+        projectName={projectState.pendingOpen?.project.name ?? ''}
         summary={{
-          sounds: pendingModelSwitch?.home.configs.length ?? 0,
-          listeners: pendingModelSwitch?.home.receivers.length ?? 0,
-          gridListeners: pendingModelSwitch?.home.gridListeners.length ?? 0,
+          sounds: projectState.pendingOpen?.home.configs.length ?? 0,
+          listeners: projectState.pendingOpen?.home.receivers.length ?? 0,
+          gridListeners: projectState.pendingOpen?.home.gridListeners.length ?? 0,
         }}
-        busy={isApplyingModelSwitch}
-        activeProjectName={homeProject?.name}
-        onImport={() => { void handleImportDecision('import'); }}
-        onSaveAndOpen={(name) => { void handleImportDecision('save', name); }}
-        onStartFresh={() => { void handleImportDecision('fresh'); }}
-        onCancel={() => { void handleImportDecision('cancel'); }}
+        busy={projectState.isBusy}
+        onImport={() => { void projects.resolveHomeWork({ kind: 'import' }); }}
+        onSaveAndOpen={(name) => { void projects.resolveHomeWork({ kind: 'save', name }); }}
+        onStartFresh={() => { void projects.resolveHomeWork({ kind: 'discard' }); }}
+        onCancel={() => { void projects.resolveHomeWork({ kind: 'cancel' }); }}
       />
 
-      {/* Save / reload the Home sandbox as a named Homepage project */}
-      <HomeProjectModal
-        open={showHomeProjectModal}
-        onClose={() => setShowHomeProjectModal(false)}
-        onSave={(name) => { void handleSaveHomeProject(name); }}
-        onLoad={handleOpenHomeProject}
-        busy={isSavingHomeProject}
-      />
+      {/* One dialog at a time: the project list is read again when the storage dialog closes. */}
+      {isStorageOpen && !isShareView && (
+        <StorageDialog
+          onClose={() => useModelStore.getState().setModelDialog(null)}
+          onContinueUpload={projects.continueUpload}
+          onOpenProjectDeleted={projects.leaveDeletedProject}
+        />
+      )}
 
-      {/* Model pill → copy sound scenes into another model of this workspace */}
+      {showProjects && !isStorageOpen && !isShareView && (
+        <ProjectsModal
+          onClose={() => useUIStore.getState().setShowLoadModelPanel(false)}
+          onUploadModel={(file) => { void projects.uploadModel(file); }}
+          onCreateEmpty={(name) => { void projects.createEmptyProject(name); }}
+          onImportProject={(file) => { void projects.importProject(file); }}
+          flushSave={flushForSending}
+          onOpenProject={(project) => { void projects.openProject(project); }}
+          onOpenProjectDeleted={projects.leaveDeletedProject}
+        />
+      )}
+
+      {isNamingProject && (
+        <ModalShell title="Save as a project" onClose={() => setIsNamingProject(false)}>
+          <ProjectNameForm
+            initialName={LOCAL_PROJECT.DEFAULT_NAME}
+            confirmLabel="Save"
+            busy={projectState.isBusy}
+            onSubmit={(name) => { void projects.saveHomeAsProject(name).then(() => setIsNamingProject(false)); }}
+          />
+        </ModalShell>
+      )}
+
+      {hasConflict && (
+        <SaveConflictDialog
+          isSaving={isSavingSoundscape}
+          onLoadSaved={handleLoadSavedVersion}
+          onOverwrite={() => { void saver.overwrite(); }}
+        />
+      )}
+
       <SendScenesModal
         open={showSendScenesModal}
-        sourceModelId={globalSpeckleData?.model_id ?? homeProject?.modelId ?? null}
-        sourceIsHome={!globalSpeckleData && !!homeProject}
-        flushSave={flushSoundscapeSave}
+        flushSave={flushForSending}
         onClose={() => setShowSendScenesModal(false)}
-        onOpenSpeckleModel={(speckleData) => { void handleOpenSpeckleModel(speckleData); }}
-        onOpenHomeProject={handleOpenHomeProject}
-      />
-
-      {/* Joined a model invite while already having a saved soundscape for it */}
-      <WorkspaceJoinDialog
-        open={workspaceJoinChoice !== null}
-        workspaceName={workspaceJoinChoice?.sharedName}
-        modelName={
-          globalSpeckleData?.display_name ||
-          workspaceJoinChoice?.modelId
-        }
-        onOpenShared={() => {
-          // Session is already bound to the shared workspace after join.
-          window.location.reload();
-        }}
-        onOpenMine={() => {
-          const own = workspaceJoinChoice?.ownWorkspaceId;
-          if (own) {
-            void useWorkspaceStore.getState().switchTo(own);
-          } else {
-            window.location.reload();
-          }
-        }}
+        onOpenProject={(project) => { void projects.openProject(project); }}
       />
 
       {/* Main 3D Scene - Fixed at screen center, full size, lowest z-index */}
@@ -4026,20 +2206,17 @@ function HomeContent() {
                 title={VIEWER_RECOVERY.RENDER_ERROR_TITLE}
                 message={VIEWER_RECOVERY.RENDER_ERROR_MESSAGE}
                 onReload={() => {
-                  useModelVersionStore.getState().reloadViewer();
+                  useModelStore.getState().reloadViewer();
                   reset();
                 }}
               />
             )}
           >
           <SpeckleScene
-            speckleData={globalSpeckleData}
-            onViewerLoaded={handleSpeckleViewerLoaded}
-            isBootstrappingModel={isBootstrappingModel}
-            hasNewModelVersion={modelVersion.hasUpdate}
-            onSwitchToLatest={handleSwitchToLatestVersion}
-            onUploadNewVersion={handleUploadNewVersion}
+            isBootstrappingModel={isBootstrappingModel || projectState.isOpening}
+            onUploadNewVersion={(file) => { void projects.uploadModel(file); }}
             onSendScenes={() => setShowSendScenesModal(true)}
+            onContinueUpload={() => { void projects.continueUpload(); }}
             onStartLinkingEntity={handleStartLinkingEntity}
             onRevealSoundInScene={handleRevealSoundInScene}
             // Audio system props
@@ -4050,7 +2227,6 @@ function HomeContent() {
             auralizationConfig={auralizationConfig}
             // Soundscape data (filtered to active parent when Sounds step is active)
             soundscapeData={unifiedSoundscapeData}
-            scaleForSounds={fileUpload.scaleForSounds}
             // Receivers
             receivers={receivers.receivers}
             selectedReceiverId={receivers.selectedReceiverId}
@@ -4089,24 +2265,10 @@ function HomeContent() {
             hoveredIRSourceReceiver={hoveredIRSourceReceiver}
             // Simulation-time positions (source of truth for IR hover line and mismatch coloring)
             activeSimulationPositions={activeSimulationPositions}
-            // Model file upload (for empty state in scene)
-            modelFile={globalModelFile}
-            onModelFileChange={handleRightSidebarModelUpload}
-            isUploadingModel={isUploadingGlobalModel}
-            // Load existing Speckle model (for empty state model browser)
-            onSpeckleModelSelect={handleOpenSpeckleModel}
-            // Soundscape persistence
-            // Model or an open Homepage project → save in place (resolveSaveTarget);
-            // fresh Home stage → name a new Homepage project.
-            onSaveSoundscape={
-              globalSpeckleData || homeProject
-                ? () => { void handleSaveSoundscape(); }
-                : () => setShowHomeProjectModal(true)
-            }
+            onModelFileChange={(file) => { void projects.uploadModel(file); }}
+            // Into the open project, or, on Home, into a new one
+            onSaveSoundscape={handleSave}
             isSavingSoundscape={isSavingSoundscape}
-            // Shared workspace viewer: pull the owner's latest save on demand
-            onLoadLatestSoundscape={() => { void handleLoadLatestSoundscape(); }}
-            isLoadingLatestSoundscape={isLoadingLatest}
             // FPS mode programmatic exit
             exitFPSTrigger={exitFPSTrigger}
             // Receiver mesh double-click → expand listener card + enter FPS mode
@@ -4171,7 +2333,7 @@ function HomeContent() {
         onGroundGridColorChange={setGroundGridColor}
         listenerOrientation={listenerOrientation}
         onListenerOrientationChange={setListenerOrientation}
-        onDeleteHistory={handleDeleteHistory}
+        onDeleteProject={handleDeleteProject}
       />
 
       <SoundEditorWindow />
@@ -4208,16 +2370,6 @@ function HomeContent() {
         // Audio Orchestrator props
         audioRenderingMode={audioRenderingMode}
         onAudioRenderingModeChange={handleAudioRenderingModeChange}
-        // Material assignment props
-        modelType={modelType}
-        modelEntities={fileUpload.modelEntities}
-        geometryData={fileUpload.geometryData}
-        selectedGeometry={selectedGeometry}
-        onSelectGeometry={handleSelectGeometry}
-        onHoverGeometry={handleHoverGeometry}
-        onAssignMaterial={handleAssignMaterial}
-        modelFile={fileUpload.modelFile}
-        speckleData={globalSpeckleData}
         soundscapeData={soundGen.soundscapeData}
         onIRImported={handleIRImported}
         irRefreshTrigger={irRefreshTrigger}

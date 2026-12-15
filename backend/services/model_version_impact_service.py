@@ -1,22 +1,24 @@
 # backend/services/model_version_impact_service.py
-# What changed between two versions of a Speckle model, and what it impacts.
+# What changed between two versions of a model, and what it impacts.
 #
-# Objects are matched across versions by their stable key (applicationId, else
-# the raw Speckle hash). An identical hash is unchanged; otherwise the object's
-# centroid, axis-aligned extents, surface area and (for planar objects) dominant
-# normal are compared against user tolerances, so re-exports and float noise
-# never count as a change. The result is scoped to the acoustic region and also
-# checks where listeners / free sounds now sit relative to the new geometry.
+# The versions are revisions of the app's own model store; their per-object statistics come from
+# model_version_stats.py.
+#
+# Objects are matched across versions by their stable key. Identical content is
+# unchanged; otherwise the object's centroid, axis-aligned extents, surface area
+# and (for planar objects) dominant normal are compared against user tolerances,
+# so re-exports and float noise never count as a change. The result is scoped to
+# the acoustic region and also checks where listeners / free sounds now sit
+# relative to the new geometry.
 
-"""Service that compares two Speckle model versions object by object and reports what changed and what it impacts."""
+"""Service that compares two model versions object by object and reports what changed and what it impacts."""
 
 from __future__ import annotations
 
-import logging
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from dataclasses import dataclass
+from typing import Dict, Hashable, List, Optional
 
 import numpy as np
 
@@ -25,14 +27,17 @@ from config.constants import (
     MODEL_VERSION_PLACEMENT_OUTSIDE_FRACTION,
     MODEL_VERSION_PLACEMENT_RAYS,
     MODEL_VERSION_PLACEMENT_SEED,
-    MODEL_VERSION_PLANAR_EIGEN_SHARE,
     MODEL_VERSION_SOLID_MAX_THICKNESS_M,
     MODEL_VERSION_STATS_CACHE_SIZE,
 )
 from compas_acoustics.geometry.raycast import TriangleSet, first_hits, ray_triangle_t, uniform_sphere_directions
-from utils.geometry import canonical_object_id
-
-logger = logging.getLogger(__name__)
+from services.model_store import ModelStore
+from services.model_version_stats import (
+    ObjectStats,
+    VersionStats,
+    stats_from_manifest,
+)
+from services.model_versions import GeometryDeletedError
 
 STATUS_CHANGED = "changed"
 STATUS_ADDED = "added"
@@ -41,33 +46,6 @@ STATUS_BELOW_TOLERANCE = "below_tolerance"
 
 PLACEMENT_OUTSIDE = "outside"
 PLACEMENT_INSIDE_OBJECT = "inside_object"
-
-
-@dataclass
-class ObjectStats:
-    key: str
-    name: str
-    layer: Optional[str]
-    app_id: Optional[str]
-    raw_ids: set = field(default_factory=set)
-    aliases: set = field(default_factory=set)
-    face_indices: List[int] = field(default_factory=list)
-    area: float = 0.0
-    centroid: np.ndarray = field(default_factory=lambda: np.zeros(3))
-    bbox_min: np.ndarray = field(default_factory=lambda: np.full(3, np.inf))
-    bbox_max: np.ndarray = field(default_factory=lambda: np.full(3, -np.inf))
-    principal_normal: Optional[np.ndarray] = None
-
-    @property
-    def extents(self) -> np.ndarray:
-        return np.maximum(self.bbox_max - self.bbox_min, 0.0)
-
-
-@dataclass
-class VersionStats:
-    vertices: np.ndarray
-    faces: np.ndarray
-    objects: Dict[str, ObjectStats]
 
 
 @dataclass
@@ -86,43 +64,9 @@ class Region:
     def contains(self, obj: ObjectStats) -> bool:
         if self.whole_model:
             return True
-        if obj.aliases & self.ids:
+        if obj.key in self.ids:
             return True
-        layer = obj.layer or ""
-        segments = layer.split("::") if layer else []
-        return any(
-            layer == name or layer.startswith(f"{name}::") or name in segments
-            for name in self.layers
-        )
-
-
-def _accumulate(obj: ObjectStats, verts: np.ndarray, faces: np.ndarray) -> None:
-    """Area, area-weighted centroid, bounds and normal tensor of an object's faces."""
-    if len(faces) == 0:
-        return
-    tri = verts[faces]  # (F, 3, 3)
-    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    doubled = np.linalg.norm(cross, axis=1)
-    area = float(doubled.sum() / 2.0)
-    centroids = tri.mean(axis=1)
-    if area > 0:
-        obj.centroid = (centroids * doubled[:, None]).sum(axis=0) / doubled.sum()
-    else:
-        obj.centroid = centroids.mean(axis=0)
-    obj.area = area
-    pts = tri.reshape(-1, 3)
-    obj.bbox_min = pts.min(axis=0)
-    obj.bbox_max = pts.max(axis=0)
-
-    # Area-weighted normal tensor: its dominant eigenvector is the plane normal of
-    # a planar object (wall, slab, panel). Sign-free, so face winding is irrelevant.
-    ok = doubled > 0
-    if ok.any():
-        n = cross[ok] / doubled[ok, None]
-        tensor = (n[:, :, None] * n[:, None, :] * doubled[ok, None, None]).sum(axis=0)
-        values, vectors = np.linalg.eigh(tensor)
-        if values.sum() > 0 and values[-1] / values.sum() >= MODEL_VERSION_PLANAR_EIGEN_SHARE:
-            obj.principal_normal = vectors[:, -1]
+        return not obj.layer_keys.isdisjoint(self.layers)
 
 
 def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
@@ -131,64 +75,53 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 
 
 class ModelVersionImpactService:
-    """Compares two model versions; caches per-version object statistics."""
+    """Compares two model versions; caches per-version object statistics (versions are immutable)."""
 
-    def __init__(self, speckle_service):
-        self._speckle = speckle_service
-        self._cache: "OrderedDict[str, VersionStats]" = OrderedDict()
+    def __init__(self, model_store: ModelStore):
+        self._store = model_store
+        self._cache: "OrderedDict[Hashable, VersionStats]" = OrderedDict()
         self._lock = threading.Lock()
+        # One revision is measured at a time: the cards of a scene ask for the same ones at once.
+        self._measuring = threading.Lock()
 
     # ── Per-version statistics ────────────────────────────────────────────────
 
-    def _version_stats(self, project_id: str, version_id: str) -> Optional[VersionStats]:
-        cache_key = f"{project_id}:{version_id}"
+    def _cached(self, key: Hashable) -> Optional[VersionStats]:
         with self._lock:
-            if cache_key in self._cache:
-                self._cache.move_to_end(cache_key)
-                return self._cache[cache_key]
+            if key in self._cache:
+                self._cache.move_to_end(key)
+            return self._cache.get(key)
 
-        geometry = self._speckle.get_model_geometry(project_id, version_id)
-        if not geometry:
-            return None
-
-        verts = np.asarray(geometry.get("vertices") or [], dtype=np.float64).reshape(-1, 3)
-        faces = np.asarray(geometry.get("faces") or [], dtype=np.int64).reshape(-1, 3)
-        ranges = geometry.get("object_face_ranges") or {}
-        layers = geometry.get("object_layers") or {}
-        names = geometry.get("object_names") or []
-        app_ids = geometry.get("object_application_ids") or []
-
-        objects: Dict[str, ObjectStats] = {}
-        for i, raw_id in enumerate(geometry.get("object_ids") or []):
-            app_id = app_ids[i] if i < len(app_ids) else None
-            key = app_id or raw_id
-            face_range = ranges.get(raw_id)
-            if not face_range:
-                continue
-            obj = objects.get(key)
-            if obj is None:
-                obj = ObjectStats(
-                    key=key,
-                    name=names[i] if i < len(names) else key,
-                    layer=layers.get(raw_id),
-                    app_id=app_id,
-                )
-                objects[key] = obj
-            obj.raw_ids.add(raw_id)
-            obj.aliases.update({raw_id, canonical_object_id(raw_id)})
-            if app_id:
-                obj.aliases.update({app_id, canonical_object_id(app_id)})
-            obj.face_indices.extend(range(face_range[0], face_range[1] + 1))
-
-        for obj in objects.values():
-            _accumulate(obj, verts, faces[obj.face_indices])
-
-        stats = VersionStats(vertices=verts, faces=faces, objects=objects)
+    def _remember(self, key: Hashable, stats: VersionStats) -> VersionStats:
         with self._lock:
-            self._cache[cache_key] = stats
+            self._cache[key] = stats
             while len(self._cache) > MODEL_VERSION_STATS_CACHE_SIZE:
                 self._cache.popitem(last=False)
         return stats
+
+    def _revision_stats(self, space_id: str, project_id: str, revision: int) -> VersionStats:
+        """Statistics of a stored revision; unmeasured when only its manifest is left."""
+        # Read first, also on a cache hit: it refuses a project of another space.
+        manifest = self._store.read_manifest(space_id, project_id, revision)
+        key = (project_id, revision)
+        stats = self._cached(key)
+        if stats is not None:
+            return stats
+        with self._measuring:
+            stats = self._cached(key)
+            if stats is None:
+                try:
+                    geometry = self._store.read_geometry(space_id, project_id, revision, as_arrays=True)
+                except GeometryDeletedError:
+                    return stats_from_manifest(manifest)
+                stats = self._remember(key, stats_from_manifest(manifest, geometry, self._measured(project_id)))
+        return stats
+
+    def _measured(self, project_id: str) -> Dict[Hashable, ObjectStats]:
+        """Objects measured for other revisions of the project, by mesh hash."""
+        with self._lock:
+            revisions = [stats for key, stats in self._cache.items() if key[0] == project_id]
+        return {obj.content: obj for stats in revisions for obj in stats.objects.values()}
 
     # ── Diff ──────────────────────────────────────────────────────────────────
 
@@ -233,8 +166,6 @@ class ModelVersionImpactService:
             "key": obj.key,
             "name": obj.name,
             "layer": obj.layer,
-            "application_id": obj.app_id,
-            "raw_ids": sorted(obj.raw_ids),
             "status": status,
             "in_region": in_region,
             "change": change,
@@ -248,7 +179,7 @@ class ModelVersionImpactService:
         hi = np.max([o.bbox_max for o in objects], axis=0)
         return {
             "object_count": len(objects),
-            "area_m2": float(sum(o.area for o in objects)),
+            "area_m2": None if any(o.area is None for o in objects) else float(sum(o.area for o in objects)),
             "bounding_volume_m3": float(np.prod(np.maximum(hi - lo, 0.0))),
         }
 
@@ -258,7 +189,7 @@ class ModelVersionImpactService:
     def _placements(stats: VersionStats, region_objects: List[ObjectStats], points: List[Dict]) -> List[Dict]:
         if not points or not region_objects:
             return []
-        face_idx = np.asarray(sorted({f for o in region_objects for f in o.face_indices}), dtype=np.int64)
+        face_idx = np.unique(np.concatenate([np.asarray(o.face_indices, dtype=np.int64) for o in region_objects]))
         if len(face_idx) == 0:
             return []
         tris = TriangleSet(stats.vertices, stats.faces[face_idx])
@@ -298,33 +229,60 @@ class ModelVersionImpactService:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
-    def compute_impact(
+    def compute_revision_impact(
         self,
+        space_id: str,
         project_id: str,
-        from_version_id: str,
-        to_version_id: str,
+        from_revision: int,
+        to_revision: int,
         tolerance: Tolerance,
         region: Region,
         points: List[Dict],
-    ) -> Optional[Dict]:
+    ) -> Dict:
         """
-        Changes ``from → to`` with their impact. Returns ``None`` when either
-        version's geometry cannot be read.
-        """
-        old = self._version_stats(project_id, from_version_id)
-        new = self._version_stats(project_id, to_version_id)
-        if old is None or new is None:
-            return None
+        Changes ``from → to`` between two revisions of the model store, with their impact.
 
+        An entry names the ``previous_name`` / ``previous_layer`` of a renamed or
+        relayered object (None: the same). With the same mesh its ``change`` is None, and it only counts as
+        changed when the layer move takes it into or out of the region.
+
+        ``measured`` is False when the geometry of a revision was deleted: changed objects are then listed by
+        mesh hash without a ``change``, the region totals of that revision have no area, and ``placements`` is
+        None (not checked) if it is the ``to`` revision.
+
+        Raises:
+            ModelStoreError: unknown project (or one of another space) or revision.
+        """
+        old = self._revision_stats(space_id, project_id, from_revision)
+        new = self._revision_stats(space_id, project_id, to_revision)
+        return {
+            "from_revision": from_revision,
+            "to_revision": to_revision,
+            "measured": old.measured and new.measured,
+            **self._report(old, new, tolerance, region, points),
+        }
+
+    def _report(
+        self,
+        old: VersionStats,
+        new: VersionStats,
+        tolerance: Tolerance,
+        region: Region,
+        points: List[Dict],
+    ) -> Dict:
         entries: List[Dict] = []
         counts = {s: 0 for s in (STATUS_CHANGED, STATUS_ADDED, STATUS_REMOVED, STATUS_BELOW_TOLERANCE)}
         region_counts = dict(counts)
 
-        def record(obj: ObjectStats, status: str, in_region: bool, change: Optional[Dict]) -> None:
+        def record(obj: ObjectStats, status: str, in_region: bool, change: Optional[Dict],
+                   before: Optional[ObjectStats] = None) -> None:
             counts[status] += 1
             if in_region:
                 region_counts[status] += 1
-            entries.append(self._object_entry(obj, status, in_region, change))
+            entry = self._object_entry(obj, status, in_region, change)
+            entry["previous_name"] = before.name if before and before.name != obj.name else None
+            entry["previous_layer"] = before.layer if before and before.layer != obj.layer else None
+            entries.append(entry)
 
         for key, new_obj in new.objects.items():
             old_obj = old.objects.get(key)
@@ -332,11 +290,18 @@ class ModelVersionImpactService:
             if old_obj is None:
                 record(new_obj, STATUS_ADDED, in_region, None)
                 continue
-            if old_obj.raw_ids == new_obj.raw_ids:
-                continue  # identical content hash → unchanged
-            change = self._compare(old_obj, new_obj, tolerance)
-            status = STATUS_CHANGED if change["over_tolerance"] else STATUS_BELOW_TOLERANCE
-            record(new_obj, status, in_region or region.contains(old_obj), change)
+            same_content = old_obj.content == new_obj.content
+            relabelled = (old_obj.name, old_obj.layer) != (new_obj.name, new_obj.layer)
+            if same_content and not relabelled:
+                continue
+            was_in_region = region.contains(old_obj)
+            change = None
+            if not same_content and old.measured and new.measured:
+                change = self._compare(old_obj, new_obj, tolerance)
+            geometry_changed = change["over_tolerance"] if change else not same_content
+            crossed = was_in_region != in_region
+            status = STATUS_CHANGED if geometry_changed or crossed else STATUS_BELOW_TOLERANCE
+            record(new_obj, status, in_region or was_in_region, change, old_obj)
         for key, old_obj in old.objects.items():
             if key not in new.objects:
                 record(old_obj, STATUS_REMOVED, region.contains(old_obj), None)
@@ -345,8 +310,6 @@ class ModelVersionImpactService:
         new_region = [o for o in new.objects.values() if region.contains(o)]
 
         return {
-            "from_version_id": from_version_id,
-            "to_version_id": to_version_id,
             "tolerance": {
                 "distance_m": tolerance.distance_m,
                 "angle_deg": tolerance.angle_deg,
@@ -359,5 +322,5 @@ class ModelVersionImpactService:
                 "before": self._region_totals(old_region),
                 "after": self._region_totals(new_region),
             },
-            "placements": self._placements(new, new_region, points),
+            "placements": self._placements(new, new_region, points) if new.measured else None,
         }

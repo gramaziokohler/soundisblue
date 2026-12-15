@@ -26,7 +26,7 @@ from utils.image_data_url import decode_image_data_url
 logger = logging.getLogger(__name__)
 
 # Context keys lifted into their own columns (easier to filter / read in SQL).
-_CONTEXT_COLUMNS = ("page_url", "model_id", "user_agent", "app_version")
+_CONTEXT_COLUMNS = ("page_url", "project_id", "user_agent", "app_version")
 
 
 @lru_cache(maxsize=1)
@@ -64,7 +64,7 @@ class BugReportService:
         *,
         user_hash: Optional[str],
         user_email: Optional[str],
-        workspace_id: Optional[str],
+        space_id: Optional[str],
     ) -> dict:
         """Store one report and return its row. Raises ``ValueError`` on bad input."""
         context: dict[str, Any] = dict(payload.context)
@@ -96,7 +96,7 @@ class BugReportService:
             context,
             user_hash=user_hash,
             user_email=user_email,
-            workspace_id=workspace_id,
+            space_id=space_id,
             screenshot_path=screenshot_path,
             **columns,
         )

@@ -8,9 +8,9 @@ import { MaterialSelect, type MaterialOption } from '@/components/ui/MaterialSel
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { MODEL_VERSION } from '@/utils/constants';
-import { assignedMaterialId, describeObjectChange, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
-import type { ModelVersionImpactReport, ModelVersionObjectImpact, ModelVersionObjectStatus } from '@/types/modelVersionImpact';
-import { assignMaterialToObjects, focusObjectsForMaterial, geometryIdsFor } from './reviewActions';
+import { assignedMaterialId, describeObjectChange, formatArea, formatRelativeChange, layerLabel, regionChanges } from '@/utils/modelVersionImpact';
+import type { ModelRevisionImpactReport, ModelRevisionObjectImpact, ModelVersionObjectStatus } from '@/types';
+import { assignMaterialToObjects, focusObjectsForMaterial } from './reviewActions';
 
 /** One impact row: icon, text (clickable when `onClick`), actions. */
 export function ReviewRow({
@@ -53,7 +53,7 @@ export function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 /** Counts grid: changed / added / removed / below tolerance. */
-export function ImpactCounts({ counts }: { counts: ModelVersionImpactReport['region_counts'] }) {
+export function ImpactCounts({ counts }: { counts: ModelRevisionImpactReport['region_counts'] }) {
   const cells: Array<[string, number, boolean]> = [
     ['Changed', counts.changed, false],
     ['Added', counts.added, false],
@@ -106,12 +106,12 @@ type ReviewMaterials = ReturnType<typeof useReviewMaterials>;
 
 /** Material control: dropdown while a card's materials are editable, else "Assign" (activates editing). */
 function MaterialControl({
-  rawIds,
+  objectIds,
   materialId,
   placeholder,
   materials,
 }: {
-  rawIds: string[];
+  objectIds: string[];
   materialId: string | null;
   placeholder: string;
   materials: ReviewMaterials;
@@ -121,7 +121,7 @@ function MaterialControl({
       <span style={{ width: MODEL_VERSION.REVIEW_MATERIAL_SELECT_WIDTH_PX, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
         <MaterialSelect
           value={materialId ?? ''}
-          onChange={(id) => assignMaterialToObjects(rawIds, id)}
+          onChange={(id) => assignMaterialToObjects(objectIds, id)}
           materials={materials.options}
           materialColors={materials.colors}
           placeholder={placeholder}
@@ -137,7 +137,7 @@ function MaterialControl({
       <button
         type="button"
         className="mv-btn"
-        onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(rawIds); }}
+        onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(objectIds); }}
       >
         Assign
       </button>
@@ -146,7 +146,7 @@ function MaterialControl({
 }
 
 interface RegionRow {
-  obj: ModelVersionObjectImpact;
+  obj: ModelRevisionObjectImpact;
   materialId: string | null;
 }
 
@@ -171,7 +171,7 @@ function RegionObjectRow({ row, materials }: { row: RegionRow; materials: Review
         <span style={{ color: 'var(--color-error)', fontSize: 11, whiteSpace: 'nowrap' }}>no material</span>
       )}
       {!removed && (materials.editable || !materialId) && (
-        <MaterialControl rawIds={obj.raw_ids} materialId={materialId} placeholder="no material" materials={materials} />
+        <MaterialControl objectIds={[obj.key]} materialId={materialId} placeholder="no material" materials={materials} />
       )}
     </div>
   );
@@ -184,7 +184,7 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
   const missing = assignable.filter((r) => !r.materialId);
   // Assign the surfaces still missing a material; when none, set the whole group.
   const targets = missing.length > 0 ? missing : assignable;
-  const targetIds = targets.flatMap((r) => r.obj.raw_ids);
+  const targetIds = targets.map((r) => r.obj.key);
   const common = new Set(targets.map((r) => r.materialId));
   const commonId = common.size === 1 ? [...common][0] : null;
   const counts = (['changed', 'added', 'removed'] as const)
@@ -215,7 +215,7 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
         </OptionalHoverTip>
         {targetIds.length > 0 && (
           <MaterialControl
-            rawIds={targetIds}
+            objectIds={targetIds}
             materialId={missing.length > 0 ? null : commonId}
             placeholder={missing.length > 0 ? `Assign ${missing.length}` : '(mixed)'}
             materials={materials}
@@ -231,28 +231,16 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
   );
 }
 
-/** Last segment of a layer path ("Building::Level 1::Walls" → "Walls"). */
-function layerLabel(layer: string | null): string {
-  if (!layer) return 'No layer';
-  const parts = layer.split('::');
-  return parts[parts.length - 1] || layer;
-}
-
 /** Acoustic-region objects changed above tolerance, with their material (grouped when many). */
-export function RegionChangesSection({ report }: { report: ModelVersionImpactReport }) {
+export function RegionChangesSection({ report }: { report: ModelRevisionImpactReport }) {
   const materials = useReviewMaterials();
   const changes = useMemo(() => regionChanges(report), [report]);
-  // Geometry leaf ids are what live assignments are keyed by (resolved once per report).
-  const leafIds = useMemo(
-    () => new Map(changes.map((o) => [o.key, o.status === 'removed' ? [] : geometryIdsFor(o.raw_ids)])),
-    [changes],
-  );
   const rows = useMemo<RegionRow[]>(
     () => changes.map((obj) => ({
       obj,
-      materialId: obj.status === 'removed' ? null : assignedMaterialId(obj, materials.assignments, leafIds.get(obj.key)),
+      materialId: obj.status === 'removed' ? null : assignedMaterialId(obj, materials.assignments),
     })),
-    [changes, leafIds, materials.assignments],
+    [changes, materials.assignments],
   );
 
   const groups = useMemo(() => {
@@ -278,6 +266,9 @@ export function RegionChangesSection({ report }: { report: ModelVersionImpactRep
   return (
     <>
       <SectionTitle>Acoustic region</SectionTitle>
+      {!report.measured && (
+        <p className="mv-hint">The geometry of one of these versions was deleted: changes are listed, but not measured.</p>
+      )}
       {rows.length === 0 && <p className="mv-muted" style={{ padding: '2px 0 4px' }}>No surface changed above tolerance.</p>}
       {groups
         ? groups.map(([key, g]) => <RegionGroup key={key} label={g.label} title={g.title} rows={g.rows} materials={materials} />)
@@ -288,7 +279,7 @@ export function RegionChangesSection({ report }: { report: ModelVersionImpactRep
       <p className="mv-hint" style={{ paddingTop: 2 }}>
         Bounding volume {Math.round(before.bounding_volume_m3)} → {Math.round(after.bounding_volume_m3)} m³
         {' '}({formatRelativeChange(before.bounding_volume_m3, after.bounding_volume_m3)})
-        {' · '}surface {Math.round(before.area_m2)} → {Math.round(after.area_m2)} m²
+        {' · '}surface {formatArea(before.area_m2)} → {formatArea(after.area_m2)}
       </p>
     </>
   );

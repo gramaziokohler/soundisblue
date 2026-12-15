@@ -36,8 +36,8 @@ HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "options")
 NO_CALLER_FOUND = "NO CALLER FOUND"
 EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/healthz": "production supervisor health probe (outside the repo); middleware/session.py skips the session for it",
+    "/api/me": "scripts/loadtest/scenarios.py (which user each virtual user is)",
     "/api/queue/status": "scripts/loadtest (payloads.py, run.py) and the manual checks in deploy/README.md",
-    "/api/study/snapshots/known": "backend/scripts/smoke_study_log.py",
     "/api/pyroomacoustics/run-simulation-geometry": "scripts/loadtest/scenarios.py",
     # Share view (anonymous): the paths are built from SHARE_VIEW.PUBLIC_API_PREFIX or returned by the backend.
     "/api/public/share/{share_id}": "share view: frontend/src/services/api.ts (loadSharedSoundscape, SHARE_VIEW.PUBLIC_API_PREFIX)",
@@ -45,11 +45,10 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/public/share/{share_id}/materials": "share view: services/api.ts publicShareUrl('materials')",
     "/api/public/share/{share_id}/audio/{filename}": "share view: audio_base_url returned by GET /api/public/share/{share_id}",
     "/api/public/share/{share_id}/ir/{filename}": "share view: ir_base_url returned by GET /api/public/share/{share_id}",
-    "/api/speckle/soundscape/{model_id}/share/regenerate": "frontend/src/services/api.ts shareLinkRequest(modelId, '/regenerate')",
+    "/api/public/share/{share_id}/model": "share view: services/api.ts getModelManifest, publicShareUrl('model')",
+    "/api/public/share/{share_id}/model/meshes": "share view: services/api.ts getModelMeshes, publicShareUrl('model/meshes')",
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
-    "/api/speckle/models/{model_id}/latest": NO_CALLER_FOUND + ": only a type comment in frontend/src/types/speckle-models.ts",
-    "/api/upload": NO_CALLER_FOUND + ": the frontend uses /api/upload/prepare and /api/upload/finalize (direct browser upload)",
 }
 
 

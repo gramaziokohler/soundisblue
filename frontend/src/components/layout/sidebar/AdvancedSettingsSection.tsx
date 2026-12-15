@@ -1,13 +1,12 @@
 "use client";
 
-/** Advanced settings panel for LLM and audio models, API keys, colour theme, output device, collaboration and sharing. */
+/** Advanced settings panel for LLM and audio models, API keys, colour theme, output device and sharing. */
 
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactNode } from "react";
 import {
   ChevronDown,
   ChevronRight,
   Check,
-  Box,
   Brain,
   AudioLines,
   type LucideIcon,
@@ -18,20 +17,20 @@ import { getCssColorString } from "@/utils/utils";
 import { CardSelect } from "@/components/ui/CardSelect";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SearchBar } from "@/components/ui/SearchBar";
-import { HoverTip, OptionalHoverTip } from "@/components/ui/HoverTip";
+import { HoverTip } from "@/components/ui/HoverTip";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TtsLanguageInput } from "@/components/ui/TtsLanguageInput";
 import { apiService } from "@/services/api";
 import { chooseModel } from "@/lib/user-preferences-sync";
 import type { TokenStatus, LLMProviders } from "@/services/api";
-import type { SoundscapeStats } from "@/types/soundscape";
+import type { ProjectStats } from "@/types/soundscape";
+import { formatBytes } from "@/utils/formatBytes";
 import { useTextGenerationStore } from "@/store/textGenerationStore";
-import { useSoundscapeStore, useSceneWorkflowStore, useWorkspaceStore, selectIsReadOnlyWorkspace } from "@/store";
+import { useSoundscapeStore, useSceneWorkflowStore, useModelStore } from "@/store";
 import { setElevenLabsApiKey, isElevenLabsKeySet } from "@/services/elevenlabs";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
 import { useAudioControlsStore } from "@/store/audioControlsStore";
-import { useUIStore, selectHasSaveTarget, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
-import { CollaborationPanel } from "@/components/layout/CollaborationPanel";
+import { useUIStore, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
 import { ShareSettingsSection } from "@/components/layout/sidebar/settings/ShareSettingsSection";
 import { SimulationGeometrySettings } from "@/components/layout/sidebar/advanced/SimulationGeometrySettings";
 import { OutputDeviceSelector } from "@/components/audio/OutputDeviceSelector";
@@ -60,8 +59,6 @@ import {
   DBFS_MIN,
   DBFS_MAX,
   DEFAULT_DIFFUSION_STEPS,
-  SANDBOX_MODEL_ID,
-  WORKSPACE_MESSAGES,
   SHARE_SETTINGS,
   COLOR_SCALES,
   COLOR_SCALE_IDS,
@@ -113,12 +110,13 @@ export interface AdvancedSettingsSectionProps {
   onGroundGridColorChange: (value: string) => void;
   listenerOrientation: { x: number; y: number; z: number };
   onListenerOrientationChange: (orientation: { x: number; y: number; z: number }) => void;
-  onDeleteHistory: () => void;
+  /** Delete the open project and go to Home. */
+  onDeleteProject: () => Promise<void>;
 }
 
 // ── Section key type ──────────────────────────────────────────────────────────
 
-type SectionKey = 'display' | 'acoustic' | 'tokens' | 'llm' | 'rendering' | 'workspaces' | 'share' | 'history';
+type SectionKey = 'display' | 'acoustic' | 'tokens' | 'llm' | 'rendering' | 'share' | 'history';
 
 const SECTION_LABELS: Record<SectionKey, string> = {
   display: 'Display',
@@ -126,13 +124,12 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   tokens: 'API Tokens',
   llm: 'Models',
   rendering: 'Audio settings',
-  workspaces: 'Workspaces',
   share: SHARE_SETTINGS.SECTION_LABEL,
   history: 'History',
 };
 
 // 'tokens' is temporarily hidden from the nav (TokensSection code is kept for re-enabling).
-const SECTION_KEYS: SectionKey[] = ['display', 'acoustic', 'llm', 'rendering', 'workspaces', 'share', 'history'];
+const SECTION_KEYS: SectionKey[] = ['display', 'acoustic', 'llm', 'rendering', 'share', 'history'];
 
 // OpenAI (ChatGPT) and Anthropic (Claude) are temporarily hidden from the LLM picker.
 const LLM_MODEL_OPTIONS = [LLM_MODEL_GEMINI_FLASH, LLM_MODEL_GEMINI_PRO];
@@ -147,7 +144,6 @@ type SettingKey =
   | 'diffusion-steps' | 'negative-prompt' | 'noise-reduction' | 'trim-silence'
   | 'listener-orientation' | 'spectrograms'
   | 'base-spl' | 'output-device' | 'ambisonic-send' | 'ir-cache'
-  | 'collaboration'
   | 'share-link'
   | 'auto-save' | 'delete-history';
 
@@ -175,7 +171,7 @@ const SETTINGS: SettingEntry[] = [
   { section: 'acoustic', key: 'listener-orientation', terms: ['listener orientation', 'orientation', 'listener', 'x', 'y', 'z'] },
   { section: 'acoustic', key: 'simulation-geometry', terms: ['simulation geometry', 'weld', 'tolerance', 'coplanar', 'merge', 'two-sided', 'double-sided', 'orientation', 'preflight', 'geometry check'] },
 
-  { section: 'tokens', key: 'tokens', terms: ['speckle', 'google', 'openai', 'anthropic', 'elevenlabs', 'token', 'api key', 'project name', 'apply tokens'] },
+  { section: 'tokens', key: 'tokens', terms: ['google', 'openai', 'anthropic', 'elevenlabs', 'token', 'api key', 'apply tokens'] },
 
   { section: 'llm', key: 'llm-model', terms: ['llm', 'llm model', 'models', 'language model', 'gemini'] },
   { section: 'llm', key: 'tts-model', terms: ['tts', 'tts model', 'speech', 'text to speech', 'gemini tts'] },
@@ -192,8 +188,6 @@ const SETTINGS: SettingEntry[] = [
   { section: 'rendering', key: 'ir-cache', terms: ['ir memory', 'impulse response', 'cache', 'memory', 'ram', 'performance'] },
   { section: 'rendering', key: 'base-spl', terms: ['base level', 'base spl', 'spl', 'volume', 'db', 'decibel'] },
 
-  { section: 'workspaces', key: 'collaboration', terms: ['workspaces', 'workspace', 'members', 'collaboration', 'collaborators', 'invite', 'sharing', 'share', 'link', 'owner', 'transfer', 'viewer', 'view only', 'leave'] },
-
   { section: 'share', key: 'share-link', terms: ['share', 'public link', 'embed', 'iframe', 'publish', 'read-only', 'link', 'viewer'] },
 
   { section: 'history', key: 'auto-save', terms: ['autosave', 'auto-save', 'soundscape', 'auto save', 'persist'] },
@@ -208,12 +202,15 @@ function TokenInput({
   onChange,
   isSet,
   placeholder,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   isSet: boolean;
   placeholder?: string;
+  /** Read-only: the caller may not change this key (server keys, non-administrator). */
+  disabled?: boolean;
 }) {
   const [show, setShow] = useState(false);
 
@@ -230,8 +227,9 @@ function TokenInput({
         value={value}
         onChange={handleChange}
         aria-label={label}
+        disabled={disabled}
         placeholder={isSet ? "Already set — leave blank to keep" : (placeholder ?? "Paste token here")}
-        className={`w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors ${value ? "pr-7" : ""} ${isSet ? "placeholder:text-[9px] placeholder:text-blue-text" : "placeholder:text-secondary-hover"}`}
+        className={`w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${value ? "pr-7" : ""} ${isSet ? "placeholder:text-[9px] placeholder:text-blue-text" : "placeholder:text-secondary-hover"}`}
         style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
       />
         {value && (
@@ -394,22 +392,17 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
-  const [speckleToken, setSpeckleToken] = useState("");
-  const [speckleProject, setSpeckleProject] = useState("");
   const [googleKey, setGoogleKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [anthropicKey, setAnthropicKey] = useState("");
   const [elevenlabsKey, setElevenlabsKey] = useState("");
   const [elevenlabsSet, setElevenlabsSet] = useState(() => isElevenLabsKeySet());
 
-  const savedRef = useRef({ speckle: "", google: "", openai: "", anthropic: "", elevenlabs: "" });
+  const savedRef = useRef({ google: "", openai: "", anthropic: "", elevenlabs: "" });
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    apiService.getTokenStatus().then((s) => {
-      setStatus(s);
-      setSpeckleProject(s.speckle_project_name);
-    }).catch(() => {}).finally(() => setLoaded(true));
+    apiService.getTokenStatus().then(setStatus).catch(() => {}).finally(() => setLoaded(true));
   }, []);
 
   const handleSave = async () => {
@@ -417,17 +410,12 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
     setSaveMsg(null);
     try {
       const update: Record<string, string> = {};
-      if (speckleToken) update.speckle_token = speckleToken;
-      if (speckleProject && status && speckleProject !== status.speckle_project_name)
-        update.speckle_project_name = speckleProject;
       if (googleKey) update.google_api_key = googleKey;
       if (openaiKey) update.openai_api_key = openaiKey;
       if (anthropicKey) update.anthropic_api_key = anthropicKey;
 
-      if (Object.keys(update).length > 0) {
-        const newStatus = await apiService.updateTokens(update);
-        setStatus(newStatus);
-        setSpeckleProject(newStatus.speckle_project_name);
+      if (status?.can_edit && Object.keys(update).length > 0) {
+        setStatus(await apiService.updateTokens(update));
       }
 
       if (elevenlabsKey) {
@@ -435,7 +423,7 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
         setElevenlabsSet(true);
       }
 
-      savedRef.current = { speckle: speckleToken, google: googleKey, openai: openaiKey, anthropic: anthropicKey, elevenlabs: elevenlabsKey };
+      savedRef.current = { google: googleKey, openai: openaiKey, anthropic: anthropicKey, elevenlabs: elevenlabsKey };
       setSaveMsg("Saved");
       setTimeout(() => {
         if (window.confirm("Reload the page to apply the new tokens? (unsaved data will be lost)")) {
@@ -450,45 +438,35 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
     }
   };
 
-  const { speckle: sv, google: gv, openai: ov, anthropic: av, elevenlabs: ev } = savedRef.current;
+  const { google: gv, openai: ov, anthropic: av, elevenlabs: ev } = savedRef.current;
   const hasChanges =
-    speckleToken !== sv || googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev ||
-    (status !== null && speckleProject !== status.speckle_project_name);
+    googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev;
 
   if (!loaded) {
     return <p className="text-[10px] text-secondary-hover">Loading tokens…</p>;
   }
 
-  const speckleSet = status?.speckle_token_set ?? false;
   const googleSet = status?.google_api_key_set ?? false;
   const openaiSet = status?.openai_api_key_set ?? false;
   const anthropicSet = status?.anthropic_api_key_set ?? false;
+  // The server keys serve every user: only an administrator may change them (the ElevenLabs key is this browser's).
+  const canEditServerKeys = status?.can_edit ?? false;
 
   return (
     <div className="flex flex-col gap-2">
-      <TokenGroup title="Speckle" href="https://app.speckle.systems" icon={Box} isSet={speckleSet} searchQuery={searchQuery} searchTerms={["speckle", "project name", "token", "api key"]}>
-        <TokenInput label="SPECKLE_TOKEN" value={speckleToken} onChange={setSpeckleToken} isSet={speckleSet} />
-        <input
-          type="text"
-          value={speckleProject}
-          onChange={(e) => setSpeckleProject(e.target.value)}
-          aria-label="SPECKLE_PROJECT_NAME"
-          placeholder="soundscape-viewer"
-          className="w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors placeholder:text-secondary-hover"
-          style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
-        />
-      </TokenGroup>
-
+      {!canEditServerKeys && (
+        <p className="text-[10px] text-secondary-hover">Only an administrator can change the server&apos;s API keys.</p>
+      )}
       <TokenGroup title="Google AI" href="https://aistudio.google.com/app/apikey" icon={Brain} isSet={googleSet} searchQuery={searchQuery} searchTerms={["google", "token", "api key"]}>
-        <TokenInput label="GOOGLE_API_KEY" value={googleKey} onChange={setGoogleKey} isSet={googleSet} />
+        <TokenInput label="GOOGLE_API_KEY" value={googleKey} onChange={setGoogleKey} isSet={googleSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="OpenAI" href="https://platform.openai.com/api-keys" icon={Brain} isSet={openaiSet} searchQuery={searchQuery} searchTerms={["openai", "token", "api key"]}>
-        <TokenInput label="OPENAI_API_KEY" value={openaiKey} onChange={setOpenaiKey} isSet={openaiSet} />
+        <TokenInput label="OPENAI_API_KEY" value={openaiKey} onChange={setOpenaiKey} isSet={openaiSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="Anthropic" href="https://console.anthropic.com/settings/keys" icon={Brain} isSet={anthropicSet} searchQuery={searchQuery} searchTerms={["anthropic", "token", "api key"]}>
-        <TokenInput label="ANTHROPIC_API_KEY" value={anthropicKey} onChange={setAnthropicKey} isSet={anthropicSet} />
+        <TokenInput label="ANTHROPIC_API_KEY" value={anthropicKey} onChange={setAnthropicKey} isSet={anthropicSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="ElevenLabs" href="https://elevenlabs.io/app/settings/api-keys" icon={AudioLines} isSet={elevenlabsSet} searchQuery={searchQuery} searchTerms={["elevenlabs", "token", "api key"]}>
@@ -548,13 +526,13 @@ export function AdvancedSettingsSection({
   onGroundGridColorChange,
   listenerOrientation,
   onListenerOrientationChange,
-  onDeleteHistory,
+  onDeleteProject,
 }: AdvancedSettingsSectionProps) {
   const [activeSection, setActiveSection] = useState<SectionKey>(SECTION_KEYS[0]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [soundscapeStats, setSoundscapeStats] = useState<SoundscapeStats | null>(null);
+  const [projectStats, setProjectStats] = useState<ProjectStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [highlightTarget, setHighlightTarget] = useState<AdvancedSettingsFocusTarget | null>(null);
   const ttsLanguageRef = useRef<HTMLInputElement>(null);
@@ -617,7 +595,7 @@ export function AdvancedSettingsSection({
   useEffect(() => {
     if (!advancedSettingsFocus) return;
     setSearchQuery('');
-    setActiveSection(advancedSettingsFocus.target === 'workspaces' ? 'workspaces' : 'llm');
+    setActiveSection('llm');
     setHighlightTarget(advancedSettingsFocus.target);
     const t = setTimeout(() => setHighlightTarget(null), 2500);
     return () => clearTimeout(t);
@@ -647,11 +625,10 @@ export function AdvancedSettingsSection({
   const showSpectrograms = useUIStore((s) => s.showSpectrograms);
   const setShowSpectrograms = useUIStore((s) => s.setShowSpectrograms);
   const enableAutoSave = useUIStore((s) => s.enableAutoSave);
-  // Autosave only applies to an opened model — the Home page always saves manually.
-  const hasSaveTarget = useUIStore(selectHasSaveTarget);
+  // Home has nowhere to save to: there, "Save" makes a project first.
+  const openProject = useModelStore((s) => s.project);
+  const openProjectId = openProject?.project_id ?? null;
   const setEnableAutoSave = useUIStore((s) => s.setEnableAutoSave);
-  // Someone else's workspace: only the owner saves (autosave + delete are off).
-  const isReadOnlyWorkspace = useWorkspaceStore(selectIsReadOnlyWorkspace);
   const colorTheme = useUIStore((s) => s.colorTheme);
   const irCacheBudgetMB = useUIStore((s) => s.irCacheBudgetMB);
   const setIRCacheBudgetMB = useUIStore((s) => s.setIRCacheBudgetMB);
@@ -668,16 +645,16 @@ export function AdvancedSettingsSection({
     : null;
 
   useEffect(() => {
-    if (activeSection !== 'history' || soundscapeStats !== null) return;
-    const modelId = useUIStore.getState().globalSpeckleData?.model_id ?? SANDBOX_MODEL_ID;
+    if (activeSection !== 'history' || !openProjectId) return;
+    let isCurrent = true;
     setStatsLoading(true);
-    apiService.getSoundscapeStats(modelId).then((stats) => {
-      setSoundscapeStats(stats);
-    }).catch(() => {}).finally(() => {
-      setStatsLoading(false);
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSection]);
+    apiService
+      .getProjectStats(openProjectId)
+      .then((stats) => { if (isCurrent) setProjectStats(stats); })
+      .catch(() => {}) // the section then says that nothing is saved
+      .finally(() => { if (isCurrent) setStatsLoading(false); });
+    return () => { isCurrent = false; };
+  }, [activeSection, openProjectId]);
 
   return (
     <div className="flex flex-col gap-1.5 w-full">
@@ -1044,10 +1021,6 @@ export function AdvancedSettingsSection({
             </div>
           )}
 
-          {activeSection === 'workspaces' && (
-            <CollaborationPanel />
-          )}
-
           {activeSection === 'share' && (
             <ShareSettingsSection />
           )}
@@ -1056,19 +1029,15 @@ export function AdvancedSettingsSection({
             <div className="flex flex-col gap-2">
               {isVisible('auto-save') && (
                 <ToggleField
-                  checked={enableAutoSave && hasSaveTarget && !isReadOnlyWorkspace}
+                  checked={enableAutoSave && !!openProject}
                   onChange={setEnableAutoSave}
-                  disabled={!hasSaveTarget || isReadOnlyWorkspace}
-                  label={
-                    isReadOnlyWorkspace
-                      ? WORKSPACE_MESSAGES.VIEW_ONLY_AUTOSAVE_LABEL
-                      : hasSaveTarget ? 'Autosave' : 'Autosave (off on the Home page)'
-                  }
+                  disabled={!openProject}
+                  label={openProject ? 'Autosave' : 'Autosave (save as a project first)'}
                 />
               )}
               {isVisible('delete-history') && (
                 <div className="flex flex-col gap-1.5">
-                  {soundscapeStats?.found ? (
+                  {projectStats?.found ? (
                     <div
                       className="flex flex-col gap-1 p-1.5 rounded text-[10px] leading-tight"
                       style={{
@@ -1076,84 +1045,82 @@ export function AdvancedSettingsSection({
                         borderRadius: `${UI_BORDER_RADIUS.SM}px`,
                       }}
                     >
-                      {soundscapeStats.model_name && (
+                      {openProject && (
                         <div className="font-medium text-foreground">
-                          {soundscapeStats.model_name}
+                          {openProject.name}
                         </div>
                       )}
-                      {soundscapeStats.created_at && (
+                      {projectStats.created_at && (
                         <div className="text-secondary-hover">
-                          Saved {new Date(soundscapeStats.created_at).toLocaleDateString()}
-                          {soundscapeStats.last_modified && soundscapeStats.last_modified !== soundscapeStats.created_at
-                            ? ` \u00b7 Updated ${new Date(soundscapeStats.last_modified).toLocaleDateString()}`
+                          Saved {new Date(projectStats.created_at).toLocaleDateString()}
+                          {projectStats.last_modified && projectStats.last_modified !== projectStats.created_at
+                            ? ` \u00b7 Updated ${new Date(projectStats.last_modified).toLocaleDateString()}`
                             : ''}
                         </div>
                       )}
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
-                        {soundscapeStats.sound_configs > 0 && (
+                        {projectStats.sound_configs > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.sound_configs} config{soundscapeStats.sound_configs !== 1 ? 's' : ''}
+                            {projectStats.sound_configs} config{projectStats.sound_configs !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.sound_events > 0 && (
+                        {projectStats.sound_events > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.sound_events} sound{soundscapeStats.sound_events !== 1 ? 's' : ''}
+                            {projectStats.sound_events} sound{projectStats.sound_events !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.audio_files > 0 && (
+                        {projectStats.audio_files > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.audio_files} audio file{soundscapeStats.audio_files !== 1 ? 's' : ''} ({soundscapeStats.audio_size_formatted})
+                            {projectStats.audio_files} audio file{projectStats.audio_files !== 1 ? 's' : ''} ({formatBytes(projectStats.audio_size_bytes)})
                           </span>
                         )}
-                        {soundscapeStats.ir_files > 0 && (
+                        {projectStats.ir_files > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.ir_files} IR{soundscapeStats.ir_files !== 1 ? 's' : ''} ({soundscapeStats.ir_size_formatted})
+                            {projectStats.ir_files} IR{projectStats.ir_files !== 1 ? 's' : ''} ({formatBytes(projectStats.ir_size_bytes)})
                           </span>
                         )}
-                        {soundscapeStats.receivers > 0 && (
+                        {projectStats.receivers > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.receivers} receiver{soundscapeStats.receivers !== 1 ? 's' : ''}
+                            {projectStats.receivers} receiver{projectStats.receivers !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.simulation_configs > 0 && (
+                        {projectStats.simulation_configs > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.simulation_configs} simulation{soundscapeStats.simulation_configs !== 1 ? 's' : ''}
+                            {projectStats.simulation_configs} simulation{projectStats.simulation_configs !== 1 ? 's' : ''}
                           </span>
                         )}
-                        {soundscapeStats.analysis_cards > 0 && (
+                        {projectStats.analysis_cards > 0 && (
                           <span className="text-secondary-hover">
-                            {soundscapeStats.analysis_cards} analysis card{soundscapeStats.analysis_cards !== 1 ? 's' : ''}
+                            {projectStats.analysis_cards} analysis card{projectStats.analysis_cards !== 1 ? 's' : ''}
                           </span>
                         )}
                       </div>
-                      {soundscapeStats.total_size_bytes > 0 && (
+                      {projectStats.total_size_bytes > 0 && (
                         <div className="text-secondary-hover">
-                          Total: {soundscapeStats.total_size_formatted}
+                          Total: {formatBytes(projectStats.total_size_bytes)}
                         </div>
                       )}
                     </div>
                   ) : statsLoading ? (
                     <p className="text-[10px] text-secondary-hover">Loading saved data info...</p>
                   ) : (
-                    <EmptyState message="No saved data found for this project." />
+                    <EmptyState message="Nothing saved yet." />
                   )}
-                  {showDeleteConfirm ? (
+                  {openProject && (showDeleteConfirm ? (
                     <ConfirmDialog
-                      message="Delete all saved history for this project?"
+                      message={`Delete “${openProject.name}” with its model, sounds and simulations? This cannot be undone.`}
                       confirmLabel="Delete"
                       variant="danger"
                       disabled={deleting}
                       onConfirm={() => {
                         setDeleting(true);
-                        onDeleteHistory();
+                        void onDeleteProject().finally(() => setDeleting(false));
                       }}
                       onCancel={() => setShowDeleteConfirm(false)}
                     />
                   ) : (
-                    <OptionalHoverTip label={isReadOnlyWorkspace ? WORKSPACE_MESSAGES.VIEW_ONLY_DELETE_TITLE : undefined}>
                       <button
                         onClick={() => setShowDeleteConfirm(true)}
-                        disabled={isReadOnlyWorkspace}
                         className="py-1.5 text-xs font-medium rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         style={{
                           background: 'color-mix(in srgb, var(--color-error) 15%, transparent)',
@@ -1162,10 +1129,9 @@ export function AdvancedSettingsSection({
                           borderRadius: `${UI_BORDER_RADIUS.SM}px`,
                         }}
                       >
-                        Delete project history
+                        Delete project
                       </button>
-                    </OptionalHoverTip>
-                  )}
+                  ))}
                 </div>
               )}
             </div>

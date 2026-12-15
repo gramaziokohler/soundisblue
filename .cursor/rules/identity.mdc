@@ -1,0 +1,30 @@
+---
+description: Identity and private spaces: what request.state.session_id is, what must never leave the owner, and the load-test identity mapping
+globs: backend/middleware/session.py,backend/services/access_service.py,backend/services/metadata_store.py,backend/routers/model_deps.py,backend/routers/auth.py,scripts/loadtest/**
+---
+
+# Identity and Private Spaces
+
+Who the caller is, step by step: the docstring of `middleware/session.py`. There are no workspaces, members, roles or
+invites. Every user has one private space, and nothing is shared except read-only share links (`share-view.mdc`).
+
+- `request.state.session_id` **is** the user's space id (`users.space_id`, random). It scopes the folders of the user's
+  files, their jobs (`GET /api/jobs`, the fair simulation queue) and their projects. The name is historical.
+- Routes of the project store take it as `SpaceId` (`routers/model_deps.py`). A project, upload or export of another
+  space answers 404, never 403.
+- Libraries and settings (materials, directivities, voices, preferences) are keyed by `request.state.user_hash`.
+- `/static` and `/project-files` check no identity: the space id in the address is the only guard. It may appear in the
+  owner's media addresses and nowhere else in a response, and never in a share payload.
+- The session cookie only names an anonymous user (no Cloudflare Access). Never accept or hand out a space id as a
+  credential, and never fall back to a value the client sent: a request whose identity fails is refused (503).
+- `/api/public`, media and `/api/healthz` have no identity: `session_id` is `""` and `user_hash` is `None` there.
+- The tables of the old workspaces (`sessions`, `workspaces`, `workspace_members`, `invites`, `model_workspace(s)`,
+  `model_shares`, `blobs`, `blob_refs`) stay in the schema for a rollback. No app code reads or writes them.
+
+## Load-test identity
+
+`scripts/loadtest/` simulates users behind Cloudflare Access with a **service token** (its JWT has
+`common_name`, no `email`). Only when that id is in `LOADTEST_SERVICE_TOKEN_IDS` (off by default) does
+`access_service.extract_loadtest_email()` map `X-Loadtest-User: vu-NN` to `loadtest-vu-nn@loadtest.local`.
+It requires a verified JWT with no `email` and an allow-listed `common_name`: never loosen that, it stops a
+header from forging an identity. Usage: `scripts/loadtest/README.md`.

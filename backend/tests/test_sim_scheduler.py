@@ -14,13 +14,14 @@ from config.constants import (  # noqa: E402
     JOB_TYPE_LOOP,
     JOB_TYPE_PYROOMACOUSTICS,
     JOB_TYPE_SED,
+    MODEL_SIMULATION_VARIANT,
     QUEUE_CPU_LIGHT,
     SIM_ACTIVE_KEY,
 )
 from services.job_store import AsyncJobStore, WorkerJobStore, job_key  # noqa: E402
 from services import sim_scheduler as sched  # noqa: E402
 
-SIM = {"variant": "pyroomacoustics_speckle", "kwargs": {}}
+SIM = {"variant": MODEL_SIMULATION_VARIANT, "kwargs": {}}
 
 
 def make_stores():
@@ -46,14 +47,14 @@ def test_routing():
     assert sched.queue_for("llm", {}, "ws") is None
 
 
-def test_pick_workspace_fewest_running_then_oldest():
-    assert sched.pick_workspace({}, {}) is None
-    assert sched.pick_workspace({"a": 5.0, "b": 9.0}, {}) == "a"
-    assert sched.pick_workspace({"a": 5.0, "b": 9.0}, {"a": 1}) == "b"
-    assert sched.pick_workspace({"a": 5.0, "b": 9.0}, {"a": 1, "b": 1}) == "a"
+def test_pick_space_fewest_running_then_oldest():
+    assert sched.pick_space({}, {}) is None
+    assert sched.pick_space({"a": 5.0, "b": 9.0}, {}) == "a"
+    assert sched.pick_space({"a": 5.0, "b": 9.0}, {"a": 1}) == "b"
+    assert sched.pick_space({"a": 5.0, "b": 9.0}, {"a": 1, "b": 1}) == "a"
 
 
-def test_queue_position_interleaves_workspaces():
+def test_queue_position_interleaves_spaces():
     lengths = {"a": 3, "b": 1}
     assert sched.queue_position(0, "a", lengths) == (2, 4)   # b's single job may go first
     assert sched.queue_position(2, "a", lengths) == (4, 4)
@@ -80,19 +81,19 @@ def _enqueue(api, ws, n, payload=SIM):
     return run(body())
 
 
-def test_simulations_wait_per_workspace_and_alternate():
+def test_simulations_wait_per_space_and_alternate():
     api, worker = make_stores()
     a = _enqueue(api, "a", 3)
     b = _enqueue(api, "b", 1)
     first = worker.lease_simulation(2, 0, None)
     second = worker.lease_simulation(2, 0, None)
-    assert [first.job_id, second.job_id] == [a[0], b[0]]        # one per workspace
+    assert [first.job_id, second.job_id] == [a[0], b[0]]        # one per space
     assert worker.lease_simulation(2, 0, None) is None           # 2 running: the cap
     worker.complete(first.job_id, {})
     assert worker.lease_simulation(2, 0, None).job_id == a[1]   # then a's batch, in order
 
 
-def test_one_workspace_runs_its_batch_in_order():
+def test_one_space_runs_its_batch_in_order():
     api, worker = make_stores()
     a = _enqueue(api, "a", 3)
     j1 = worker.lease_simulation(1, 0, None)
@@ -122,7 +123,7 @@ def test_a_crashed_slot_is_released_by_the_job_state():
     assert list(worker.redis.hgetall(SIM_ACTIVE_KEY)) != [job.job_id]
 
 
-def test_position_cancel_and_reaper_use_the_workspace_list():
+def test_position_cancel_and_reaper_use_the_space_list():
     api, worker = make_stores()
     a = _enqueue(api, "a", 2)
     _enqueue(api, "b", 1)

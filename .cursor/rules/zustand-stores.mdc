@@ -59,7 +59,7 @@ simulation card) must be excluded by the store's `equality` and kept live by its
 Geometry reconciliation after a model version loads (sounds follow moved objects, drop deleted ones) is a load,
 not an edit: no undo step, and `runWithoutUndo` alone would leave the old links in the recorded snapshots.
 `store/geometryReconciliationUndo.ts` replays the same per-entity outcome onto every past and future snapshot,
-so Ctrl+Z never restores the previous geometry's links. `modelVersionStore` is not undoable.
+so Ctrl+Z never restores the previous geometry's links. `modelStore` (open project, revisions, review state) is not undoable.
 
 ## Registering for Global Undo/Redo
 

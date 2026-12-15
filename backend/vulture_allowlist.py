@@ -20,6 +20,24 @@ was checked against its definition. Vulture treats a bare name or `_.name` as a 
 
 # --- FastAPI route handlers: registered by the @router.<verb> / @app.<verb> decorator, never called by name
 analyze_3dmodel
+complete_upload
+create_project
+delete_project
+download_export
+export_project
+delete_version
+free_storage
+get_model
+get_model_meshes
+get_storage
+get_upload
+list_projects
+list_versions
+project_event_stream
+put_upload_part
+restore_version
+start_upload
+update_project
 analyze_loop
 analyze_sound_events
 calibrate_audio
@@ -33,13 +51,11 @@ delete_generated_sounds
 delete_material
 delete_screenshots
 delete_sed_segment
-delete_soundscape
 directivity_balloon
 directivity_preview
 download_library_sound
 duplicate_scenario
 extract_sed_segments
-finalize_model_upload
 foley_artist
 free_grid_points
 free_ir
@@ -51,9 +67,7 @@ get_gpu_memory
 get_grid_heatmap
 get_job
 get_known_snapshots
-get_model_versions
 get_preflight
-get_project_models
 get_result_file
 get_sample_audio
 get_service_versions
@@ -61,11 +75,11 @@ get_share_audio
 get_share_ir
 get_share_link
 get_share_materials
+get_share_model
+get_share_model_meshes
 get_share_simulation_results
-get_soundscape_stats
+get_project_stats
 get_status
-get_study_config
-get_version_impact
 get_voxel_preview
 get_voxel_preview_points
 grid_point_ir
@@ -73,27 +87,16 @@ grid_point_paths
 healthz
 import_directivity
 inspect_directivity
-join_workspace
-leave_workspace
 list_dialects
 list_directivities
 list_finished_simulations
-list_home_projects_endpoint
 list_jobs
 list_materials
 list_screenshots
-list_workspaces
-load_soundscape
+load_scene
 orchestrate
 post_process_audio
-post_study_events
-post_study_moment
-post_study_moment_note
-post_study_snapshot
-preflight_speckle
-prepare_model_latest_version
-prepare_model_upload
-presence_heartbeat
+run_preflight
 queue_status
 read_root
 record_client_diagnostic
@@ -101,31 +104,26 @@ regenerate_share_link
 rename_directivity
 reprocess_sounds
 resolve_tts_language
-revoke_invite
 revoke_share_link
 run_simulation_geometry
-run_simulation_speckle
+run_simulation
 save_screenshot
-save_soundscape
+save_scene
 scenarist
 search_library
-send_scenes_to_model
+send_scenes
 set_job_client_meta
-soundscape_exists
 speech_agent
 stable_audio_transform
-switch_workspace
 test_enqueue
 test_io
 update_analysis_object
 update_material
 update_preferences
 update_tokens
-update_workspace
-upload_and_process_file
 upload_impulse_response
 upload_scene_image
-upload_soundscape_audio
+upload_scene_audio
 voxel_preview
 
 # --- Pydantic fields, enum members and validators (models/schemas.py, routers/*.py): read by pydantic
@@ -140,7 +138,6 @@ acoustic_region
 active_simulation_index
 anchors
 anthropic_api_key_set
-application_id
 area_change_ratio
 area_m2
 audio_archive
@@ -198,16 +195,13 @@ ir_gain
 ir_gain_db
 ir_import_mode
 ir_normalize_enabled
-is_latest
 is_uploaded
 is_whole_model
 isolated_ids
 iteration_links
 iteration_trims
 iteration_variations
-last_saved_at
 listener_orientation
-local_folder
 loop_ids
 loopable
 material_assignments_enabled
@@ -241,7 +235,6 @@ placementMode
 placements
 pointOrientations
 pose_sampling
-progress_message
 queue_total
 receiver_kind
 record_animation
@@ -272,7 +265,7 @@ show_scene_listeners
 show_sound_spheres
 show_spectrograms
 sim_running
-simulated_version_id
+simulated_revision
 simulation_instance_id
 simulation_positions
 snapped_position
@@ -287,16 +280,12 @@ speckle_acoustic_selection
 speckle_geometry_object_ids
 speckle_layer_name
 speckle_material_assignments
-speckle_object_id
 speckle_scattering_assignments
-speckle_token_set
 state_diff
 suggested_language_code
 tab_session_id
 tts_language
 ui_mode
-upload_url
-versions_count
 voice_count
 voice_style
 volume_dbfs
@@ -311,20 +300,13 @@ _._check_sound_detail
 _._coerce_timestamps
 _._strip_name
 
-# --- Constants kept as the single declaration of a documented setting (deploy/README.md env table), or read by
-# --- name through getattr (services/study_config.py maps each study feature to its STUDY_FEATURE_* flag)
+# --- Constants kept as the single declaration of a documented setting (deploy/README.md env table)
 STABLE_AUDIO_PYTHON
 STABLE_AUDIO_LOCAL_DIR
 GPU_WORKER_SLOTS
 SA3_WORKER_SLOTS
 PFFDTD_WORKER_SLOTS
 CORS_ALLOW_ALL
-STUDY_FEATURE_SNAPSHOTS
-STUDY_FEATURE_STATE_DIFF
-STUDY_FEATURE_POSE_SAMPLING
-STUDY_FEATURE_AUDIO_ARCHIVE
-STUDY_FEATURE_SERVER_JOB_EVENTS
-STUDY_FEATURE_MOMENT_SCREENSHOT
 
 # --- Hooks and protocols called by a framework: Starlette middleware, module __getattr__, import system, pytest
 _.dispatch  # middleware/session.py (BaseHTTPMiddleware)
@@ -335,11 +317,11 @@ pytest_collection_modifyitems
 pytestmark
 
 # --- Attributes written onto objects of another library or onto a pydantic model
-_.row_factory  # sqlite3 connection (scripts/list_users.py, services/metadata_store.py, services/study_log_store.py)
+_.row_factory  # sqlite3 connection (scripts/list_users.py, services/metadata_store.py)
 _.system_instruction  # google-genai config object (services/llm_service.py)
 _.limit_output  # compas_acoustics method patched by the engine wrapper (services/compas_acoustics_engine.py)
 _.get_volume  # pyroomacoustics Room, stubbed in services/pyroomacoustics_room_builder.py
-_.fx_enabled  # pydantic event model (routers/soundscape.py)
+_.fx_enabled  # pydantic event model (services/project_scene_files.py)
 _.suggested_language_code  # pydantic response (routers/tts_voices.py)
 _.default_description  # pydantic response (routers/tts_voices.py)
 _.is_inside  # monkeypatched in tests/benchmarks/bras/test_bras_units.py

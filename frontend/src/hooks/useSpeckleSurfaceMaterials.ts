@@ -20,6 +20,8 @@ import type { AcousticMaterial } from '@/types/materials';
 import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { UNKNOWN_MATERIAL_COLOR_HEX } from '@/utils/constants';
 import { getGeometryLeafIdsFromNode, getExplorerNodeId } from './useSpeckleTree';
+import { getMinLayerDepth } from '@/lib/model/layer-queries';
+import { useHierarchyTree } from '@/lib/model/tree-source';
 
 /**
  * Hierarchical mesh object with children
@@ -27,10 +29,6 @@ import { getGeometryLeafIdsFromNode, getExplorerNodeId } from './useSpeckleTree'
 export interface HierarchicalMeshObject extends SpeckleMeshObject {
   children: HierarchicalMeshObject[];
   hasGeometry: boolean;
-  /** Original Speckle server hash — may differ from id when WorldTree applies duplicate suffixes */
-  rawId?: string;
-  /** Stable CAD application ID (e.g. Rhino GUID) — persists across model republishes */
-  applicationId?: string;
 }
 
 interface UseSpeckleSurfaceMaterialsReturn {
@@ -49,10 +47,6 @@ interface UseSpeckleSurfaceMaterialsReturn {
   getColorGroups: () => ObjectColorGroup[];
   clearMaterialAssignments: () => void;
   getAllObjectIds: () => string[]; // Get all object IDs in the tree
-  /** Map from raw Speckle hash → WorldTree model.id, for migrating saved assignments */
-  rawIdToModelIdMap: Map<string, string>;
-  /** Map from applicationId (Rhino GUID) → current tree ID, for cross-session persistence */
-  appIdToTreeIdMap: Map<string, string>;
 }
 
 /**
@@ -88,11 +82,16 @@ function isGeometryNode(node: any): boolean {
 
 /**
  * Recursively collect layer entries from a list of tree nodes.
- * Skips depth < 2 (root and immediate model containers) to avoid treating
- * top-level wrappers as selectable layers.
+ * Skips depths above `minDepth` (the root and, in a Speckle tree, its model
+ * containers) so top-level wrappers are not selectable layers.
  * Geometry leaf nodes (Mesh/Brep) are not treated as layers.
  */
-function collectLayerNodesRecursive(nodes: any[], depth: number, layers: SpeckleLayerInfo[]): void {
+function collectLayerNodesRecursive(
+  nodes: any[],
+  depth: number,
+  minDepth: number,
+  layers: SpeckleLayerInfo[],
+): void {
   for (const node of nodes) {
     const raw = node?.raw || node?.model?.raw || {};
     const speckleType = raw.speckle_type || '';
@@ -101,7 +100,7 @@ function collectLayerNodesRecursive(nodes: any[], depth: number, layers: Speckle
     const isGeometry = speckleType.includes('Mesh') || speckleType.includes('Brep');
     if (isGeometry) continue;
 
-    if (depth >= 2) {
+    if (depth >= minDepth) {
       const name = raw.name || node?.model?.name || 'Unnamed Layer';
       const id = getExplorerNodeId(node) || `layer-${layers.length}`;
       const meshCount = countGeometryObjects(node);
@@ -119,7 +118,7 @@ function collectLayerNodesRecursive(nodes: any[], depth: number, layers: Speckle
     // Always recurse into children regardless of whether we added this node
     const children = node?.model?.children || node?.children || [];
     if (children.length > 0) {
-      collectLayerNodesRecursive(children, depth + 1, layers);
+      collectLayerNodesRecursive(children, depth + 1, minDepth, layers);
     }
   }
 }
@@ -128,14 +127,14 @@ function collectLayerNodesRecursive(nodes: any[], depth: number, layers: Speckle
  * Extract layers from world tree - recursively searches at any depth.
  * Root nodes -> Model containers (skipped) -> Named layer nodes at any depth below
  */
-function extractLayers(worldTree: any): SpeckleLayerInfo[] {
+export function extractLayers(worldTree: any): SpeckleLayerInfo[] {
   const layers: SpeckleLayerInfo[] = [];
 
   if (!worldTree) return layers;
 
   try {
     const rootChildren = getRootChildren(worldTree);
-    collectLayerNodesRecursive(rootChildren, 0, layers);
+    collectLayerNodesRecursive(rootChildren, 0, getMinLayerDepth(rootChildren), layers);
   } catch (error) {
     console.error('[extractLayers] Error:', error);
   }
@@ -199,8 +198,6 @@ function buildHierarchicalTree(node: any): HierarchicalMeshObject | null {
     speckle_type: speckleType,
     hasGeometry,
     children,
-    rawId: raw.id || undefined,
-    applicationId: raw.applicationId || undefined,
   };
 }
 
@@ -265,40 +262,6 @@ function findLeafIdsInWorldTree(worldTree: any, objectId: string): string[] | nu
 }
 
 /**
- * Build mapping from rawId → model.id for migrating saved assignments.
- * Saved soundscapes may store object IDs using raw.id (Speckle hash) which
- * differs from the WorldTree node model.id when duplicates exist.
- */
-function buildRawIdToModelIdMap(objects: HierarchicalMeshObject[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const obj of objects) {
-    if (obj.rawId && obj.rawId !== obj.id) {
-      map.set(obj.rawId, obj.id);
-    }
-    const childMap = buildRawIdToModelIdMap(obj.children);
-    childMap.forEach((v, k) => map.set(k, v));
-  }
-  return map;
-}
-
-/**
- * Build mapping from applicationId (Rhino GUID) → current tree ID.
- * Used for cross-session persistence: saved soundscapes use applicationId as keys,
- * which are stable across model republishes (unlike content-hash raw.id).
- */
-function buildAppIdToTreeIdMap(objects: HierarchicalMeshObject[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const obj of objects) {
-    if (obj.applicationId) {
-      map.set(obj.applicationId, obj.id);
-    }
-    const childMap = buildAppIdToTreeIdMap(obj.children);
-    childMap.forEach((v, k) => map.set(k, v));
-  }
-  return map;
-}
-
-/**
  * Options for initializing the hook with persisted state
  */
 interface UseSpeckleSurfaceMaterialsOptions {
@@ -357,17 +320,19 @@ export function useSpeckleSurfaceMaterials(
   // Store initial layer name for resolution when layers become available
   const initialLayerName = options?.initialLayerName;
 
+  const tree = useHierarchyTree(worldTree);
+
   // Extract layers from world tree (one level deeper)
   const layerOptions = useMemo(() => {
     console.log('[useSpeckleSurfaceMaterials] Extracting layers from worldTree');
-    return extractLayers(worldTree);
-  }, [worldTree]);
+    return extractLayers(tree);
+  }, [tree]);
 
   // Build hierarchical mesh objects from selected layer
   const meshObjects = useMemo((): HierarchicalMeshObject[] => {
-    if (!selectedLayerId || !worldTree) return [];
+    if (!selectedLayerId || !tree) return [];
 
-    const layerNode = getLayerNode(worldTree, selectedLayerId);
+    const layerNode = getLayerNode(tree, selectedLayerId);
     if (!layerNode) return [];
 
     // Build hierarchical tree from layer's children
@@ -382,7 +347,7 @@ export function useSpeckleSurfaceMaterials(
     }
 
     return hierarchicalObjects;
-  }, [selectedLayerId, worldTree]);
+  }, [selectedLayerId, tree]);
 
   // Auto-select layer: prioritize acousticLayerStore, then persisted layer name,
   // then "Acoustics", then first layer
@@ -483,7 +448,7 @@ export function useSpeckleSurfaceMaterials(
    */
   const assignMaterial = useCallback((objectId: string, materialId: string) => {
     setMaterialAssignments(prev => {
-      const leafIds = findLeafIdsInWorldTree(worldTree, objectId);
+      const leafIds = findLeafIdsInWorldTree(tree, objectId);
       const targetIds = leafIds || [objectId];
       const newAssignments = new Map(prev);
       for (const id of targetIds) {
@@ -495,7 +460,7 @@ export function useSpeckleSurfaceMaterials(
       }
       return newAssignments;
     });
-  }, [worldTree]);
+  }, [tree]);
 
   /**
    * Assign material to a specific set of objects — cascades to all descendant
@@ -506,7 +471,7 @@ export function useSpeckleSurfaceMaterials(
       const newAssignments = new Map(prev);
       const expanded = new Set<string>();
       for (const objectId of objectIds) {
-        const leafIds = findLeafIdsInWorldTree(worldTree, objectId);
+        const leafIds = findLeafIdsInWorldTree(tree, objectId);
         if (leafIds) {
           leafIds.forEach(id => expanded.add(id));
         } else {
@@ -522,7 +487,7 @@ export function useSpeckleSurfaceMaterials(
       }
       return newAssignments;
     });
-  }, [worldTree]);
+  }, [tree]);
 
   /**
    * Assign material to ALL objects in the tree
@@ -594,12 +559,6 @@ export function useSpeckleSurfaceMaterials(
     setMaterialAssignments(new Map());
   }, []);
 
-  // Build rawId → modelId mapping for migrating saved assignments that used raw.id
-  const rawIdToModelIdMap = useMemo(() => buildRawIdToModelIdMap(meshObjects), [meshObjects]);
-
-  // Build applicationId → treeId mapping for cross-session persistence
-  const appIdToTreeIdMap = useMemo(() => buildAppIdToTreeIdMap(meshObjects), [meshObjects]);
-
   return {
     selectedLayerId,
     layerOptions,
@@ -613,7 +572,5 @@ export function useSpeckleSurfaceMaterials(
     getColorGroups,
     clearMaterialAssignments,
     getAllObjectIds,
-    rawIdToModelIdMap,
-    appIdToTreeIdMap,
   };
 }

@@ -10,7 +10,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PositionWidget } from '@/components/ui/PositionWidget';
 import { Notice } from '@/components/ui/Notice';
 import { useCanEdit } from '@/hooks/useCanEdit';
-import { useAcousticsSimulationStore, useUIStore } from '@/store';
+import { useAcousticsSimulationStore, useUIStore, hasOpenModel } from '@/store';
 import { aabbsOverlap } from '@/lib/audio/utils/resonance-rooms';
 import { getSandboxResonanceBoundsFromScene } from '@/lib/three/placeholder-room-manager';
 import { RESONANCE_AUDIO } from '@/utils/constants';
@@ -111,9 +111,9 @@ export function ResonanceAudioControls({
   };
 
   const handleReset = () => {
-    const { globalSpeckleData, speckleBounds } = useUIStore.getState();
+    const { speckleBounds } = useUIStore.getState();
     // Home stage (no model): refit to the pending/generated sounds.
-    const bounds = globalSpeckleData ? speckleBounds : getSandboxResonanceBoundsFromScene();
+    const bounds = hasOpenModel() ? speckleBounds : getSandboxResonanceBoundsFromScene();
     if (!bounds) return;
     useAcousticsSimulationStore.getState().resetResonanceRoom(config.id, bounds);
   };

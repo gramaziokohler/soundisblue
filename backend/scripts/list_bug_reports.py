@@ -34,8 +34,8 @@ def main() -> None:
     for r in reports:
         print("=" * 80)
         print(f"#{r['id'][:8]}  {r['created_at']}  [{r['category']}]  status={r['status']}")
-        print(f"user: {r['user_email'] or r['user_hash'] or 'anonymous'}  workspace: {r['workspace_id'] or '-'}")
-        print(f"url: {r['page_url'] or '-'}  model: {r['model_id'] or '-'}  app: {r['app_version'] or '-'}")
+        print(f"user: {r['user_email'] or r['user_hash'] or 'anonymous'}  space: {r['workspace_id'] or '-'}")
+        print(f"url: {r['page_url'] or '-'}  project: {r['model_id'] or '-'}  app: {r['app_version'] or '-'}")
         if r["screenshot_path"]:
             print(f"screenshot: {BUG_REPORTS_DIR / r['screenshot_path']}")
         print("-" * 80)

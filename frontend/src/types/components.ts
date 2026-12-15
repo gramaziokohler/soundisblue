@@ -25,10 +25,7 @@ import type { AudioAnalysisConfig } from "./analysis";
  * Sidebar Component Props
  */
 export interface SidebarProps {
-  // Separate model and audio file states
-  audioFile: File | null;
   activeLoadTab: LoadTab;
-  modelEntities: any[];
   soundConfigs: SoundGenerationConfig[];
   activeSoundConfigTab: number;
   generatedSounds: any[];
@@ -42,19 +39,7 @@ export interface SidebarProps {
   audioModel: string;
   llmModel: string;
   showAxesHelper: boolean;
-  isUploading: boolean;
-  isAnalyzingModel: boolean;
   isSoundGenerating: boolean;
-  isDragging: boolean;
-  uploadError: string | null;
-  analysisProgress: string;
-  // File handlers (single upload area)
-  onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onDragOver: (e: React.DragEvent<HTMLDivElement>) => void;
-  onDragLeave: (e: React.DragEvent<HTMLDivElement>) => void;
-  onDrop: (e: React.DragEvent<HTMLDivElement>) => void;
-  onUploadModel: () => void;
-  onLoadSampleIfc: () => void;
   setActiveLoadTab: (tab: LoadTab) => void;
   setActiveSoundConfigTab: (tab: number) => void;
   onAddSoundConfig: (type?: CardType) => void;
@@ -119,7 +104,6 @@ export interface SidebarProps {
   sedDetectedSounds?: DetectedSound[];
   sedError?: string | null;
   sedAnalysisOptions?: SEDAnalysisOptions;
-  onAnalyzeSoundEvents?: () => void;
   onToggleSEDOption?: (option: keyof SEDAnalysisOptions, value: boolean) => void;
   onLoadSoundsFromSED?: () => void;
   // Analysis props (NEW)
@@ -183,7 +167,6 @@ export interface SoundGenerationSectionProps {
   onLibrarySoundSelect: (index: number, sound: LibrarySearchResult) => void;
   onCatalogSoundSelect?: (index: number, sound: CatalogSoundSelection) => void;
   // Entity linking props
-  modelEntities: any[];
   onStartLinkingEntity?: (configIndex: number) => void;
   onCancelLinkingEntity?: () => void;
   onFinishLinkingEntity?: () => void;

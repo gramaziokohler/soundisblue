@@ -35,20 +35,20 @@ class ImpulseResponseService:
         self._peak_cache: dict[str, tuple[float, float, Optional[float]]] = {}
 
     @staticmethod
-    def _library_dir(workspace_id: Optional[str]) -> Path:
-        """Workspace-scoped IR library directory.
+    def _library_dir(space_id: Optional[str]) -> Path:
+        """Space-scoped IR library directory.
 
-        With a workspace id the IRs live under ``impulse_responses/<workspace_id>/``
-        (served at ``/static/impulse_responses/<workspace_id>/<file>``); without
+        With a space id the IRs live under ``impulse_responses/<space_id>/``
+        (served at ``/static/impulse_responses/<space_id>/<file>``); without
         one they fall back to the shared root (legacy / no-session calls).
         """
         root = Path(IMPULSE_RESPONSE_DIR)
-        return root / workspace_id if workspace_id else root
+        return root / space_id if space_id else root
 
     @staticmethod
-    def _library_url(workspace_id: Optional[str], filename: str) -> str:
-        if workspace_id:
-            return f"{IMPULSE_RESPONSE_URL_PREFIX}/{workspace_id}/{filename}"
+    def _library_url(space_id: Optional[str], filename: str) -> str:
+        if space_id:
+            return f"{IMPULSE_RESPONSE_URL_PREFIX}/{space_id}/{filename}"
         return f"{IMPULSE_RESPONSE_URL_PREFIX}/{filename}"
 
     @staticmethod
@@ -131,7 +131,7 @@ class ImpulseResponseService:
         self, 
         file_path: str, 
         name: str,
-        workspace_id: Optional[str] = None,
+        space_id: Optional[str] = None,
         known_metrics: Optional[dict] = None,
         measure: bool = True,
     ) -> Tuple[ImpulseResponseMetadata, str]:
@@ -141,8 +141,8 @@ class ImpulseResponseService:
         Args:
             file_path: Path to uploaded temporary file
             name: User-provided name for the IR
-            workspace_id: Owning workspace — the IR is stored under
-                ``impulse_responses/<workspace_id>/`` so one workspace never
+            space_id: Owning space — the IR is stored under
+                ``impulse_responses/<space_id>/`` so one user never
                 sees or shares another's uploaded IRs.
             known_metrics: ``acoustic_parameters`` / ``acoustic_parameters_bands`` already measured
                 for this IR (a simulation run's, on its untrimmed response); else the file is measured.
@@ -193,7 +193,7 @@ class ImpulseResponseService:
         # two source-receiver pairs produced identical or near-identical IRs).
         unique_id = uuid.uuid4().hex[:16]
         filename = f"{ir_file_stem(name)}_{ir_format}_{unique_id}.wav"
-        dest_dir = self._library_dir(workspace_id)
+        dest_dir = self._library_dir(space_id)
         dest_dir.mkdir(parents=True, exist_ok=True)
         output_path = os.path.join(str(dest_dir), filename)
         
@@ -224,7 +224,7 @@ class ImpulseResponseService:
         # Create metadata
         metadata = ImpulseResponseMetadata(
             id=unique_id,
-            url=self._library_url(workspace_id, filename),
+            url=self._library_url(space_id, filename),
             name=name,
             format=IRFormat(ir_format),
             channels=target_channels,
@@ -240,19 +240,19 @@ class ImpulseResponseService:
 
         return metadata, output_path
     
-    def list_impulse_responses(self, workspace_id: Optional[str] = None) -> list[ImpulseResponseMetadata]:
+    def list_impulse_responses(self, space_id: Optional[str] = None) -> list[ImpulseResponseMetadata]:
         """
-        List impulse responses available to a workspace.
+        List impulse responses of a space.
 
-        Scoped to ``impulse_responses/<workspace_id>/`` so a user only ever sees
-        the IRs their own workspace uploaded. Without a workspace id, falls back
+        Scoped to ``impulse_responses/<space_id>/`` so a user only ever sees
+        the IRs they uploaded. Without a space id, falls back
         to the shared root (legacy / no-session calls).
 
         Returns:
             List of IR metadata objects
         """
         irs = []
-        library_dir = self._library_dir(workspace_id)
+        library_dir = self._library_dir(space_id)
 
         if not library_dir.exists():
             return irs
@@ -296,7 +296,7 @@ class ImpulseResponseService:
                 
                 metadata = ImpulseResponseMetadata(
                     id=file_hash,
-                    url=self._library_url(workspace_id, filename),
+                    url=self._library_url(space_id, filename),
                     name=name,
                     format=IRFormat(ir_format),
                     channels=channels,
@@ -316,13 +316,13 @@ class ImpulseResponseService:
         
         return irs
     
-    def delete_impulse_response(self, ir_id: str, workspace_id: Optional[str] = None) -> bool:
+    def delete_impulse_response(self, ir_id: str, space_id: Optional[str] = None) -> bool:
         """
-        Delete an impulse response by ID within a workspace.
+        Delete an impulse response by ID within a space.
 
         Args:
             ir_id: Hash ID of the IR to delete
-            workspace_id: Owning workspace (scopes the search)
+            space_id: Owning space (scopes the search)
 
         Returns:
             True if deleted, False if not found
@@ -330,7 +330,7 @@ class ImpulseResponseService:
         Raises:
             ValueError: If deletion fails
         """
-        library_dir = self._library_dir(workspace_id)
+        library_dir = self._library_dir(space_id)
         if not library_dir.exists():
             return False
 

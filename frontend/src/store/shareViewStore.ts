@@ -2,7 +2,7 @@
  * Public share *view* state — set once by the `/share/[shareId]` route before
  * the app mounts. When `isShareView` is true the app is a read-only player:
  * every editing control is hidden (see `hooks/useCanEdit.ts`), nothing is saved
- * and only `/api/public/*` + Speckle are called.
+ * and only `/api/public/*` is called.
  *
  * Not persisted: a share page always starts fresh from the server.
  */

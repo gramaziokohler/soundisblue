@@ -47,20 +47,21 @@ import {
 } from '@/utils/constants';
 import { loadAudioFileWithBuffer } from '@/lib/audio/utils/audio-info';
 import { apiService } from '@/services/api';
-import { logStudyEvent } from '@/lib/study/studyLogger';
 import { startPolling } from '@/lib/poll-until-done';
 import { createLiveIndexRegistry, type LiveIndexRef } from '@/utils/liveIndexRegistry';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
 import { generatePositionsInArea, generatePositionsInBounds } from '@/utils/positioning';
 import { getAnalysisGroupColor } from '@/utils/utils';
-import { entityIdCandidates, filterVisibleAnalysisEntities } from '@/utils/analysisEntities';
+import { filterVisibleAnalysisEntities } from '@/utils/analysisEntities';
 import { notifySectionError } from './errorsStore';
 import { useAreaDrawingStore } from './areaDrawingStore';
 import { promptMatchesCard, useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
-import { useFileUploadStore } from './fileUploadStore';
+import { useModelStore } from './modelStore';
+import { hasOpenModel, openModelBounds } from './openModel';
+import { getObjectLayers } from '@/lib/model/layer-queries';
 import { remapLinkedCardIndices } from './cardIndexLinks';
 import { captureGenerationSignature } from '@/utils/generationSignature';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
@@ -231,7 +232,6 @@ async function withCardRef<T>(index: number, work: (ref: LiveIndexRef) => Promis
 // Upload token used only as a URL path segment for the session-scoped
 // soundscape audio endpoint — the backend writes to the session's audio dir
 // regardless of the token value, so no real model needs to be loaded yet.
-const AUDIO_CONTEXT_PERSIST_MODEL_TOKEN = '__audio-context__';
 
 // ─── SSE helper ───────────────────────────────────────────────────────────────
 
@@ -330,8 +330,6 @@ async function pollLlmJob(
     throw abortError();
   }
   recordInflightJob(job_id, 'llm', { configIndex: ref.current, kind });
-  // Research study: every LLM agent request / result passes through here.
-  logStudyEvent('ai.llm.request', { kind, path, job_id, body: body as Record<string, unknown> });
   // A momentary status miss (getJobStatus resolves with the
   // "Job not found or expired" sentinel on ANY fetch error) must not abort the
   // poll — the in-process job is still running server-side. Tolerate a run of
@@ -367,11 +365,7 @@ async function pollLlmJob(
     const result = await controller.done;
     // The card was removed while the job ran — its result has nowhere to go.
     if (ref.current === null) throw abortError();
-    logStudyEvent('ai.llm.result', { kind, job_id, result });
     return result;
-  } catch (err) {
-    logStudyEvent('ai.llm.failed', { kind, job_id, error: err instanceof Error ? err.message : String(err) });
-    throw err;
   } finally {
     _cardJobs.delete(job);
     removeInflightJob(job_id);
@@ -431,6 +425,9 @@ function extractSpeckleEntities(worldTree: any): any[] {
 
   let nodeIndex = 0;
   let processedCount = 0;
+  // A local model's viewer tree has no layers: take them from the manifest tree.
+  const modelTree = useModelStore.getState().tree;
+  const objectLayers = modelTree ? getObjectLayers(modelTree) : null;
 
   const processNode = (node: any, parentLayer: string = '', ancestorIds: string[] = []) => {
     if (!node) return;
@@ -471,7 +468,6 @@ function extractSpeckleEntities(worldTree: any): any[] {
           'raw.id': raw.id,
           'model.id': node.model?.id,
           'node.id': node.id,
-          applicationId: raw.applicationId,
         },
         childCount: (node.model?.children || node.children || []).length,
       });
@@ -532,16 +528,12 @@ function extractSpeckleEntities(worldTree: any): any[] {
         name,
         // Prefer the raw layer property; fall back to the propagated parent layer.
         // Container nodes themselves carry no layer label.
-        layer: raw.layer || (isContainer ? '' : currentLayer),
+        layer: objectLayers?.get(id)?.name ?? (raw.layer || (isContainer ? '' : currentLayer)),
         material,
         speckle_type: speckleType,
         raw,
         nodeId: id,
-        // The viewer's FilteringExtension reports WorldTree model.id values, which
-        // differ from raw.id (content hash) for duplicated geometry. Keep both
-        // (plus applicationId) so visibility/isolation matching can succeed.
         modelId: node.model?.id ?? null,
-        applicationId: raw.applicationId ?? null,
         // IDs of every ancestor container/layer node (raw.id / model.id namespaces).
         // The viewer's hidden/isolated set reliably contains the layer node that was
         // hidden/isolated, so matching an entity via its ancestor chain captures the
@@ -552,7 +544,7 @@ function extractSpeckleEntities(worldTree: any): any[] {
       });
     }
 
-    const nodeCandidateIds = [raw.id, node.model?.id, node.id, raw.applicationId].filter(Boolean) as string[];
+    const nodeCandidateIds = [raw.id, node.model?.id, node.id].filter(Boolean) as string[];
     const childAncestorIds = [...ancestorIds, ...nodeCandidateIds];
     const children = node.model?.children || node.children;
     if (children && Array.isArray(children)) children.forEach((child: any) => processNode(child, currentLayer, childAncestorIds));
@@ -602,15 +594,14 @@ function resolveParentAnalysisId(
 function getModelBounds(): { min: [number, number, number]; max: [number, number, number] } | null {
   const speckleBounds = useUIStore.getState().speckleBounds;
   if (speckleBounds) return speckleBounds;
-  const geometryBounds = useFileUploadStore.getState().geometryBounds;
-  return geometryBounds ?? null;
+  return openModelBounds();
 }
 
 /**
  * Spatial extents passed to the scenario agents (scenarist / foley / speech) so
  * LLM-guessed [x, y, z] sound positions stay inside the model.
  *
- * Returns the live bounds of a loaded Speckle model or uploaded geometry. The
+ * Returns the live bounds of the loaded model. The
  * sandbox placeholder room is intentionally NOT a model — when neither is
  * present this returns `undefined` and the backend falls back to its virtual
  * 6 x 10 x 3 m room.
@@ -618,9 +609,9 @@ function getModelBounds(): { min: [number, number, number]; max: [number, number
 function getScenarioBounds():
   | { min: [number, number, number]; max: [number, number, number] }
   | undefined {
-  const { globalSpeckleData, speckleBounds } = useUIStore.getState();
-  if (globalSpeckleData && speckleBounds) return speckleBounds;
-  return useFileUploadStore.getState().geometryBounds ?? undefined;
+  const { speckleBounds } = useUIStore.getState();
+  if (hasOpenModel() && speckleBounds) return speckleBounds;
+  return openModelBounds() ?? undefined;
 }
 
 /**
@@ -688,7 +679,7 @@ export interface AnalysisStoreState {
   /** Live status of each running card, keyed by card index. */
   analysisStatusByIndex: Record<number, CardAnalysisStatus>;
 
-  handleAddConfig: (type: CardType, initialSpeckleData?: any) => void;
+  handleAddConfig: (type: CardType) => void;
   handleRemoveConfig: (index: number) => void;
   handleUpdateConfig: (index: number, updates: Partial<AnalysisConfig>) => void;
   /**
@@ -780,7 +771,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         analyzingConfigIndices: new Set<number>(),
         analysisStatusByIndex: {},
 
-        handleAddConfig: (type, initialSpeckleData) => {
+        handleAddConfig: (type) => {
           const { analysisConfigs } = get();
           const newConfig: AnalysisConfig =
             type === 'model-analysis'
@@ -791,7 +782,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   liveScreenshotFilenames: [],
                   userContext: '',
                   modelEntities: [],
-                  speckleData: initialSpeckleData,
+                  usesOpenModel: hasOpenModel(),
                 } as AnalyzeModelConfig
               : type === 'audio'
                 ? {
@@ -1108,25 +1099,15 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               }
               handleUpdateConfig(index, updates as Partial<AnalysisConfig>);
 
-              // Persist a copy of the source audio to the session's data dir so the
-              // SED waveform + detected-sounds results can be rebuilt after a refresh.
-              // Session-scoped (same cookie namespace as the soundscape save), so no real
-              // model is required — the token only appears in the upload URL path.
-              if (replacingDifferentFile || !config.persistedAudioFilename) {
+              // Keep a copy in the open project, so that the waveform and the detected sounds come back after
+              // a refresh. On Home there is none yet: the first save uploads it (lib/project/scene-media.ts).
+              const projectId = useModelStore.getState().project?.project_id;
+              if (projectId && (replacingDifferentFile || !config.persistedAudioFilename)) {
                 try {
-                  const { filename } = await apiService.uploadSoundscapeAudio(
-                    AUDIO_CONTEXT_PERSIST_MODEL_TOKEN,
-                    `ctx-audio-${index}-${Date.now()}`,
-                    file,
-                  );
-                  get().handleUpdateConfig(index, {
-                    persistedAudioFilename: filename,
-                  } as Partial<AnalysisConfig>);
+                  const { filename } = await apiService.uploadSceneAudio(projectId, `ctx-audio-${index}-${Date.now()}`, file);
+                  get().handleUpdateConfig(index, { persistedAudioFilename: filename } as Partial<AnalysisConfig>);
                 } catch (persistErr) {
-                  console.warn(
-                    `[analysisStore] Failed to persist audio context source for config ${index}:`,
-                    persistErr,
-                  );
+                  console.warn(`[analysisStore] Failed to persist audio context source for config ${index}:`, persistErr);
                 }
               }
             } else {
@@ -1403,13 +1384,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               };
               if (useAnalysis) requestBody.analysis_id = analysisId;
 
-              logStudyEvent('ai.prompts.request', {
-                config_index: index,
-                context: textConfig.textInput,
-                num_sounds: config.numSounds,
-                llm_model: requestBody.llm_model,
-                analysis_id: useAnalysis ? analysisId : null,
-              });
               let soundIdx = 0;
               let appliedTitle = '';
               for await (const event of streamPrompts(
@@ -1454,11 +1428,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   'analysis/soundStreamed',
                 );
               }
-              logStudyEvent('ai.prompts.result', {
-                config_index: index,
-                title: appliedTitle,
-                prompts: prompts.map((p) => ({ id: p.id, text: p.text, entities: p.entities ?? null, metadata: p.metadata ?? null })),
-              });
 
               // Placement precedence for prompts that are NOT linked to an analysis
               // group: drawn area → model bounding box → (left unset, camera-front fallback).
@@ -1551,8 +1520,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleTogglePromptSelection: (configIndex, promptId) => {
-          const prompt = get().analysisResults.find((r) => r.configIndex === configIndex)?.prompts.find((p) => p.id === promptId);
-          logStudyEvent('ai.suggestion.toggle', { config_index: configIndex, prompt_id: promptId, text: prompt?.text ?? null, selected: prompt ? !prompt.selected : null });
           set(
             (s) => ({
               analysisResults: s.analysisResults.map((result) => {
@@ -1571,7 +1538,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleSetAllPromptsSelected: (configIndex, selected) => {
-          logStudyEvent('ai.suggestion.toggle_all', { config_index: configIndex, selected });
           set(
             (s) => ({
               analysisResults: s.analysisResults.map((result) =>
@@ -1671,7 +1637,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     : undefined,
                   entities: involvedIds.length > 0
                     ? involvedIds.map((objId) => ({
-                        applicationId: objId,
                         id: objId,
                         foleyPosition: Array.isArray(pos) && pos.length >= 3
                           ? ([pos[0], pos[1], pos[2]] as [number, number, number])
@@ -1680,7 +1645,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     : undefined,
                   entity: involvedIds.length > 0
                     ? {
-                        applicationId: involvedIds[0],
                         id: involvedIds[0],
                         foleyPosition: Array.isArray(pos) && pos.length >= 3
                           ? ([pos[0], pos[1], pos[2]] as [number, number, number])
@@ -1756,7 +1720,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   entities: linkedObjectId
                     ? [
                         {
-                          applicationId: linkedObjectId,
                           id: linkedObjectId,
                           foleyPosition: Array.isArray(pos) && pos.length >= 3
                             ? ([pos[0], pos[1], pos[2]] as [number, number, number])
@@ -1766,7 +1729,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     : undefined,
                   entity: linkedObjectId
                     ? {
-                        applicationId: linkedObjectId,
                         id: linkedObjectId,
                         foleyPosition: Array.isArray(pos) && pos.length >= 3
                           ? ([pos[0], pos[1], pos[2]] as [number, number, number])
@@ -1859,15 +1821,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           });
 
           const combined = [...allSelected, ...foleyPrompts];
-          // Research study: which AI suggestions were kept vs dropped.
-          const rejected = analysisResults
-            .filter((r) => onlyConfigIndex === undefined || r.configIndex === onlyConfigIndex)
-            .flatMap((result) => result.prompts.filter((p) => !p.selected));
-          logStudyEvent('ai.suggestions.accept', {
-            only_config_index: onlyConfigIndex ?? null,
-            accepted: combined.map((p) => ({ id: p.id, text: p.text })),
-            rejected: rejected.map((p) => ({ id: p.id, text: p.text })),
-          });
           console.log('[handleSendToSoundGeneration] pushing', combined.length, 'prompts',
             onlyConfigIndex !== undefined ? `from config ${onlyConfigIndex}` : 'from all configs');
           if (onSuccess) onSuccess(combined);
@@ -1979,167 +1932,12 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             // getExplorerIsolatedIds returns the resolved descendant object IDs, or
             // null when no isolation is active.
             const isolatedIdsForAnalysis = useSpeckleStore.getState().getExplorerIsolatedIds();
-            const isolatedSetForAnalysis = isolatedIdsForAnalysis
-              ? new Set(isolatedIdsForAnalysis)
-              : null;
             // Shared with the Analyze card's entity-count warning (utils/analysisEntities).
             const visibleEntitiesForAnalysis = filterVisibleAnalysisEntities(
               baseEntities,
               hiddenIdsForAnalysis,
               isolatedIdsForAnalysis,
             );
-
-            // ─── DIAGNOSTIC: trace "Backwall" layer + its children ───────────
-            {
-              const TRACE = 'backwall';
-              const layerCounts: Record<string, number> = {};
-              for (const e of baseEntities as any[]) {
-                const k = String(e?.layer ?? '(no layer)');
-                layerCounts[k] = (layerCounts[k] ?? 0) + 1;
-              }
-              const backwallEntities = (baseEntities as any[]).filter(
-                (e) =>
-                  String(e?.layer ?? '').toLowerCase().includes(TRACE) ||
-                  String(e?.name ?? '').toLowerCase().includes(TRACE),
-              );
-              const isolatedArr = isolatedSetForAnalysis
-                ? Array.from(isolatedSetForAnalysis)
-                : [];
-              // Does any candidate id of ANY entity appear in the isolated set?
-              const allEntityIds = new Set<string>();
-              for (const e of baseEntities as any[])
-                entityIdCandidates(e).forEach((id) => allEntityIds.add(id));
-              const isolatedIdsMatchingSomeEntity = isolatedArr.filter((id) =>
-                allEntityIds.has(id),
-              );
-              // Per-field breakdown: how many isolated ids are covered by each
-              // individual entity id field. Reveals which namespace the viewer uses.
-              const fieldSets: Record<string, Set<string>> = {
-                id: new Set(),
-                nodeId: new Set(),
-                modelId: new Set(),
-                applicationId: new Set(),
-                'raw.id': new Set(),
-                'raw.applicationId': new Set(),
-              };
-              for (const e of baseEntities as any[]) {
-                if (e?.id) fieldSets.id.add(e.id);
-                if (e?.nodeId) fieldSets.nodeId.add(e.nodeId);
-                if (e?.modelId) fieldSets.modelId.add(e.modelId);
-                if (e?.applicationId) fieldSets.applicationId.add(e.applicationId);
-                if (e?.raw?.id) fieldSets['raw.id'].add(e.raw.id);
-                if (e?.raw?.applicationId) fieldSets['raw.applicationId'].add(e.raw.applicationId);
-              }
-              const perFieldMatches = Object.fromEntries(
-                Object.entries(fieldSets).map(([field, set]) => [
-                  field,
-                  isolatedArr.filter((id) => set.has(id)).length,
-                ]),
-              );
-              console.log('[analyzeModel][TRACE] ===== entity filtering =====');
-              console.log('[analyzeModel][TRACE] total entities:', baseEntities.length);
-              console.log('[analyzeModel][TRACE] layers present (name -> count):', layerCounts);
-              console.log('[analyzeModel][TRACE] hidden set size:', hiddenIdsForAnalysis.size);
-              console.log(
-                '[analyzeModel][TRACE] isolated set:',
-                isolatedSetForAnalysis ? `${isolatedArr.length} ids` : 'none (null)',
-                '| sample:', isolatedArr.slice(0, 5),
-              );
-              console.log(
-                '[analyzeModel][TRACE] isolated ids that match SOME entity candidate id:',
-                isolatedIdsMatchingSomeEntity.length,
-                '/', isolatedArr.length,
-              );
-              console.log(
-                '[analyzeModel][TRACE] isolated-id matches per entity field:',
-                perFieldMatches,
-              );
-              console.log(
-                `[analyzeModel][TRACE] "${TRACE}" entities found:`, backwallEntities.length,
-              );
-              for (const e of backwallEntities.slice(0, 8)) {
-                const cands = entityIdCandidates(e);
-                console.log(`[analyzeModel][TRACE]   • name="${e?.name}" layer="${e?.layer}" type="${e?.speckle_type}"`, {
-                  candidateIds: cands,
-                  inIsolated: cands.map((id) => isolatedSetForAnalysis?.has(id) ?? null),
-                  inHidden: cands.map((id) => hiddenIdsForAnalysis.has(id)),
-                  shown: visibleEntitiesForAnalysis.includes(e),
-                });
-              }
-              // Ancestor-match confirmation: entities included only because an
-              // ancestor (layer) id — not their own id — is in the isolated set.
-              if (isolatedSetForAnalysis) {
-                let viaAncestorOnly = 0;
-                let viaLeaf = 0;
-                for (const e of baseEntities as any[]) {
-                  const leafHit = entityIdCandidates(e).some((id) => isolatedSetForAnalysis.has(id));
-                  const ancestorHit = ((e?.ancestorIds ?? []) as string[]).some((id) => isolatedSetForAnalysis.has(id));
-                  if (leafHit) viaLeaf++;
-                  else if (ancestorHit) viaAncestorOnly++;
-                }
-                console.log(
-                  '[analyzeModel][TRACE] isolation matches — via leaf id:', viaLeaf,
-                  '| via ancestor only:', viaAncestorOnly,
-                );
-              }
-              console.log('[analyzeModel][TRACE] visible after filter:', visibleEntitiesForAnalysis.length);
-
-              // ─── Live worldTree probe: inspect the isolated seed node subtree ──
-              try {
-                const viewer: any = useSpeckleStore.getState().getViewerRef?.();
-                const wt: any = viewer?.getWorldTree?.();
-                const roots: any[] =
-                  wt?.tree?._root?.children || wt?._root?.children || wt?.root?.children || wt?.children || [];
-                const seed = isolatedArr[0];
-                const entityIdSet = new Set<string>();
-                for (const e of baseEntities as any[]) {
-                  if (e?.id) entityIdSet.add(e.id);
-                  if (e?.raw?.id) entityIdSet.add(e.raw.id);
-                  if (e?.modelId) entityIdSet.add(e.modelId);
-                }
-                const nodeIdsOf = (n: any) => {
-                  const r = n?.raw || n?.model?.raw || {};
-                  return { rawId: r.id, modelId: n?.model?.id, nodeId: n?.id, type: r.speckle_type, name: r.name || n?.model?.name };
-                };
-                const findNode = (nodes: any[]): any => {
-                  for (const n of nodes) {
-                    const ids = nodeIdsOf(n);
-                    if (ids.rawId === seed || ids.modelId === seed || ids.nodeId === seed) return n;
-                    const kids = n?.model?.children || n?.children || [];
-                    const found = findNode(kids);
-                    if (found) return found;
-                  }
-                  return null;
-                };
-                const seedNode = findNode(roots);
-                console.log('[analyzeModel][PROBE] seed:', seed, '| seedNode found in worldTree:', !!seedNode);
-                if (seedNode) {
-                  const stats = { total: 0, geometry: 0, instance: 0, collection: 0, inModelEntities: 0, sampleGeom: [] as any[] };
-                  const walk = (n: any) => {
-                    stats.total++;
-                    const ids = nodeIdsOf(n);
-                    const t = String(ids.type || '');
-                    const isGeom = !!(n?.model?.renderView || n?.renderView);
-                    if (t.includes('Instance')) stats.instance++;
-                    else if (t.includes('Collection')) stats.collection++;
-                    if (isGeom) {
-                      stats.geometry++;
-                      if (ids.rawId && entityIdSet.has(ids.rawId) || ids.modelId && entityIdSet.has(ids.modelId)) stats.inModelEntities++;
-                      if (stats.sampleGeom.length < 5) stats.sampleGeom.push(ids);
-                    }
-                    const kids = n?.model?.children || n?.children || [];
-                    kids.forEach(walk);
-                  };
-                  walk(seedNode);
-                  console.log('[analyzeModel][PROBE] seed node:', nodeIdsOf(seedNode));
-                  console.log('[analyzeModel][PROBE] subtree stats:', stats);
-                }
-              } catch (err) {
-                console.log('[analyzeModel][PROBE] worldTree probe failed:', err);
-              }
-
-              console.log('[analyzeModel][TRACE] ============================');
-            }
 
             const ingestObjects = (items: ArchitecturalObject[]) => {
               if (items.length <= objects.length) return;
@@ -2215,12 +2013,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           const { analysisConfigs, handleUpdateConfig } = get();
           const config = analysisConfigs[configIndex] as AnalyzeModelConfig;
           if (config?.type !== 'model-analysis' || !config.analysisResult) return;
-          logStudyEvent('ai.analysis.edit', {
-            config_index: configIndex,
-            object_index: objectIndex,
-            before: config.analysisResult.architecturalObjects[objectIndex] ?? null,
-            updates,
-          });
 
           // Optimistic update
           const updatedObjects = config.analysisResult.architecturalObjects.map((obj, i) =>
@@ -2346,7 +2138,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           const next = current.includes(key)
             ? current.filter((k) => k !== key)
             : [...current, key];
-          logStudyEvent('ai.suggestion.toggle', { config_index: index, foley_key: key, selected: !current.includes(key) });
           get().handleUpdateConfig(index, { selectedFoleyKeys: next } as Partial<ScenarioConfig>);
         },
 

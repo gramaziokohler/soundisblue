@@ -47,8 +47,8 @@ export function getSceneSoundIndices(soundConfigs: SoundGenerationConfig[], usag
 
 /**
  * Step a scene is visibly working on when this tab holds no run for it — its
- * pipeline runs in another tab, before a refresh, or in another member's
- * browser (shared workspace), and only its cards' job state was reattached.
+ * pipeline runs in another tab or device, or before a refresh, and only its
+ * cards' job state was reattached.
  * Returns null when none of the scene's cards is busy.
  */
 export function deriveObservedSceneStep(args: {

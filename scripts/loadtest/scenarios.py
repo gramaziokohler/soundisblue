@@ -1,4 +1,4 @@
-"""What a virtual user does: page load, heartbeat, browsing, saves, jobs."""
+"""What a virtual user does: page load, browsing, saves, jobs."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from config import (
     JOB_POLL_INTERVAL_S,
     LLM_STREAM_TIMEOUT_S,
     MAX_STATIC_ASSETS,
-    PRESENCE_INTERVAL_S,
     PYROOM_TIMEOUT_S,
     SOUND_TIMEOUT_S,
     SOUNDSCAPE_SAVE_INTERVAL_S,
@@ -28,13 +27,12 @@ from payloads import (
     library_search_payload,
     llm_prompt_payload,
     pyroom_box_payload,
-    soundscape_model_id,
-    soundscape_save_payload,
+    scene_save_payload,
     sound_generation_payload,
 )
 
 _STATIC_ASSET = re.compile(r"""(?:src|href)=["'](/_next/static/[^"']+)["']""")
-_BOOTSTRAP_GETS = ("/api/workspaces", "/api/me/preferences", "/api/versions", "/api/tokens", "/api/jobs")
+_BOOTSTRAP_GETS = ("/api/projects", "/api/me/preferences", "/api/versions", "/api/tokens", "/api/jobs")
 _TERMINAL_JOB_STATES = {"completed", "error", "cancelled"}
 
 
@@ -49,20 +47,13 @@ async def open_page(vu: VirtualUser) -> None:
     me = await vu.get("/api/me")
     if me is not None and me.status_code == 200:
         data = me.json()
-        vu.workspace_id = data.get("workspace_id")
+        vu.account = data.get("user_id")
         vu.email = data.get("email")
         vu.metrics.user_identities[vu.user_id] = data
     await asyncio.gather(*(vu.get(p) for p in _BOOTSTRAP_GETS))
 
 
-# ─── 2. Presence heartbeat ───────────────────────────────────────────────────
-async def presence_loop(vu: VirtualUser, stop_at: float) -> None:
-    while time.time() < stop_at and vu.workspace_id:
-        await vu.post(f"/api/workspaces/{vu.workspace_id}/presence")
-        await asyncio.sleep(PRESENCE_INTERVAL_S)
-
-
-# ─── 3. Browsing ─────────────────────────────────────────────────────────────
+# ─── 2. Browsing ─────────────────────────────────────────────────────────────
 async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
     while time.time() < stop_at:
         if random.random() < 0.2:
@@ -72,26 +63,28 @@ async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
         await asyncio.sleep(random.uniform(*BROWSE_PAUSE_RANGE_S))
 
 
-# ─── 4. Soundscape save / load round-trip ────────────────────────────────────
-async def soundscape_loop(vu: VirtualUser, stop_at: float) -> None:
-    model_id = soundscape_model_id(vu.user_id)
-    revision: int | None = None
+# ─── 3. Scene save / load round-trip ─────────────────────────────────────────
+async def scene_loop(vu: VirtualUser, stop_at: float) -> None:
+    """Saves and loads the scene of a project made for this run, and deletes it at the end."""
+    created = await vu.post("/api/projects", json={"name": f"Load test {vu.user_id}"})
+    if created is None or created.status_code != 201:
+        return
+    project = f"/api/projects/{created.json()['project_id']}"
+    revision = created.json()["save_revision"]
     iteration = 0
-    while time.time() < stop_at:
-        iteration += 1
-        saved = await vu.post("/api/speckle/soundscape/save",
-                              json=soundscape_save_payload(vu.user_id, iteration, revision))
-        if saved is not None and saved.status_code == 200:
-            revision = saved.json().get("revision", revision)
-        elif saved is not None and saved.status_code == 409:
-            revision = None  # stale — next save re-syncs from the load below
-        loaded = await vu.get(f"/api/speckle/soundscape/{model_id}")
-        if loaded is not None and loaded.status_code == 200 and revision is None:
-            revision = loaded.json().get("revision")
-        await asyncio.sleep(SOUNDSCAPE_SAVE_INTERVAL_S + random.uniform(0, 3))
+    try:
+        while time.time() < stop_at:
+            iteration += 1
+            await vu.put(f"{project}/scene", json=scene_save_payload(iteration, revision))
+            loaded = await vu.get(f"{project}/scene")
+            if loaded is not None and loaded.status_code == 200:
+                revision = loaded.json()["save_revision"]
+            await asyncio.sleep(SOUNDSCAPE_SAVE_INTERVAL_S + random.uniform(0, 3))
+    finally:
+        await vu.delete(project)
 
 
-# ─── 5. Jobs ─────────────────────────────────────────────────────────────────
+# ─── 4. Jobs ─────────────────────────────────────────────────────────────────
 async def _enqueue(vu: VirtualUser, job: JobSample, path: str, payload: dict) -> bool:
     resp = await vu.post(path, json=payload)
     if resp is None or resp.status_code != 200:

@@ -36,7 +36,6 @@ import {
   STORAGE_KEYS,
 } from '@/utils/constants';
 import type { UIMode } from '@/types/sceneWorkflow';
-import type { SpeckleUploadProgress } from '@/types/speckle-models';
 import type { SimulationMeshSettings } from '@/types/simulationPreflight';
 import type { RtTarget } from '@/types/acoustics';
 
@@ -75,7 +74,7 @@ interface ListenerFocus {
   version: number;
 }
 
-export type AdvancedSettingsFocusTarget = 'tts-language' | 'text-to-audio' | 'workspaces';
+export type AdvancedSettingsFocusTarget = 'tts-language' | 'text-to-audio';
 
 export interface UIStoreState {
   // ── Load tab ──────────────────────────────────────────────────────────────
@@ -102,28 +101,9 @@ export interface UIStoreState {
   audioRenderingMode: AudioRenderingMode;
   setAudioRenderingMode: (mode: AudioRenderingMode) => void;
 
-  // ── Speckle viewer ────────────────────────────────────────────────────────
-  speckleModelUrl: string | undefined;
-  setSpeckleModelUrl: (url: string | undefined) => void;
-
-  // ── Global model ──────────────────────────────────────────────────────────
-  globalModelFile: File | null;
-  globalSpeckleData: any | null;
-  isUploadingGlobalModel: boolean;
-  setGlobalModelFile: (file: File | null) => void;
-  setGlobalSpeckleData: (data: any | null) => void;
-  setIsUploadingGlobalModel: (uploading: boolean) => void;
-  /** Live stage/% of the in-flight model upload (null when idle). Transient. */
-  globalModelUploadProgress: SpeckleUploadProgress | null;
-  setGlobalModelUploadProgress: (progress: SpeckleUploadProgress | null) => void;
-
   // ── Soundscape persistence ────────────────────────────────────────────────
   isSavingSoundscape: boolean;
   setIsSavingSoundscape: (saving: boolean) => void;
-  /** Currently loaded/saved local "No-model" project (null on the fresh Home
-   *  stage). Its presence enables auto-save and the Home button. */
-  homeProject: { modelId: string; name: string } | null;
-  setHomeProject: (project: { modelId: string; name: string } | null) => void;
 
   // ── Sidebar ───────────────────────────────────────────────────────────────
   isLeftSidebarExpanded: boolean;
@@ -421,30 +401,10 @@ export const useUIStore = create<UIStoreState>()(
       setAudioRenderingMode: (mode) =>
         set({ audioRenderingMode: mode }, false, 'ui/setAudioRenderingMode'),
 
-      // ── Speckle viewer ──────────────────────────────────────────────────
-      speckleModelUrl: undefined,
-      setSpeckleModelUrl: (url) => set({ speckleModelUrl: url }, false, 'ui/setSpeckleModelUrl'),
-
-      // ── Global model ────────────────────────────────────────────────────
-      globalModelFile: null,
-      globalSpeckleData: null,
-      isUploadingGlobalModel: false,
-      setGlobalModelFile: (file) => set({ globalModelFile: file }, false, 'ui/setGlobalModelFile'),
-      setGlobalSpeckleData: (data) =>
-        set({ globalSpeckleData: data }, false, 'ui/setGlobalSpeckleData'),
-      setIsUploadingGlobalModel: (uploading) =>
-        set({ isUploadingGlobalModel: uploading }, false, 'ui/setIsUploadingGlobalModel'),
-      globalModelUploadProgress: null,
-      setGlobalModelUploadProgress: (progress) =>
-        set({ globalModelUploadProgress: progress }, false, 'ui/setGlobalModelUploadProgress'),
-
       // ── Soundscape persistence ───────────────────────────────────────────
       isSavingSoundscape: false,
       setIsSavingSoundscape: (saving) =>
         set({ isSavingSoundscape: saving }, false, 'ui/setIsSavingSoundscape'),
-      homeProject: null,
-      setHomeProject: (project) =>
-        set({ homeProject: project }, false, 'ui/setHomeProject'),
 
       // ── Sidebar ─────────────────────────────────────────────────────────
       isLeftSidebarExpanded: true,
@@ -744,14 +704,13 @@ export const useUIStore = create<UIStoreState>()(
       return s as UIStoreState;
     },
     partialize: (state: UIStoreState) => {
-      const { globalModelFile, globalSpeckleData, speckleModelUrl, speckleBounds,
+      const { speckleBounds,
         hoveredIRSourceReceiver, activeGradientMap, onDemandGrids, selectedIRId, selectedIRMetadata,
-        irRefreshTrigger, refreshBoundingBoxTrigger, roomScale, isUploadingGlobalModel,
-        globalModelUploadProgress,
+        irRefreshTrigger, refreshBoundingBoxTrigger, roomScale,
         isSavingSoundscape, zoomToSoundCardTrigger, hoveredSoundCardIndex, soundFocus, listenerFocus,
         activeSoundParentIndex, isInSoundsStep, showBoundingBox,
         acousticLayerSelectionMode, soundsNavTrigger,
-        leftSidebarExpandCommand, homeProject, sidebarNavCommand, dawDockBottomSpace, bubbleColumnCounts, showLoadModelPanel,
+        leftSidebarExpandCommand, sidebarNavCommand, dawDockBottomSpace, bubbleColumnCounts, showLoadModelPanel,
         // Transient: a settings-shortcut request must not replay after a refresh.
         advancedSettingsFocus,
         // Session-local: manual DAW zoom is duration-bound, so it must not outlive a refresh.
@@ -768,13 +727,5 @@ export const useUIStore = create<UIStoreState>()(
   }),
 );
 
-/**
- * True when edits have somewhere to be saved: an opened Speckle model or a
- * saved Homepage project. Only the bare Home page (neither) has no target —
- * autosave is off there and saving goes through "Save → Homepage project".
- */
 /** The focused sound's card index, or null. */
 export const selectFocusedSoundIndex = (s: UIStoreState): number | null => s.soundFocus?.index ?? null;
-
-export const selectHasSaveTarget = (s: UIStoreState): boolean =>
-  !!s.globalSpeckleData || !!s.homeProject;

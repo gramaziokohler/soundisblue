@@ -1,7 +1,7 @@
 /**
- * Shared assembly of a Speckle simulation request.
+ * Shared assembly of a simulation request.
  *
- * The pyroomacoustics run and the geometry preflight must send
+ * Every engine's run, the geometry preflight and the voxel preview must send
  * EXACTLY the same geometry inputs (model, acoustic region, materials,
  * scattering, source/receiver pairs, mesh settings) — the preflight shows the
  * mesh the simulation will use only if its inputs match. This module is the
@@ -12,11 +12,11 @@
 import {
   resolveSimulationGeometryObjectIds,
   resolveSimulationLayerName,
-  toBackendGeometryIds,
+  uniqueGeometryIds,
 } from '@/store/acousticLayerStore';
 import { customMaterialDefinitions, isCustomMaterialId } from '@/store/customMaterialStore';
 import { directivityLabel, isResolvableDirectivityId } from '@/store/directivityStore';
-import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
+import { selectRevisionOnScreen, useModelStore } from '@/store';
 import { groupSimulationSources, isOmniDirectivity } from '@/utils/positionKey';
 import type { SoundDirectivity } from '@/types/directivity';
 import type { CustomMaterialCoefficients } from '@/types/materials';
@@ -40,9 +40,8 @@ interface SourceReceiverPair {
 
 export interface SimulationGeometryRequest {
   projectId: string;
-  modelId: string;
-  /** Speckle version the viewer shows — what the engine must simulate (see resolveSimulationVersionId). */
-  versionId: string;
+  /** Revision of the project's model on screen: what the engine must simulate. */
+  modelRevision: number;
   layerName: string;
   objectMaterials: Record<string, string>;
   /** Coefficients of the user-defined materials in objectMaterials (resolved inline by the backend). */
@@ -67,7 +66,6 @@ interface BuildArgs {
   layerName: string | null | undefined;
   /** Persisted geometry ids, used only when no live acoustic region exists. */
   persistedGeometryIds: string[] | undefined;
-  speckleUrl: string;
   receivers: Array<{ id: string; position: [number, number, number] }>;
   sounds: Array<{
     id: string;
@@ -82,7 +80,7 @@ interface BuildArgs {
 }
 
 /** Speckle geometry fields stored on simulation cards (untyped on some configs). */
-export interface SpeckleCardFields {
+interface SpeckleCardFields {
   speckleMaterialAssignments?: Record<string, string>;
   speckleScatteringAssignments?: Record<string, number>;
   speckleLayerName?: string | null;
@@ -90,7 +88,7 @@ export interface SpeckleCardFields {
 }
 
 /** Read the Speckle geometry fields of any simulation card config. */
-export function speckleCardFields(config: object): SpeckleCardFields {
+function speckleCardFields(config: object): SpeckleCardFields {
   return config as SpeckleCardFields;
 }
 
@@ -98,27 +96,27 @@ export type BuildResult =
   | { ok: true; request: SimulationGeometryRequest }
   | { ok: false; error: string };
 
-const SPECKLE_MODEL_URL = /\/projects\/([^/]+)\/models\/([^/?#]+)/;
-
 /**
- * Speckle id the backend resolves the simulated geometry from: the version
- * loaded in the viewer. Sending the bare model id makes the backend fall back
- * to the model's LATEST version, which silently diverges from the viewer as
- * soon as an older version is open. The model id is only a fallback when no
- * version is known yet (local sandbox).
+ * The model a run started now simulates: the open project's, at the revision on screen. An older version the
+ * user opened runs on that version. The sandbox room has none: it exists in the browser only.
  */
-function resolveSimulationVersionId(modelId: string): string {
-  return useSpeckleEngineStore.getState().loadedModelVersionId || modelId;
+function modelToSimulate(): { ok: true; projectId: string; modelRevision: number } | { ok: false; error: string } {
+  const state = useModelStore.getState();
+  const modelRevision = selectRevisionOnScreen(state);
+  if (state.project && modelRevision !== null) {
+    return { ok: true, projectId: state.project.project_id, modelRevision };
+  }
+  return { ok: false, error: state.project && state.manifest ? 'The model is still loading' : 'Open a model first' };
 }
 
 /** Build the geometry inputs of a simulation / preflight from a card's state. */
 function buildSimulationGeometryRequest(args: BuildArgs): BuildResult {
-  const { speckleUrl, receivers, sounds, selectedVariants, materialPrefix } = args;
+  const { receivers, sounds, selectedVariants, materialPrefix } = args;
   const assignments = args.materialAssignments ?? {};
   if (Object.keys(assignments).length === 0) return { ok: false, error: 'Assign materials first' };
 
-  const urlMatch = speckleUrl.match(SPECKLE_MODEL_URL);
-  if (!urlMatch) return { ok: false, error: 'Invalid Speckle URL' };
+  const model = modelToSimulate();
+  if (!model.ok) return model;
 
   // Variants of one source (same prompt_index) collapse to a single simulated source;
   // co-located sounds with different directivities stay separate sources (key suffix).
@@ -171,14 +169,13 @@ function buildSimulationGeometryRequest(args: BuildArgs): BuildResult {
   const persisted = args.persistedGeometryIds;
   const geometryObjectIds = regionIds.length > 0
     ? regionIds
-    : (persisted ? toBackendGeometryIds(persisted) : persisted);
+    : (persisted ? uniqueGeometryIds(persisted) : persisted);
 
   return {
     ok: true,
     request: {
-      projectId: urlMatch[1],
-      modelId: urlMatch[2],
-      versionId: resolveSimulationVersionId(urlMatch[2]),
+      projectId: model.projectId,
+      modelRevision: model.modelRevision,
       layerName: resolveSimulationLayerName(args.layerName),
       objectMaterials,
       customMaterials,
@@ -199,16 +196,14 @@ function buildSimulationGeometryRequest(args: BuildArgs): BuildResult {
  */
 export function buildCardGeometryRequest(
   config: SimulationConfig,
-  ctx: Pick<BuildArgs, 'receivers' | 'sounds' | 'selectedVariants'> & { speckleUrl: string | null | undefined },
+  ctx: Pick<BuildArgs, 'receivers' | 'sounds' | 'selectedVariants'>,
 ): BuildResult {
-  if (!ctx.speckleUrl) return { ok: false, error: 'No Speckle data' };
   const fields = speckleCardFields(config);
   return buildSimulationGeometryRequest({
     materialAssignments: fields.speckleMaterialAssignments,
     scatteringAssignments: isGeometricSimulation(config) ? fields.speckleScatteringAssignments : undefined,
     layerName: fields.speckleLayerName,
     persistedGeometryIds: fields.speckleGeometryObjectIds,
-    speckleUrl: ctx.speckleUrl,
     receivers: ctx.receivers,
     sounds: ctx.sounds,
     selectedVariants: ctx.selectedVariants,
@@ -253,8 +248,7 @@ export function simulationRequestSignature(
   return JSON.stringify([
     engine,
     request.projectId,
-    request.modelId,
-    request.versionId,
+    request.modelRevision,
     request.layerName,
     sortedEntries(request.objectMaterials),
     sortedEntries(request.customMaterials),

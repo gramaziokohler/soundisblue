@@ -11,12 +11,12 @@ from metrics import CheckResult, Metrics
 
 
 def check_distinct_sessions(users: list[VirtualUser], metrics: Metrics) -> None:
-    resolved = [u for u in users if u.workspace_id]
-    workspaces = {u.workspace_id for u in resolved}
+    resolved = [u for u in users if u.account]
+    accounts = {u.account for u in resolved}
     metrics.add_check(CheckResult(
-        "distinct workspaces",
-        len(resolved) == len(users) and len(workspaces) == len(users),
-        f"{len(resolved)}/{len(users)} users resolved /api/me, {len(workspaces)} distinct workspace ids",
+        "distinct users",
+        len(resolved) == len(users) and len(accounts) == len(users),
+        f"{len(resolved)}/{len(users)} users resolved /api/me, {len(accounts)} distinct user ids",
     ))
 
 

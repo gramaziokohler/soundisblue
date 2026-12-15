@@ -10,7 +10,7 @@ import { restoreHybridSettings } from '@/lib/acoustics/hybrid';
 import type { SoundGenerationConfig, SoundEvent, ReceiverData, SimulationConfig } from '@/types';
 import type { ResonanceSimulationConfig } from '@/types/acoustics';
 import type {
-  SoundscapeSavePayload,
+  ScenePayload,
   SoundscapeSoundConfig,
   SoundscapeSoundEvent,
   SoundscapeGlobalSettings,
@@ -224,18 +224,29 @@ export function getBlobUrlSounds(soundEvents: SoundEvent[]): SoundEvent[] {
   );
 }
 
+/** The objects a card is linked to, by object id, with each entity's index in the card (its position when unset). */
+function linkedEntities(
+  config: SoundGenerationConfig,
+): { objectId: string; index: number; name?: string; layer?: string }[] | undefined {
+  if (!config.entities?.length) return undefined;
+  return config.entities.flatMap((e, i) => {
+    const objectId = typeof e.id === 'string' && e.id ? e.id : e.nodeId;
+    return objectId ? [{ objectId, index: typeof e.index === 'number' ? e.index : i, name: e.name, layer: e.layer }] : [];
+  });
+}
+
 /**
  * Build a save payload from the current runtime state.
  *
- * @param modelId - Speckle model ID
+ * @param projectId - Project id
  * @param modelName - Display name for the model
  * @param soundConfigs - Current SoundGenerationConfig array
  * @param soundscapeData - Current SoundEvent array (generated sounds in 3D)
  * @param globalSettings - Global generation settings
- * @returns Payload ready to POST to /api/speckle/soundscape/save
+ * @returns Payload for PUT /api/projects/{id}/scene
  */
 export function buildSoundscapeSavePayload(
-  modelId: string,
+  projectId: string,
   modelName: string,
   soundConfigs: SoundGenerationConfig[],
   soundscapeData: SoundEvent[],
@@ -279,7 +290,7 @@ export function buildSoundscapeSavePayload(
   iterationTrims?: Record<string, { start: number; end: number }>,
   /** Live acoustic region of the model (from acousticLayerStore) */
   acousticRegion?: SimulationAcousticSelection | null,
-): SoundscapeSavePayload {
+): ScenePayload {
   // Map runtime configs to serializable configs
   const serializedConfigs: SoundscapeSoundConfig[] = soundConfigs.map(
     (config, index) => {
@@ -292,31 +303,11 @@ export function buildSoundscapeSavePayload(
       display_name: config.display_name || undefined,
       dbfs: config.dbfs,
       interval_seconds: config.interval_seconds,
-      // Legacy single-entity fields (kept for backward compat with older saves)
-      entity_index: config.entities?.[0]?.id !== undefined
-        ? (typeof config.entities[0].id === 'number'
-          ? config.entities[0].id as number
-          : parseInt(config.entities[0].id as string, 10))
-        : undefined,
-      entity_node_id: config.entities?.[0]?.applicationId
-        || config.entities?.[0]?.nodeId
-        || (typeof config.entities?.[0]?.id === 'string' ? config.entities[0].id as string : undefined),
-      // Multi-entity fields (new format)
-      entity_indices: config.entities?.length
-        ? (config.entities
-            .map((e: any) => e.id !== undefined
-              ? (typeof e.id === 'number' ? e.id as number : parseInt(e.id as string, 10))
-              : undefined)
-            .filter((i: number | undefined): i is number => i !== undefined && !isNaN(i)))
-        : undefined,
-      entity_node_ids: config.entities?.length
-        ? (config.entities
-            .map((e: any) => e.applicationId || e.nodeId || (typeof e.id === 'string' ? e.id as string : undefined))
-            .filter((id: string | undefined): id is string => !!id))
-        : undefined,
-      entity_meta: config.entities?.length
-        ? config.entities.map((e: any) => ({ name: e.name, layer: e.layer }))
-        : undefined,
+      // A link is the linked objects' ids (the model's object ids) and, aligned with them, each entity's
+      // index in the card, which the card's sound events point at with entity_index.
+      entity_indices: linkedEntities(config)?.map((e) => e.index),
+      entity_node_ids: linkedEntities(config)?.map((e) => e.objectId),
+      entity_meta: linkedEntities(config)?.map((e) => ({ name: e.name, layer: e.layer })),
       seed_copies: config.seed_copies,
       steps: config.steps,
       parent_usage_original_index: (config as any).parentUsageOriginalIndex,
@@ -591,7 +582,7 @@ export function buildSoundscapeSavePayload(
       speckle_scattering_assignments: speckleScatteringAssignments,
       speckle_acoustic_selection: serializeAcousticSelection(speckleAcousticSelection),
       saved_object_visibility: serializeObjectVisibility(config.savedObjectVisibility),
-      simulated_version_id: pyConfig.simulatedVersionId,
+      simulated_revision: config.simulatedRevision,
       simulation_results: pyConfig.simulationResults,
       current_simulation_id: pyConfig.currentSimulationId,
       current_simulation_run_id: pyConfig.currentSimulationRunId,
@@ -637,8 +628,8 @@ export function buildSoundscapeSavePayload(
     });
   }
 
-  // Snapshot every custom material a card uses, so collaborators (and this
-  // soundscape after the material is edited/deleted) still resolve it.
+  // Snapshot every custom material a card uses, so share-link visitors and imported
+  // project files (and this soundscape after the material is edited/deleted) still resolve it.
   const customMaterials = customMaterialRecordsFor(
     serializedSimConfigs.flatMap((c) => Object.values(c.speckle_material_assignments ?? {})),
   );
@@ -652,7 +643,7 @@ export function buildSoundscapeSavePayload(
 
   const soundscapePayload: SoundscapeData = {
     version: '1.0',
-    model_id: modelId,
+    project_id: projectId,
     model_name: modelName,
     created_at: new Date().toISOString(),
     global_settings: settings,
@@ -765,11 +756,13 @@ export function restoreSoundscapeState(
         // misaligned) for any id that starts with a letter, and the link was lost.
         const nodeIds = (saved.entity_node_ids ?? []).filter(Boolean);
         if (nodeIds.length) {
-          const indicesAligned = saved.entity_indices?.length === nodeIds.length;
+          // Saves written before one object id stored parseInt(object id) here; such indices are positions.
+          const savedIndices = saved.entity_indices;
+          const indicesAligned = savedIndices?.length === nodeIds.length
+            && !savedIndices.every((index, i) => index === parseInt(nodeIds[i], 10));
           return nodeIds.map((nodeId: string, i: number) => ({
             id: nodeId,
             nodeId,
-            applicationId: nodeId,
             index: indicesAligned ? saved.entity_indices![i] : i,
             name: saved.entity_meta?.[i]?.name,
             layer: saved.entity_meta?.[i]?.layer,
@@ -780,7 +773,6 @@ export function restoreSoundscapeState(
           return saved.entity_indices.map((idx: number, i: number) => ({
             id: saved.entity_node_ids?.[i] || String(idx),
             nodeId: saved.entity_node_ids?.[i],
-            applicationId: saved.entity_node_ids?.[i],
             index: idx,
             name: saved.entity_meta?.[i]?.name,
             layer: saved.entity_meta?.[i]?.layer,
@@ -789,11 +781,8 @@ export function restoreSoundscapeState(
         // Backward compat: old single entity_index format
         if (saved.entity_index != null) {
           return [{
-            // entity_node_id is a stable applicationId (Rhino GUID) —
-            // the actual Speckle tree ID must be resolved at runtime via appIdToTreeIdMap.
             id: saved.entity_node_id || String(saved.entity_index),
             nodeId: saved.entity_node_id,
-            applicationId: saved.entity_node_id,
             index: saved.entity_index,
           }];
         }
@@ -1191,7 +1180,7 @@ export function restoreSoundscapeState(
       speckleScatteringAssignments: saved.speckle_scattering_assignments,
       speckleAcousticSelection: deserializeAcousticSelection(saved.speckle_acoustic_selection),
       savedObjectVisibility: deserializeObjectVisibility(saved.saved_object_visibility),
-      simulatedVersionId: saved.simulated_version_id,
+      simulatedRevision: saved.simulated_revision ?? undefined,
       // Import-IRs advanced settings
       irGain: saved.ir_gain ?? undefined,
       irNormalizeEnabled: saved.ir_normalize_enabled ?? undefined,

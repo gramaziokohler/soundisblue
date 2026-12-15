@@ -10,6 +10,7 @@
  */
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { getMinLayerDepth } from '@/lib/model/layer-queries';
 
 /**
  * Explorer Node - represents a node in the Speckle object tree
@@ -91,37 +92,20 @@ function countMeshFaces(raw: any): number {
 }
 
 /**
- * Canonical viewer node id for an ExplorerNode / NodeData.
- *
- * The app walks the viewer's tree nodes, and for most nodes the object is the
- * viewer's `NodeData` — which exposes the unique id directly as `.id` (a
- * `TreeNode` nests it under `.model.id`). When the same content hash appears
- * twice, the viewer keeps the first as the bare hash and suffixes every later
- * copy with `#<n>` (`hash#10`). Keying by `raw.id` collapses all duplicates onto
- * the bare hash, so the acoustic region / visibility sets cannot select one copy.
- * Prefer `.id`, then `.model.id`, then the raw hash.
+ * Id of an ExplorerNode / NodeData: the model's object id (or layer id). A viewer `NodeData` exposes it as `.id`,
+ * a `TreeNode` under `.model.id`; all of them hold the same id as `raw.id`.
  */
 export function getExplorerNodeId(node: any): string | undefined {
   return node?.id || node?.model?.id || node?.raw?.id || node?.node?.id;
 }
 
-/**
- * Walk an ExplorerNode's tree collecting geometry leaf ids and mesh-face counts.
- *
- * Geometry units are keyed by the viewer's UNIQUE node id (`node.id`, e.g.
- * `hash#4`) so each duplicate surface is addressable independently. Raw objects
- * that only appear inside a property graph (no tree node of their own) are
- * collected by their raw hash as a fallback — but only when that hash is not
- * already covered by a node id (otherwise the bare hash would be reintroduced
- * next to its unique `#N` sibling).
- */
+/** Walk an ExplorerNode's tree collecting geometry leaf ids (object ids) and mesh-face counts. */
 function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[]; faceCounts: Map<string, number> } {
   const ids = new Set<string>();
   // Ids that stand for one object: every geometry id except a host's display meshes.
   const unitIds = new Set<string>();
   const faceCounts = new Map<string, number>();
   const seenNodes = new WeakSet<object>();
-  const seenRaw = new WeakSet<object>();
   // A display-mesh row stands for its whole host unit (see ExplorerNode.geometryRoot).
   const root = node?.geometryRoot ?? node;
 
@@ -130,7 +114,7 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
     ids.add(id);
   };
 
-  // Pass 1 — walk the viewer tree; key node-backed geometry by unique node id.
+  // Walk the tree; every object with a mesh is one node with one id.
   const walkNode = (n: any, hostDisplayIds?: Set<string>) => {
     if (!n || typeof n !== 'object' || seenNodes.has(n)) return;
     seenNodes.add(n);
@@ -141,7 +125,6 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
         addGeometry(viewId, raw);
         // A display mesh of the parent host is an alias of that host, not an object of its own.
         if (!hostDisplayIds?.has(raw.id)) unitIds.add(viewId);
-        seenRaw.add(raw); // display meshes are walked as child nodes
       }
     }
     const children = n.model?.children || n.children;
@@ -151,35 +134,6 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
     }
   };
   walkNode(root);
-
-  // Pass 2 — fallback for geometry that has no tree node of its own.
-  const coveredBase = new Set<string>();
-  ids.forEach((id) => {
-    const i = id.indexOf('#');
-    coveredBase.add(i === -1 ? id : id.slice(0, i));
-  });
-  const collectRaw = (raw: any) => {
-    if (!raw || typeof raw !== 'object' || seenRaw.has(raw)) return;
-    seenRaw.add(raw);
-    if (raw.id && rawHasGeometry(raw)) {
-      if (!coveredBase.has(raw.id)) {
-        addGeometry(raw.id, raw);
-        unitIds.add(raw.id);
-      }
-      return; // assignable unit — don't descend into its display meshes
-    }
-    for (const key of Object.keys(raw)) {
-      const v = (raw as any)[key];
-      if (!v || typeof v !== 'object') continue;
-      if (Array.isArray(v)) {
-        v.forEach((item) => { if (item && typeof item === 'object') collectRaw(item); });
-      } else {
-        collectRaw(v);
-      }
-    }
-  };
-  const rootRaw = root?.model?.raw || root?.raw;
-  if (rootRaw && !seenRaw.has(rootRaw)) collectRaw(rootRaw);
 
   return { ids: Array.from(ids), unitIds: Array.from(unitIds), faceCounts };
 }
@@ -425,47 +379,39 @@ function countGeometryObjectsInNode(node: any): number {
 }
 
 /**
- * Count the number of top-level selectable layers in a world tree.
- *
- * Mirrors the layer definition in useSpeckleSurfaceMaterials.collectLayerNodesRecursive:
- * a layer is a non-geometry container node at depth >= 2 (root -> model container -> layer)
- * that contains at least one geometry leaf. When this returns 1, the model is a single-layer
- * model and can be treated as the whole acoustic model (no layer filtering).
+ * Every selectable layer of a tree: a non-geometry container at or below the first layer depth
+ * (see `getMinLayerDepth`) that holds at least one geometry leaf. Nested layers count too.
  */
-function collectTopLevelLayerNodes(node: any, depth: number, out: ExplorerNode[]): void {
-  if (!node) return;
-  if (!isPureGeometryNode(node) && depth >= 2 && countGeometryObjectsInNode(node) > 0) {
-    out.push(node as ExplorerNode);
-  }
-  const children = node?.model?.children || node?.children || [];
-  for (const child of children) {
-    collectTopLevelLayerNodes(child, depth + 1, out);
-  }
+function collectSelectableLayers(tree: any): ExplorerNode[] {
+  const layers: ExplorerNode[] = [];
+  if (!tree) return layers;
+  const rootNodes = getRootNodesForModel(tree);
+  const minDepth = getMinLayerDepth(rootNodes);
+  const walk = (node: any, depth: number) => {
+    if (!node) return;
+    if (!isPureGeometryNode(node) && depth >= minDepth && countGeometryObjectsInNode(node) > 0) {
+      layers.push(node as ExplorerNode);
+    }
+    for (const child of node?.model?.children || node?.children || []) walk(child, depth + 1);
+  };
+  for (const node of rootNodes) walk(node, 0);
+  return layers;
 }
 
 /**
- * Count top-level selectable layers for the whole world tree.
+ * Count the selectable layers of a tree. 1 means a single-layer model, which can be treated as
+ * the whole acoustic model (no layer filtering).
  */
-export function countTopLevelLayers(worldTree: any): number {
-  if (!worldTree) return 0;
-  const layers: ExplorerNode[] = [];
-  for (const node of getRootNodesForModel(worldTree)) {
-    collectTopLevelLayerNodes(node, 0, layers);
-  }
-  return layers.length;
+export function countTopLevelLayers(tree: any): number {
+  return collectSelectableLayers(tree).length;
 }
 
 /**
- * Return the single top-level selectable layer when the model has exactly one,
- * otherwise null. Used to auto-define the acoustic layer for a whole-model
- * (single-layer) model so acoustic mode does not prompt the user to pick a layer.
+ * Return the single selectable layer when the model has exactly one, otherwise null. Used to
+ * auto-define the acoustic layer so acoustic mode does not prompt the user to pick a layer.
  */
-export function findSingleTopLevelLayer(worldTree: any): ExplorerNode | null {
-  if (!worldTree) return null;
-  const layers: ExplorerNode[] = [];
-  for (const node of getRootNodesForModel(worldTree)) {
-    collectTopLevelLayerNodes(node, 0, layers);
-  }
+export function findSingleTopLevelLayer(tree: any): ExplorerNode | null {
+  const layers = collectSelectableLayers(tree);
   return layers.length === 1 ? layers[0] : null;
 }
 
@@ -602,24 +548,15 @@ export function useSpeckleTree(worldTree: any, updateTrigger?: number, modelFile
   }, [worldTree, updateTrigger, modelFileName]);
 
   /**
-   * Nodes that must ALWAYS stay expanded: the top-level model roots and the
-   * "Received model" collection (Speckle's `artifact-root`). Collapsing everything
-   * must stop at these so the layer list stays visible.
+   * Nodes that must ALWAYS stay expanded: the model root. Collapsing everything must stop there so the layer list
+   * stays visible.
    */
   const pinnedExpandedIds = useMemo(() => {
     const pinned = new Set<string>();
-    const walk = (nodes: any[], depth: number) => {
-      for (const node of nodes) {
-        const raw = node?.raw || node?.model?.raw || {};
-        const id: string | undefined = getExplorerNodeId(node);
-        if (id && (depth === 0 || raw.applicationId === 'artifact-root' || raw.name === 'Received model')) {
-          pinned.add(id);
-        }
-        const children = node?.model?.children || node?.children || [];
-        if (children.length > 0) walk(children, depth + 1);
-      }
-    };
-    walk(rootNodes, 0);
+    for (const node of rootNodes) {
+      const id: string | undefined = getExplorerNodeId(node);
+      if (id) pinned.add(id);
+    }
     return pinned;
   }, [rootNodes]);
 

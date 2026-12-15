@@ -46,24 +46,6 @@ export interface MeshGeometry {
   face_entity_map?: number[];  // Maps face index to entity index
 }
 
-// Speckle upload response
-interface SpeckleUploadData {
-  model_id: string;
-  version_id: string;
-  file_id: string;
-  url: string;
-  object_id: string;
-  /** Async Speckle file-ingestion job id — poll `/api/speckle/ingestion/{id}` for the version. */
-  ingestion_id?: string;
-  auth_token?: string;
-}
-
-// File upload response (supports both legacy and Speckle)
-export interface FileUploadResponse {
-  geometry?: MeshGeometry;
-  speckle?: SpeckleUploadData;
-}
-
 export interface SoundEvent {
   id: string;
   url: string;
@@ -110,20 +92,6 @@ export interface SoundEvent {
   directivity?: SoundDirectivity;
 }
 
-export interface EntityData {
-  index: number;
-  type: string;
-  name?: string;
-  layer?: string;
-  material?: string;
-  position: number[];
-  bounds: {
-    min: number[];
-    max: number[];
-    center?: number[];
-  };
-}
-
 /** Shape of a linked 3D entity (Speckle object or Three.js entity) */
 export interface SoundEntity {
   index?: number;
@@ -136,9 +104,9 @@ export interface SoundEntity {
     center?: number[];
   };
   nodeId?: string;
+  /** The linked object's id (manifest id = viewer node id); `nodeId` holds the same id. */
   id?: string;
-  applicationId?: string;
-  /** Layer path of the entity, used as a fallback identity when applicationId changes. */
+  /** Layer path of the entity, shown with the link. */
   layer?: string;
   speckle_type?: string;
   geometry?: any;
@@ -267,16 +235,18 @@ export interface JobRecord {
     configId?: string;
     /** pyroom: which simulation instance card the job belongs to. */
     instanceId?: string;
-    /** pyroom: Speckle version submitted for simulation (tagged on the recovered result). */
-    versionId?: string;
+    /** pyroom / pffdtd: model revision submitted for simulation (tagged on the recovered result). */
+    modelRevision?: number;
     /** loop: which sound the loop region applies to. */
     soundId?: string;
     /** sound/tts: the backend-echoed `prompt_index` (batch index for sound, card
      *  index for tts) → owning card's `config_id`, so recovery re-keys results
      *  onto the same config-keyed ids the live path assigns. */
     configIdByPromptIndex?: Record<number, string>;
-    /** Model the job was submitted for — lets other members' browsers (and other
-     *  models of the same workspace) ignore jobs that belong elsewhere. */
+    /** Project the job was submitted for — lets another tab or device (and other
+     *  projects of the same user) ignore jobs that belong elsewhere. Read it with `jobProjectId`. */
+    projectId?: string;
+    /** The same, as entries and job hashes written before the rename name it. Read only by `jobProjectId`. */
     modelId?: string;
   };
 }
@@ -330,8 +300,6 @@ export type {
   BugReportCreated,
 } from './bugReport';
 
-// Research-study interaction logging
-
 // Send sound scenes to another model
 export * from './share';
 export * from './sceneEdit';
@@ -347,3 +315,50 @@ export type {
   AudioMemoryStats, SoundLightStats, RendererStats, AudioContextHealth,
   PerformanceSample, PerformanceMetricId, MeterLevel, ClientDiagnosticEvent,
 };
+
+// Local model manifest (own geometry store)
+export type {
+  ModelDiff,
+  ModelLayer,
+  ModelManifest,
+  ModelObject,
+  ModelSource,
+  ModelSourceKind,
+  ModelStats,
+  ModelWarning,
+} from '@/lib/model/model-types';
+
+// Projects, uploads, versions and storage of local models
+export type {
+  ImportCommitted,
+  ModelImportCommitted,
+  ModelImportJob,
+  ModelImportNeedsSpace,
+  ModelImportResult,
+  ProjectExportResult,
+  ProjectExportStart,
+  ProjectInfo,
+  ProjectJob,
+  ProjectRevisionInfo,
+  ProjectUpdateRequest,
+  StorageFreeRequest,
+  StorageFreeResponse,
+  StorageProjectUsage,
+  StorageUsageResponse,
+  StorageVersionUsage,
+  UploadCompleteResponse,
+  UploadStartRequest,
+  UploadStartResponse,
+  UploadStatusResponse,
+  ModelReimportRequest,
+  ModelReimportResponse,
+} from './project';
+export type {
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
+  ModelRevisionObjectImpact,
+  ModelVersionObjectStatus,
+  ModelVersionPlacementPoint,
+  ModelVersionRegion,
+  ModelVersionTolerance,
+} from './modelRevisionImpact';

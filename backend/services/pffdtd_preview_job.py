@@ -4,7 +4,7 @@ PFFDTD voxel preview -- runs in a CPU-worker child process (variant "pffdtd_voxe
 Same inputs and mesh preparation as the simulation (services/pffdtd_job.py), then the
 soundisblue-pffdtd pipeline in ``voxel_preview`` mode: voxelise only (no materials fit, no GPU)
 and check the grid (seed clearance / clashes, leaks, unreachable listeners, materials lost
-to thin geometry, voxeliser stability). Writes into the caller's workspace folder:
+to thin geometry, voxeliser stability). Writes into the caller's folder:
 
     pffdtd_preview_<id>.json   grid, material legend, problems (positions for the viewer)
     pffdtd_preview_<id>.bin    float32 [N, 3] boundary-node positions + uint8 [N] material (255 = rigid)
@@ -37,7 +37,7 @@ from services.pffdtd_job import (
     unique_seeds,
 )
 from services.pffdtd_scene_export import bounding_box, build_scene, scene_material_ids
-from services.simulation_geometry_loader import load_speckle_simulation_geometry
+from services.simulation_geometry_loader import load_simulation_geometry
 from services.gpu_arbiter import wave_gpu_budget_bytes
 from utils.pffdtd_grid import plan_grid
 
@@ -53,8 +53,9 @@ def run_pffdtd_voxel_preview(
     preview_id: str,
     progress_file: str,
     result_file: str,
-    speckle_project_id: str,
-    speckle_version_id: str,
+    space_id: str,
+    project_id: str,
+    model_revision: int,
     layer_name: str,
     object_ids_filter: Optional[list],
     object_materials_dict: dict,
@@ -69,8 +70,8 @@ def run_pffdtd_voxel_preview(
         reason = pffdtd_available()
         if reason:
             raise RuntimeError(reason)
-        inputs = load_speckle_simulation_geometry(
-            speckle_project_id, speckle_version_id, layer_name, object_ids_filter, object_materials_dict,
+        inputs = load_simulation_geometry(
+            space_id, project_id, model_revision, layer_name, object_ids_filter, object_materials_dict,
             progress=lambda v, s: _write_progress(progress_file, min(v, PROGRESS_GEOMETRY_END), s),
         )
         run_voxel_preview_from_geometry(

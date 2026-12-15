@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { BubblePanel } from '@/components/ui/BubblePanel';
 import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
 import { ScenePromptComposer } from './ScenePromptComposer';
-import { useSceneWorkflowStore, useUIStore } from '@/store';
+import { useSceneWorkflowStore, useUIStore, useModelStore, selectHasProject } from '@/store';
 import { useHomeComposerStore } from '@/store/homeComposerStore';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import { HOME_STAGE, SCENE_BOTTOM_BAR, SIMPLE_MODE } from '@/utils/constants';
@@ -17,7 +17,7 @@ export const NEW_SCENE_ADD_BUTTON_ID = 'new-scene-add-button';
 
 /**
  * The centred Home new-scene panel opens by itself once per page load of a fresh
- * Home stage (no `?model_id=` / `?home=` project). Module-level so a Simple ↔
+ * Home stage (no `?project=`). Module-level so a Simple ↔
  * Expert round trip doesn't re-open it.
  */
 let homeComposerOffered = false;
@@ -37,7 +37,7 @@ let homeComposerOffered = false;
  */
 export function HomeSceneComposer() {
   const isOpen = useHomeComposerStore((s) => s.isOpen);
-  const onHomeStage = useUIStore((s) => !s.globalSpeckleData && !s.homeProject);
+  const onHomeStage = !useModelStore(selectHasProject);
   const uiMode = useUIStore((s) => s.uiMode);
   const startScene = useSceneWorkflowStore((s) => s.startScene);
   const boxRef = useRef<HTMLDivElement>(null);

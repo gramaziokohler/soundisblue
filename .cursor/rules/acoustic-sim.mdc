@@ -1,28 +1,34 @@
 ---
-description: Room acoustics simulation core: Speckle geometry, end-to-end flow, simulation mesh, preflight, run cost, receivers, directivity, metrics, output paths. Engines: acoustic-engines.mdc; PFFDTD: acoustic-pffdtd.mdc; results in the UI: acoustic-results.mdc
+description: Room acoustics simulation core: stored-model geometry, end-to-end flow, simulation mesh, preflight, run cost, receivers, directivity, metrics, output paths. Engines: acoustic-engines.mdc; PFFDTD: acoustic-pffdtd.mdc; results in the UI: acoustic-results.mdc
 globs: backend/services/pyroomacoustics_service.py,backend/services/pyroomacoustics_room_builder.py,backend/services/pyroomacoustics_worker.py,backend/services/simulation_mesh_service.py,backend/services/simulation_preflight_service.py,backend/services/simulation_preflight_worker.py,backend/services/simulation_geometry_loader.py,backend/utils/preflight_payload.py,backend/utils/acoustic_measurement.py,backend/routers/simulation_preflight.py,backend/routers/pyroomacoustics.py,frontend/src/components/layout/sidebar/acoustics/SimulationPreflightPanel.tsx,frontend/src/lib/three/simulation-mesh-*.ts,frontend/src/store/simulationPreflightStore.ts,frontend/src/utils/simulationRequest.ts
 ---
 
 # Acoustic Simulation Rules
 
-## Geometry Source — Always Speckle
+## Geometry Source — Always a Stored Model Revision
 
-Room geometry is **never** a parametric box. It always comes from a live Speckle model fetched at
-simulation time. The frontend user selects specific object IDs in the 3D viewer (or uses the whole
-layer) and assigns materials per object in the UI before submitting the simulation.
+Room geometry is **never** a parametric box. It always comes from a revision of the project's stored model
+(`ModelStore.read_geometry`, through `load_simulation_geometry()` in `services/simulation_geometry_loader.py`), read
+when the job runs. The frontend user selects specific object IDs in the 3D viewer (or uses the whole layer) and
+assigns materials per object in the UI before submitting the simulation.
 
 ### What the frontend sends
 
-Both routers receive identical geometry inputs as `multipart/form-data`:
+Every run, check and preview route (pyroomacoustics, PFFDTD, hybrid, preflight, voxel preview) receives the same
+two form fields, resolved by `SimulationModel` in `routers/simulation_deps.py`: an unknown or foreign project or
+revision answers 404, a revision whose geometry was deleted answers 410, before anything is queued.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `speckle_project_id` | str | Speckle project ID |
-| `speckle_version_id` | str | Speckle version/commit ID |
-| `layer_name` | str | Which Speckle layer to extract (default `"Acoustics"`) |
+| `project_id` | str | The project whose model to simulate |
+| `model_revision` | int | The revision to read (the one loaded in the viewer) |
+| `layer_name` | str | Which layer to extract; empty means every object of the model |
 | `geometry_object_ids` | JSON str or null | Optional filter: object IDs selected in the viewer |
-| `object_materials` | JSON str | `{"speckleObjectId": "materialId"}` per visible surface |
-| `source_receiver_pairs` | JSON str | `[{source_id, source_position, receiver_id, receiver_position}]` — positions come from receiver objects placed in the Speckle 3D viewer |
+| `object_materials` | JSON str | `{"objectId": "materialId"}` per visible surface |
+| `source_receiver_pairs` | JSON str | `[{source_id, source_position, receiver_id, receiver_position}]` — positions come from receiver objects placed in the 3D viewer |
+
+A queued or running job names its revision, so the model store keeps that revision until the job has finished
+(`services/model_use.py`).
 
 ---
 
@@ -31,13 +37,13 @@ Both routers receive identical geometry inputs as `multipart/form-data`:
 ### End-to-End Flow
 
 ```
-POST /api/pyroomacoustics/run-simulation-speckle
+POST /api/pyroomacoustics/run-simulation
   └─ router: validate params → job_store.enqueue("pyroomacoustics", ...) → {job_id, position, total}
 
   CPU worker: python -m workers.worker_main --role cpu  leases queue:cpu
     └─ spawns a child process running pyroomacoustics_worker.run_pyroomacoustics_simulation()
-       (Speckle fetch + room build + compute_rir) — hard-killable on cancel
-      1. load_speckle_simulation_geometry()  # Speckle fetch + per-face material/scattering maps
+       (geometry read + room build + compute_rir) — hard-killable on cancel
+      1. load_simulation_geometry()          # model store read + per-face material/scattering maps
       2. SimulationMeshService.prepare()      # weld, air-side orientation, two-sided, merge (see below)
       3. SimulationPreflightService.analyze() # same checks as the preflight → results "geometry_diagnostics"
       4. Group source-receiver pairs by source_id
@@ -67,7 +73,7 @@ by the model centre before building, because pra stores corners in float32. The 
 volume is overridden with the preparation's mean-free-path air volume.
 
 **Never** use `pra.ShoeBox`. It only supports rectangular rooms, and the real rooms are arbitrary
-architectural meshes from Rhino/Revit via Speckle.
+architectural meshes from an uploaded model file (Rhino, OBJ, STL, GLB, PLY).
 
 ### Simulation Mesh Preparation (replaces weld_mesh + fix_outward_winding)
 
@@ -75,7 +81,7 @@ architectural meshes from Rhino/Revit via Speckle.
 adapter: the preparation is `compas_acoustics.geometry.prepare_mesh` and `SimulationMesh` is its
 `PreparedMesh`; the preflight's geometry checks are `compas_acoustics.geometry.analyze`. Fix the
 algorithm in compas_acoustics, never by re-adding mesh utilities here. The
-pyroomacoustics worker (Speckle and Grasshopper), the PFFDTD job and the geometry preflight all
+pyroomacoustics worker (stored model and Grasshopper), the PFFDTD job and the geometry preflight all
 call it with identical inputs. **Invariant: what the preflight shows is what is simulated.** It is
 deterministic (`SIM_MESH_RAY_SEED`).
 
@@ -122,8 +128,8 @@ deterministic (`SIM_MESH_RAY_SEED`).
 
 ### Geometry Preflight (pre-simulation check)
 
-- `POST /api/simulation/preflight-speckle` (`engine` = `pyroomacoustics` | `pffdtd`) is a CPU job
-  (variant `pyroomacoustics_preflight`). It writes `temp/simulations/preflight/<workspace>/preflight_<id>.json`,
+- `POST /api/simulation/preflight` (`engine` = `pyroomacoustics` | `pffdtd`) is a CPU job
+  (variant `pyroomacoustics_preflight`). It writes `temp/simulations/preflight/<space id>/preflight_<id>.json`,
   served by `GET /api/simulation/preflight/{id}`.
 - Issues come from `SimulationPreflightService.analyze` with **per-engine severities**.
   For PFFDTD (extra `fmax`/`ppw`/`duration` form fields), the grid must fit `PFFDTD_GPU_MEMORY_GB` and
@@ -177,7 +183,7 @@ deterministic (`SIM_MESH_RAY_SEED`).
 | `"mono"` | Single omnidirectional mic at receiver position | — |
 | `"foa"` | `pra.MicrophoneArray` — 4 coincident `CardioidFamily` mics | ACN W(0), Y(1), Z(2), X(3) with N3D |
 
-FOA directivity is aligned to the **Speckle Z-up coordinate system** (+X=Right, -Y=Forward, +Z=Up).
+FOA directivity is aligned to the **model coordinate system (metres, Z up)** (+X=Right, -Y=Forward, +Z=Up).
 The local fork applies mic and source directivities to ISM and ray tracing alike.
 
 ### Source Directivity (both engines)
@@ -207,7 +213,7 @@ Ids: analytical Cardioid family (`omni`, `subcardioid`, `cardioid`, `supercardio
 - **Request**: each `source_receiver_pairs` entry may carry `source_directivity` (typed
   `SourceReceiverPair`, `utils/request_parsing.parse_source_receiver_pairs`). The routers resolve
   the id with `attach_directivity_specs` (presets → user library → soundscape copy under
-  `<model dir>/directivities/`, hence the `model_id` form field) into `source_directivity_spec`;
+  `<model dir>/directivities/`, hence the `project_id` form field) into `source_directivity_spec`;
   unknown ids → 400. Co-located sounds with different directivities are different sources: the
   frontend key is `pos_x_y_z~d<hash8>` (`utils/positionKey.ts`; `parsePositionKey` tolerates it).
 - **pyroomacoustics** (`services/pyroomacoustics_directivity.py`): analytical →

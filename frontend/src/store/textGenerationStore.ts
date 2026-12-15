@@ -2,7 +2,7 @@
  * Text Generation Store
  *
  * Holds the token-settings accordion trigger used by Advanced Settings,
- * SpeckleScene, SpeckleModelBrowser, SceneEmptyState, and errorsStore.
+ * SpeckleScene, SceneEmptyState, and errorsStore.
  * The former job-based text-generation workflow was removed; prompt
  * generation now lives in analysisStore via SSE stream endpoints.
  */

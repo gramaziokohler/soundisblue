@@ -535,29 +535,8 @@ export const SHARE_SETTINGS = {
   REGENERATE_CONFIRM: 'The current link stops working. Continue?',
   REVOKE: 'Stop sharing',
   REVOKE_CONFIRM: 'Anyone with the link loses access. Continue?',
-  OWNER_ONLY: 'Only the workspace owner can share this model.',
-  NO_MODEL: 'Open a saved model to share it.',
+  NO_PROJECT: 'Open a project to share it.',
   COPIED_RESET_MS: 1500,
-} as const;
-
-// Shared workspaces — only the owner's changes are saved; other members are view-only.
-export const WORKSPACE_MESSAGES = {
-  VIEW_ONLY_HINT: "View only — changes aren't saved",
-  VIEW_ONLY_SAVE_TITLE: 'Only the workspace owner can save',
-  VIEW_ONLY_PANEL_NOTE: "You're a viewer. You can explore and edit, but only the owner's changes are saved.",
-  VIEW_ONLY_AUTOSAVE_LABEL: 'Autosave (view-only workspace)',
-  VIEW_ONLY_DELETE_TITLE: 'Only the workspace owner can delete its history',
-  PRIVATE_MODEL_NOTICE:
-    "This model's soundscape belongs to someone else's private workspace. You're working on your own version in your workspace. Ask the owner for an invite link to see theirs.",
-  PRIVATE_MODEL_ACTION: 'Open Workspaces →',
-  JOINED_AS_VIEWER: "Joined the shared workspace as a viewer. Your changes won't be saved.",
-  JOINED_AS_OWNER: 'Opened your workspace.',
-  LOAD_LATEST_LABEL: 'Load latest',
-  LOAD_LATEST_LOADING_LABEL: 'Loading…',
-  LOAD_LATEST_TITLE: "Reload the owner's last saved version (replaces your unsaved view-only edits)",
-  LOAD_LATEST_NEWER_TITLE:
-    "The owner saved a newer version — load it (replaces your unsaved view-only edits)",
-  LOAD_LATEST_FAILED: "Couldn't load the latest saved version.",
 } as const;
 
 // Helper hint — transient bottom-right viewer hint positioned left of the scene control buttons.
@@ -574,7 +553,6 @@ export const UI_HELPER_HINT = {
 // when the DAW timeline panel is hidden. Replaced by DAWTimeline when shown.
 // Chrome mirrors the top-center SceneViewModeToolbar so both read as one system.
 
-export const MAX_FACES_FOR_LAYER_AUTO_EXCLUDE = 1000; // Auto-exclude layers with more than this many faces in new simulations
 
 // Right Sidebar (Object Explorer)
 export const UI_RIGHT_SIDEBAR = {
@@ -1096,7 +1074,7 @@ export const JOB_NOT_FOUND_ERROR = 'Job not found or expired';
 
 // While a simulation card is running or waits on a run id, the page re-checks the
 // backend's finished-simulation records this often, so a result is applied even
-// when the poll that submitted it died (closed/crashed tab, Load latest, remount).
+// when the poll that submitted it died (closed/crashed tab, remount).
 export const FINISHED_SIMULATION_RECONCILE_INTERVAL_MS = 20_000;
 
 export const DEFAULT_SOUND_CONFIG = {
@@ -1135,7 +1113,7 @@ export const AUDIO_PLAYBACK = {
 // ============================================================================
 
 // Model File Extensions
-export const MODEL_FILE_EXTENSIONS = ['.obj', '.stl', '.ifc', '.3dm', '.gltf', '.glb', '.fbx'];
+export const MODEL_FILE_EXTENSIONS = ['.3dm', '.obj', '.stl', '.glb', '.ply'];
 
 // Audio File Extensions
 export const AUDIO_FILE_EXTENSIONS = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '.aac', '.wma'];
@@ -1174,44 +1152,22 @@ export const LLM_SUGGESTED_INTERVAL_SECONDS = 0;
  *  line/point-only models). */
 export const FACE_COUNT_FALLBACK_TIMEOUT_MS = 1500;
 
-// Speckle Viewer Retry Configuration
-export const SPECKLE_VIEWER_RETRY = {
-  MAX_ATTEMPTS: 15,             // Maximum retry attempts (30 seconds total)
-  RETRY_DELAY_MS: 2000,         // Delay between retries in milliseconds (2 seconds)
-} as const;
-
-// Speckle file ingestion polling configuration.
-// `startFileIngestion` is asynchronous on Speckle's side — after upload we poll the
-// ingestion status until the model version is created (or the job fails).
-export const SPECKLE_INGESTION = {
-  POLL_INTERVAL_MS: 1000,       // Delay between status polls (1 s keeps the live % smooth)
-  MAX_ATTEMPTS: 1800,           // 30 minutes — a 165 MB .3dm took ~7 min to convert on Speckle
-} as const;
-
-// Direct browser → Speckle blob-storage upload (bypasses the Cloudflare tunnel's
-// 100 MB request limit). The PUT fails if no bytes move for STALL_TIMEOUT_MS.
-export const SPECKLE_DIRECT_UPLOAD = {
-  STALL_TIMEOUT_MS: 60000,
-} as const;
-
-// Loading-overlay labels for each client-side model upload stage.
-export const SPECKLE_UPLOAD_STAGE_LABELS = {
-  uploading: 'Uploading file to Speckle…',
-  queued: 'Queued on Speckle…',
-  processing: 'Processing on Speckle…',
-  materializing: 'Preparing model for the viewer…',
-  loading: 'Loading model…',
+// Loading-overlay labels of a model upload.
+export const MODEL_UPLOAD_LABELS = {
+  UPLOADING: 'Uploading model',
+  QUEUED: 'Waiting for the import',
+  IMPORTING: 'Importing model',
+  UPLOADING_PROJECT: 'Uploading project',
+  IMPORTING_PROJECT: 'Importing project',
 } as const;
 
 // Opening an existing model (refresh / model switch): phased progress bar on the
 // scene loading overlay. Fixed phases own a fixed slice of the bar; the loader
-// span is shared equally by the model's resource URLs, and each part is split
-// by LOADER_PHASE_WEIGHTS (download is the only exact %, so it gets the most).
+// span is split by LOADER_PHASE_WEIGHTS (the download gets the most).
 export const MODEL_LOAD_PROGRESS = {
   FIXED_PHASE_RANGES: {
     project: [0, 0.03],
-    preparing: [0.03, 0.08],
-    connecting: [0.08, 0.1],
+    preparing: [0.03, 0.1],
   },
   LOADER_SPAN: [0.1, 0.99],          // never reaches 100 % before the viewer is ready
   LOADER_PHASE_WEIGHTS: {
@@ -1219,8 +1175,6 @@ export const MODEL_LOAD_PROGRESS = {
     converting: 0.25,
     building: 0.05,
   },
-  CONVERT_MAX_FRACTION: 0.99,        // `Converted` vs `Traversed` counts are not guaranteed to match
-  MIN_UPDATE_STEP: 0.005,            // re-render only when the bar moves ≥ 0.5 %
   ELAPSED_SHOW_AFTER_MS: 3000,       // show the elapsed timer once a load feels slow
   ELAPSED_TICK_MS: 1000,
 } as const;
@@ -1228,32 +1182,11 @@ export const MODEL_LOAD_PROGRESS = {
 export const MODEL_LOAD_PHASE_LABELS = {
   project: 'Loading project…',
   preparing: 'Preparing model…',
-  connecting: 'Contacting Speckle…',
   downloading: 'Downloading model',
   converting: 'Converting geometry',
   building: 'Building scene…',
 } as const;
 
-// Labels for Speckle's ModelIngestionProcessingPhase (shown while processing).
-export const SPECKLE_INGESTION_PHASE_LABELS: Record<string, string> = {
-  converting: 'Converting',
-  packing: 'Packing objects',
-  bundling: 'Bundling',
-  publishing: 'Publishing',
-};
-
-// Watches the open model for a newer published version (useModelVersionSession → banner).
-export const MODEL_VERSION_WATCH = {
-  POLL_INTERVAL_MS: 60000,      // Check the model's latest version every 60 s
-  // "Load new version": wait until the latest version is viewer-loadable, then reload the page.
-  READY_POLL_INTERVAL_MS: 3000, // Readiness probe interval while the backend materializes it
-  READY_MAX_ATTEMPTS: 120,      // ≈ 6 min before giving up
-  PREPARING_TITLE: 'Preparing the new model version…',
-  NOT_READY_ERROR: 'The new model version is still not ready to load — try again in a moment.',
-} as const;
-
-/** Speckle model URL pinned to a version: `.../models/<modelId>@<versionId>` (group 1 = version). */
-export const SPECKLE_PINNED_VERSION_URL = /\/models\/[^/@?#]+@([^/?#]+)/;
 
 // Model pill + version menu (bottom bar), version switching and update impact.
 export const MODEL_VERSION = {
@@ -1269,19 +1202,65 @@ export const MODEL_VERSION = {
   DEFAULT_TOLERANCE: { distance_m: 0.05, angle_deg: 1, area_ratio: 0.02 },
   /** Tolerance editor bounds (mirrored by backend MODEL_VERSION_TOLERANCE_MAX_*). */
   TOLERANCE_LIMITS: { distance_cm: { min: 0, max: 500, step: 1 }, angle_deg: { min: 0, max: 45, step: 0.5 } },
-  /** localStorage key: versions this browser already opened, per model ("vN was loaded" shows once). */
-  SEEN_VERSIONS_STORAGE_KEY: 'soundisblue-seen-model-versions',
-  /** Max version ids remembered per model. */
-  SEEN_VERSIONS_PER_MODEL: 200,
   /** Acoustic-region rows above this count are grouped (by layer, else by change type). */
   REGION_GROUP_THRESHOLD: 10,
   /** Width of the material dropdowns in the review panel. */
   REVIEW_MATERIAL_SELECT_WIDTH_PX: 132,
-  /** Model upload formats accepted by "Upload new version…". */
-  UPLOAD_ACCEPT: '.3dm,.obj,.ifc,.stl',
-  /** Speckle web app base used by "Open in Speckle". */
-  SPECKLE_APP_URL: 'https://app.speckle.systems',
+  /** Versions kept per project: the next one removes the oldest (mirrors backend MODEL_VERSIONS_KEEP). */
+  KEEP: 10,
 } as const;
+
+/** Joins the names in a layer's path (backend MODEL_LAYER_SEPARATOR). */
+export const MODEL_LAYER_SEPARATOR = '/';
+
+/** Units and up axis a project's file can be read with (backend MODEL_UNITS_TO_M, MODEL_UP_AXES). */
+export const MODEL_IMPORT_OPTIONS = {
+  UNITS: [
+    { value: 'mm', label: 'Millimetres' },
+    { value: 'cm', label: 'Centimetres' },
+    { value: 'dm', label: 'Decimetres' },
+    { value: 'm', label: 'Metres' },
+    { value: 'km', label: 'Kilometres' },
+    { value: 'um', label: 'Micrometres' },
+    { value: 'in', label: 'Inches' },
+    { value: 'ft', label: 'Feet' },
+    { value: 'yd', label: 'Yards' },
+    { value: 'mi', label: 'Miles' },
+  ],
+  UP_AXES: [
+    { value: 'z', label: 'Z' },
+    { value: 'y', label: 'Y' },
+  ],
+} as const;
+
+/**
+ * Import warnings by code: their name, and the remedy for a model opened later (backend MODEL_IMPORT_REMEDIES, which
+ * the import itself sends along; the saved model only has the codes).
+ */
+export const MODEL_IMPORT_WARNINGS: Readonly<Record<string, { title: string; remedy: string } | undefined>> = {
+  no_render_mesh: {
+    title: 'No render mesh',
+    remedy: 'In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.',
+  },
+  partial_render_mesh: {
+    title: 'Incomplete render mesh',
+    remedy:
+      'Some faces have no mesh and are missing. In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.',
+  },
+  not_meshable: {
+    title: 'Not readable from the file',
+    remedy:
+      'SubD objects and single surfaces cannot be read from the file: convert them to meshes in Rhino (command Mesh), then upload again.',
+  },
+  missing_block: {
+    title: 'Block not in the file',
+    remedy: 'A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.',
+  },
+  empty_mesh: { title: 'Empty mesh', remedy: 'The object has no triangle with an area.' },
+  invalid_vertices: { title: 'Invalid coordinates', remedy: 'Triangles with invalid coordinates were left out.' },
+};
+/** Objects a group of the warnings panel lists before "Show all". */
+export const MODEL_WARNINGS_VISIBLE_OBJECTS = 50;
 
 // ============================================================================
 // Sound Event Detection (SED) Configuration
@@ -1871,41 +1850,26 @@ export const IR_PREVIEW_PANEL = {
 } as const;
 
 // ============================================================================
-// Homepage sandbox (pre-Speckle local room)
-// ============================================================================
-/** Reserved soundscape id for homepage work that has no Speckle model. Not a URL param. */
-export const SANDBOX_MODEL_ID = 'local';
-
-// ============================================================================
 // Send scenes to another model (model pill menu → SendScenesModal)
 // ============================================================================
 export const SCENE_TRANSFER = {
-  MENU_LABEL: 'Send scenes to another model…',
-  MENU_HINT: 'Copy sound scenes into one of your own models',
-  TITLE: 'Send scenes to another model',
+  MENU_LABEL: 'Send scenes to another project…',
+  MENU_HINT: 'Copy sound scenes into one of your projects',
+  TITLE: 'Send scenes to another project',
   SCENES_LABEL: 'Scenes',
-  TARGET_LABEL: 'Target model',
+  TARGET_LABEL: 'Target project',
   KEEP_POSITIONS_LABEL: 'Keep sound positions',
-  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target model.',
-  FOOTNOTE: 'Saves this model first · object links are not kept · simulations, receivers and IRs stay here.',
-  FOOTNOTE_SHARED: 'Sends the owner’s saved scenes into your own workspace · object links are not kept · simulations, receivers and IRs stay here.',
+  KEEP_POSITIONS_HINT: 'Off: sounds are placed in front of the camera in the target project.',
+  FOOTNOTE: 'Saves this project first · object links are not kept · simulations, receivers and IRs stay here.',
   STILL_GENERATING: 'Still generating',
-  NO_SOUNDSCAPE_YET: 'no soundscape yet',
-  NO_TARGETS: 'No other model in this workspace.',
-  NO_TARGETS_SHARED: 'No model in your own workspace.',
+  NO_TARGETS: 'You have no other project.',
   SEND: 'Send',
   SENDING: 'Sending…',
   CANCEL: 'Cancel',
-  OPEN_MODEL: 'Open model',
-  SAVE_FAILED: 'Could not save this model, so its scenes were not sent.',
-  CONFLICT: 'This shared workspace changed since you loaded it. Reload, then send the scenes again.',
+  OPEN_PROJECT: 'Open project',
+  SAVE_FAILED: 'Could not save this project, so its scenes were not sent.',
   /** Max height (px) of each scrollable list in the dialog. */
   LIST_MAX_HEIGHT_PX: 180,
-  /** Poll interval / max wait (ms) for an in-flight save before the send saves the model. */
-  SAVE_POLL_MS: 100,
-  SAVE_WAIT_TIMEOUT_MS: 30000,
-  /** Save attempts when the content keeps changing while the model is being saved. */
-  SAVE_MAX_ATTEMPTS: 2,
 } as const;
 
 /**
@@ -3148,73 +3112,6 @@ export const BUG_REPORT = {
   Z_INDEX: 215,                     // above the bottom bar (210) and raised panels, below modals
 } as const;
 
-// ============================================================================
-// Research-study interaction logging (lib/study/*). Inert unless the backend
-// reports STUDY_LOGGING_ENABLED via GET /api/study/config.
-// ============================================================================
-
-export const STUDY_LOG = {
-  // ── Pipeline ──
-  DEFAULT_FLUSH_INTERVAL_MS: 5000,
-  DEFAULT_MAX_BATCH_EVENTS: 200,
-  MAX_QUEUE_EVENTS: 5000,             // oldest dropped beyond this (counted in a log.dropped event)
-  RETRY_BASE_MS: 2000,
-  RETRY_MAX_MS: 60000,
-  BEACON_MAX_BYTES: 60000,            // sendBeacon payload limit is 64 KB
-  QUEUE_STORAGE_KEY: 'soundisblue-study-queue',
-  TAB_SESSION_STORAGE_KEY: 'soundisblue-study-tab-session',
-  CONSENT_STORAGE_KEY: 'soundisblue-study-consent-ack',
-  // ── Sanitiser (payloads are cloned to plain JSON at enqueue time) ──
-  MAX_DEPTH: 8,
-  MAX_ARRAY_ITEMS: 200,
-  MAX_OBJECT_KEYS: 200,
-  MAX_STRING_CHARS: 8000,
-  // ── Snapshots (risk gate R2) ──
-  SNAPSHOT_MIN_INTERVAL_MS: 2000,
-  SNAPSHOT_IDLE_TIMEOUT_MS: 1500,
-  SNAPSHOT_MAX_BYTES: 5_000_000,
-  // ── State diff (risk gate R3) ──
-  DIFF_MAX_NODES: 20000,
-  DIFF_MAX_CHANGES: 60,
-  DIFF_VALUE_MAX_CHARS: 300,
-  DIFF_IDLE_TIMEOUT_MS: 2000,
-  // ── Listening (pose sampling = risk gate R4) ──
-  POSE_SAMPLE_INTERVAL_MS: 1000,
-  POSE_MIN_DELTA_M: 0.25,
-  POSE_MIN_DELTA_DEG: 10,
-  SEEK_SETTLE_MS: 400,                // one listen.seek per playhead scrub
-  // ── Self-monitoring ──
-  LONG_TASK_MIN_MS: 200,
-  // ── Design-intent question (shown in the model loading overlay) ──
-  ASK_INTENT_ON_IMPORT: true,
-  INTENT_DRAFT_STORAGE_KEY: 'soundisblue-study-intent-draft',
-  INTENT_MAX_CHARS: 3000,
-  INTENT_CARD_WIDTH: 380,             // px
-  INTENT_TEXTAREA_ROWS: 4,
-  INTENT_TAGS: [
-    'Geometry / form',
-    'Materials',
-    'Openings',
-    'Layout / program',
-    'Sound sources',
-    'Response to listening',
-  ],
-  // ── Moments (shares the bug-report button) ──
-  MOMENT_MAX_CHARS: 3000,
-  MOMENT_TEXTAREA_ROWS: 4,
-  MOMENT_TAGS: [
-    'Surprising sound',
-    'Design idea',
-    'Changed my mind',
-    'Comparing options',
-    'Sound problem',
-  ],
-  MOMENT_SUCCESS_AUTOCLOSE_MS: 1800,
-  /** Unbound letter key that opens the Moment capture (only while the study is on). */
-  MOMENT_SHORTCUT_KEY: 'b',
-  MOMENT_SHORTCUT_LABEL: 'B',
-} as const;
-
 // Outline drawn around each sound sphere / listener in a multi-selection
 // (lib/three/custom-selection-highlight.ts). Single selections show the gizmo only.
 export const CUSTOM_SELECTION_HIGHLIGHT = {
@@ -3616,4 +3513,113 @@ export const APP_ERROR = {
   MESSAGE: 'This part of the app hit an error. Your work is saved; try again or reload the page.',
   RETRY_LABEL: 'Try again',
   RELOAD_LABEL: 'Reload page',
+} as const;
+
+// Local models (lib/model/): objects are grouped into K = clamp(ceil(triangles / TRIANGLES_PER_CHUNK +
+// objects / OBJECTS_PER_CHUNK), MIN, MAX) buckets, one viewer subtree each. An in-place update reloads only the changed buckets.
+export const MODEL_CHUNK = {
+  TRIANGLES_PER_CHUNK: 150_000,
+  /** Reloads as slowly as TRIANGLES_PER_CHUNK triangles (viewer spike report, 2026-12-14). */
+  OBJECTS_PER_CHUNK: 1_800,
+  MIN_CHUNKS: 1,
+  MAX_CHUNKS: 16,
+} as const;
+
+// Binary mesh formats of local models (lib/model/mesh-format.ts; backend utils/model_mesh.py).
+export const MODEL_MESH = {
+  MAGIC: 'SBM1',
+  /** Raw bytes of a mesh hash in a batch response (32 hex characters). */
+  HASH_BYTES: 16,
+  /** A batch download is split so that no response exceeds this. */
+  BATCH_MAX_BYTES: 64 * 1024 * 1024,
+} as const;
+
+// Node types and root naming of a local model's tree (lib/model/).
+export const MODEL_TREE = {
+  ROOT_TYPE: 'Speckle.Core.Models.Collection',
+  LAYER_TYPE: 'Speckle.Core.Models.Collections.Layer',
+  OBJECT_TYPE: 'Objects.Geometry.Mesh',
+  ROOT_ID_PREFIX: 'model:',
+  DEFAULT_ROOT_NAME: 'Model',
+} as const;
+
+/** HTTP status of an upload refused because the user's model storage is full. */
+export const STORAGE_FULL_STATUS = 507;
+
+/** Model storage of the user (components/scene/StorageDialog.tsx, StorageUsageLine.tsx). The server sets the limit. */
+export const MODEL_STORAGE = {
+  /** Used share of the limit from which the usage line warns. */
+  WARNING_FRACTION: 0.9,
+  DIALOG_WIDTH: '34rem',
+  PROJECT_WARNING: 'A project goes with all its versions, sounds and results.',
+} as const;
+
+// Chunked upload of a model file and its import job (lib/model/model-upload.ts). The server sets the part size.
+export const MODEL_UPLOAD = {
+  /** Parts sent at once: leaves room for polling and the event stream (6 connections per host on HTTP/1.1). */
+  PART_CONCURRENCY: 3,
+  /** Extra attempts after a network error or a temporary server error. */
+  RETRIES: 4,
+  /** Wait before the first retry; doubles for each later one, up to the maximum. */
+  BASE_DELAY_MS: 1_000,
+  MAX_DELAY_MS: 10_000,
+  JOB_POLL_INTERVAL_MS: 1_000,
+} as const;
+
+// Event stream of a project (lib/model/project-events.ts; event names: backend PROJECT_EVENT_*).
+export const PROJECT_EVENTS = {
+  HEAD: 'model.head',
+  REVISION: 'model.revision',
+  /** Revisions arriving within this window are handed on as one, the newest. */
+  BURST_WINDOW_MS: 200,
+  /** Wait before the first reconnect; doubles for each later one, up to the maximum. */
+  BASE_DELAY_MS: 1_000,
+  MAX_DELAY_MS: 30_000,
+} as const;
+
+// Revisions this browser already opened, per project ("vN was loaded" shows once).
+export const MODEL_REVISIONS_SEEN = {
+  STORAGE_KEY: 'soundisblue-seen-model-revisions',
+  MAX_PER_PROJECT: 200,
+} as const;
+
+// Opening a project of the local model store by URL (hooks/useProjectSession.ts).
+export const LOCAL_PROJECT = {
+  QUERY_PARAM: 'project',
+  /** What page links named before projects; nothing reads it any more. */
+  OLD_MODEL_QUERY_PARAM: 'model_id',
+  OLD_MODEL_LINK:
+    'This link points to a model from before projects. Open a project from the list or upload the model again.',
+  NOT_FOUND: 'This project does not exist or belongs to someone else.',
+  OPEN_FAILED: 'The project could not be opened',
+  CREATE_FAILED: 'The project could not be created',
+  RENAME_FAILED: 'The project could not be renamed',
+  MISSING_AUDIO: 'saved sound file(s) could not be found on the server and were skipped.',
+  DELETE_FAILED: 'The project could not be deleted',
+  ADDED_TO_LIST: 'was imported as a new project. Open it from the project list.',
+  /** Extension of a project file (backend PROJECT_ARCHIVE_EXTENSION). */
+  FILE_EXTENSION: '.sibproj',
+  DELETE_WARNING: 'Its model versions, sounds and results are deleted and cannot be restored.',
+  EXPORTING: 'Exporting',
+  EXPORT_QUEUED: 'Waiting to export',
+  EXPORT_FAILED: 'The project could not be exported',
+  EXPORT_NOT_SAVED: 'The latest changes could not be saved, so nothing was exported.',
+  EXPORT_SKIPPED: 'file(s) of the project are not in the exported file',
+  DEFAULT_NAME: 'Untitled project',
+  MODEL_LOAD_FAILED: 'The model could not be loaded',
+} as const;
+
+/** Saving the open project's scene (`lib/project/scene-saver.ts`). */
+export const SCENE_SAVE = {
+  /** Autosave waits this long after the last change. */
+  AUTOSAVE_DELAY_MS: 3000,
+  /** Saves tried when the content keeps changing while everything must be on the server. */
+  FLUSH_ATTEMPTS: 2,
+  FAILED: 'The project could not be saved',
+  MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
+  CONFLICT_TITLE: 'This project was saved somewhere else',
+  CONFLICT_TEXT:
+    'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',
+  CONFLICT_LOAD: 'Load the saved version',
+  CONFLICT_OVERWRITE: 'Keep mine and overwrite',
 } as const;

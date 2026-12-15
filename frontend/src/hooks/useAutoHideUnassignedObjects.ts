@@ -17,41 +17,30 @@
 
 import { useEffect, useMemo } from 'react';
 import { useAcousticLayerStore, useAcousticMaterialStore, useSpeckleStore } from '@/store';
-import { buildAssignmentIdMaps, expandSavedAssignments } from '@/utils/speckle-assignment-ids';
+import { toAssignmentMap } from '@/utils/assignment-map';
 
 interface UseAutoHideUnassignedObjectsOptions {
   /** Owning simulation card id, or null when the rule is inactive. */
   cardKey: string | null;
   /**
-   * The card's persisted assignments (applicationId / geometry id → material id),
+   * The card's persisted assignments (object id → material id),
    * or null to read the live material store (the card owns it).
    */
   savedAssignments: Record<string, string> | null;
-  /** Viewer world tree — maps persisted applicationIds to current geometry ids. */
-  worldTree: unknown;
 }
 
 export function useAutoHideUnassignedObjects({
   cardKey,
   savedAssignments,
-  worldTree,
 }: UseAutoHideUnassignedObjectsOptions): void {
   // Resolved acoustic-region geometry leaves (empty for "whole model", where the
   // acoustic explorer hide is not applied — the rule stays inactive there).
   const regionIds = useAcousticLayerStore((s) => s.selectedAcousticGeometryIds);
   const storeAssignments = useAcousticMaterialStore((s) => s.materialAssignments);
 
-  // Whole-tree walk — only needed (and only rebuilt) when reading persisted assignments.
-  const needsIdMaps = savedAssignments !== null;
-  const idMaps = useMemo(
-    () => (needsIdMaps ? buildAssignmentIdMaps(worldTree, useSpeckleStore.getState().worldTreeVersion) : null),
-    [needsIdMaps, worldTree],
-  );
   const assignedIds = useMemo<ReadonlyMap<string, string>>(
-    () => savedAssignments === null || idMaps === null
-      ? storeAssignments
-      : expandSavedAssignments(savedAssignments, idMaps.geometryIdToAppId, idMaps.appIdToGeometryIds),
-    [savedAssignments, storeAssignments, idMaps],
+    () => savedAssignments === null ? storeAssignments : toAssignmentMap(savedAssignments),
+    [savedAssignments, storeAssignments],
   );
 
   const unassignedIds = useMemo(

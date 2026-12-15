@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
-import { getStoredJobs, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
+import { getStoredJobs, isJobOfPage, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import {
   useSoundscapeStore,
   beginSoundGeneration,
@@ -28,11 +28,11 @@ import { isFreshHomeUrl } from '@/utils/homeStage';
 import { progressLanesFromPartial } from '@/utils/progressLanes';
 import { waveAdjustmentFrom } from '@/lib/acoustics/hybrid-wave-fit';
 import { isShareViewActive } from '@/store/shareViewStore';
-import { useUIStore } from '@/store/uiStore';
 import {
   FINISHED_SIMULATION_RECONCILE_INTERVAL_MS,
   JOB_NOT_FOUND_ERROR,
   JOB_RECOVERY_MAX_AGE_MS,
+  LOCAL_PROJECT,
 } from '@/utils/constants';
 import { cardEventId } from '@/utils/config-id';
 import { latestAcousticsJobPerCard, shouldApplyFinished, type CardRunState } from '@/utils/acousticsJobRecovery';
@@ -155,16 +155,9 @@ function buildRecoveredSimulationPositions(): PyroomAcousticsSimulationConfig['s
   };
 }
 
-/** Model the page was opened on (`?model_id=` or a saved Home project `?home=`). */
-function pageModelId(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  return params.get('model_id') ?? params.get('home');
-}
-
-/** A job submitted for another model belongs to that model's page, not this one. */
-function belongsToPage(record: JobRecord, modelId: string | null): boolean {
-  const jobModel = record.meta?.modelId;
-  return !jobModel || !modelId || jobModel === modelId;
+/** Project the page shows (`?project=`). */
+function pageProjectId(): string | null {
+  return new URLSearchParams(window.location.search).get(LOCAL_PROJECT.QUERY_PARAM);
 }
 
 /** A backend-listed job as a recovery record (meta = what the submitting browser published). */
@@ -183,19 +176,19 @@ const _handledJobIds = new Set<string>();
 const RUNNING_JOB_STATUSES = new Set(['queued', 'running']);
 
 /**
- * Reattach workspace jobs started after this page loaded — e.g. the owner of a
- * shared workspace started a generation while a viewer was already watching.
- * Only still-running jobs: finished ones arrive with the owner's saved soundscape.
+ * Reattach the running jobs of this project that another tab or an earlier
+ * visit started (e.g. a generation launched in a second tab or on another device).
+ * Only still-running jobs: finished ones arrive with the saved soundscape.
  */
-export async function discoverRunningWorkspaceJobs(): Promise<void> {
-  const modelId = pageModelId();
+export async function discoverRunningJobs(): Promise<void> {
+  const projectId = pageProjectId();
   // This tab's own submissions are polled by the stores that started them.
   const ownJobIds = new Set(getStoredJobs().map((j) => j.jobId));
   const remote = await apiService.getActiveJobs();
   const records = remote
     .filter((j) => RUNNING_JOB_STATUSES.has(j.status) && !_handledJobIds.has(j.jobId) && !ownJobIds.has(j.jobId))
     .map(toJobRecord)
-    .filter((r) => belongsToPage(r, modelId));
+    .filter((r) => isJobOfPage(r.meta, projectId));
   for (const record of records) {
     await recoverJob(record);
   }
@@ -208,9 +201,9 @@ function jobConfigIds(record: JobRecord): string[] {
 
 /**
  * Reads in-flight job records — from `localStorage` (survives a window close)
- * unioned with the backend's per-workspace job listing (survives cleared local
- * storage / another device, and lists jobs another member of a shared workspace
- * is running, with the card mapping their browser published) — checks their
+ * unioned with the backend's job listing (survives cleared local storage and
+ * lists jobs started on another device or tab, with the card mapping the
+ * submitting browser published) — checks their
  * current status, and either processes the result (if completed) or resumes
  * polling (if still running).
  *
@@ -250,19 +243,19 @@ export function useJobRecovery({ domainReady }: { domainReady: boolean }): {
       try {
         const local = getStoredJobs();
 
-        // Backend listing: catches jobs whose local record was cleared, that were
-        // started on another device, or that another member of this shared
-        // workspace is running. Their meta is the one the submitting browser published.
+        // Backend listing: catches jobs whose local record was cleared or
+        // that were started on another device or in another tab. Their meta is
+        // the one the submitting browser published.
         const remote = await apiService.getActiveJobs();
         const known = new Set(local.map((j) => j.jobId));
         const remoteRecords = remote.filter((j) => !known.has(j.jobId)).map(toJobRecord);
         setRemoteJobCount(remoteRecords.length);
 
-        const modelId = pageModelId();
+        const projectId = pageProjectId();
         const { keep: records, superseded } = latestAcousticsJobPerCard(
           [...local, ...remoteRecords]
             .filter(isJobLikelyStillAlive)
-            .filter((r) => belongsToPage(r, modelId)),
+            .filter((r) => isJobOfPage(r.meta, projectId)),
         );
         // An older run of a re-run card must not overwrite the newer result.
         for (const r of superseded) {
@@ -289,7 +282,7 @@ export function useJobRecovery({ domainReady }: { domainReady: boolean }): {
   }, [domainReady]);
 
   // While a card runs or waits on a run id, keep checking the finished records:
-  // the poll that submitted the job may be gone (crashed tab, Load latest, remount).
+  // the poll that submitted the job may be gone (crashed tab, remount).
   useEffect(() => {
     if (!domainReady || isShareViewActive()) return;
     const interval = setInterval(() => {
@@ -751,6 +744,8 @@ async function applyAcousticsResult(
     : await buildPffdtdSimulationResultsText(simulationId, irImportResult.sourceReceiverMapping);
 
   const simulationPositions = buildRecoveredSimulationPositions();
+  // the result names it since S2.6; the submitting tab's record is the fallback
+  const simulatedRevision: number | undefined = result?.simulated_revision ?? record.meta?.modelRevision;
 
   store.handleUpdateConfig(index, {
     state: 'completed',
@@ -759,7 +754,7 @@ async function applyAcousticsResult(
     status: 'Complete!',
     error: null,
     completedAt: Date.now(),
-    ...(record.meta?.versionId ? { simulatedVersionId: record.meta.versionId } : {}),
+    ...(simulatedRevision !== undefined ? { simulatedRevision } : {}),
     simulationResults: resultsText,
     importedIRIds: irImportResult.importedIRIds,
     sourceReceiverIRMapping: irImportResult.sourceReceiverMapping,
@@ -776,12 +771,6 @@ function finishedToJobRecord(rec: FinishedSimulation): JobRecord {
   return { jobId: rec.jobId, jobType: rec.jobType, timestamp: rec.completedMs, ...(rec.meta ? { meta: rec.meta } : {}) };
 }
 
-/** Model of the open page (URL first, then the loaded model / Home project). */
-function currentPageModelId(): string | null {
-  const ui = useUIStore.getState();
-  return pageModelId() ?? ui.globalSpeckleData?.model_id ?? ui.homeProject?.modelId ?? null;
-}
-
 let _reconciling = false;
 
 /**
@@ -793,11 +782,11 @@ let _reconciling = false;
  */
 export async function reconcileFinishedSimulations(): Promise<void> {
   if (_reconciling || isShareViewActive() || isFreshHomeUrl()) return;
-  const modelId = currentPageModelId();
-  if (!modelId) return;
+  const projectId = pageProjectId();
+  if (!projectId) return;
   _reconciling = true;
   try {
-    const records = await apiService.getFinishedSimulations(modelId);
+    const records = await apiService.getFinishedSimulations(projectId);
     const seenCards = new Set<number>();
     for (const rec of records) {
       const record = finishedToJobRecord(rec);
@@ -821,9 +810,9 @@ export async function reconcileFinishedSimulations(): Promise<void> {
 
 /** A tracked acoustics job whose hash expired: apply its finished record, or fail the card. */
 async function recoverExpiredAcousticsJob(record: JobRecord): Promise<void> {
-  const modelId = currentPageModelId();
-  const finished = modelId
-    ? (await apiService.getFinishedSimulations(modelId)).find((r) => r.jobId === record.jobId)
+  const projectId = pageProjectId();
+  const finished = projectId
+    ? (await apiService.getFinishedSimulations(projectId)).find((r) => r.jobId === record.jobId)
     : undefined;
   if (finished) {
     await recoverAcousticsJob(finished.jobType, finished.jobId, finished.result, {

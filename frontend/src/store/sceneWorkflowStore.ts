@@ -24,7 +24,6 @@
  */
 
 import { create } from 'zustand';
-import { logStudyEvent } from '@/lib/study/studyLogger';
 import { devtools } from 'zustand/middleware';
 import type { AnalyzeModelConfig, ScenarioConfig } from '@/types/analysis';
 import type {
@@ -51,6 +50,7 @@ import { useAnalysisStore } from './analysisStore';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useCardFlowStore } from './cardFlowStore';
+import { hasOpenModel } from './openModel';
 import { useUIStore } from './uiStore';
 import { useRightSidebarStore } from './rightSidebarStore';
 import { notifySectionError } from './errorsStore';
@@ -130,12 +130,12 @@ export function syncExpertNavigation(step: 0 | 1 | 2, contextIndex: number | nul
  */
 function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOptions }): number {
   const analysis = useAnalysisStore.getState();
-  const { globalSpeckleData } = useUIStore.getState();
+  const hasModel = hasOpenModel();
   const configs = analysis.analysisConfigs;
 
-  if (globalSpeckleData && fresh) {
+  if (hasModel && fresh) {
     const idx = configs.length;
-    analysis.handleAddConfig('model-analysis', globalSpeckleData);
+    analysis.handleAddConfig('model-analysis');
     const image = fresh.options.image;
     useAnalysisStore.getState().handleUpdateConfig(idx, {
       userContext: fresh.prompt.trim(),
@@ -147,14 +147,14 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
     return idx;
   }
 
-  if (globalSpeckleData) {
+  if (hasModel) {
     // Reuse an analyzed model context first, then any model context.
     const analyzed = configs.findIndex((c) => hasModelAnalysisResult(c));
     if (analyzed >= 0) return analyzed;
     const existing = configs.findIndex((c) => c.type === 'model-analysis');
     if (existing >= 0) return existing;
     const idx = configs.length;
-    analysis.handleAddConfig('model-analysis', globalSpeckleData);
+    analysis.handleAddConfig('model-analysis');
     return idx;
   }
 
@@ -266,12 +266,6 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
 
       const patchRun = (runId: string, patch: Partial<SceneRun>) => {
         if (patch.status !== undefined || patch.step !== undefined) {
-          logStudyEvent('scene_workflow.step', {
-            run_id: runId,
-            step: patch.step ?? null,
-            status: patch.status ?? null,
-            error: patch.error ?? null,
-          });
         }
         set(
           (s) => {
@@ -465,7 +459,6 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         runs: {},
 
         startScene: (prompt, options) => {
-          logStudyEvent('scene_workflow.start', { prompt, options: options as unknown as Record<string, unknown> });
           const contextIndex = ensureSceneContext(options.reanalyze ? { prompt, options } : undefined);
           // The speech language is the app-wide TTS setting (also used when the
           // speech lines are voiced) — the composer is a shortcut to it.
@@ -489,7 +482,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
             includeSpeech: options.includeSpeech,
             soundDetail: options.soundDetail,
             liveliness: options.liveliness,
-            useAnalysisResult: !!useUIStore.getState().globalSpeckleData,
+            useAnalysisResult: hasOpenModel(),
             // The reference image also grounds the scenario directly — the only
             // way it is used when no model is loaded (no analysis to re-run).
             referenceImages: options.image ? [options.image.dataUrl] : undefined,
@@ -516,7 +509,6 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         stopScene: (usageIndex) => {
           const run = get().runs[usageIndex];
           if (!run || run.status !== 'running') return;
-          logStudyEvent('scene_workflow.stop', { run_id: run.runId, usage_index: usageIndex, step: run.step });
           _stopRequested.add(run.runId);
           patchRun(run.runId, { status: 'stopped' });
           const analysis = useAnalysisStore.getState();

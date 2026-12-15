@@ -1,7 +1,7 @@
 """
 Hybrid wave-based + geometric simulation endpoints.
 
-POST /hybrid/run-simulation-speckle
+POST /hybrid/run-simulation
   Same geometry inputs as the other run endpoints, the settings of the geometric part
   (compas_acoustics: order, rays, diffraction, ...), of the wave part (PFFDTD: points per
   wavelength, duration) and the crossover (Schroeder frequency x factor, or a frequency).
@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import importlib.util
 import traceback
-import uuid
 from typing import Optional
 
 from config.constants import (
@@ -59,6 +58,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from models.schemas import JobEnqueueResponse
 from routers.pffdtd import RIR_OUTPUT_DIR, TEMP_DIR, _check_directional_runs, _check_range, _parse_geometry_fields
 from routers.pyroomacoustics import normalize_tail, validate_engine_settings, validate_ray_energy_threshold, validate_tail_settings
+from routers.simulation_deps import SimulationModel, new_simulation_id
 from services.job_store import job_store
 from services.pffdtd_job import pffdtd_available
 from services.pyroomacoustics_service import PyroomacousticsService
@@ -79,20 +79,18 @@ def hybrid_unavailable(parts: str = HYBRID_PARTS_BOTH) -> Optional[str]:
     return None
 
 
-@router.post("/hybrid/run-simulation-speckle", response_model=JobEnqueueResponse)
-async def run_simulation_speckle(
+@router.post("/hybrid/run-simulation", response_model=JobEnqueueResponse)
+async def run_simulation(
     req: Request,
+    model: SimulationModel,
     simulation_name: str = Form(...),
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
-    layer_name: str = Form("Acoustics"),
+    layer_name: str = Form(""),                      # empty: every object of the model
     geometry_object_ids: Optional[str] = Form(None),
     object_scattering: str = Form("{}"),
     source_receiver_pairs: str = Form(...),
     mesh_settings: Optional[str] = Form(None),
-    model_id: Optional[str] = Form(None),
     simulation_mode: str = Form(PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE),
     # crossover
     crossover_mode: str = Form("schroeder"),
@@ -159,10 +157,10 @@ async def run_simulation_speckle(
     tail = normalize_tail(tail)
     excluded_edge_rows = parse_excluded_edges(excluded_edges)
 
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     pairs_data, object_materials_dict, object_ids_filter = _parse_geometry_fields(
-        req, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials, model_id,
+        req, model, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials,
     )
     _check_directional_runs(pairs_data, simulation_mode, "off")
     try:
@@ -181,8 +179,7 @@ async def run_simulation_speckle(
             "variant": HYBRID_RAYS_VARIANT if rays_only else "hybrid",
             "kwargs": dict(
                 simulation_id=simulation_id,
-                speckle_project_id=speckle_project_id,
-                speckle_version_id=speckle_version_id,
+                **model.job_kwargs(),
                 layer_name=layer_name,
                 object_ids_filter=object_ids_filter,
                 object_materials_dict=object_materials_dict,

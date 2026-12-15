@@ -770,6 +770,43 @@ canvas {
   color: var(--color-primary-hover);
 }
 
+/* Model storage: the usage line on Home (StorageUsageLine) and the list of StorageDialog */
+.storage-line {
+  display: block;
+  margin: 4px auto 0;
+  font-size: 11px;
+  color: var(--color-secondary-hover);
+  text-align: center;
+  cursor: pointer;
+}
+.storage-line:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.storage-line[data-level="warning"],
+.storage-line[data-level="full"] {
+  font-weight: 600;
+  color: var(--color-warning-text);
+}
+.storage-list {
+  max-height: min(360px, 45dvh);
+  overflow-y: auto;
+}
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+}
+.storage-row--version {
+  padding-left: 30px;
+}
+.storage-row__size {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-secondary-hover);
+}
+
 /* Exit (error-red) circle beside an active bubble — e.g. "Leave FPS view" */
 .bubble--exit {
   background: var(--sidebar-bg);
@@ -1832,13 +1869,6 @@ canvas {
   color: var(--color-secondary-hover);
   background: var(--color-secondary-lighter);
 }
-.mv-dot {
-  flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-warning);
-}
 .mv-popover {
   z-index: 230;
   font-size: 12px;
@@ -1847,6 +1877,12 @@ canvas {
 .mv-popover__section {
   padding: 8px 10px;
   border-top: 1px solid var(--color-border);
+}
+.mv-popover > .mv-popover__section:first-child {
+  border-top: none;
+}
+.mv-popover__title {
+  margin: 0 0 4px 6px;
 }
 .mv-muted {
   color: var(--color-secondary-hover);
@@ -1869,8 +1905,55 @@ canvas {
 button.mv-row:hover:not(:disabled) {
   background: var(--color-secondary-light);
 }
-.mv-row[data-current="true"] {
+/* A version and its actions: the row highlight covers both. */
+.mv-version {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 6px;
+}
+.mv-version[data-current="true"] {
   background: var(--color-blue-tint);
+}
+.mv-version__check {
+  flex-shrink: 0;
+  width: 14px;
+  color: var(--color-blue-text);
+}
+.mv-version-list {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.mv-error {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--color-error);
+}
+/* Notice strips over the viewer, the newest concern first; each strip takes the pointer, the space between does not. */
+.mv-notices {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.mv-notices > .mv-banner {
+  max-width: 760px;
+}
+.mv-notice__progress {
+  flex: 1;
+  min-width: 260px;
+}
+.mv-warning-objects {
+  padding: 2px 6px 6px 26px;
+  line-height: 1.6;
 }
 .mv-row--link {
   cursor: pointer;
@@ -1893,6 +1976,11 @@ button.mv-row:hover:not(:disabled) {
   color: var(--foreground);
   background: transparent;
   white-space: nowrap;
+}
+.mv-btn--icon {
+  padding: 3px;
+  border: none;
+  color: inherit;
 }
 .mv-btn:hover:not(:disabled) {
   background: var(--color-secondary-light);
@@ -1959,8 +2047,24 @@ button.mv-row:hover:not(:disabled) {
   font-size: 11px;
   line-height: 1.45;
   border: 1px solid var(--color-warning-tint-border);
-  background: var(--color-warning-tint);
+  /* Opaque: the box also sits on the blue of a finished simulation card. */
+  background: linear-gradient(var(--color-warning-tint), var(--color-warning-tint)), var(--color-surface-2);
   color: var(--color-warning-text);
+}
+.card-generated .mv-btn:not(.mv-btn--primary) {
+  border-color: var(--color-on-blue-muted);
+  color: var(--color-on-blue);
+}
+.card-generated .mv-btn--primary {
+  color: var(--color-primary);
+  background: var(--color-on-blue);
+}
+.card-generated .mv-btn:hover:not(:disabled) {
+  background: var(--color-on-blue-faint);
+  color: var(--color-on-blue);
+}
+.card-generated .mv-hint {
+  color: var(--color-on-blue-muted);
 }
 .mv-panel {
   background: var(--color-surface-2);
@@ -2542,79 +2646,6 @@ button.mv-row:hover:not(:disabled) {
 .bug-report-fab[data-active='true'] {
   color: var(--color-blue-text);
   background: var(--color-blue-tint);
-}
-/* Research-study UI: Moment / Report tabs in the shared feedback popover
-   (components/ui/FeedbackPanel.tsx) and the design-intent card shown in the
-   model loading overlay (components/scene/DesignIntentPrompt.tsx). Reuses the
-   .bug-report__* field styles. */
-.study-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--color-secondary-lighter);
-}
-.study-tabs__tab {
-  flex: 1;
-  padding: 3px 8px;
-  border-radius: 6px;
-  color: var(--color-secondary-hover);
-  font-size: 11px;
-  transition: background-color 0.15s, color 0.15s;
-}
-.study-tabs__tab[aria-selected='true'] {
-  background: var(--color-surface-2);
-  color: var(--foreground);
-  box-shadow: var(--shadow-md);
-}
-.study-panel-host {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-}
-.study-panel-host > .study-tabs {
-  margin: 0 12px;
-}
-.study-panel-host > .bug-report {
-  position: static !important;
-  border: none;
-  box-shadow: none;
-  background: transparent;
-}
-.study-id {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: var(--foreground);
-}
-.study-intent {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px 14px;
-  background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-  color: var(--foreground);
-  font-size: 11px;
-  text-align: left;
-}
-.study-intent__question {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.study-intent__sub {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 500;
-}
-.study-intent__footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
 }
 /* Low-output helper hint (components/scene/LowOutputHintPopover.tsx) — rises
    above the play button inside the bar's playback group. */

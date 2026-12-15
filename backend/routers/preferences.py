@@ -2,7 +2,7 @@
 
 Settings are keyed by the verified ``user_hash`` (Cloudflare Access email, dev
 bypass, or the anonymous-cookie identity) so they follow the username across
-browsers and workspaces. API tokens are intentionally NOT handled here — they
+browsers. API tokens are intentionally NOT handled here — they
 remain deployment-global (see ``routers/tokens.py``).
 """
 

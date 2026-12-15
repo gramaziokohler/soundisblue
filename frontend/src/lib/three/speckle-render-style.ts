@@ -56,6 +56,15 @@ function applyEdgeOptions(viewer: Viewer, pipeline: Pipeline): void {
 }
 
 /**
+ * Re-derive what depends on the model's size after its bounds changed in place. 'rendered' keeps
+ * the stock edge options, which do not depend on it.
+ */
+export function refreshRenderStyle(viewer: Viewer): void {
+  const style = appliedStyles.get(viewer);
+  if (style && style !== 'rendered') applyEdgeOptions(viewer, viewer.getRenderer().pipeline);
+}
+
+/**
  * Switch the viewer to `style`. Idempotent: re-applying the current style is a
  * no-op, so callers can invoke it on every relevant state change.
  */

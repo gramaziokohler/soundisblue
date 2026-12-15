@@ -24,6 +24,8 @@ def test_save_copies_the_cards_grids_and_drops_the_others(tmp_path, monkeypatch)
     _run(temp, "sim-a")
     _run(store.saved_root(model), "sim-old")
     assert store.save_grids(model, ["sim-a", None, "sim-gone"]) == 1
+    assert sorted(p.name for p in store.saved_root(model).iterdir()) == ["sim-a", "sim-old"]
+    store.drop_other_grids(model, ["sim-a", None, "sim-gone"])
     assert sorted(p.name for p in store.saved_root(model).iterdir()) == ["sim-a"]
     assert (store.saved_root(model) / "sim-a" / "grid_g.npz").read_bytes() == b"npz"
     assert store.saved_bytes(model) > 0

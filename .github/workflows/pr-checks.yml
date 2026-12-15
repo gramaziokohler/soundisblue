@@ -11,7 +11,7 @@
 name: pr-checks
 on:
   pull_request:
-    branches: [master]
+    branches: [master, feat/local-models]
 
 concurrency:
   group: pr-checks-${{ github.ref }}

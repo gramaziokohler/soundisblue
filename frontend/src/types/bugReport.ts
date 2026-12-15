@@ -25,7 +25,7 @@ export interface BugReportFailedRequest {
 /** Diagnostics snapshot attached to a report (snake_case: lifted into DB columns). */
 export interface BugReportContext {
   page_url: string;
-  model_id: string | null;
+  project_id: string | null;
   user_agent: string;
   app_version: string;
   ui_mode: string;
@@ -46,7 +46,7 @@ export interface BugReportPayload {
   context: BugReportContext;
   /** PNG/JPEG data URL. */
   screenshot?: string;
-  /** Store the report without the sender's identity (email / user / workspace). */
+  /** Store the report without the sender's identity (email / user). */
   anonymous: boolean;
 }
 

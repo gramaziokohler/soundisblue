@@ -1,13 +1,13 @@
 """Simulation scheduler: which card simulation runs next, and with how many processes.
 
 Card simulations (``SIMULATION_VARIANTS`` of the pyroomacoustics job type) do not wait in the
-shared CPU queue. Each workspace has its own list, ``SIM_QUEUE_PREFIX + <workspace>``, and a CPU
+shared CPU queue. Each space has its own list, ``SIM_QUEUE_PREFIX + <space>``, and a CPU
 worker's simulation slot leases through ``WorkerJobStore.lease_simulation``:
 
 * at most ``SIM_MAX_CONCURRENT`` simulations run at once on the host;
 * a further one starts only while ``SIM_START_MIN_FREE_GB`` of RAM is free;
-* the next one comes from the workspace with the fewest simulations running (ties: the oldest
-  head job), oldest first within a workspace, so one user's batch finishes job by job and other
+* the next one comes from the space with the fewest simulations running (ties: the oldest
+  head job), oldest first within a space, so one user's batch finishes job by job and other
   users still get their turn.
 
 ``simulation_processes`` sizes a job's process pool from the RAM free when it starts and the
@@ -55,25 +55,25 @@ def is_sim_queue(queue_key: Optional[str]) -> bool:
     return bool(queue_key) and queue_key.startswith(SIM_QUEUE_PREFIX)
 
 
-def pick_workspace(waiting: dict[str, float], running: dict[str, int]) -> Optional[str]:
-    """The workspace whose head simulation runs next.
+def pick_space(waiting: dict[str, float], running: dict[str, int]) -> Optional[str]:
+    """The space whose head simulation runs next.
 
-    ``waiting``: workspace -> creation time of its oldest queued simulation.
-    ``running``: workspace -> simulations it has running.
+    ``waiting``: space -> creation time of its oldest queued simulation.
+    ``running``: space -> simulations it has running.
     Fewest running first, then the oldest waiting job.
     """
     if not waiting:
         return None
-    return min(waiting, key=lambda ws: (running.get(ws, 0), waiting[ws]))
+    return min(waiting, key=lambda space: (running.get(space, 0), waiting[space]))
 
 
-def queue_position(index: int, workspace: str, lengths: dict[str, int]) -> tuple[int, int]:
-    """(position, total) of the simulation at ``index`` in its workspace's list.
+def queue_position(index: int, space: str, lengths: dict[str, int]) -> tuple[int, int]:
+    """(position, total) of the simulation at ``index`` in its space's list.
 
-    Approximates the fair order: before it run the ``index`` older jobs of its own workspace and,
-    from every other workspace, at most ``index + 1`` jobs (one per turn).
+    Approximates the fair order: before it run the ``index`` older jobs of its own space and,
+    from every other space, at most ``index + 1`` jobs (one per turn).
     """
-    ahead = index + sum(min(n, index + 1) for ws, n in lengths.items() if ws != workspace)
+    ahead = index + sum(min(n, index + 1) for other, n in lengths.items() if other != space)
     return ahead + 1, sum(lengths.values())
 
 

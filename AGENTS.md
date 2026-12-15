@@ -2,10 +2,11 @@
 
 ## Project
 
-Acoustic soundscape design tool for architectural spaces. A 3D Speckle model viewer connects AI audio
-generation (TangoFlux / AudioLDM2), spatial room acoustics simulation (pyroomacoustics, PFFDTD),
-sound library search (Freesound / BBC), LLM-driven workflow orchestration (Gemini), and
-ambisonic / binaural spatial audio rendering.
+Acoustic soundscape design tool for architectural spaces. The user uploads a model file (.3dm, .obj, .stl, .glb,
+.ply); a worker converts it to the app's own mesh store and the browser shows it with the `@speckle/viewer` library
+(rendering only). The model viewer connects AI audio generation (TangoFlux / AudioLDM2), spatial room acoustics
+simulation (pyroomacoustics, PFFDTD), sound library search (Freesound / BBC), LLM-driven workflow orchestration
+(Gemini), and ambisonic / binaural spatial audio rendering. Each user has one private space of projects.
 
 ## Machines: which computer is this?
 
@@ -84,12 +85,16 @@ Pitfalls seen in past runs (each cost a failed command):
   it with the env's `python.exe`.
 - `scripts/gen_code_map.py` lists files from `git ls-files`: a new, untracked file is invisible to `--check`, which
   then passes locally and fails in CI. `git add` new files before running it (verified 2026-12-05, PR #42).
+- `corepack pnpm` fails on the dev PC: run `pnpm` itself, or `node_modules/.bin/*` (verified 2026-12-15).
 - Keep read-only commands simple so they match the permission allow rules: one command per call, no loops or
   shell variables, and `cd` on its own rather than chained to `git`/`gh`. (user's rule, 2026-12-08)
 
-**Test data:** a real scene for checks that need one (not by default): Speckle model `d6aae1de14`
-(project `b1dcc731a1`), opened as `http://localhost:3000/?model_id=d6aae1de14`, with its saved soundscape,
-simulations, grid heatmaps and IRs under `backend/data/soundscapes/<dev workspace>/d6aae1de14/`.
+**Test data:** there is no fixed test scene. Make one in the running dev app: upload any .3dm, .obj, .stl, .glb or
+.ply on Home; it becomes a project opened as `http://localhost:3000/?project=<project_id>`, saved under
+`backend/data/projects/<space id>/<project_id>/`. Backend tests build tiny model files on the fly
+(`backend/tests/fixtures/models/builders.py`); `test_model_import_samples.py` reads real Rhino files from the
+folders in the `MODEL_SAMPLES_DIRS` variable and skips without it. Scenes of the old system under
+`backend/data/soundscapes/` are an archive that no code reads.
 
 ## Run the app
 
@@ -98,6 +103,7 @@ simulations, grid heatmaps and IRs under `backend/data/soundscapes/<dev workspac
   `pnpm dev` in `frontend/` → workers only when jobs are needed: `python -m workers.worker_main --role
   gpu|cpu|pffdtd --slots N --worker-id <id>` in `soundisblue`; `--role sa3` only in the isolated `soundisblue-sa3` env
   (torch 2.7.1 / transformers 5; setup `deploy/README.md` §0.1). PFFDTD calls the `soundisblue-pffdtd` env (§0.2).
+  A model upload is converted by a `cpu` worker: without one the import job stays queued.
 - **Production host:** never by hand: `soundisblue restart <svc>`, logs in `C:\soundisblue\logs\` (`deploy/PRODUCTION.md`).
 - **Ruff:** `backend/ruff.toml` selects hard errors only (`F,E9`) and skips vendored code, so `ruff check` run in
   `backend/` is the gate. Style rules were never applied to this code: do not add `--select` groups or follow import
@@ -109,7 +115,7 @@ simulations, grid heatmaps and IRs under `backend/data/soundscapes/<dev workspac
 
 | Tier | Paths | Before "done" |
 | --- | --- | --- |
-| Strict | compas_acoustics; `backend/services/*acoustic*`, `*pffdtd*`, `hybrid*`, `simulation*`; `job_store.py`, `io_jobs.py`, `workers/`; persistence (`soundscape.py`, `metadata_store.py`, `soundscape-serializer.ts`, persisted stores); `middleware/`; `deploy/`; share view (`/share`, `api/public`) | plan first; failing test before the fix; full area suite; `/code-review` before publish; Problem/Solution/Validation commit body |
+| Strict | compas_acoustics; `backend/services/*acoustic*`, `*pffdtd*`, `hybrid*`, `simulation*`; `job_store.py`, `io_jobs.py`, `workers/`; the model store (`model_store.py`, `model_import/`, `model_import_worker.py`, `routers/projects.py`, `frontend/src/lib/model/`); persistence (`routers/project_scene.py`, `metadata_store.py`, `soundscape-serializer.ts`, persisted stores); `middleware/`; `deploy/`; share view (`/share`, `api/public`) | plan first; failing test before the fix; full area suite; `/code-review` before publish; Problem/Solution/Validation commit body |
 | Standard | other `backend/`; `frontend/src/lib`, `store/`, `services/`, `hooks/`, `utils/` | tests for new logic; gates |
 | Flexible | `frontend/src/components/**`, styling, copy, layout | type gate + token/`any`/fetch hooks; no tests unless there is logic; iterate fast; no app/browser unless asked |
 
@@ -160,7 +166,7 @@ to resolve, end the turn by asking whether to add it (term, other names, file, s
 **Dead code is deleted, not parked.** Used means reachable from an entry point (a route page, `main.py`,
 `workers/worker_main.py`, a script, a test) or listed in an allowlist with a reason (`frontend/knip.json`,
 `backend/vulture_allowlist.py`, `EXTERNAL_CALLERS` in `scripts/check_api_surface.py`). Removed features are
-recoverable from git (tag `pre-cleanup-2026-12`). `backend/tests/benchmarks/` is research code: do not read
+recoverable from git (tags `pre-cleanup-2026-12`, `pre-local-models-2026-12`). `backend/tests/benchmarks/` is research code: do not read
 or run it unless the task is about benchmarks.
 
 **Keeping rules current:** an agent may update a rule only for a fact it verified in this session (new local
@@ -179,6 +185,11 @@ propose the edit and wait for the user's OK.
 - Import stores from the `@/store` barrel and types from `types/index.ts`. All backend calls go through
   `fetchWithErrorHandling()` in `services/api.ts`; jobs are polled via the unified `/api/jobs`.
 - Routers only validate, dispatch to a service, and return; `backend/utils/` holds stateless helpers.
+- The model store: `backend/services/model_store.py` (blobs, manifests, revisions, versions, storage limit),
+  `model_import/` (one reader per file format), `routers/projects.py` (projects, chunked uploads, model, versions,
+  events). Format and id rules: `docs/reference/model-format.md`. The browser reads it through
+  `frontend/src/lib/model/` (custom viewer loader, in-place update). The `speckle*` file and symbol names in the
+  frontend are the viewer, not a server.
 - `compas_acoustics_engine.py` is the default geometric-acoustics engine; `hybrid_job.py` runs PFFDTD below
   the crossover and compas_acoustics above. `backend/pffdtd_backend/` is vendored and runs only in `soundisblue-pffdtd`.
 - Browser crash / emergency log: `backend/data/logs/client_diagnostics.jsonl` (rotated to `.1`), written by
@@ -186,7 +197,8 @@ propose the edit and wait for the user's OK.
   via a localStorage heartbeat; emergency-guard triggers; WebGL context loss; scene render errors). Read it with
   `python scripts/list_client_diagnostics.py [--kind crash]`.
 - Transient output goes under `backend/temp/` (gitignored); durable data under `backend/data/`
-  (`app.db`, `soundscapes/`, `directivities/<user_hash>/`).
+  (`app.db`, `projects/<space id>/<project_id>/`, `directivities/<user_hash>/`; `soundscapes/` and `study/` are
+  archives of earlier versions that no code reads).
 
 ## compas_acoustics (CA) — Strict tier, full workflow in the `devflow:ca-workflow` skill
 
@@ -211,23 +223,27 @@ The essentials (Cursor and other agents without the skill: follow these):
 
 ## Global Hard Rules
 
-1. **Metadata in SQLite, media on disk.** Durable metadata (users, sessions, workspaces,
-   membership, invites, blob refs) lives in `backend/data/app.db` via
-   `services/metadata_store.py`. Audio/media stays on the filesystem under `backend/temp/`
-   (transient) and `backend/data/` (saved). Redis is a job store / ephemeral state, not a database.
-2. **Never block the request thread.** Heavy jobs (ML, acoustics) go through the Redis job store
+1. **Metadata in SQLite, geometry and media on disk.** Durable metadata (users and their `space_id`, projects,
+   project revisions, share links, preferences, libraries, bug reports) lives in `backend/data/app.db` via
+   `services/metadata_store.py`; the schema is additive only (old tables stay for a rollback). Model geometry
+   (content-addressed mesh blobs and one manifest per revision), audio and media stay on the filesystem under
+   `backend/data/projects/` (saved) and `backend/temp/` (transient). Redis is a job store / ephemeral state, not a
+   database.
+2. **Never block the request thread.** Heavy jobs (ML, acoustics, model import) go through the Redis job store
    (`services/job_store.py.enqueue()`) and run in resident worker processes
    (`workers/worker_main.py --role gpu|cpu|sa3|pffdtd`); LLM/TTS/model-analysis run as in-process
    asyncio tasks (`services/io_jobs.py`). Always return `{job_id, position, total}` immediately.
-3. **Scope all file writes to a workspace.** `request.state.session_id` is set by
-   `middleware/session.py` to the **workspace id** (identity comes from the Cloudflare Access JWT
-   email, or an anonymous session cookie in dev). Use it for every path.
+3. **Scope all file writes to the user's space.** `request.state.session_id` is set by
+   `middleware/session.py` to the user's **space id** (`users.space_id`, random; identity comes from the
+   Cloudflare Access JWT email, or an anonymous session cookie in dev). Use it for every path, and build a path from
+   anything a request sent only through `utils/safe_path.file_in`. A project, upload or export of another space
+   answers 404.
 4. **TypeScript strict** — `pnpm build` must pass with 0 errors. No `any`.
 5. **One source of truth per layer** — constants in `config/constants.py` (backend) or
    `utils/constants.ts` (frontend); never duplicate magic numbers.
 6. **Refresh survival is three separate problems — never treat them as one.**
    Domain state (configs/events/receivers/simulations) → backend
-   `data/soundscapes/<session>/<model_id>/soundscape.json`, loaded via `?model_id=` URL param,
+   `data/projects/<space id>/<project_id>/soundscape.json`, loaded via the `?project=` URL param,
    autosaved every 3s. UI/session state (panels, wizard step) → `localStorage` via
    Zustand `persist` (`skipHydration: true` + manual `rehydrate()`). The camera is never
    persisted: every model load/refresh frames the model like "Reset camera view". In-flight jobs (ML/LLM/sim) →
@@ -236,12 +252,12 @@ The essentials (Cursor and other agents without the skill: follow these):
 7. **Debug systematically, not speculatively.** When behavior is unexpected, add `[dbg:*]`-prefixed
    logs at write/read/set sites *before* writing any fix — don't guess-and-check with speculative
    changes (delays, gating, reordering). Full discipline: `global.mdc` § Debugging Discipline.
-8. **Speckle uploads land as bundle-only versions — re-materialize them.** Speckle 2026.9 ingestion
-   (`startFileIngestion`) stores files as bundles (`referencedObject = bundle.<project>.<model>.<version>`)
-   with no legacy object graph; the pinned viewer and the acoustic pipeline cannot read them. The
-   backend re-materializes each bundle into a normal legacy version and the client polls for it. Never
-   return an ingestion id or a bundle version id as `version_id`, and keep `specklepy[bundle]` +
-   `gql>=4` (gql 4 needs `variable_values=`). Full flow and pitfalls: `speckle.mdc` § File Uploads.
+8. **Model geometry is ours; every change is a revision.** The model store, not a server, holds geometry: object
+   ids are stable (Rhino GUIDs, or derived ids), and the id rules and the namespace in
+   `docs/reference/model-format.md` never change without a plan, because sounds, materials and receivers are linked
+   by object id. Every geometry change is a revision committed by `ModelStore.commit`; never write blobs or
+   manifests any other way. `@speckle/viewer` is a pinned rendering library: the browser feeds it through
+   `frontend/src/lib/model/` and never talks to a Speckle server. Details: `.cursor/rules/model-geometry.mdc`.
 9. **Every UI change must work on both Windows and macOS.** Never rely on platform-specific event
    order or modifiers: Cmd must work wherever Ctrl does (`hasModKey()`), shortcut labels go through
    `formatShortcutKeys()`, and right-click/`contextmenu` logic must not assume the Windows
@@ -250,10 +266,10 @@ The essentials (Cursor and other agents without the skill: follow these):
    Cross-Platform Input.
 
 10. **The public share view is read-only and anonymous.** `/share/<id>` (Cloudflare Access
-    bypassed) may only call `/api/public/*` and Speckle. Gate every new editing control with
-    `useCanEdit()`. Never expose `SPECKLE_TOKEN` or `/soundscapes/<ws>/…` paths to it. Static
-    files it loads go in `frontend/public/assets/` (the only bypassed public folder). See
-    `.cursor/rules/share-view.mdc`.
+    bypassed) may only call `/api/public/*`; it gets its geometry from our backend, so there is no token. Gate
+    every new editing control with `useCanEdit()`. Never put the space id, a `/project-files/…` or `/static`
+    address, or a private path in a share payload. Static files it loads go in `frontend/public/assets/` (the only
+    bypassed public folder). See `.cursor/rules/share-view.mdc`.
 
 ## Scoped Rules
 

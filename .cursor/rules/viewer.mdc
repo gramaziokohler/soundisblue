@@ -1,0 +1,139 @@
+---
+description: The 3D viewer (@speckle/viewer as a rendering library) — custom model loader and in-place swap, colours, per-object geometry, render styles, filtering
+globs: frontend/src/components/scene/SpeckleScene.tsx,frontend/src/store/speckleStore.ts,frontend/src/lib/three/speckle-*.ts,frontend/src/components/scene/hooks/useSpeckleViewerInit.ts,frontend/src/lib/model/**
+---
+
+# Viewer Rules
+
+The Speckle server is gone (ADR `docs/decisions/2026-12-local-model-store.md`): models live in the app's own store
+(`backend/services/model_store.py`, `model-geometry.mdc`) and reach the viewer through `frontend/src/lib/model/`.
+`@speckle/viewer` is pinned to an exact version (`package.json`) and used as a rendering library only; its licence
+notice is in `README.md`. The `speckle*` file and symbol names in the frontend are the viewer, not a server.
+
+## Loading a model: the custom loader and the swap rules
+
+- `LocalModelLoader` (`lib/model/LocalModelLoader.ts`) extends the viewer's exported `Loader`: one subtree per
+  bucket, one `Objects.Geometry.Mesh` node per object, with `id = applicationId = object id`. Object ids must not
+  contain `~` or `#` (the WorldTree parses them). Do not use `SpeckleOfflineLoader`: in 2.26.9 it ignores the data
+  it is given.
+- Buckets: `bucketOf(id, k)` hashes the object id (`lib/model/chunking.ts`), so an object keeps its bucket across
+  revisions; `K` follows the model size (`MODEL_CHUNK` in `utils/constants.ts`: triangles per chunk, objects per
+  chunk, 1 to 16 buckets), fixed for the viewer session.
+- A new revision is applied in place by `applyModelRevision` (`lib/model/apply-model-revision.ts`), never by
+  disposing the viewer; the camera is never touched. Order: diff the manifests, load every changed bucket as a new
+  resource while the old one stays drawn, then in ONE task swap the resources (`unloadObject`), rebuild the world box
+  from the live batches (`rebuildWorldBounds`: the viewer's own bookkeeping drops the wrong box in 2.26.9), commit to
+  `modelStore`, reconcile hidden ids, force `applyVisibility`, re-select, refresh the render style, and call
+  `incrementWorldTreeVersion()` last. Viewer disposal remains only for opening another project and for WebGL crash
+  recovery.
+- New render views start with default materials: everything the app sets on the viewer (filters, colours, hover
+  outline, selection, render style) is reapplied after a swap (`reapplyViewerState`). A bucket that is still loading
+  stays invisible (`PendingSubtrees`). If one bucket fails to load, the old revision stays on screen.
+- The mesh cache hands out fresh copies (`mesh-cache.ts`) because the converter consumes its input.
+
+## Frontend Viewer — Color Rendering
+
+`FilteringExtension.setUserObjectColors(groups)` requires **resolved hex strings**, not CSS variables:
+
+```typescript
+// ✅ correct — resolved at call time
+const hex = getComputedStyle(document.documentElement)
+  .getPropertyValue('--color-warning').trim()
+filteringExtension.setUserObjectColors([{ objectIds, color: hex }])
+
+// ❌ wrong — Three.js cannot parse CSS var() references, defaults to white
+filteringExtension.setUserObjectColors([{ objectIds, color: 'var(--color-warning)' }])
+```
+
+## Frontend Viewer — Per-Object Mesh Geometry (wireframes / overlays)
+
+When you need the **actual triangle geometry** of an object in the live viewer
+(e.g. to draw a mesh-edge wireframe overlay), do **not** read
+`NodeRenderView.renderData.geometry.attributes` — the viewer calls
+`disposeGeometry()` during batch building, which replaces those attributes with
+empty `ChunkArray`s. The triangles survive in the per-render-view **BatchObject**:
+
+```typescript
+// 1. Resolve the object id → render views (one id may map to several views,
+//    e.g. a Brep decomposed into display meshes — walk ALL of them)
+const renderTree = worldTree.getRenderTree();
+const rvs = renderTree.getRenderViewsForNodeId(id) ?? [];
+
+const renderer = viewer.getRenderer();          // SpeckleRenderer (v2)
+for (const rv of rvs) {
+  // 2. The BatchObject's BVH geometry holds the renderView's mesh.
+  const batchObject = renderer.getObject(rv);   // undefined if not resolvable
+  const bvhGeo = batchObject?.accelerationStructure?.geometry;
+  if (!bvhGeo) continue;
+
+  // 3. The BVH geometry positions are re-centered around the object's local
+  //    origin — add `localOrigin` back to recover WORLD-SPACE coordinates.
+  const origin = batchObject.localOrigin;       // THREE.Vector3
+  const posAttr = bvhGeo.getAttribute('position');
+  const index = bvhGeo.getIndex();
+  const positions = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    positions[i * 3]     = posAttr.getX(i) + origin.x;
+    positions[i * 3 + 1] = posAttr.getY(i) + origin.y;
+    positions[i * 3 + 2] = posAttr.getZ(i) + origin.z;
+  }
+  const indices = new Uint32Array(index.count);
+  for (let i = 0; i < index.count; i++) indices[i] = index.array[i];
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  // new THREE.EdgesGeometry(geo, 1) → clean mesh-outline LineSegments
+}
+```
+
+Key facts (verified against `@speckle/viewer@2.26.9`):
+- `worldTree.getRenderTree().getRenderViewsForNodeId(id)` also resolves **Brep**
+  and other non-atomic objects (walks descendants that carry render views), so it
+  matches the same ids the hover highlight uses.
+- BVH geometry is `Float32`, re-centered around `localOrigin` (no RTE encoding) —
+  this is simpler than slicing the batch `BufferGeometry`, whose positions are
+  RTE-encoded as `position` + `position_low` when `needsRTE()` is true.
+- `viewer.getRenderer().getObject(rv)` returns `BatchObject | null` (lookup by
+  renderView `guid`). `.accelerationStructure` may be absent for some geometry
+  types — fall back to `rv.aabb` in that case.
+- The BVH geometry is shared with raycasting — **never dispose it**; copy into
+  your own buffers (as above).
+
+## Common Pitfalls
+
+- Viewer render styles own `renderer.pipeline` via `applyRenderStyle()` (`lib/three/speckle-render-style.ts`).
+  Never call the `ViewModes` extension alongside it: `ViewModes.setViewMode` no-ops when its cached
+  mode matches, so it desyncs from custom pipelines. To restyle meshes without touching filter or selection
+  colors, override a pass's `overrideBatchMaterial` (see `speckle-render-pipelines.ts`), not `setMaterial`.
+  That only hits the BASE material. To restyle user-colored surfaces too, patch the filter materials for
+  one frame via `FilterMaterialStyler`, which runs in `onBeforePipelineRender` and restores in `onAfterPipelineRender`.
+- Call `useSpeckleRenderStyle` BEFORE `useSpeckleDarkMode` in `SpeckleScene`: the Sounds (dark) view hooks the
+  stock pipeline's GEOMETRY passes when it enables, so the stock pipeline must be restored first.
+- Hover never swaps the hovered object's material (a swapped material escapes every render style): the
+  `applyHover` patch in `useSpeckleViewerInit` draws `HoverOutline` (`lib/three/speckle-hover-outline.ts`), an
+  overlay mesh with a stencil border, for plain mesh batches only.
+
+## FilteringExtension — Semantics (verified @speckle/viewer@2.26.9)
+
+**`ext.isolateObjects` and `ext.hideObjects` are mutually exclusive — the last call wins
+regardless of `stateKey`.** The `stateKey` parameter partitions internal tracking state but
+does NOT compose visibility. Calling `hideObjects` clears `isolatedObjects` and vice versa.
+
+Command enum: `HIDE=10, SHOW=11, ISOLATE=20, UNISOLATE=21, NONE=30`.
+
+`setVisibilityState` resets its internal `ids` dict when `stateKey` changes **or**
+`|command − prevCommand| > 1` (a command-family change). Same `stateKey` + same family is
+additive (HIDE/ISOLATE merge ids) or delete (SHOW/UNISOLATE remove **only** the given ids —
+NOT clear-all). `resetFilters()` clears `UserspaceColorState` (user colors), so always re-run
+color application after it. `setFilters()` applies HIDDEN/GHOST first, then COLORED (user
+colors) LAST — a colored render view overrides its own hide.
+
+Because hide/isolate don't compose, the app drives visibility through ONE stateKey via
+`speckleStore.applyVisibility()`, which computes a single target `{hidden|isolated}` from
+`viewMode + acoustic layer + user intent` and applies it atomically (`resetFilters()` → one
+call → re-apply colors). See `.cursor/rules/object-explorer.mdc` for the full model.
+
+`hideObjects`/`isolateObjects`/`showObjects`/`unIsolateObjects`/`setUserObjectColors` and
+`highlightObjects`/`resetHighlight`/`resetSelection`/`selectObjects` are methods on the
+**Viewer**, NOT on `getRenderer()` (the SpeckleRenderer). Call them on the viewer instance.

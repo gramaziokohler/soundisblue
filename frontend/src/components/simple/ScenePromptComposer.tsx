@@ -18,7 +18,7 @@ import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
 import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
-import { defaultSceneOptions, useAudioControlsStore, useSoundscapeStore, useUIStore } from '@/store';
+import { defaultSceneOptions, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
 import { chooseModel } from '@/lib/user-preferences-sync';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import {
@@ -71,7 +71,7 @@ export interface ScenePromptComposerProps {
  * ```
  */
 export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerProps) {
-  const hasModel = useUIStore((s) => !!s.globalSpeckleData);
+  const hasModel = useHasOpenModel();
   // Empty speechLanguage = keep the app-wide TTS language (English by default).
   const appSpeechLanguage = useAudioControlsStore((s) => s.ttsLanguage);
   // Checks a committed speech language against the voice library / custom voices.

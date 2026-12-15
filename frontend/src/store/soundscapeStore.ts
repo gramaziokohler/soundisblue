@@ -5,7 +5,7 @@
  * generation (backend/ElevenLabs/library/upload), and the resulting
  * soundscape event data.
  *
- * geometryBounds is now read from useFileUploadStore instead of being a prop.
+ * The room's bounds (`geometryBounds` below) are those of the open model: `openModelBounds()`.
  * AbortController is kept as a module-level ref (non-serializable).
  *
  * Undo covers cards, generated events and global settings (see the Undo section).
@@ -62,7 +62,6 @@ import {
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { loadAudioFile, revokeAudioUrl } from '@/lib/audio/utils/audio-upload';
 import { parseTriggerExpression } from '@/lib/audio/utils/trigger-ref';
-import { type GeometryBounds } from '@/utils/positioning';
 import { createSoundEventFromUpload, generatedEventFieldsFromConfig } from '@/utils/event-factory';
 import { cardEventId, configIdsByPromptIndex, newConfigId, remapEventIdToConfig } from '@/utils/config-id';
 import { parseSoundCopyIndex } from '@/lib/audio/utils/variant-sound-id';
@@ -76,9 +75,8 @@ import {
 } from '@/utils/generationSignature';
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
-import { logStudyEvent } from '@/lib/study/studyLogger';
 import { notifySectionError } from './errorsStore';
-import { useFileUploadStore } from './fileUploadStore';
+import { openModelBounds } from './openModel';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useCardFlowStore } from './cardFlowStore';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
@@ -91,6 +89,7 @@ import {
   type RegisterTemporalStoreOptions,
 } from './undoRedoRegistry';
 import { scheduleUndoSafeDeletion } from '@/lib/undo-safe-deletion';
+import { useModelStore } from './modelStore';
 import { useReceiversStore } from './receiversStore';
 import {
   activeSeconds,
@@ -295,7 +294,7 @@ function cardIndicesForConfigIds(configIds: string[]): number[] {
 
 /**
  * Show the cards of a recovered job (one this tab did not submit — after a
- * refresh, or another member's job in a shared workspace) as generating.
+ * refresh, or one started in another tab or on another device) as generating.
  * Keyed by `config_id` because card indices shift between save and reload.
  */
 export function markRecoveredGenerationCards(configIds: string[]): void {
@@ -1623,7 +1622,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           } = get();
           // Per-invocation model: concurrent scenes may each use a different one.
           const audioModel = options?.audioModel ?? get().audioModel;
-          const { geometryBounds } = useFileUploadStore.getState();
+          const geometryBounds = openModelBounds();
 
           // Identify already-generated config indices
           const alreadyGenerated = new Set<number>();
@@ -1695,27 +1694,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             'alreadyGenerated:', [...alreadyGenerated],
             'soundscapeData exists:', !!soundscapeData);
 
-          // Research study: what the student asked the generators for.
-          logStudyEvent('gen.request', {
-            audio_model: audioModel,
-            force: !!options?.force,
-            apply_denoising: applyDenoising,
-            trim_silence: trimSilence,
-            global_negative_prompt: globalNegativePrompt,
-            cards: withIndices
-              .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex))
-              .map(({ config, originalIndex }) => ({
-                index: originalIndex,
-                config_id: config.config_id ?? null,
-                type: config.type ?? 'text-to-audio',
-                prompt: config.prompt,
-                duration: config.duration,
-                guidance_scale: config.guidance_scale ?? null,
-                steps: config.steps,
-                variants: config.seed_copies,
-                library_sound: config.selectedLibrarySound?.location ?? null,
-              })),
-          });
 
           const total =
             generationConfigs.length +
@@ -2109,7 +2087,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'uploaded',
                     );
                     if (noise_trim) {
@@ -2160,7 +2137,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'library',
                     );
                     if (noise_trim) {
@@ -2205,7 +2181,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'catalog',
                     );
                     if (noise_trim) {
@@ -2449,7 +2424,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                         audioUrl,
                         originalIndex,
                         total,
-                        geometryBounds as GeometryBounds | undefined,
                         'elevenlabs',
                       );
                       const elevenLabsEvent: any = {
@@ -2582,17 +2556,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               false,
               'soundscape/generateDone',
             );
-            logStudyEvent('gen.result', {
-              audio_model: audioModel,
-              sounds: newEvents.map((e: any) => ({
-                id: e.id,
-                prompt_index: e.prompt_index ?? null,
-                config_id: e.config_id ?? null,
-                prompt: e.prompt ?? null,
-                url: e.url ?? null,
-              })),
-              audio_refs: newEvents.map((e: any) => e.url).filter((u: unknown) => typeof u === 'string'),
-            });
             applyTrimRegions(allEvents);
             if (staleEventIds.length > 0) {
               useAudioControlsStore.getState().pruneSounds(staleEventIds);
@@ -2771,7 +2734,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const state = get();
           const config = state.soundConfigs[targetIndex];
           if (!config) return;
-          logStudyEvent('gen.regenerate', { index: targetIndex, mode: 'new_variant', prompt: config.prompt, type: config.type ?? null });
 
           const {
             soundscapeData,
@@ -2781,7 +2743,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             globalNegativePrompt,
             regeneratingIndices,
           } = state;
-          const { geometryBounds } = useFileUploadStore.getState();
+          const geometryBounds = openModelBounds();
 
           // Prevent duplicate regeneration
           if (regeneratingIndices.includes(targetIndex)) return;
@@ -2844,7 +2806,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 audioUrl,
                 targetIndex,
                 1,
-                geometryBounds as GeometryBounds | undefined,
                 'elevenlabs',
               );
               const newEvent: any = {
@@ -3008,13 +2969,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         regenerateVariantInPlace: async (targetIndex, variantIdx, newPrompt) => {
           const state = get();
           const config = state.soundConfigs[targetIndex];
-          logStudyEvent('gen.regenerate', {
-            index: targetIndex,
-            mode: 'in_place',
-            variant_index: variantIdx,
-            prompt: config?.prompt ?? null,
-            new_prompt: newPrompt ?? null,
-          });
           if (!config) return;
           if (state.regeneratingVariantIndices.includes(targetIndex)) return;
 
@@ -3154,7 +3108,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               };
               const result = await apiService.generateSounds({
                 sounds: [configForGeneration],
-                bounding_box: config.entities?.length ? null : useFileUploadStore.getState().geometryBounds,
+                bounding_box: config.entities?.length ? null : openModelBounds(),
                 apply_denoising: applyNoiseReduction,
                 trim_silence: trimSilence,
                 audio_model: audioModel,
@@ -3740,15 +3694,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             });
             if (!response.ok) throw new Error('Search failed');
             const data = await response.json();
-            logStudyEvent('library.search', {
-              index,
-              query: prompt,
-              results: (data.results || []).map((r: LibrarySearchResult) => ({
-                location: r.location,
-                description: r.description,
-                category: r.category,
-              })),
-            });
             set(
               (s) => ({
                 soundConfigs: s.soundConfigs.map((c, i) =>
@@ -3792,13 +3737,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleLibrarySoundSelect: (index, sound) => {
-          logStudyEvent('library.select', {
-            index,
-            source: 'bbc',
-            query: get().soundConfigs[index]?.prompt ?? null,
-            location: sound.location,
-            description: sound.description,
-          });
           set(
             (s) => ({
               soundConfigs: s.soundConfigs.map((c, i) =>
@@ -3820,7 +3758,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleCatalogSoundSelect: (index, sound) => {
-          logStudyEvent('library.select', { index, source: 'catalog', sound: sound as unknown as Record<string, unknown> });
           set(
             (s) => ({
               soundConfigs: s.soundConfigs.map((c, i) =>
@@ -3947,7 +3884,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         handleDeleteVariant: async (promptIndex, variantIdx) => {
           const { soundscapeData } = get();
           if (!soundscapeData) return;
-          logStudyEvent('gen.variant.delete', { prompt_index: promptIndex, variant_index: variantIdx });
 
           // Order variants by their variant index. Regular generated/TTS events
           // carry `copy_index`; injected SED-extracted segments instead store
@@ -4033,12 +3969,13 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             !target.url.startsWith('blob:')
           ) {
             const url: string = target.url;
+            const projectId = useModelStore.getState().project?.project_id;
             scheduleUndoSafeDeletion(`sed:${url}`, {
               isReferenced: () => {
                 const s = get();
                 return [...(s.soundscapeData ?? []), ...s.generatedSounds].some((e: any) => e?.url === url);
               },
-              run: () => apiService.deleteSedSegmentAudio(url),
+              run: () => apiService.deleteSedSegmentAudio(url, projectId),
             });
           }
         },

@@ -9,7 +9,10 @@ paths:
   - "frontend/src/hooks/useJobRecovery.ts"
   - "frontend/src/lib/job-tracker.ts"
   - "frontend/src/components/layout/Sidebar.tsx"
-  - "backend/routers/soundscape.py"
+  - "backend/routers/project_scene.py"
+  - "backend/services/project_scene_service.py"
+  - "frontend/src/lib/project/scene-saver.ts"
+  - "frontend/src/lib/project/open-project.ts"
   - "backend/models/schemas.py"
 ---
 

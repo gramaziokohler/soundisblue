@@ -22,7 +22,7 @@ import { ToggleField } from "@/components/ui/ToggleField";
 import type { VariantsBarProps } from "@/components/ui/VariantsBar";
 import { createTtsSpeechLines } from "@/hooks/useTtsSpeechLines";
 import { apiService } from "@/services/api";
-import { useAnalysisStore, useAudioControlsStore, useSoundscapeStore, usePositionClipboardStore, useSpeckleStore, configValidationError, orchestrateInputsSignature, notifyError } from "@/store";
+import { useAnalysisStore, useAudioControlsStore, useSoundscapeStore, usePositionClipboardStore, useSpeckleStore, configValidationError, orchestrateInputsSignature, notifyError, useHasOpenModel } from "@/store";
 import { buildSoundFilename, downloadSoundFile } from "@/utils/downloadSound";
 import { useUIStore } from "@/store/uiStore";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
@@ -122,7 +122,6 @@ export function SoundGenerationSection({
   onLibrarySearch,
   onLibrarySoundSelect,
   onCatalogSoundSelect,
-  modelEntities = [],
   onStartLinkingEntity,
   onCancelLinkingEntity,
   onFinishLinkingEntity,
@@ -140,7 +139,7 @@ export function SoundGenerationSection({
 
   // ── UI store for sidebar→scene communication ──
   // null = Home/sandbox (no Speckle model) — used to skip scene auto-selection.
-  const globalSpeckleData            = useUIStore(s => s.globalSpeckleData);
+  const hasModel                     = useHasOpenModel();
   const setExpandedSoundCardIndex = useUIStore(s => s.setExpandedSoundCardIndex);
   const triggerZoomToSoundCard    = useUIStore(s => s.triggerZoomToSoundCard);
   const showSpectrograms          = useUIStore(s => s.showSpectrograms);
@@ -399,21 +398,21 @@ export function SoundGenerationSection({
   // targets the same card the user sees expanded (instead of nothing / a stale one).
   //
   // Only mirror this for a real Speckle model. On the Home/sandbox stage no model
-  // is loaded (`globalSpeckleData === null`), and publishing an index there
+  // is loaded (Home or a project without one), and publishing an index there
   // auto-attaches the drag gizmo to the seeded Sample sphere: it reads as
   // "already selected", and the gizmo's centre handle then swallows the click
   // that is supposed to expand the sidebar.
   const initialExpandPublishedRef = useRef(false);
   useEffect(() => {
     if (initialExpandPublishedRef.current || filteredCardItems.length === 0) return;
-    if (globalSpeckleData === null) return;
+    if (!hasModel) return;
     initialExpandPublishedRef.current = true;
     // A shared sound focus (sphere / DAW track) wins over the default first card.
     const ui = useUIStore.getState();
     if (ui.expandedSoundCardIndex === null && ui.soundFocus === null) {
       setExpandedSoundCardIndex(filteredCardItems[0].originalIndex);
     }
-  }, [filteredCardItems, globalSpeckleData]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filteredCardItems, hasModel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Shared sound focus (3D sphere / DAW track ↔ card): a focus set elsewhere
   // expands its card and scrolls to its header; a card the user expands becomes the focus.
@@ -1310,7 +1309,6 @@ export function SoundGenerationSection({
     getSelectedVariantIdx,
     getCollapsedInfo,
     muteSolo,
-    modelEntities.length,
     isLinkingEntity,
     linkingConfigIndex,
     isSoundGenerating,

@@ -3,6 +3,7 @@
 /** One-line invitation on the empty Home stage whose link opens the load-model dialog. */
 
 import type { CSSProperties } from 'react';
+import { StorageUsageLine } from '@/components/scene/StorageUsageLine';
 import { useUIStore } from '@/store';
 
 export interface HomeUploadPromptProps {
@@ -15,7 +16,7 @@ export interface HomeUploadPromptProps {
  * One-line invitation on the empty Home stage: "Upload a 3D model or start
  * below". "Upload" opens the load-model dialog (Speckle browser + file upload).
  * Sits above the Home new-scene panel (Simple mode) or alone above the bottom
- * bar (Expert mode).
+ * bar (Expert mode). The line below it says how much model storage is used.
  *
  * Usage:
  * ```tsx
@@ -24,7 +25,7 @@ export interface HomeUploadPromptProps {
  */
 export function HomeUploadPrompt({ style }: HomeUploadPromptProps) {
   return (
-    <p className="home-prompt" style={style}>
+    <div className="home-prompt" style={style}>
       <button
         type="button"
         className="home-prompt__link"
@@ -33,6 +34,7 @@ export function HomeUploadPrompt({ style }: HomeUploadPromptProps) {
         Load
       </button>{' '}
       a 3D model or start below
-    </p>
+      <StorageUsageLine />
+    </div>
   );
 }

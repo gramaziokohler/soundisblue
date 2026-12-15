@@ -20,7 +20,9 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 from services.directivity_import_worker import run_directivity_import, run_directivity_preset_build
 from services.job_store import Job
 from services.loop_worker import run_loop_analysis
+from services.model_import_worker import run_model_import
 from services.pffdtd_preview_job import run_pffdtd_voxel_preview
+from services.project_archive_worker import run_project_export, run_project_import
 from services.pyroomacoustics_worker import (
     run_pyroomacoustics_simulation,
     run_pyroomacoustics_simulation_from_geometry,
@@ -34,6 +36,7 @@ from workers._warm_pool import WarmPool
 
 from config.constants import (
     CPU_LIGHT_SLOTS,
+    MODEL_SIMULATION_VARIANT,
     WARM_CPU_PRELOAD,
     WARM_CPU_VARIANTS,
     WARM_CPU_WARM_UP,
@@ -45,7 +48,7 @@ from config.constants import (
 from services.sim_scheduler import available_memory_gb
 
 _TARGET_FNS = {
-    "pyroomacoustics_speckle": run_pyroomacoustics_simulation,
+    MODEL_SIMULATION_VARIANT: run_pyroomacoustics_simulation,
     "pyroomacoustics_geometry": run_pyroomacoustics_simulation_from_geometry,
     "pyroomacoustics_preflight": run_simulation_preflight,
     "hybrid_rays": run_hybrid_simulation,  # hybrid card with the wave part off (parts="rays"): no GPU
@@ -55,6 +58,9 @@ _TARGET_FNS = {
     "loop": run_loop_analysis,
     "directivity_import": run_directivity_import,  # SOFA / BRAS balloon -> library .npz
     "directivity_preset_build": run_directivity_preset_build,
+    "model_import": run_model_import,  # uploaded model file -> mesh blobs + manifest
+    "project_export": run_project_export,  # project folder -> .sibproj
+    "project_import": run_project_import,  # uploaded .sibproj -> new project
 }
 
 
@@ -62,9 +68,10 @@ class CpuRunner(MultiSlotSubprocessRunner):
     """Two lanes in one worker process:
 
     * ``slots`` simulation slots: card simulations from the simulation scheduler
-      (services/sim_scheduler.py: fair across workspaces, at most SIM_MAX_CONCURRENT at once),
+      (services/sim_scheduler.py: fair across users, at most SIM_MAX_CONCURRENT at once),
       then jobs left in the old shared ``queue:cpu``;
-    * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity
+    * CPU_LIGHT_SLOTS light slots: preflight, path views, grid point IRs, voxel preview, SED, loop, directivity,
+      model import, project files
       (``queue:cpu-light``), so they never wait behind a simulation.
     """
 

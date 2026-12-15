@@ -3,24 +3,27 @@
 ## What the system is
 
 Sound is blue is a web app for designing the soundscape of an
-architectural space. The user opens a 3D model hosted on Speckle,
-builds sound scenes (generated sounds, speech, library sounds) and
-places sounds and listeners in the model. A FastAPI backend generates
-audio (text-to-audio models, Gemini agents that write the scenes) and
-simulates room acoustics: geometric rays (`compas_acoustics`;
-`pyroomacoustics` is the legacy engine), a GPU wave solver (PFFDTD),
-or a hybrid of both. The browser auralises the impulse responses in
-real time (ambisonic convolution, binaural decoding, Web Audio). A
-saved scene can be shared as a read-only link.
+architectural space. The user uploads a model file (.3dm, .obj, .stl,
+.glb, .ply) into a project; the app stores its own copy of the geometry
+and the browser shows it with the `@speckle/viewer` rendering library.
+The user builds sound scenes (generated sounds, speech, library sounds)
+and places sounds and listeners in the model. A FastAPI backend
+generates audio (text-to-audio models, Gemini agents that write the
+scenes) and simulates room acoustics: geometric rays
+(`compas_acoustics`; `pyroomacoustics` is the legacy engine), a GPU
+wave solver (PFFDTD), or a hybrid of both. The browser auralises the
+impulse responses in real time (ambisonic convolution, binaural
+decoding, Web Audio). A saved project can be shared as a read-only link.
 
 ## System diagram
 
 ```
 Browser (Next.js 15)
-  editor  /?model_id=<id>        public share view  /share/<id>
-  - API calls                    - /api/public/* only
-  - ElevenLabs, direct           - Speckle, read-only token
-  - Speckle, direct
+  editor  /?project=<id>         public share view  /share/<id>
+  - API calls, model meshes      - /api/public/* only (scene,
+  - project events (SSE)           model, meshes, audio, IRs)
+  - ElevenLabs, direct
+  - viewer: @speckle/viewer, fed by our own loader
         |                                |
         v HTTPS                          v
 ====================================================================
@@ -30,7 +33,7 @@ Bypassed for /share, /api/public, _next and assets.
         |
         v
 FastAPI API  (backend/main.py)
-  session middleware: identity -> workspace id
+  session middleware: identity -> the user's space id
   routers -> services -> utils
   io jobs (in-process asyncio): LLM agents, TTS ----> Gemini API
   sound library search -----------------------------> BBC library
@@ -38,9 +41,10 @@ FastAPI API  (backend/main.py)
      | enqueue / poll     | SQL                | files
      v                    v                    v
   Redis job store     SQLite app.db      backend/data/  durable
-  queues: gpu, sa3,   users, workspaces  backend/temp/  transient
-  cpu, simulation,    shares, reports
-  pffdtd
+  queues: gpu, sa3,   users, projects,   backend/temp/  transient
+  cpu, simulation,    revisions, shares, (model blobs and manifests
+  pffdtd              reports            live under data/projects)
+  pub/sub: project events
      |
      | lease
      v
@@ -49,6 +53,7 @@ FastAPI API  (backend/main.py)
     gpu     TangoFlux text-to-audio
     sa3     Stable Audio 3, isolated env soundisblue-sa3
     cpu     geometric simulations, geometry preflight,
+            model import and project export / import,
             sound-event detection, loops
     pffdtd  wave and hybrid simulations; calls the isolated
             env soundisblue-pffdtd (CUDA engine)
@@ -65,20 +70,24 @@ FastAPI API  (backend/main.py)
 - Scene agents and TTS run as io jobs in the API process.
 
 **Simulate and auralise**
-- The Acoustics card posts to `/api/pyroomacoustics/`, `/api/pffdtd/`
-  or `/api/hybrid/run-simulation-speckle`.
-- The job reads the loaded Speckle version, prepares the mesh in
+- The Acoustics card posts to `/api/pyroomacoustics/run-simulation`,
+  `/api/pffdtd/run-simulation` or `/api/hybrid/run-simulation`, naming
+  `project_id` and the `model_revision` on screen.
+- The job reads that revision from the model store
+  (`load_simulation_geometry`), prepares the mesh in
   `SimulationMeshService`, and writes a results JSON and IRs.
 - The browser convolves each sound with its IR (`AudioOrchestrator`)
   and crossfades when the simulation or listener changes.
 
 **Save, autosave, reload**
 - `page.tsx` autosaves 3 s after a change to
-  `POST /api/speckle/soundscape/save` (owner only; a stale
-  `base_revision` gets 409).
+  `PUT /api/projects/{project_id}/scene` (a stale `base_revision` gets
+  409).
 - The backend writes `soundscape.json` and copies audio, IRs and
-  results from `backend/temp/` into `backend/data/`.
-- `?model_id=` loads it with `GET /api/speckle/soundscape/{model_id}`.
+  results from `backend/temp/` into the project folder under
+  `backend/data/projects/`.
+- `?project=<id>` loads it with
+  `GET /api/projects/{project_id}/scene`, then the model.
 
 **Recover jobs after a refresh**
 - Each started job id is recorded in the browser
@@ -87,19 +96,31 @@ FastAPI API  (backend/main.py)
   running jobs, imports finished ones and reconciles finished
   simulations from `GET /api/finished-simulations`.
 
-**Load a Speckle model**
-- `POST /api/upload/prepare` returns an upload URL; the browser sends
-  the file straight to Speckle, then calls `/api/upload/finalize`
-  and polls `GET /api/speckle/ingestion/{id}`.
-- Speckle stores the upload as a bundle-only version that the viewer
-  and the acoustic pipeline cannot read. The backend re-materialises
-  it as a classic version and returns only that version id.
-- The viewer loads geometry from Speckle directly.
+**Upload a model**
+- The browser sends the file in parts (`POST /api/uploads`,
+  `PUT …/parts/{n}`, `POST …/complete`); `complete` enqueues a
+  `model_import` job for a cpu worker.
+- The worker reads the file (`backend/services/model_import/`), writes
+  mesh blobs, and commits a new revision through `ModelStore.commit`:
+  `data/projects/<space>/<project>/model/` plus rows in `app.db`
+  (`docs/reference/model-format.md`). If the space is over its storage
+  limit the job ends as `needs_space` and the app offers to free space.
+- The commit publishes `model.revision` on Redis; every browser with
+  the project open receives it from
+  `GET /api/projects/{project_id}/events` (server-sent events).
+
+**Show and update a model**
+- The browser reads the manifest (`GET …/model`) and the meshes it does
+  not have (`POST …/model/meshes`), and loads them into the viewer with
+  its own loader (`frontend/src/lib/model/`).
+- A new revision swaps only the changed buckets in the open viewer
+  (`applyModelRevision`); the camera does not move. Older versions can
+  be opened from the version menu; the 10 newest are kept.
 
 **Open a share link**
 - `/share/<id>` calls `GET /api/public/share/{id}`: the saved scene
-  filtered by `share_service.filter_soundscape`, with a read-only
-  Speckle token.
+  filtered by `share_filter.filter_soundscape`. The project's latest
+  model comes from `/api/public/share/{id}/model` and `…/model/meshes`.
 - Audio and IRs come only from `/api/public/share/{id}/audio|ir/<file>`;
   the frontend refuses every other backend call.
 
@@ -107,34 +128,39 @@ FastAPI API  (backend/main.py)
 
 | State | Where | Lifetime |
 | --- | --- | --- |
-| Users, sessions, workspaces, shares, bug reports | SQLite `backend/data/app.db` | durable |
-| Saved scene, its audio, IRs, results | `backend/data/soundscapes/<workspace>/<model_id>/` | durable |
-| Generated sounds, simulation results | `backend/temp/` | swept after 24 h |
-| Jobs, queues, ephemeral caches | Redis | not a database |
+| Users, projects, model revisions, shares, bug reports | SQLite `backend/data/app.db` | durable |
+| Saved scene, its audio, IRs, results | `backend/data/projects/<space_id>/<project_id>/` | durable |
+| Model geometry: manifests, mesh blobs, last source file | `…/<project_id>/model/` | durable (10 versions kept) |
+| Generated sounds, simulation results, uploads in progress | `backend/temp/` | swept after 24 h |
+| Jobs, queues, project events, ephemeral caches | Redis | not a database |
 | UI state (panels, wizard step, theme) | browser `localStorage` | per browser |
 | In-flight job ids | `localStorage` `soundisblue-inflight-jobs` | 24 h |
 | Camera | never persisted: each load frames the model | - |
 
-A workspace is the unit of ownership. `middleware/session.py` derives
-it from the Cloudflare Access email (in dev, from `AUTH_DEV_BYPASS` or
-an anonymous cookie) and every saved file lives under it.
+A user's private space is the unit of ownership.
+`middleware/session.py` derives the user from the Cloudflare Access
+email (in dev, from `AUTH_DEV_BYPASS` or an anonymous cookie), maps it
+to a random space id (`users.space_id`), and every saved file lives
+under it. Nothing is shared except read-only share links.
 
 ## Invariants
 
 These restate the hard rules of [`AGENTS.md`](AGENTS.md).
 
-- Metadata lives in SQLite, media on disk; Redis is a job store, not
-  a database.
+- Metadata lives in SQLite, geometry and media on disk; Redis is a job
+  store, not a database.
 - Never block the request thread: heavy work goes through
   `services/job_store.py` `enqueue()` to a worker, LLM and TTS run as
   asyncio tasks (`services/io_jobs.py`), and the request returns
   `{job_id, position, total}`.
-- Every file write is scoped to a workspace: `request.state.session_id`
-  is the workspace id.
+- Every file write is scoped to the user's space:
+  `request.state.session_id` is the space id.
 - Refresh survival is three separate problems: domain state (backend),
   UI state (`localStorage`), in-flight jobs.
+- Geometry changes only through `ModelStore.commit`, and object ids
+  follow `docs/reference/model-format.md`.
 - The share view is read-only and anonymous: it calls only
-  `/api/public/*` and Speckle.
+  `/api/public/*`.
 - One source of truth per layer: `backend/config/constants.py`,
   `backend/models/schemas.py`, `frontend/src/utils/constants.ts`,
   `frontend/src/app/globals.css`.

@@ -1,12 +1,12 @@
-/** Captures a JPEG screenshot of the whole app for bug reports and research-study moments. */
+/** Captures a JPEG screenshot of the whole app for bug reports. */
 
 import { toJpeg } from 'html-to-image';
 import { BUG_REPORT } from '@/utils/constants';
 
 /**
  * JPEG data URL of the whole app, minus elements marked with
- * `BUG_REPORT.IGNORE_ATTR` (the bug-report / moment popovers themselves).
- * Shared by the bug report and the research-study Moment capture.
+ * `BUG_REPORT.IGNORE_ATTR` (the bug-report popover itself).
+ * Used by the bug report.
  */
 export async function captureAppScreenshot(): Promise<string> {
   return toJpeg(document.body, {

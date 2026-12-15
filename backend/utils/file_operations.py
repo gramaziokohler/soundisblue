@@ -5,16 +5,14 @@ Centralized file handling operations to eliminate code duplication.
 Provides consistent file upload, sanitization, and cleanup functionality.
 """
 
-import json
 import os
 import re
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from config.constants import (
     TEMP_UPLOADS_DIR, TEMP_PARENT_DIR, TEMP_LIBRARY_DIR, TEMP_SIMULATIONS_DIR,
     TEMP_STATIC_DIR, IMPULSE_RESPONSE_DIR, PYROOMACOUSTICS_RIR_DIR,
-    SOUNDSCAPE_DATA_DIR, GENERATED_SOUNDS_DIR,
+    PROJECTS_DATA_DIR, GENERATED_SOUNDS_DIR,
     DIRECTIVITY_DATA_DIR, DIRECTIVITY_PRESET_DIR, DIRECTIVITY_UPLOAD_DIR,
     PFFDTD_RIR_DIR, PFFDTD_TEMP_DIR,
     TEMP_JANITOR_MAX_AGE_H,
@@ -80,88 +78,12 @@ def ensure_all_temp_directories() -> None:
         TEMP_STATIC_DIR, GENERATED_SOUNDS_DIR, IMPULSE_RESPONSE_DIR,
         PYROOMACOUSTICS_RIR_DIR,
         PFFDTD_RIR_DIR, PFFDTD_TEMP_DIR,
-        SOUNDSCAPE_DATA_DIR,
+        PROJECTS_DATA_DIR,
         DIRECTIVITY_DATA_DIR, DIRECTIVITY_PRESET_DIR, DIRECTIVITY_UPLOAD_DIR,
     ]
     for d in dirs:
         ensure_directory(d)
     print(f"Ensured {len(dirs)} application directories exist.")
-
-
-def list_saved_soundscape_models(session_id: str) -> dict[str, str]:
-    """
-    Map ``model_id -> last local soundscape save time`` for a workspace.
-
-    Scans ``data/soundscapes/<session_id>/<model_id>/soundscape.json`` and uses
-    the file's mtime as the "last saved by this workspace" time. This is the
-    app's own save (SoundscapeStore autosave), intentionally distinct from
-    Speckle's model ``updated_at`` (which any collaborator/commit can move).
-
-    Returns:
-        dict[str, str]: ``{model_id: ISO-8601 UTC timestamp}``. Empty when the
-        workspace has never saved (or the directory does not exist).
-    """
-    root = Path(SOUNDSCAPE_DATA_DIR) / session_id
-    saved: dict[str, str] = {}
-    if not session_id or not root.is_dir():
-        return saved
-
-    for entry in root.iterdir():
-        if not entry.is_dir() or entry.name == "audio":
-            continue
-        json_path = entry / "soundscape.json"
-        if not json_path.is_file():
-            continue
-        try:
-            mtime = json_path.stat().st_mtime
-        except OSError:
-            continue
-        saved[entry.name] = datetime.fromtimestamp(
-            mtime, tz=timezone.utc
-        ).isoformat()
-
-    return saved
-
-
-# Local (non-Speckle) projects saved from the Home sandbox use this model_id prefix.
-HOME_PROJECT_PREFIX = "home-"
-
-
-def list_home_projects(session_id: str) -> list[dict]:
-    """
-    List saved Home ("sandbox") projects for a workspace.
-
-    Home projects are stored like any other soundscape
-    (``data/soundscapes/<session_id>/<model_id>/soundscape.json``) but use a
-    ``home-`` model_id prefix. Returns newest first.
-    """
-    root = Path(SOUNDSCAPE_DATA_DIR) / session_id
-    projects: list[dict] = []
-    if not session_id or not root.is_dir():
-        return projects
-
-    for entry in root.iterdir():
-        if not entry.is_dir() or not entry.name.startswith(HOME_PROJECT_PREFIX):
-            continue
-        json_path = entry / "soundscape.json"
-        if not json_path.is_file():
-            continue
-        try:
-            mtime = json_path.stat().st_mtime
-            with open(json_path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        projects.append(
-            {
-                "model_id": entry.name,
-                "name": data.get("model_name") or entry.name,
-                "saved_at": datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat(),
-            }
-        )
-
-    projects.sort(key=lambda p: p["saved_at"], reverse=True)
-    return projects
 
 
 def janitor_cleanup_temp(max_age_h: float = TEMP_JANITOR_MAX_AGE_H) -> dict[str, int]:

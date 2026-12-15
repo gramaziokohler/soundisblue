@@ -4,9 +4,10 @@
  * The designer picks which scenes / simulations / listeners an anonymous viewer
  * sees, and groups them into links: activating one item of a link activates the
  * others. Persisted in `soundscape.json` → `share_config` (backend schemas.py
- * `SoundscapeData.share_config`, filtered by `services/share_service.py`).
+ * `SoundscapeData.share_config`, filtered by `services/share_filter.py`).
  */
 
+import type { ProjectInfo } from './project';
 import type { SoundscapeData } from './soundscape';
 
 /** Kinds of item a share can include. */
@@ -33,14 +34,16 @@ export interface ShareConfig {
 
 /** GET /api/public/share/{share_id} — the filtered soundscape for anonymous viewers. */
 export interface PublicShareResponse {
+  /** `model_revision` is the project's latest; null: it has no model. */
+  project: Pick<ProjectInfo, 'project_id' | 'name' | 'model_revision'>;
   soundscape_data: SoundscapeData;
-  /** Relative, share-scoped media routes (never `/soundscapes/<ws>/...`). */
+  /** Relative, share-scoped media routes (never `/project-files/<space>/...`). */
   audio_base_url: string;
   ir_base_url: string;
   share_config: ShareConfig;
 }
 
-/** Owner view of the model's share link (GET/POST /api/speckle/soundscape/{model}/share). */
+/** Owner view of the project's share link (`/api/projects/{project_id}/share`). */
 export interface ShareLinkInfo {
   share_id: string | null;
   created_at: string | null;

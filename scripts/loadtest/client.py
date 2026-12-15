@@ -52,7 +52,7 @@ class VirtualUser:
         self.user_id = f"vu-{index + 1:02d}"
         self.cfg = cfg
         self.metrics = metrics
-        self.workspace_id: Optional[str] = None
+        self.account: Optional[str] = None   # user_id of /api/me
         self.email: Optional[str] = None
         self._cookies: dict[str, str] = {}
 
@@ -117,6 +117,12 @@ class VirtualUser:
 
     async def post(self, path: str, **kwargs) -> Optional[httpx.Response]:
         return await self.request("POST", path, **kwargs)
+
+    async def put(self, path: str, **kwargs) -> Optional[httpx.Response]:
+        return await self.request("PUT", path, **kwargs)
+
+    async def delete(self, path: str, **kwargs) -> Optional[httpx.Response]:
+        return await self.request("DELETE", path, **kwargs)
 
     @asynccontextmanager
     async def stream(self, method: str, path: str, **kwargs) -> AsyncIterator[httpx.Response]:

@@ -1,14 +1,14 @@
 """
 Pyroomacoustics acoustic simulation endpoints.
 
-POST /pyroomacoustics/run-simulation-speckle
+POST /pyroomacoustics/run-simulation
   Validates basic params, enqueues a "pyroomacoustics" job on the Redis job
-  store, returns {job_id, position, total} immediately. Speckle fetch + room
+  store, returns {job_id, position, total} immediately. Reading the model, room
   build + compute_rir run in a worker child process (workers/cpu_runner.py).
 
 POST /pyroomacoustics/run-simulation-geometry
   Direct-geometry variant (Grasshopper → JSON).  Geometry is supplied inline
-  as a JSON body instead of being fetched from Speckle.  Same job store,
+  as a JSON body instead of being read from a stored model.  Same job store,
   same polling endpoint (GET /api/jobs/{job_id}).
 """
 from __future__ import annotations
@@ -54,6 +54,7 @@ from config.constants import PYROOMACOUSTICS_SIMULATION_MODE_MONO
 from config.constants import TEMP_SIMULATIONS_DIR
 from config.constants import JOB_TYPE_PYROOMACOUSTICS
 from config.constants import GRID_HEATMAP_VARIANT
+from config.constants import MODEL_SIMULATION_VARIANT
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
@@ -64,6 +65,7 @@ from models.schemas import GridPointIRRequest
 from models.schemas import GridPointIRResponse
 from models.schemas import JobEnqueueResponse
 from models.schemas import MeshPrepSettings
+from routers.simulation_deps import SimulationModel, new_simulation_id, require_own_simulation
 from services.custom_materials_service import inline_custom_materials
 from services.directivity_service import attach_directivity_specs
 from services.job_store import job_store
@@ -164,11 +166,12 @@ async def get_materials():
 # ─── File download endpoint ────────────────────────────────────────────────────
 
 @router.get("/pyroomacoustics/get-result-file/{simulation_id}/{file_type}")
-async def get_result_file(simulation_id: str, file_type: str, ir_filename: Optional[str] = None):
+async def get_result_file(simulation_id: str, file_type: str, req: Request, ir_filename: Optional[str] = None):
     if file_type not in ("wav", "json", "jpg"):
         raise HTTPException(status_code=400, detail="file_type must be 'wav', 'json', or 'jpg'")
     if not is_plain_name(simulation_id):
         raise HTTPException(status_code=400, detail="Invalid simulation id")
+    await require_own_simulation(req, simulation_id)
 
     if file_type == "json":
         filename = f"simulation_{simulation_id}_results.json"
@@ -199,11 +202,12 @@ async def get_result_file(simulation_id: str, file_type: str, ir_filename: Optio
 # ─── Grid listeners: heatmap and on-demand IRs (services/grid_heatmap_service.py) ─
 
 @router.get("/pyroomacoustics/grid-heatmap/{simulation_id}/{grid_id}")
-async def get_grid_heatmap(simulation_id: str, grid_id: str):
+async def get_grid_heatmap(simulation_id: str, grid_id: str, req: Request):
     """The heatmap a ray-tracing run wrote for one of its grid listeners."""
     from services.grid_heatmap_store import heatmap_path
 
     _check_uuid(simulation_id)
+    await require_own_simulation(req, simulation_id)
     path = heatmap_path(simulation_id, grid_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Grid heatmap not found (expired, or the run had no such grid)")
@@ -218,6 +222,7 @@ async def grid_point_ir(body: GridPointIRRequest, req: Request):
     from services.grid_point_ir_service import point_paths, rendered_files
 
     _check_uuid(body.simulation_id)
+    await require_own_simulation(req, body.simulation_id)
     if not store_path(body.simulation_id, body.grid_id).exists():
         raise HTTPException(status_code=404, detail="This run kept no data for that grid (expired, or not a grid run)")
     files = rendered_files(body.simulation_id, body.grid_id, body.point_index)
@@ -234,12 +239,13 @@ async def grid_point_ir(body: GridPointIRRequest, req: Request):
 
 
 @router.get("/pyroomacoustics/grid-point-paths/{simulation_id}/{grid_id}/{point_index}")
-async def grid_point_paths(simulation_id: str, grid_id: str, point_index: int):
+async def grid_point_paths(simulation_id: str, grid_id: str, point_index: int, req: Request):
     """The sound paths a ray-tracing run recorded at one grid point (the image sources up to its paths order),
     without rendering anything: what the card draws on IR hover once the point's IRs are already held."""
     from services.grid_point_ir_service import point_paths
 
     _check_uuid(simulation_id)
+    await require_own_simulation(req, simulation_id)
     paths = point_paths(simulation_id, grid_id, point_index)
     if paths is None:
         raise HTTPException(status_code=404, detail="This run recorded no paths for that grid (expired, or not a grid run)")
@@ -256,17 +262,16 @@ def _check_uuid(simulation_id: str) -> None:
 # ─── Run simulation ────────────────────────────────────────────────────────────
 
 @router.post(
-    "/pyroomacoustics/run-simulation-speckle",
+    "/pyroomacoustics/run-simulation",
     response_model=JobEnqueueResponse,
 )
-async def run_simulation_speckle(
+async def run_simulation(
     req: Request,
+    model: SimulationModel,
     simulation_name: str = Form(...),
-    speckle_project_id: str = Form(...),
-    speckle_version_id: str = Form(...),
     object_materials: str = Form(...),
     custom_materials: str = Form("{}"),
-    layer_name: str = Form("Acoustics"),
+    layer_name: str = Form(""),                      # empty: every object of the model
     geometry_object_ids: Optional[str] = Form(None),
     max_order: int = Form(PYROOMACOUSTICS_DEFAULT_MAX_ORDER),
     ray_tracing: bool = Form(PYROOMACOUSTICS_DEFAULT_RAY_TRACING),
@@ -278,7 +283,6 @@ async def run_simulation_speckle(
     sound_speed: float = Form(DEFAULT_SPEED_OF_SOUND),
     source_receiver_pairs: str = Form(...),
     mesh_settings: Optional[str] = Form(None),
-    model_id: Optional[str] = Form(None),  # resolves shared-soundscape directivity copies
     engine: str = Form(ACOUSTICS_ENGINE_DEFAULT),
     diffraction: str = Form(CA_DIFFRACTION_DEFAULT),
     ambisonic_order: Optional[int] = Form(None),  # 'hoa' mode: 2 or 3
@@ -295,16 +299,16 @@ async def run_simulation_speckle(
 ):
     """
     Validate basic params and enqueue the simulation.  Returns {job_id,
-    position, total} immediately — Speckle fetch and compute happen in a
+    position, total} immediately — reading the model and computing happen in a
     worker child process. Poll GET /api/jobs/{job_id} for updates.
     """
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     user_hash = getattr(getattr(req, "state", None), "user_hash", None)
 
     try:
         pairs = parse_source_receiver_pairs(source_receiver_pairs)
-        pairs_data = attach_directivity_specs(pairs, user_hash, session_id, model_id)
+        pairs_data = attach_directivity_specs(pairs, user_hash, model.space_id, model.project_id)
         object_materials_dict = inline_custom_materials(json.loads(object_materials), custom_materials)
         object_ids_filter = json.loads(geometry_object_ids) if geometry_object_ids else None
         object_scattering_dict: dict[str, float] = json.loads(object_scattering) if object_scattering else {}
@@ -331,18 +335,17 @@ async def run_simulation_speckle(
         )
 
         print(f"\n{'='*60}")
-        print("Pyroomacoustics Speckle Simulation Request")
+        print("Pyroomacoustics Simulation Request")
         print(f"Simulation ID: {simulation_id}")
-        print(f"Project: {speckle_project_id}  Version: {speckle_version_id}")
+        print(f"Project: {model.project_id}  Model revision: {model.model_revision}")
         print(f"Layer: {layer_name}  Mode: {simulation_mode}  Pairs: {len(pairs_data)}  Engine: {engine}  Diffraction: {diffraction}")
         print(f"{'='*60}\n")
 
         payload = {
-            "variant": "pyroomacoustics_speckle",
+            "variant": MODEL_SIMULATION_VARIANT,
             "kwargs": dict(
                 simulation_id=simulation_id,
-                speckle_project_id=speckle_project_id,
-                speckle_version_id=speckle_version_id,
+                **model.job_kwargs(),
                 layer_name=layer_name,
                 object_ids_filter=object_ids_filter,
                 object_materials_dict=object_materials_dict,
@@ -411,8 +414,8 @@ async def run_simulation_geometry(body: PyroomacousticsGeometryRequest, http_req
     meters. Returns {job_id, position, total} immediately — poll
     GET /api/jobs/{job_id}.
     """
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(http_req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     req = body
 
     try:

@@ -30,7 +30,7 @@
   },
   "services": {
     "$comment": "Local servers and ports agents may need. Add a row when a new one is verified (devflow:rules-upkeep).",
-    "backend": { "port": 8000, "health": "http://localhost:8000/api/speckle/models", "start": "run-app skill" },
+    "backend": { "port": 8000, "health": "http://localhost:8000/api/healthz", "start": "run-app skill" },
     "frontend": { "port": 3000, "health": "http://localhost:3000", "start": "run-app skill", "firstCompileSeconds": 20 },
     "redis": { "port": 6379, "health": "memurai-cli ping → PONG" },
     "nginx-prod": { "port": 80, "machine": "prod", "note": "/api/* → :8000, / → :3000; behind Cloudflare Access" }

@@ -4,8 +4,8 @@
  * Source directivities a sound can be assigned: the built-in presets (analytical
  * Cardioid family + measured loudspeaker / HATS balloons), the current user's
  * imported library (backend `/api/me/directivities`, keyed by user identity) and
- * the read-only snapshot embedded in the loaded soundscape (so a shared
- * workspace's directivities resolve for collaborators).
+ * the read-only snapshot embedded in the loaded soundscape (so share-link
+ * visitors and imported project files resolve them).
  *
  * Not undoable and not persisted: the backend is the source of truth for the
  * library, `soundscape.json` (`directivities`) for the snapshot.
@@ -19,6 +19,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { apiService } from '@/services/api';
+import { isShareViewActive } from '@/store/shareViewStore';
 import { DIRECTIVITY } from '@/utils/constants';
 import type { DirectivityRecord } from '@/types/directivity';
 
@@ -81,6 +82,11 @@ export const useDirectivityStore = create<DirectivityStoreState>()(
       load: async (force = false) => {
         const { status } = get();
         if (!force && (status === 'loading' || status === 'ready')) return;
+        // The share view has no library, only the payload's snapshot.
+        if (isShareViewActive()) {
+          set({ status: 'ready', error: null }, false, 'directivity/loaded');
+          return;
+        }
         set({ status: 'loading', error: null }, false, 'directivity/loadStart');
         try {
           const records = await apiService.listDirectivities();

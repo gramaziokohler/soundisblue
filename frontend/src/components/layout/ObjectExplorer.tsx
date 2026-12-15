@@ -6,6 +6,8 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { VirtualTreeItem } from '@/components/scene/VirtualTreeItem';
 import { useSpeckleTree, getRootNodesForModel, getExplorerNodeId, getHeaderAndSubheader, countTopLevelLayers, getGeometryUnitIdsFromNode } from '@/hooks/useSpeckleTree';
 import { getCachedLeafIds, getCachedLeafIdSet } from '@/lib/speckle/world-tree-index';
+import { useHierarchyTree } from '@/lib/model/tree-source';
+import { getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { useFixedRowWindow } from '@/hooks/useFixedRowWindow';
 import { useSpeckleFiltering } from '@/hooks/useSpeckleFiltering';
 import { useSpeckleInteractions } from '@/hooks/useSpeckleInteractions';
@@ -71,6 +73,8 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
   // World tree state
   const [worldTree, setWorldTree] = useState<any>(null);
   const [treeUpdateTrigger, setTreeUpdateTrigger] = useState(0);
+  // What the rows are built from; `worldTree` stays the viewer's tree (flat for a local model).
+  const tree = useHierarchyTree(worldTree);
   const worldTreeRef = useRef<any>(null);
   const hasLoadedTreeRef = useRef<boolean>(false);
   
@@ -98,7 +102,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
     clearSelection,
     collapseToRoot,
     expandToShowObject
-  } = useSpeckleTree(worldTree, treeUpdateTrigger, modelFileName) || {
+  } = useSpeckleTree(tree, treeUpdateTrigger, modelFileName) || {
     rootNodes: [],
     virtualItems: [],
     expandedNodes: new Set(),
@@ -137,12 +141,12 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
   // Geometry leaf ids of a tree row, cached per loaded tree version (a row's
   // subtree is walked once, not on every render — see world-tree-index.ts).
   const rowLeafIds = useCallback(
-    (data: TreeItem['data']) => getCachedLeafIds(worldTree, worldTreeVersion, data, 'row'),
-    [worldTree, worldTreeVersion],
+    (data: TreeItem['data']) => getCachedLeafIds(tree, worldTreeVersion, data, 'row'),
+    [tree, worldTreeVersion],
   );
   // Same cache key for ref-based callbacks (resolveSelectionRowIds has no deps).
-  const rowLeafCacheKeyRef = useRef({ worldTree, version: worldTreeVersion });
-  rowLeafCacheKeyRef.current = { worldTree, version: worldTreeVersion };
+  const rowLeafCacheKeyRef = useRef({ tree, version: worldTreeVersion });
+  rowLeafCacheKeyRef.current = { tree, version: worldTreeVersion };
 
   // All model geometry leaf ids (denominator for "N of M surfaces" + whole-model check)
   // and per-object mesh-face counts (from the viewer BVH, published by
@@ -150,10 +154,10 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
   const allModelGeometryIds = useMemo(() => {
     const s = new Set<string>();
     for (const node of rootNodes) {
-      for (const id of getCachedLeafIds(worldTree, worldTreeVersion, node, 'node')) s.add(id);
+      for (const id of getCachedLeafIds(tree, worldTreeVersion, node, 'node')) s.add(id);
     }
     return s;
-  }, [rootNodes, worldTree, worldTreeVersion]);
+  }, [rootNodes, tree, worldTreeVersion]);
 
   // The explorer's one count metric: objects. A geometry id that is only the display
   // mesh of a Brep / BIM host is an alias of that host, so it is not counted.
@@ -164,7 +168,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
     }
     return s;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rootNodes, worldTree, worldTreeVersion]);
+  }, [rootNodes, tree, worldTreeVersion]);
 
   // O(1) membership for the acoustic-mode "hidden in explorer" check per row.
   const acousticExplorerHiddenSet = useMemo(
@@ -174,7 +178,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
 
   // Number of top-level selectable layers — multi-layer models start collapsed
   // after an acoustic region is assigned (see effect below).
-  const topLevelLayerCount = useMemo(() => countTopLevelLayers(worldTree), [worldTree]);
+  const topLevelLayerCount = useMemo(() => countTopLevelLayers(tree), [tree]);
 
   const selectedFaceCount = useMemo(() => {
     let sum = 0;
@@ -475,7 +479,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
     const items = virtualItemsRef.current;
     const resolved = new Set<string>();
 
-    const { worldTree: tree, version } = rowLeafCacheKeyRef.current;
+    const { tree: current, version } = rowLeafCacheKeyRef.current;
     for (const id of ids) {
       let bestNodeId: string | null = null;
       let bestIndent = -1;
@@ -485,7 +489,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
         const nodeId = getExplorerNodeId(item.data);
         const indent = item.indent ?? 0;
         const exact = nodeId === id;
-        const contains = !exact && getCachedLeafIdSet(tree, version, item.data, 'row').has(id);
+        const contains = !exact && getCachedLeafIdSet(current, version, item.data, 'row').has(id);
         if (!exact && !contains) continue;
         if (bestNodeId === null || indent > bestIndent || (indent === bestIndent && order > bestOrder)) {
           bestNodeId = nodeId ?? null;
@@ -761,12 +765,14 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
     setDisableScrollOnNextSelection(true);
 
     setSelection(next);
-    if (next.length === 0) {
+    // Only objects are viewer nodes: a selected layer row hands the viewer its objects.
+    const viewerIds = getSelectionLeafIds(next);
+    if (viewerIds.length === 0) {
       clearViewerSelection();
     } else {
-      selectObjects(next);
+      selectObjects(viewerIds);
     }
-    storeSetSelectedObjectIds(next);
+    storeSetSelectedObjectIds(viewerIds);
 
     if (!event.shiftKey && !isCurrentlySelected) {
       const { header, subheader } = getHeaderAndSubheader(item.data.raw, modelFileName);
@@ -792,7 +798,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
   }, [clearSelection, clearViewerSelection, storeSetSelectedObjectIds]);
 
   const handleItemDoubleClick = useCallback((objectId: string) => {
-    zoomToObjects([objectId]);
+    zoomToObjects(getSelectionLeafIds([objectId]));
   }, [zoomToObjects]);
 
   const handleToggleVisibility = useCallback((objectIds: string[]) => {
@@ -989,7 +995,7 @@ export function ObjectExplorer({ resetAllRef, maxTreeHeight, onEditRegion, editR
         </>
       ) : (
         <EmptyState
-          message={worldTree ? 'No objects to show in this view' : 'Loading the object tree…'}
+          message={tree ? 'No objects to show in this view' : 'Loading the object tree…'}
           action={
             <button type="button" className="btn-secondary" style={{ width: 'auto' }} onClick={refreshTree}>
               Reload

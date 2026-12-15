@@ -1661,46 +1661,6 @@ For the duration estimation (in seconds with 0.1 precision):
         # so no layer-name based auto-discarding is done here. In particular the
         # "Acoustics" layer is intentionally kept and analyzed.
 
-        # Build applicationId -> material name from RenderMaterialProxy objects.
-        # Speckle v3 schema stores the RenderMaterial under raw.value; older schemas
-        # used raw.material or raw.renderMaterial. The objects list (application IDs)
-        # may appear as "objects" or "@objects" (detached-array notation).
-        material_map: dict[str, str] = {}
-        for e in entities:
-            type_str = e.get("speckle_type") or e.get("type") or ""
-            if "RenderMaterialProxy" not in type_str:
-                continue
-            raw_proxy = e.get("raw") or {}
-            nested_mat = (
-                raw_proxy.get("value")
-                or raw_proxy.get("material")
-                or raw_proxy.get("renderMaterial")
-                or {}
-            )
-            if isinstance(nested_mat, str):
-                nested_mat_name = nested_mat
-            else:
-                nested_mat_name = (nested_mat or {}).get("name") or ""
-            mat_name = raw_proxy.get("name") or nested_mat_name or ""
-            if mat_name.lower() in ("rendermaterialproxy", "object", ""):
-                mat_name = nested_mat_name
-            objects_list = raw_proxy.get("objects") or raw_proxy.get("@objects") or []
-            for app_id in objects_list:
-                if app_id and mat_name:
-                    material_map[str(app_id)] = mat_name
-
-        # The proxy objects list contains Layer Collection applicationIds, not
-        # individual mesh IDs. Build a secondary layer_name -> material map by
-        # finding the Collection entities that own those applicationIds.
-        layer_material_map: dict[str, str] = {}
-        for e in entities:
-            raw_e = e.get("raw") or {}
-            aid = str(raw_e.get("applicationId") or "")
-            if aid in material_map:
-                layer_name = (e.get("name") or raw_e.get("name") or "").strip()
-                if layer_name:
-                    layer_material_map[layer_name] = material_map[aid]
-
         # Keep all real geometry (Mesh, Brep, Extrusion, Surface, etc.) and drop
         # only the structural/relational nodes (Collections, Proxies, DataChunks,
         # RenderMaterial). Filtering on "Mesh" alone wrongly discarded sibling
@@ -1738,14 +1698,7 @@ For the duration estimation (in seconds with 0.1 precision):
         for i, entity in enumerate(filtered):
             raw = entity.get("raw") or {}
             layer = entity.get("layer") or raw.get("layer") or ""
-            # Material: try direct applicationId match first, then layer name
-            app_id = str(raw.get("applicationId") or "")
-            material = (
-                material_map.get(app_id)
-                or layer_material_map.get(layer)
-                or entity.get("material")
-                or ""
-            )
+            material = entity.get("material") or ""
             records.append(EntityRecord(
                 id=str(entity.get("id") or entity.get("nodeId") or f"obj-{i}"),
                 layer=layer,

@@ -29,7 +29,7 @@ import { settingsForWaveOption } from '@/lib/acoustics/hybrid-wave-fit';
 import type { HybridWaveOption } from '@/types/acoustics';
 import { resolveEngine } from '@/lib/acoustics/geometric-engine';
 import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '@/types/acoustics';
-import { useAcousticPathsStore, useDirectivityStore } from '@/store';
+import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, useHasOpenModel, useModelStore } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useDocHelp } from '@/hooks/useDocHelp';
@@ -57,12 +57,12 @@ import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { apiService, isLegacyJobTerminal } from '@/services/api';
 import { CARD_TYPE_LABELS } from '@/types/card';
-import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useAcousticLayerStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
+import { useSpeckleStore, useAcousticsSimulationStore, useReceiversStore, useGridListenersStore, useAudioControlsStore, useSoundscapeStore, useRightSidebarStore, notifyError, runWithoutUndo } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSimulationPreflightStore, usePffdtdVisualsStore, type RunPreflightArgs } from '@/store';
-import { useModelVersionStore } from '@/store';
 import { SimulationOutdatedNotice } from '@/components/layout/sidebar/acoustics/SimulationOutdatedNotice';
+import { liveAcousticSelection, regionForAssignments } from '@/utils/cardAcousticRegion';
 import { SimulationVersionBadge } from '@/components/layout/sidebar/acoustics/SimulationVersionBadge';
 import { SimulationSolveTime } from '@/components/layout/sidebar/acoustics/SimulationSolveTime';
 import { SimulationSettingsRecap } from '@/components/layout/sidebar/acoustics/SimulationSettingsRecap';
@@ -109,8 +109,6 @@ import type {
 } from '@/types/acoustics';
 import type { CardType, CustomMenuItem } from '@/types/card';
 import type {
-  MeshGeometry,
-  EntityData,
   SoundEvent,
   GridListenerData,
 } from '@/types';
@@ -118,15 +116,10 @@ import type {
   ImpulseResponseMetadata,
   AuralizationConfig
 } from '@/types/audio';
-import type {
-  SelectedGeometry,
-  AcousticMaterial
-} from '@/types/materials';
 import type { AudioRenderingMode } from '@/components/audio/AudioRenderingModeSelector';
 
 // Constants
 import {
-  MAX_FACES_FOR_LAYER_AUTO_EXCLUDE,
   IMPULSE_RESPONSE,
   SIMULATION_POSITION_MATCH_THRESHOLD,
   SIMULATION_STATUS_MISS_TOLERANCE,
@@ -139,7 +132,6 @@ import { comparisonCardName, isComparableConfig } from '@/lib/acoustics/band-com
 import { groupSimulationSources } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
-import { logSimulationLaunch, logSimulationResult } from '@/lib/study/simulationEvents';
 import { recordInflightJob, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
 import { captureGenerationSignature, getGenerationRevertPatch, getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
@@ -155,18 +147,7 @@ interface AcousticsSectionProps {
   audioRenderingMode?: AudioRenderingMode;
   onAudioRenderingModeChange?: (mode: AudioRenderingMode) => void;
 
-  // Material Assignment props
-  modelEntities?: EntityData[];
-  modelType?: '3dm' | 'obj' | 'ifc' | null;
-  geometryData?: MeshGeometry | null;
-  selectedGeometry?: SelectedGeometry | null;
-  onSelectGeometry?: (selection: SelectedGeometry | null) => void;
-  onHoverGeometry?: (selection: SelectedGeometry | null) => void;
-  onAssignMaterial?: (selection: SelectedGeometry, material: AcousticMaterial | null) => void;
-
   // Simulation props
-  modelFile?: File | null;
-  speckleData?: { model_id: string; version_id: string; object_id: string; url: string; auth_token?: string } | null;
   soundscapeData?: SoundEvent[] | null;
   onIRImported?: () => void;
   irRefreshTrigger?: number;
@@ -287,10 +268,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     auralizationConfig,
     audioRenderingMode = 'anechoic',
     onAudioRenderingModeChange,
-    modelEntities = [],
-    geometryData,
-    modelFile,
-    speckleData,
     soundscapeData,
     onIRImported,
     irRefreshTrigger = 0,
@@ -344,7 +321,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Active sound parent index from UIStore (controls which sound section is active)
   const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
   // Home stage (no model) — ray-tracing simulation is disabled there.
-  const isSandbox = useUIStore((s) => !s.globalSpeckleData);
+  const isSandbox = !useHasOpenModel();
   const soundConfigsFromStore = useSoundscapeStore((s) => s.soundConfigs);
 
   // Per-card IR peak amplitudes reported by ImpulseResponseUpload (decoded-buffer fallback
@@ -392,17 +369,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // ==========================================================================
   // Geometry readiness for simulation cards
   // ==========================================================================
-  // This must match exactly what runPyroomSimulation consumes:
-  // they parse project_id + model_id from speckleData.url (the backend fetches
-  // geometry from the Speckle server at run time). They do NOT use speckleData.object_id,
-  // so that field must not gate the button. On the soundscape-restore bootstrap path
-  // (page.tsx) object_id is hardcoded to '' even though the model renders fine — gating
-  // on it produced the intermittent "No geometry loaded" while the model was visible.
-  const hasLocalModelFile = !!modelFile;
-  const hasSpeckleModel = !!(
-    speckleData?.model_id && speckleData?.version_id && !!speckleData?.url
-  );
-  const hasValidGeometry = hasLocalModelFile || hasSpeckleModel;
+  // The run reads the stored model of the open project; the sandbox room has none.
+  const hasModel = useHasOpenModel();
 
   // Active soundscape: exclude silenced sounds (muted, or not soloed while a solo is
   // active) and limit to the active sound section
@@ -517,32 +485,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
     const mode = type as AcousticSimulationMode;
     onAddSimulationConfig(mode);
-
-    // Check for large layers to exclude
-    if (geometryData && geometryData.face_entity_map && (mode === 'pyroomacoustics' || mode === 'pffdtd' || mode === 'hybrid')) {
-      const layerFaceCounts = new Map<string, number>();
-
-      geometryData.face_entity_map.forEach((entityIndex) => {
-        const entity = modelEntities.find(e => e.index === entityIndex);
-        const layerName = entity?.layer || 'Default';
-        layerFaceCounts.set(layerName, (layerFaceCounts.get(layerName) || 0) + 1);
-      });
-
-      const layersToExclude = new Set<string>();
-      layerFaceCounts.forEach((count, layerName) => {
-        if (count > MAX_FACES_FOR_LAYER_AUTO_EXCLUDE) {
-          layersToExclude.add(layerName);
-        }
-      });
-
-      if (layersToExclude.size > 0 && onUpdateSimulationConfig) {
-        const newIndex = simulationConfigs.length;
-        setTimeout(() => {
-          onUpdateSimulationConfig(newIndex, { excludedLayers: layersToExclude } as any);
-        }, 0);
-      }
-    }
-  }, [onAddSimulationConfig, geometryData, modelEntities, simulationConfigs.length, onUpdateSimulationConfig]);
+  }, [onAddSimulationConfig]);
 
 
   // ==========================================================================
@@ -622,13 +565,15 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     ? [0, 1, 2].map((i) => acousticRegionBounds.max[i] - acousticRegionBounds.min[i]) as [number, number, number]
     : null;
 
+  // Another model on screen changes every card's request, and with it which geometry checks are still current.
+  const projectId = useModelStore((s) => s.project?.project_id ?? null);
+  const revisionOnScreen = useModelStore(selectRevisionOnScreen);
   /** Geometry inputs of a card — identical for the run and its preflight. */
   const buildCardRequest = useCallback((config: SimulationConfig): BuildResult => buildCardGeometryRequest(config, {
-    speckleUrl: speckleData?.url,
     receivers: allReceivers,
     sounds: activeSoundscapeData,
     selectedVariants: useAudioControlsStore.getState().selectedVariants,
-  }), [speckleData, allReceivers, activeSoundscapeData]);
+  }), [allReceivers, activeSoundscapeData, revisionOnScreen, projectId]);
 
   // the room a hybrid run plans its Schroeder crossover with, until a run has measured it
   const { estimate: hybridRoomEstimate } = useHybridRoomEstimate();
@@ -754,7 +699,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
 
   /**
-   * Run Pyroomacoustics simulation via Speckle
+   * Run the geometric engine on the model on screen
    */
   const runPyroomSimulation = useCallback(async (index: number) => {
     const config = simulationConfigs[index] as PyroomAcousticsSimulationConfig;
@@ -762,21 +707,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // Inputs this run is made of — stored on completion as the Regenerate baseline.
     const runSignature = captureGenerationSignature(config);
 
-    if (!speckleData) {
-      handleUpdateConfig(index, { error: 'No Speckle data' } as any);
-      return;
-    }
-
     const settings = config.settings;
     const built = buildCardRequest(config);
     if (!built.ok) {
       handleUpdateConfig(index, { error: built.error } as any);
       return;
     }
-    const {
-      projectId, versionId, layerName, objectMaterials, geometryObjectIds, objectScattering,
-      sourceReceiverPairs, modelId,
-    } = built.request;
+    const { modelRevision } = built.request;
 
     handleUpdateConfig(index, { isRunning: true, progress: 0, status: 'Submitting...', error: null } as any);
 
@@ -785,24 +722,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     try {
 
       // Start simulation — returns immediately with simulation_id
-      const { simulation_id } = await apiService.runPyroomacousticsSimulationSpeckle(
-        projectId,
-        versionId,
-        objectMaterials,
-        layerName,
+      const { simulation_id } = await apiService.runPyroomacousticsSimulation(
+        built.request,
         config.display_name || 'Simulation',
         { ...settings, sound_speed: useUIStore.getState().globalSoundSpeed },
-        sourceReceiverPairs,
-        geometryObjectIds,
-        objectScattering,
         useUIStore.getState().simulationMeshSettings,
-        built.request.customMaterials,
-        modelId,
       );
 
       // Store running simulation ID so the cancel handler can reach it
       handleUpdateConfig(index, { currentSimulationRunId: simulation_id } as any);
-      recordInflightJob(simulation_id, 'pyroom', { configId: config.id, instanceId: config.simulationInstanceId, versionId });
+      recordInflightJob(simulation_id, 'pyroom', { configId: config.id, instanceId: config.simulationInstanceId, modelRevision });
 
       // Poll for progress every 1.5 seconds
       let statusMisses = 0;
@@ -857,7 +786,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
           const irImportResult = result.ir_files?.length
             ? await importPyroomIRFiles(result.simulation_id, result.ir_files)
             : EMPTY_IR_IMPORT;
-          logSimulationResult(index, 'pyroomacoustics', result.simulation_id, irImportResult);
 
           if (irImportResult.importedCount > 0 || gridOnly) {
             const resultsText = await buildSimulationResultsText(result.simulation_id, irImportResult.sourceReceiverMapping);
@@ -871,7 +799,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
               completedAt: Date.now(),
               ...runSignature,
               // Geometry this result was simulated on (drives the outdated check).
-              simulatedVersionId: versionId,
+              simulatedRevision: modelRevision,
               simulationResults: resultsText,
               importedIRIds: irImportResult.importedIRIds,
               sourceReceiverIRMapping: irImportResult.sourceReceiverMapping,
@@ -911,7 +839,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     } catch (e) {
       handleUpdateConfig(index, { isRunning: false, error: e instanceof Error ? e.message : 'Failed' } as any);
     }
-  }, [simulationConfigs, speckleData, allReceivers, activeSoundscapeData, handleUpdateConfig, onIRImported]);
+  }, [simulationConfigs, buildCardRequest, allReceivers, activeSoundscapeData, handleUpdateConfig, onIRImported]);
 
   /**
    * Start the engine run for the given config index (no geometry check).
@@ -922,7 +850,12 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const config = override ?? simulationConfigs[index];
     if (!config) return;
 
-    if (isEngineSimulation(config)) logSimulationLaunch(index, config);
+    if (isEngineSimulation(config)) {
+      // A refused run leaves the results, and the region they belong to, as they are.
+      if (buildCardRequest(config).ok) {
+        runWithoutUndo(() => handleUpdateConfig(index, { speckleAcousticSelection: liveAcousticSelection() }));
+      }
+    }
     if (config.type === 'pyroomacoustics') {
       await runPyroomSimulation(index);
     } else if (config.type === 'hybrid') {
@@ -1007,10 +940,10 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   }, [simulationConfigs, runSimulation, setHybridStep]);
 
   // Re-runs requested from the model-version review panel ("Re-run all outdated").
-  const rerunQueue = useModelVersionStore((s) => s.rerunQueue);
+  const rerunQueue = useModelStore((s) => s.rerunQueue);
   useEffect(() => {
     if (rerunQueue.length === 0) return;
-    for (const id of useModelVersionStore.getState().consumeRerunQueue()) {
+    for (const id of useModelStore.getState().consumeRerunQueue()) {
       const index = simulationConfigs.findIndex((c) => c.id === id);
       if (index >= 0) void runSimulation(index);
     }
@@ -1164,14 +1097,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // Snapshot the live acoustic region together with the material assignments.
     // This is the region the card is generated with, and what the Object Explorer
     // offers to restore if the user later re-assigns a different region.
-    const acousticSel = useAcousticLayerStore.getState();
-    const acousticSelectionSnapshot = {
-      nodeIds: [...acousticSel.selectedAcousticLayerIds],
-      nodeNames: [...acousticSel.selectedAcousticLayerNames],
-      geometryIds: [...acousticSel.selectedAcousticGeometryIds],
-      isWholeModel: acousticSel.isWholeModel,
-      autoDetected: acousticSel.autoDetected,
-    };
+    const acousticSelectionSnapshot = regionForAssignments(
+      useAcousticsSimulationStore.getState().simulationConfigs[index], assignments);
 
     runWithoutUndo(() => handleUpdateConfig(index, {
       speckleMaterialAssignments: assignments,
@@ -1356,7 +1283,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       ? ((autoHideConfig as { speckleMaterialAssignments?: Record<string, string> }).speckleMaterialAssignments
         ?? NO_SAVED_ASSIGNMENTS)
       : null,
-    worldTree: localWorldTree,
   });
   // Generated (completed) simulation awaiting a remove confirmation — same
   // inline danger dialog as removing a sound scene.
@@ -1457,7 +1383,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Model-version review panel: expand a simulation card so its materials become
   // editable ("Assign") or its outdated results are shown. Without an explicit
   // card, keep an already expanded geometry card, else the first one.
-  const revealSimulation = useModelVersionStore((s) => s.revealSimulation);
+  const revealSimulation = useModelStore((s) => s.revealSimulation);
   const lastRevealSeqRef = useRef(revealSimulation?.seq ?? 0);
   useEffect(() => {
     if (!revealSimulation || revealSimulation.seq === lastRevealSeqRef.current) return;
@@ -1713,12 +1639,12 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       : null;
     const hybridChecking = isHybrid && preflightEntries[config.id]?.status === 'running';
     const actionButtonDisabled = isSimulationType
-      && (!hasValidGeometry || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
+      && (!hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
     const actionButtonDisabledReason = hybridGpuWarning ? hybridGpuWarning
       : hybridChecking ? 'Wait for the geometry check to finish'
       : solverUnavailable
       ? (config.type === 'hybrid' ? hybridUnavailableReason : pffdtdStatus.reason) ?? 'Wave solver unavailable'
-      : !hasValidGeometry
+      : !hasModel
       ? 'No geometry loaded'
       : !hasReceivers
         ? 'No listeners configured (all hidden)'

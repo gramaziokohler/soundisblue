@@ -4,7 +4,7 @@
 """Pydantic request and response schemas shared by the backend routers and services."""
 
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from typing import Optional
 
 from config.constants import ACOUSTICS_ENGINE_DEFAULT
@@ -13,6 +13,20 @@ from config.constants import CA_DIFFRACTION_DEFAULT
 from config.constants import CA_RAY_ENERGY_THRESHOLD_DB_DEFAULT
 from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
+from config.constants import MESH_HASH_PATTERN
+from config.constants import MODEL_FILE_NAME_MAX_CHARS
+from config.constants import MODEL_MANIFEST_FORMAT
+from config.constants import MODEL_MAX_OBJECTS
+from config.constants import MODEL_REQUEST_MAX_POINTS
+from config.constants import MODEL_REQUEST_MAX_REGION_IDS
+from config.constants import MODEL_REQUEST_MAX_REGION_LAYERS
+from config.constants import STORAGE_REQUEST_MAX_ITEMS
+from config.constants import MODEL_REVISION_MAX
+from config.constants import MODEL_UNITS_TO_M
+from config.constants import MODEL_UP_AXES
+from config.constants import PROJECT_ARCHIVE_FORMAT
+from config.constants import PROJECT_NAME_MAX_CHARS
+from config.constants import PROJECT_ID_PATTERN
 from config.constants import CUSTOM_MATERIAL_CATEGORY
 from config.constants import CUSTOM_MATERIAL_CENTER_FREQS
 from config.constants import CUSTOM_MATERIAL_COEFF_MAX
@@ -21,9 +35,6 @@ from config.constants import CUSTOM_MATERIAL_DESCRIPTION_MAX_LEN
 from config.constants import CUSTOM_MATERIAL_NAME_MAX_LEN
 from config.constants import DIRECTIVITY_NAME_MAX_LEN
 from config.constants import DIRECTIVITY_OMNI_ID
-from config.constants import STUDY_MAX_ID_CHARS
-from config.constants import STUDY_MAX_NOTE_CHARS
-from config.constants import STUDY_MAX_TAGS
 from config.constants import DEFAULT_AUDIO_MODEL
 from config.constants import DEFAULT_DBFS
 from config.constants import DEFAULT_FOLEY_SOUND_DETAIL
@@ -55,8 +66,12 @@ from config.constants import SIM_MESH_MERGE_COPLANAR_DEFAULT
 from config.constants import SIM_MESH_VISIBILITY_QUALITY_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_DEFAULT
 from config.constants import SIM_MESH_WELD_TOLERANCE_MM_MAX
+from pydantic import AfterValidator
 from pydantic import BaseModel
+from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import FiniteFloat
+from pydantic import StringConstraints
 from pydantic import field_validator
 from pydantic import model_validator
 
@@ -110,14 +125,15 @@ class FinishedSimulationRecord(BaseModel):
     job_id: str
     job_type: str                 # "pyroomacoustics" | "pffdtd"
     completed: float              # epoch seconds
-    model_id: Optional[str] = None
+    project_id: Optional[str] = None
+    simulated_revision: Optional[int] = None  # model revision the run read
     meta: Optional[dict] = None   # the submitting client's card mapping
     result: Optional[object] = None
 
 
 class JobClientMetaRequest(BaseModel):
-    """Client card mapping (model id, config ids, …) attached to a job so any
-    member of the workspace can reattach it to the right cards."""
+    """Client card mapping (project id, config ids, …) attached to a job so that
+    any of the user's browsers can reattach it to the right cards."""
     meta: dict
 
 
@@ -191,117 +207,8 @@ class ImpulseResponseListResponse(BaseModel):
 
 
 # ============================================================================
-# Speckle Model Schemas
+# Model version impact
 # ============================================================================
-
-class SpeckleUploadPrepareRequest(BaseModel):
-    """Request a presigned Speckle blob URL for a direct browser upload (POST /api/upload/prepare)."""
-    file_name: str
-
-
-class SpeckleUploadPrepareResponse(BaseModel):
-    """Presigned blob URL the browser PUTs the model file to, plus Speckle's file id."""
-    upload_url: str
-    file_id: str
-
-
-class SpeckleUploadFinalizeRequest(BaseModel):
-    """Start ingestion of a file the browser uploaded to blob storage (POST /api/upload/finalize)."""
-    file_id: str
-    etag: str
-    file_name: str
-    # Existing model to add the file to as a new version (else matched by file name)
-    model_id: Optional[str] = None
-
-
-class SpeckleIngestionStatusResponse(BaseModel):
-    """Live status of an async Speckle file ingestion (GET /api/speckle/ingestion/{id})."""
-    status: Optional[str] = None
-    # queued | processing | materializing | success | failed
-    stage: str
-    progress_message: Optional[str] = None
-    # 0–1 fraction while processing; None when Speckle reports no percentage
-    progress: Optional[float] = None
-    # converting | packing | bundling | publishing
-    phase: Optional[str] = None
-    attempt: Optional[int] = None
-    version_id: Optional[str] = None
-    object_id: Optional[str] = None
-    error: Optional[str] = None
-
-
-class SpeckleModelAuthor(BaseModel):
-    """Author info for a Speckle model"""
-    id: str
-    name: str
-    avatar: Optional[str] = None
-
-
-class SpeckleVersionSummary(BaseModel):
-    """Summary of a single Speckle model version"""
-    id: str
-    message: Optional[str] = None
-    source_application: Optional[str] = None
-    referenced_object: Optional[str] = None
-    created_at: Optional[str] = None
-    author_name: Optional[str] = None
-
-
-class SpeckleModelDetail(BaseModel):
-    """Detailed info for a Speckle model"""
-    id: str
-    name: str
-    display_name: str
-    description: Optional[str] = None
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-    preview_url: Optional[str] = None
-    author: Optional[SpeckleModelAuthor] = None
-    versions_count: int = 0
-    latest_version: Optional[SpeckleVersionSummary] = None
-    last_saved_at: Optional[str] = None
-
-
-class SpeckleProjectModelsResponse(BaseModel):
-    """Response containing detailed list of models in a Speckle project"""
-    project_id: str
-    models: list[SpeckleModelDetail]
-    total_count: int
-    auth_token: Optional[str] = None
-
-
-class SpeckleModelVersion(BaseModel):
-    """One user-visible model version (bundle + legacy copy collapsed; id is loadable)."""
-    id: str
-    number: int
-    created_at: Optional[str] = None
-    author_name: Optional[str] = None
-    source_application: Optional[str] = None
-    message: Optional[str] = None
-    file_name: Optional[str] = None
-    is_latest: bool = False
-
-
-class SpeckleModelVersionsResponse(BaseModel):
-    """GET /api/speckle/models/{model_id}/versions — newest first."""
-    model_id: str
-    model_name: str
-    versions: list[SpeckleModelVersion]
-    total_count: int
-
-
-class SpeckleLatestReadyResponse(BaseModel):
-    """POST /api/speckle/models/{model_id}/prepare-latest — non-blocking readiness probe.
-
-    ``ready``: ``version_id`` / ``object_id`` are the viewer-loadable latest version.
-    ``preparing``: the latest version is a fresh bundle upload still being
-    materialized in the background (ids are null) — probe again.
-    """
-    status: Literal["ready", "preparing"]
-    version_id: Optional[str] = None
-    object_id: Optional[str] = None
-    created_at: Optional[str] = None
-
 
 class ModelVersionTolerance(BaseModel):
     """Changes at or below these thresholds do not invalidate results."""
@@ -313,23 +220,14 @@ class ModelVersionTolerance(BaseModel):
 class ModelVersionRegion(BaseModel):
     """Acoustic region: whole model, or object ids (any alias) plus layer names."""
     whole_model: bool = False
-    ids: list[str] = []
-    layers: list[str] = []
+    ids: list[str] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_REGION_IDS)
+    layers: list[str] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_REGION_LAYERS)
 
 
 class ModelVersionPlacementPoint(BaseModel):
     """A listener or free sound position checked against the new geometry."""
     id: str
     position: list[float]
-
-
-class ModelVersionImpactRequest(BaseModel):
-    """POST /api/speckle/version-impact"""
-    from_version_id: str
-    to_version_id: str
-    tolerance: ModelVersionTolerance
-    region: Optional[ModelVersionRegion] = None
-    points: list[ModelVersionPlacementPoint] = []
 
 
 class ModelVersionObjectChange(BaseModel):
@@ -342,28 +240,6 @@ class ModelVersionObjectChange(BaseModel):
     rotation_deg: float
 
 
-class ModelVersionObjectImpact(BaseModel):
-    key: str
-    name: str
-    layer: Optional[str] = None
-    application_id: Optional[str] = None
-    raw_ids: list[str]
-    status: str  # "changed" | "added" | "removed" | "below_tolerance"
-    in_region: bool
-    change: Optional[ModelVersionObjectChange] = None
-
-
-class ModelVersionRegionTotals(BaseModel):
-    object_count: int
-    area_m2: float
-    bounding_volume_m3: float
-
-
-class ModelVersionRegionImpact(BaseModel):
-    before: ModelVersionRegionTotals
-    after: ModelVersionRegionTotals
-
-
 class ModelVersionPlacement(BaseModel):
     id: str
     status: str  # "outside" | "inside_object"
@@ -371,15 +247,49 @@ class ModelVersionPlacement(BaseModel):
     object_key: Optional[str] = None
 
 
-class ModelVersionImpactResponse(BaseModel):
-    from_version_id: str
-    to_version_id: str
+class ModelRevisionImpactRequest(BaseModel):
+    """``POST /api/projects/{project_id}/model/impact``: what changed from one stored revision to another."""
+    from_revision: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+    to_revision: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+    tolerance: ModelVersionTolerance
+    region: Optional[ModelVersionRegion] = Field(None, description="Null: the whole model")
+    points: list[ModelVersionPlacementPoint] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_POINTS)
+
+
+class ModelRevisionObjectImpact(BaseModel):
+    """``previous_*`` are null when the name or the layer stayed the same."""
+    key: str
+    name: str
+    layer: Optional[str] = None
+    status: str  # "changed" | "added" | "removed" | "below_tolerance"
+    in_region: bool
+    change: Optional[ModelVersionObjectChange] = None
+    previous_name: Optional[str]
+    previous_layer: Optional[str]
+
+
+class ModelRevisionRegionTotals(BaseModel):
+    object_count: int
+    area_m2: Optional[float] = Field(..., description="Null for a revision whose geometry was deleted")
+    bounding_volume_m3: float
+
+
+class ModelRevisionRegionImpact(BaseModel):
+    before: ModelRevisionRegionTotals
+    after: ModelRevisionRegionTotals
+
+
+class ModelRevisionImpactResponse(BaseModel):
+    from_revision: int
+    to_revision: int
+    measured: bool = Field(..., description="False when a geometry was deleted: changes are listed, not measured")
     tolerance: ModelVersionTolerance
     counts: dict[str, int]
     region_counts: dict[str, int]
-    objects: list[ModelVersionObjectImpact]
-    region: ModelVersionRegionImpact
-    placements: list[ModelVersionPlacement]
+    objects: list[ModelRevisionObjectImpact]
+    region: ModelRevisionRegionImpact
+    placements: Optional[list[ModelVersionPlacement]] = Field(
+        ..., description="Null: not checked, the newer revision's geometry was deleted")
 
 
 # ============================================================================
@@ -498,7 +408,7 @@ class SoundscapeSoundConfig(BaseModel):
     dbfs: Optional[float] = None
     interval_seconds: Optional[float] = None
     entity_index: Optional[int] = None
-    entity_node_id: Optional[str] = None  # Full Speckle object hash ID
+    entity_node_id: Optional[str] = None  # read from older saves only; an object id
     seed_copies: int = 1
     steps: int = 25
     parent_usage_original_index: Optional[int] = None
@@ -508,8 +418,7 @@ class SoundscapeSoundConfig(BaseModel):
     # Multi-entity support (new format)
     entity_indices: Optional[list[int]] = None
     entity_node_ids: Optional[list[str]] = None
-    # Per-entity display metadata (parallel to entity_indices) — fallback identity
-    # when an applicationId no longer resolves after a model republish.
+    # Linked objects by the model's object id, aligned with entity_indices; per-entity name and layer for display.
     entity_meta: Optional[list[dict]] = None
     # Sound category from foley/scenario analysis (e.g. "background", "sound_event", "speech")
     category: Optional[str] = None
@@ -553,7 +462,7 @@ class SoundscapeSoundEvent(BaseModel):
     current_interval_seconds: Optional[float] = None
     is_uploaded: bool = False
     entity_index: Optional[int] = None
-    entity_node_id: Optional[str] = None  # Full Speckle object hash ID
+    entity_node_id: Optional[str] = None  # read from older saves only; an object id
     # Per-track timeline scheduling, persisted so the timeline restores the same
     # mode/positions instead of falling back to interval mode.
     scheduling_mode: Optional[str] = None  # "interval" | "timestamps"
@@ -773,8 +682,8 @@ class SoundscapeSimulationConfig(BaseModel):
     speckle_acoustic_selection: Optional[SoundscapeAcousticSelection] = None
     # Saved Object Explorer view, restored when the card is powered on
     saved_object_visibility: Optional[SoundscapeObjectVisibility] = None
-    # Speckle version the completed result was simulated on (outdated detection)
-    simulated_version_id: Optional[str] = None
+    # Model revision the completed result was simulated on (outdated detection)
+    simulated_revision: Optional[int] = None
     simulation_results: Optional[str] = None
     current_simulation_id: Optional[str] = None
     current_simulation_run_id: Optional[str] = None
@@ -854,11 +763,11 @@ class CustomMaterialCoefficients(BaseModel):
 class SoundscapeData(BaseModel):
     """Full soundscape data package"""
     version: str = "1.0"
-    model_id: str
+    # Project id and name; the server sets both when a project's scene is saved
+    project_id: str
     model_name: str = ""
-    project_id: str = ""
-    version_id: str = ""
-    auth_token: str = ""
+    # Model revision that was open at the save; None for a project without a model
+    model_revision: Optional[int] = None
     created_at: str = ""  # ISO datetime
     global_settings: SoundscapeGlobalSettings = SoundscapeGlobalSettings()
     sound_configs: list[SoundscapeSoundConfig] = []
@@ -900,50 +809,87 @@ class SoundscapeData(BaseModel):
     # Reason per excluded iteration, keyed f"{sound_id}-{iteration_index}"
     exclusion_reasons: Optional[dict] = None
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
-    # (frontend types/share.ts ShareConfig). Read by services/share_service.py.
+    # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _project_id_from_model_id(cls, data: Any) -> Any:
+        """Read compat, the only one for this format: scenes and .sibproj files written before the rename name
+        the project ``model_id``. A Speckle-era file also holds the Speckle project as ``project_id``, so
+        ``model_id`` wins. Files on disk are not migrated; the next save writes ``project_id``."""
+        if isinstance(data, dict) and "model_id" in data:
+            data = {**{k: v for k, v in data.items() if k != "model_id"}, "project_id": data["model_id"]}
+        return data
 
-class SoundscapeSaveRequest(BaseModel):
-    """Request to save soundscape data"""
+
+class SceneSaveRequest(BaseModel):
+    """Body of PUT /api/projects/{project_id}/scene"""
     soundscape_data: SoundscapeData
     audio_urls: list[str] = []  # Audio file URLs to copy
     ir_urls: list[str] = []  # IR file URLs to copy
     analysis_ids: list[str] = []  # Analysis result IDs to persist
     scenario_ids: list[str] = []  # Scenario IDs to persist
     directivity_ids: list[str] = []  # Library directivities whose balloon files to copy
-    # Optimistic-concurrency token: the workspace revision the client last saw.
-    # If set and stale, the save is rejected with 409 (shared workspaces).
-    base_revision: Optional[int] = None
+    # The project's save_revision this scene is based on; 409 when another tab has saved since
+    base_revision: int = Field(ge=0)
+
+
+class SceneSaveResponse(BaseModel):
+    save_revision: int
+    audio_files_copied: int
+    ir_files_copied: int
+
+
+class SceneLoadResponse(BaseModel):
+    """The project's saved scene; ``soundscape_data`` is None when nothing has been saved yet."""
+    soundscape_data: Optional[SoundscapeData]
+    save_revision: int
+    # The only place where a response holds the private space id: it is part of the media paths
+    audio_base_url: str
+    ir_base_url: str
+    # Sounds whose file is gone; their names are emptied in soundscape_data
+    missing_audio_filenames: list[str]
+
+
+class ProjectStats(BaseModel):
+    """What the saved scene of a project holds and the size of its files (the model not included)"""
+    found: bool
+    sound_configs: int
+    sound_events: int
+    receivers: int
+    simulation_configs: int
+    analysis_cards: int
+    audio_files: int
+    audio_size_bytes: int
+    ir_files: int
+    ir_size_bytes: int
+    analysis_files: int
+    simulation_result_files: int
+    total_size_bytes: int
+    created_at: Optional[str]
+    last_modified: Optional[str]
 
 
 class SendScenesRequest(BaseModel):
-    """Copy sound scenes from the URL's model into another model: of the same workspace for its owner, of the caller's own workspace otherwise"""
-    target_model_id: str
+    """Copy sound scenes of the URL's project into another project of the same user"""
+    target_project_id: str
     # analysis_state.configs indices of the usage cards to copy (frontend useSoundScenes usageIndex)
     usage_indices: list[int]
     # False: sounds are re-placed in front of the camera (positions belong to the source geometry)
     keep_positions: bool = False
-    # Seed a fresh soundscape.json when the target has none yet
-    target_project_id: Optional[str] = None
-    target_version_id: Optional[str] = None
-    target_model_name: Optional[str] = None
-    # Optimistic-concurrency token, same semantics as SoundscapeSaveRequest.base_revision
-    base_revision: Optional[int] = None
+    # save_revision of the source project that usage_indices refer to; 409 when another tab has saved since
+    base_revision: int = Field(ge=0)
 
 
 class SendScenesResponse(BaseModel):
     """Result of a scene send"""
-    success: bool
-    target_model_id: str
     scenes_sent: int
     sounds_sent: int
     events_sent: int
     audio_files_copied: int
-    missing_audio_filenames: list[str] = []
-    revision: int
-    # True when the target lives in the caller's own workspace, not the open one
-    cross_workspace: bool = False
+    missing_audio_filenames: list[str]
+
 
 class PyroomacousticsGeometryMaterial(BaseModel):
     """Material assignment for a face group.
@@ -1052,59 +998,31 @@ class PyroomacousticsGeometryRequest(BaseModel):
     simulation_name: str = "grasshopper_simulation"
 
 
-class SoundscapeSaveResponse(BaseModel):
-    """Response from saving soundscape data"""
-    success: bool
-    speckle_object_id: Optional[str] = None
-    local_folder: Optional[str] = None
-    audio_files_copied: int = 0
-    ir_files_copied: int = 0
-    message: str = ""
-    revision: int = 0
-
-
-class SoundscapeLoadResponse(BaseModel):
-    """Response from loading soundscape data"""
-    soundscape_data: Optional[SoundscapeData] = None
-    audio_base_url: str = ""
-    ir_base_url: str = ""
-    found: bool = False
-    # Referenced audio filenames that could not be found on disk (even after
-    # attempting recovery from the generated/temp dirs). Their `audio_filename`
-    # is cleared in `soundscape_data` so the client does not build URLs that 404.
-    missing_audio_filenames: list[str] = []
-    # Workspace context for shared sessions.
-    workspace_id: Optional[str] = None
-    revision: int = 0
-    # True when the model belongs to a private workspace the caller is not a
-    # member of (the client should ask for an invite rather than retry).
-    requires_invite: bool = False
-
-
 class ShareLinkResponse(BaseModel):
-    """Owner view of a model's public share link (None = not shared)."""
+    """Owner view of a project's public share link (None = not shared)."""
     share_id: Optional[str] = None
     created_at: Optional[str] = None
+
+
+class SharedProject(BaseModel):
+    """What a visitor learns about the project behind a link. ``model_revision`` is the head; None: no model."""
+    project_id: str
+    name: str
+    model_revision: Optional[int]
 
 
 class PublicShareResponse(BaseModel):
     """Filtered soundscape served to anonymous `/share/<share_id>` viewers.
 
-    `soundscape_data` keeps only the shared scenes / simulations / listeners;
-    its `auth_token` is the read-only SPECKLE_SHARE_TOKEN. Media base URLs point
-    at the share-scoped public routes, never at `/soundscapes/<ws>/...`.
+    `soundscape_data` keeps only the shared scenes / simulations / listeners.
+    Media base URLs point at the share-scoped public routes, never at
+    `/project-files/<space>/...`.
     """
+    project: SharedProject
     soundscape_data: SoundscapeData
     audio_base_url: str
     ir_base_url: str
     share_config: dict
-
-
-class SoundscapeExistsResponse(BaseModel):
-    """Lightweight probe: whether a saved soundscape.json exists for a model in
-    a given workspace (used by the invite collision flow)."""
-    found: bool = False
-    workspace_id: Optional[str] = None
 
 
 # ── LLM Analysis Output Schemas ───────────────────────────────────────────────
@@ -1642,85 +1560,6 @@ class PreflightIssue(BaseModel):
     loop_ids: list[int] = Field(default_factory=list)
 
 
-# ─── Research-study interaction logging (routers/study.py) ───────────────────
-# Identity (user_hash / workspace_id) is never part of a request body: the
-# router stamps it from request.state.
-
-class StudyEvent(BaseModel):
-    """One client-side interaction event (frontend/src/lib/study/studyLogger.ts)."""
-    id: str = Field(..., min_length=1, max_length=STUDY_MAX_ID_CHARS)
-    type: str = Field(..., min_length=1, max_length=STUDY_MAX_ID_CHARS)
-    ts_client: int
-    seq: int = 0
-    tab_session_id: str = Field("", max_length=STUDY_MAX_ID_CHARS)
-    model_id: Optional[str] = Field(None, max_length=STUDY_MAX_ID_CHARS)
-    version_id: Optional[str] = Field(None, max_length=STUDY_MAX_ID_CHARS)
-    ui_mode: Optional[str] = Field(None, max_length=STUDY_MAX_ID_CHARS)
-    payload: dict[str, Any] = Field(default_factory=dict)
-
-
-class StudyEventBatch(BaseModel):
-    """``POST /api/study/events`` (JSON or a ``sendBeacon`` text/plain body)."""
-    events: list[dict[str, Any]]
-
-
-class StudyEventsAccepted(BaseModel):
-    accepted: int
-
-
-class StudyFeatures(BaseModel):
-    snapshots: bool
-    state_diff: bool
-    pose_sampling: bool
-    audio_archive: bool
-    moment_screenshot: bool
-
-
-class StudyConfig(BaseModel):
-    """``GET /api/study/config`` — also registers the caller as a participant."""
-    enabled: bool
-    pseudonym: Optional[str]
-    flush_interval_ms: int
-    max_batch_events: int
-    features: StudyFeatures
-
-
-class StudySnapshotIn(BaseModel):
-    """Hashed design-state copy; ``hash`` is the client's cyrb53 hex digest."""
-    hash: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,128}$")
-    json_text: str = Field(..., alias="json")
-
-
-class StudySnapshotOut(BaseModel):
-    hash: str
-    stored: bool
-
-
-class StudyKnownSnapshots(BaseModel):
-    known: list[str]
-
-
-class StudyMomentIn(BaseModel):
-    """Self-flagged "creative moment" captured when the student clicks."""
-    event_id: str = Field(..., min_length=1, max_length=STUDY_MAX_ID_CHARS)
-    screenshot: Optional[str] = None
-    snapshot_hash: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
-    ts_client: int
-
-
-class StudyMomentOut(BaseModel):
-    id: str
-
-
-class StudyMomentNote(BaseModel):
-    note: str = Field("", max_length=STUDY_MAX_NOTE_CHARS)
-    tags: list[str] = Field(default_factory=list, max_length=STUDY_MAX_TAGS)
-
-
-class StudyOk(BaseModel):
-    ok: bool = True
-
-
 class ClientDiagnosticEvent(BaseModel):
     """A browser-side crash / emergency event (frontend lib/diagnostics/crash-reporter.ts).
 
@@ -1736,3 +1575,286 @@ class ClientDiagnosticEvent(BaseModel):
     occurred_at: str = Field(..., max_length=CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS)
     details: dict[str, Any] = Field(default_factory=dict)
 
+
+# ─── Local models: manifest, projects, uploads (docs/plans/2026-12-14-local-models.md) ───
+
+# What created a revision (column project_revisions.source_kind).
+ModelSourceKind = Literal["upload", "plugin", "import", "restore"]
+
+
+class ModelSource(BaseModel):
+    """Where a revision's geometry came from; file fields are empty for a live plugin push."""
+    kind: ModelSourceKind
+    file_name: Optional[str] = None
+    format: Optional[str] = None
+    units: str
+    scale_to_m: FiniteFloat = Field(..., gt=0)
+    up_axis: Literal["y", "z"]
+
+
+class ModelLayer(BaseModel):
+    id: str
+    name: str
+    path: str
+    parent: Optional[str] = None
+    visible: bool = Field(True, description="False when the layer or one above it is off: it starts hidden")
+
+
+class ModelObject(BaseModel):
+    """One mesh of the model; ``id`` is stable across revisions, ``mesh`` is the blob hash."""
+    id: str
+    name: str
+    layer: str
+    mesh: str = Field(..., pattern=MESH_HASH_PATTERN)
+    n_vertices: int = Field(..., ge=0)
+    n_triangles: int = Field(..., ge=0)
+    bbox: list[FiniteFloat] = Field(..., min_length=6, max_length=6, description="min x, y, z, max x, y, z in metres")
+    source_type: str
+    visible: bool = Field(True, description="False when a block instance that holds it sits on a hidden layer")
+
+
+class ModelWarning(BaseModel):
+    """Something the import skipped or changed, e.g. ``no_render_mesh``."""
+    code: str
+    object_id: Optional[str] = None
+    name: Optional[str] = None
+    layer: Optional[str] = None
+    source_type: Optional[str] = None
+
+
+class ModelStats(BaseModel):
+    n_objects: int = Field(..., ge=0)
+    n_triangles: int = Field(..., ge=0)
+    n_skipped: int = Field(0, ge=0)
+
+
+class ModelManifest(BaseModel):
+    """``model/revisions/<n>.json``: the full content of one model revision."""
+    format: int = Field(MODEL_MANIFEST_FORMAT, ge=MODEL_MANIFEST_FORMAT, le=MODEL_MANIFEST_FORMAT)
+    project_id: str = Field(..., pattern=PROJECT_ID_PATTERN)
+    revision: int = Field(..., ge=1)
+    parent_revision: Optional[int] = Field(None, ge=1)
+    created_at: str
+    source: ModelSource
+    layers: list[ModelLayer]
+    objects: list[ModelObject]
+    warnings: list[ModelWarning] = Field(default_factory=list)
+    stats: ModelStats
+
+
+class ConvertedModel(BaseModel):
+    """A converted upload that waits for storage space (services/model_import/converted.py); the meshes are beside it."""
+    source: ModelSource
+    import_units: Optional[str]
+    import_up_axis: Optional[str]
+    layers: list[ModelLayer]
+    objects: list[ModelObject]
+    derived_ids: bool = Field(..., description="The object ids follow from the revision being replaced")
+    warnings: list[ModelWarning]
+    n_skipped: int
+    meshes: list[tuple[str, int]] = Field(default_factory=list, description="Hash and byte length, in file order")
+
+
+class ProjectInfo(BaseModel):
+    """A ``projects`` row as clients see it. ``space_id`` is left out on purpose: it must stay unguessable."""
+    project_id: str
+    name: str
+    save_revision: int
+    model_revision: Optional[int]
+    import_units: Optional[str]
+    import_up_axis: Optional[str]
+    model_bytes: int
+    created_at: str
+    updated_at: str
+
+
+class ProjectRevisionInfo(BaseModel):
+    """A ``project_revisions`` row; ``version`` is the number shown to the user."""
+    project_id: str
+    revision: int
+    parent_revision: Optional[int]
+    version: int
+    session_id: Optional[str]
+    geometry_deleted: bool
+    source_kind: ModelSourceKind
+    file_name: Optional[str]
+    n_objects: int
+    n_triangles: int
+    created_at: str
+
+
+class UploadStartRequest(BaseModel):
+    """``POST /api/uploads``: a model file for a project (new when ``project_id`` is empty), or a project file."""
+    kind: Literal["model", "project"]
+    file_name: str = Field(..., min_length=1, max_length=MODEL_FILE_NAME_MAX_CHARS)
+    size: int = Field(..., gt=0, description="Bytes of the whole file")
+    project_id: Optional[str] = Field(None, pattern=PROJECT_ID_PATTERN)
+
+    @model_validator(mode="after")
+    def _project_file_makes_a_new_project(self) -> "UploadStartRequest":
+        if self.kind == "project" and self.project_id is not None:
+            raise ValueError("a project file is always imported as a new project")
+        return self
+
+
+class UploadStartResponse(BaseModel):
+    """Parts 0 to ``n_parts`` - 1 have exactly ``chunk_bytes`` bytes each, the last one the rest of the file."""
+    upload_id: str
+    chunk_bytes: int
+    n_parts: int
+
+
+class UploadStatusResponse(UploadStartResponse):
+    """Where an upload stands. ``job_id`` and ``project_id`` are set by ``complete``."""
+    file_name: str
+    size: int
+    received: list[int] = Field(..., description="Parts that are stored, ascending")
+    project_id: Optional[str]
+    job_id: Optional[str] = Field(..., description="The latest import job, which may be over")
+
+
+class UploadCompleteResponse(JobEnqueueResponse):
+    """``project_id`` of a project file is that of the project the job is going to create: 404 until it is done."""
+    project_id: str
+
+
+ProjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROJECT_NAME_MAX_CHARS)]
+
+
+class ProjectCreateRequest(BaseModel):
+    name: ProjectName
+
+
+def _known_units(value: str) -> str:
+    if value not in MODEL_UNITS_TO_M:
+        raise ValueError(f"must be one of {', '.join(MODEL_UNITS_TO_M)}")
+    return value
+
+
+def _known_up_axis(value: str) -> str:
+    if value not in MODEL_UP_AXES:
+        raise ValueError(f"must be one of {', '.join(MODEL_UP_AXES)}")
+    return value
+
+
+ImportUnits = Annotated[str, AfterValidator(_known_units)]
+ImportUpAxis = Annotated[str, AfterValidator(_known_up_axis)]
+
+
+class ProjectArchiveHeader(BaseModel):
+    """``project.json`` of a project file (docs/reference/project-file.md)."""
+    format: Literal[PROJECT_ARCHIVE_FORMAT] = PROJECT_ARCHIVE_FORMAT
+    app_version: str = Field(..., max_length=100)
+    exported_at: str = Field(..., max_length=100)
+    name: ProjectName
+    model_revision: Optional[int] = Field(..., ge=1, le=MODEL_REVISION_MAX, description="Null: no model")
+    import_units: Optional[ImportUnits] = None
+    import_up_axis: Optional[ImportUpAxis] = None
+
+
+class ModelReimportRequest(BaseModel):
+    """``POST /api/projects/{project_id}/model/reimport``: only the fields that are sent change; null means "as the
+    file says"."""
+    model_config = ConfigDict(extra="forbid")
+
+    import_units: Optional[ImportUnits] = None
+    import_up_axis: Optional[ImportUpAxis] = None
+
+
+class ModelReimportResponse(UploadCompleteResponse):
+    """The job is that of an upload: after ``needs_space``, ``complete`` it again."""
+    upload_id: str
+
+
+class ProjectUpdateRequest(ModelReimportRequest):
+    """``PATCH /api/projects/{project_id}``: only the fields that are sent change. The import options count from the
+    next upload on."""
+    name: ProjectName = ""  # never applied: an update without a name leaves it alone, and null is refused
+
+
+class ModelMeshesRequest(BaseModel):
+    hashes: list[Annotated[str, Field(pattern=MESH_HASH_PATTERN)]] = Field(
+        ..., min_length=1, max_length=MODEL_MAX_OBJECTS)
+
+
+class ModelHeadEvent(BaseModel):
+    """First event of ``GET /api/projects/{project_id}/events``; both null: the project has no model yet."""
+    revision: Optional[int]
+    source_kind: Optional[ModelSourceKind]
+
+
+class ModelRevisionEvent(BaseModel):
+    """The head moved. The counts compare it with the revision it replaced, ``n_changed`` by mesh only; they are null
+    when that revision's manifest is gone."""
+    revision: int
+    source_kind: ModelSourceKind
+    n_added: Optional[int]
+    n_changed: Optional[int]
+    n_removed: Optional[int]
+
+
+class StorageVersionUsage(BaseModel):
+    """``bytes``: all meshes of the version. ``freeable_bytes``: those no other version of the project uses.
+    ``n_simulations``: cards of the saved scene that ran on it; null when the scene cannot be read."""
+    version: int
+    revision: int
+    created_at: str
+    file_name: Optional[str]
+    bytes: int
+    freeable_bytes: int
+    in_use: bool
+    n_simulations: Optional[int]
+
+
+class StorageProjectUsage(BaseModel):
+    """``model_bytes`` is everything that counts for the project, its kept source file (``source_bytes``) included."""
+    project_id: str
+    name: str
+    model_bytes: int
+    source_bytes: int
+    versions: list[StorageVersionUsage]
+
+
+class StorageUsageResponse(BaseModel):
+    used_bytes: int
+    limit_bytes: int
+    projects: list[StorageProjectUsage]
+
+
+class StorageVersionRef(BaseModel):
+    project_id: str = Field(..., pattern=PROJECT_ID_PATTERN)
+    version: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
+
+
+class StorageFreeRequest(BaseModel):
+    """What to delete, all or nothing. ``dry_run`` only returns the bytes this would free: versions share meshes, so
+    the figures of single versions do not add up."""
+    versions: list[StorageVersionRef] = Field(default_factory=list, max_length=STORAGE_REQUEST_MAX_ITEMS)
+    project_ids: list[Annotated[str, Field(pattern=PROJECT_ID_PATTERN)]] = Field(
+        default_factory=list, max_length=STORAGE_REQUEST_MAX_ITEMS)
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "StorageFreeRequest":
+        if not self.versions and not self.project_ids:
+            raise ValueError("name at least one version or project")
+        return self
+
+
+class StorageFreeResponse(BaseModel):
+    freed_bytes: int
+
+
+class TokenUpdateRequest(BaseModel):
+    """``POST /api/tokens``: a key to set; an empty string removes it, null leaves it as it is."""
+    google_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+
+
+class TokenStatusResponse(BaseModel):
+    """Which server keys are set (never their values), and whether the caller may change them."""
+    google_api_key_set: bool
+    openai_api_key_set: bool
+    anthropic_api_key_set: bool
+    can_edit: bool

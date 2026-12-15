@@ -2,7 +2,7 @@
 
 import type { JobRecord, JobType } from '@/types';
 import { apiService } from '@/services/api';
-import { useUIStore } from '@/store/uiStore';
+import { useModelStore } from '@/store/modelStore';
 import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
 
 /**
@@ -11,11 +11,11 @@ import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
  * Backed by `localStorage` (NOT `sessionStorage`) so a job keeps being tracked
  * after the window/tab is closed and reopened. The backend keeps computing in
  * its resident worker processes; on reopen `useJobRecovery` reads these records
- * (plus a backend per-workspace listing) and reattaches to the jobs.
+ * (plus the backend's job listing) and reattaches to the jobs.
  *
- * Every record's meta (stamped with the current model id) is also published to
- * the backend job hash, so other members of a shared workspace — whose browsers
- * have no local record — can reattach the job to the same cards.
+ * Every record's meta (stamped with the current project id) is also published to
+ * the backend job hash, so another tab or device — whose browser has no local
+ * record — can reattach the job to the same cards.
  */
 const STORAGE_KEY = 'soundisblue-inflight-jobs';
 
@@ -44,10 +44,27 @@ export function releaseSimulationResult(simulationId: string): void {
   _claimedSimulationResults.delete(simulationId);
 }
 
-/** Model the current page is bound to (Speckle model or saved Home project). */
-function currentModelId(): string | undefined {
-  const ui = useUIStore.getState();
-  return ui.globalSpeckleData?.model_id ?? ui.homeProject?.modelId ?? undefined;
+/** Project the current page is bound to; undefined on Home. */
+function currentProjectId(): string | undefined {
+  return useModelStore.getState().project?.project_id;
+}
+
+/**
+ * Project a job was submitted for. Read compat, the only one for job meta: localStorage entries, job hashes and
+ * finished-simulation records written before the rename name it `modelId`.
+ */
+export function jobProjectId(meta: JobRecord['meta']): string | undefined {
+  return meta?.projectId ?? meta?.modelId;
+}
+
+/**
+ * Is the job this page's? A project page takes only the jobs of its project; a job that names no project (started on
+ * Home, or recorded before projects existed) belongs to Home only, so that its sounds never land in a project.
+ *
+ * @param projectId - The page's project; null on Home
+ */
+export function isJobOfPage(meta: JobRecord['meta'], projectId: string | null): boolean {
+  return (jobProjectId(meta) ?? null) === projectId;
 }
 
 export function recordInflightJob(
@@ -55,8 +72,8 @@ export function recordInflightJob(
   jobType: JobType,
   jobMeta?: JobRecord['meta'],
 ): void {
-  const modelId = currentModelId();
-  const meta = jobMeta || modelId ? { ...jobMeta, ...(modelId ? { modelId } : {}) } : undefined;
+  const projectId = currentProjectId();
+  const meta = jobMeta || projectId ? { ...jobMeta, ...(projectId ? { projectId } : {}) } : undefined;
   if (meta) void apiService.setJobClientMeta(jobId, meta);
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

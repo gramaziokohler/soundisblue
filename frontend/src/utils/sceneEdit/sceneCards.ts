@@ -3,7 +3,7 @@
  * variants and DAW track ids, and the model-analysis object groups they can sit on.
  */
 
-import { promptMatchesCard, useAnalysisStore, useFileUploadStore, useSoundscapeStore, useUIStore } from '@/store';
+import { hasOpenModel, openModelBounds, promptMatchesCard, useAnalysisStore, useSoundscapeStore, useUIStore } from '@/store';
 import type { AnalysisConfig, ScenarioConfig } from '@/types/analysis';
 import type { SceneEditBounds } from '@/types/sceneEdit';
 import type { SoundEvent, SoundGenerationConfig } from '@/types';
@@ -102,12 +102,12 @@ export function sceneObjectGroups(sc: ScenarioConfig): ObjectGroup[] {
   return groups;
 }
 
-/** Room the scene's sounds live in: the loaded model / geometry, else the object groups' union. */
+/** Room the scene's sounds live in: the loaded model, else the object groups' union. */
 export function sceneRoomBounds(groups: ObjectGroup[]): SceneEditBounds | null {
-  const { globalSpeckleData, speckleBounds } = useUIStore.getState();
-  if (globalSpeckleData && speckleBounds) return speckleBounds;
-  const geometry = useFileUploadStore.getState().geometryBounds;
-  if (geometry) return geometry;
+  const { speckleBounds } = useUIStore.getState();
+  if (hasOpenModel() && speckleBounds) return speckleBounds;
+  const modelBounds = openModelBounds();
+  if (modelBounds) return modelBounds;
   if (groups.length === 0) return null;
   return {
     min: [0, 1, 2].map((i) => Math.min(...groups.map((g) => g.min[i]))) as Vec3,

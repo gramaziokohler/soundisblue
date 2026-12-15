@@ -22,11 +22,12 @@ import re
 import threading
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from config.constants import AUDIO_SAMPLE_RATE, PFFDTD_FREE_SNAP_RADIUS_M, PFFDTD_RIR_DIR
 from models.schemas import PffdtdFreeIRFile, PffdtdFreeIRRequest, PffdtdFreeIRResponse
+from routers.simulation_deps import require_own_simulation
 from services.io_jobs import run_blocking
 from services.pffdtd_free import free_dir, ir_filename, ir_metrics, load_meta, nearest_point, points_path
 from services.pffdtd_ir_server import IrServerError, Superseded, ir_server
@@ -39,9 +40,11 @@ _latest: dict[tuple[str, str], int] = {}
 _latest_lock = threading.Lock()
 
 
-def _require_meta(simulation_id: str) -> dict:
+async def _require_meta(req: Request, simulation_id: str) -> dict:
+    """The free-positioning data of a run of the caller's space (404 for another space's)."""
     if not _SAFE_ID.match(simulation_id):
         raise HTTPException(status_code=400, detail="Invalid simulation id")
+    await require_own_simulation(req, simulation_id)
     meta = load_meta(simulation_id)
     if meta is None or "fixed_ids" not in meta:
         raise HTTPException(status_code=404, detail="No free-positioning data for this simulation (expired or not a free run); re-run it")
@@ -61,8 +64,8 @@ def _is_latest(key: tuple[str, str], token: int) -> bool:
 
 
 @router.post("/pffdtd/free-ir", response_model=PffdtdFreeIRResponse)
-async def free_ir(body: PffdtdFreeIRRequest):
-    meta = _require_meta(body.simulation_id)
+async def free_ir(body: PffdtdFreeIRRequest, req: Request):
+    meta = await _require_meta(req, body.simulation_id)
     key = (body.simulation_id, body.object_id)
     token = _claim(key)
     try:
@@ -102,8 +105,8 @@ async def free_ir(body: PffdtdFreeIRRequest):
 
 
 @router.get("/pffdtd/free-grid/{simulation_id}/points")
-async def free_grid_points(simulation_id: str):
-    _require_meta(simulation_id)
+async def free_grid_points(simulation_id: str, req: Request):
+    await _require_meta(req, simulation_id)
     path = points_path(simulation_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Free grid not found (expired); re-run the simulation")

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import sys
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv, find_dotenv
@@ -32,11 +33,10 @@ from utils.console import configure_utf8_stdio
 
 configure_utf8_stdio()
 
-from starlette.responses import Response
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from middleware.session import SessionMiddleware
+from middleware.static_files import NoStoreStaticFiles, ProjectMediaFiles
 # Import services
 from services.llm_service import LLMService
 from services.scene_edit_service import SceneEditService
@@ -46,11 +46,19 @@ from services.tts_service import TTSService
 from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
 from services.metadata_store import metadata_store
+from services.model_use import open_model_store
+from services.model_version_impact_service import ModelVersionImpactService
+from services.project_events import ProjectEvents
+from services.project_exports import ProjectExports
+from services.project_scene_service import ProjectSceneService
+from services.project_service import ProjectService
+from services.share_service import ShareService
+from services.scene_transfer_service import SceneTransferService
+from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
-from services.study_log_store import study_log_store
 
 # Import routers
-from routers import upload, generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_preflight, acoustics_engines, hybrid, speckle, soundscape, tokens, tts, tts_voices, loop_analysis, jobs, auth, workspaces, preferences, materials, directivities, bug_reports, study, share, client_diagnostics, scene_edit
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
 
 # Import constants
 from config.constants import (
@@ -95,8 +103,8 @@ from config.constants import (
     STATIC_FILES_DIRECTORY,
     IMPULSE_RESPONSE_DIR,
     TEMP_SIMULATIONS_DIR,
-    SOUNDSCAPE_DATA_DIR,
-    SOUNDSCAPE_DATA_URL_PREFIX,
+    PROJECT_FILES_URL_PREFIX,
+    PROJECTS_DATA_DIR,
     PFFDTD_RIR_DIR,
     PFFDTD_RIR_URL_PREFIX,
     PFFDTD_VERSION,
@@ -133,23 +141,25 @@ reprocess.init_reprocess_router(audio_service)
 impulse_responses.init_impulse_response_router(ir_service)
 sed_extract.init_sed_extract_router(audio_service)
 tts.init_tts_router(tts_service_instance)
+model_store = open_model_store(metadata_store)
+project_events = ProjectEvents()
+simulation_deps.init_simulation_deps(model_store)
+project_service = ProjectService(metadata_store, model_store, project_events)
+projects.init_projects_router(
+    project_service,
+    model_store,
+    UploadSessions(metadata_store, model_store, job_store),
+    project_events,
+    ModelVersionImpactService(model_store=model_store),
+)
+project_archive.init_project_archive_router(ProjectExports(metadata_store, job_store))
+storage.init_storage_router(model_store)
+project_scene_service = ProjectSceneService(metadata_store)
+share.init_share_router(ShareService(metadata_store, project_service))
+project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---
 ensure_all_temp_directories()
-
-
-class NoStoreStaticFiles(StaticFiles):
-    """StaticFiles that always sends `Cache-Control: no-store`.
-
-    Generated audio, IRs, analysis JSONs and saved soundscape files are written
-    in place / deleted at runtime (reprocess, calibrate, delete-sound, save),
-    so browsers and Cloudflare must never serve a stale copy of the same URL.
-    """
-
-    async def get_response(self, path: str, scope) -> Response:
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-store"
-        return response
 
 
 # --- Application Lifespan ---
@@ -211,6 +221,26 @@ async def _temp_janitor_loop() -> None:
             print(f"[temp-janitor] error: {exc}")
 
 
+def _end_event_streams_on_exit() -> None:
+    """Chain onto uvicorn's signal handlers. Its shutdown waits for open responses before it reaches the end of
+    ``lifespan``, so one browser tab with an open event stream would block a restart or a --reload for good."""
+    def chain(signum: int) -> None:
+        previous = signal.getsignal(signum)
+
+        def handler(received, frame) -> None:
+            project_events.close()
+            if callable(previous):
+                previous(received, frame)
+
+        signal.signal(signum, handler)
+
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGBREAK", signal.SIGTERM)):
+            chain(signum)
+    except ValueError:  # not in the main thread (a test server): nobody sends it signals
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -225,16 +255,11 @@ async def lifespan(app: FastAPI):
     print("Starting up: ensuring temp directories...")
     ensure_all_temp_directories()
 
-    # Metadata store (users/sessions/workspaces). Durable, so initialize before
+    # Metadata store (users, projects, …). Durable, so initialize before
     # the middleware starts resolving identities.
     metadata_store.init_db()
-    # Research-study log: separate SQLite file, created only when
-    # STUDY_LOGGING_ENABLED is on (no-op otherwise). Never blocks startup.
-    try:
-        study_log_store.init_db()
-    except Exception as exc:
-        print(f"[study] study log DB init failed (logging will retry lazily): {exc}")
 
+    _end_event_streams_on_exit()
     job_store_task = asyncio.create_task(_job_store_loop())
     janitor_task = asyncio.create_task(_temp_janitor_loop())
     # Measured source-directivity presets (Genelec / HATS balloons) are processed
@@ -274,12 +299,8 @@ app.mount(
     name="temp"
 )
 
-# Mount soundscapes directory (persistent, outside temp/)
-app.mount(
-    SOUNDSCAPE_DATA_URL_PREFIX,
-    NoStoreStaticFiles(directory=SOUNDSCAPE_DATA_DIR),
-    name="soundscapes"
-)
+# Saved media of projects
+app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DIR), name="project_files")
 
 # Mount PFFDTD RIR output directory
 os.makedirs(PFFDTD_RIR_DIR, exist_ok=True)
@@ -319,9 +340,10 @@ app.include_router(preferences.router)
 app.include_router(materials.router)
 app.include_router(directivities.router)
 app.include_router(bug_reports.router)
-app.include_router(study.router)
-app.include_router(workspaces.router)
-app.include_router(upload.router)
+app.include_router(projects.router)
+app.include_router(project_scene.router)
+app.include_router(project_archive.router)
+app.include_router(storage.router)
 # app.include_router(analysis.router)
 app.include_router(generation.router)
 app.include_router(scene_edit.router)
@@ -338,11 +360,9 @@ app.include_router(pyroomacoustics.router)
 app.include_router(simulation_preflight.router)
 app.include_router(acoustics_engines.router)
 app.include_router(hybrid.router)
-app.include_router(speckle.router)
 app.include_router(share.router)
 app.include_router(share.owner_router)
 app.include_router(client_diagnostics.router)
-app.include_router(soundscape.router)
 app.include_router(tokens.router)
 app.include_router(tts.router)
 app.include_router(tts_voices.router)

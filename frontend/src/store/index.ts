@@ -22,7 +22,6 @@ import {
 } from './acousticsSimulationStore';
 import { usePyroomAcousticsStore } from './pyroomAcousticsStore';
 import { useSoundscapeStore, soundscapeUndo, configValidationError, orchestrateInputsSignature } from './soundscapeStore';
-import { useTextGenerationStore } from './textGenerationStore';
 import { useAnalysisStore, analysisUndo } from './analysisStore';
 import { useSEDStore, sedUndo } from './sedStore';
 import { useAreaDrawingStore, areaDrawingUndo } from './areaDrawingStore';
@@ -78,7 +77,7 @@ export {
 } from './acousticLayerStore';
 
 export { useUIStore };
-export { selectHasSaveTarget } from './uiStore';
+export { hasOpenModel, openModelBounds, selectHasProject, useHasOpenModel } from './openModel';
 
 export {
   useSceneWorkflowStore,
@@ -90,19 +89,28 @@ export {
   useSceneEditStore,
 } from './sceneEditStore';
 
-export { useFileUploadStore } from './fileUploadStore';
 
 export { useSpeckleStore };
+export { setAllModelGeometryIds } from './speckleStore';
 
 export { useCardFlowStore };
 
 export { useAreaDrawingStore };
 
-export { useModelVersionStore, impactKey, findModelVersion, versionLabel } from './modelVersionStore';
-export type {
-  ImpactEntry,
-  LinkReconciliationItem,
-} from './modelVersionStore';
+export {
+  selectIsHeadOnScreen,
+  selectRevisionOnScreen,
+  useModelStore,
+  selectTargetRevision,
+  selectPendingRevision,
+  findRevision,
+  revisionLabel,
+} from './modelStore';
+export { revisionImpactKey } from './modelReviewSlice';
+export type { RevisionImpactEntry } from './modelReviewSlice';
+export { selectIsUploading } from './modelUploadSlice';
+export { useProjectExportStore } from './projectExportStore';
+export { useStorageStore } from './storageStore';
 
 export { useGridListenersStore };
 
@@ -120,8 +128,6 @@ export {
   orchestrateInputsSignature,
 };
 export { promptMatchesCard } from './soundscapeStore';
-
-export { useTextGenerationStore };
 
 export { useAnalysisStore };
 
@@ -147,7 +153,6 @@ export type { PffdtdFreeObjectStatus } from './pffdtdFreeStore';
 
 export { useSoundFxStore };
 
-export { useWorkspaceStore, selectIsReadOnlyWorkspace, selectHasNewerSave } from './workspaceStore';
 
 export {
   clearUndoHistory,
@@ -166,10 +171,7 @@ export {
   getUndoRedoSnapshot,
   setUndoRedoOverride,
   notifyUndoRedoChanged,
-  addUndoStepListener,
-  peekUndoableSnapshots,
 } from './undoRedoRegistry';
-export type { UndoStepNotice } from './undoRedoRegistry';
 
 export {
   useCustomMaterialStore,
@@ -181,4 +183,3 @@ export {
   useDirectivityStore,
 } from './directivityStore';
 
-export { useStudyStore } from './studyStore';

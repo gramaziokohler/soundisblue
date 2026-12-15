@@ -6,35 +6,46 @@ import { hybridFormFields, type HybridRoom } from '@/lib/acoustics/hybrid';
 import type { GeometricEngineSettings } from '@/types/acoustics';
 import type { GridHeatmapDocument, GridPointIRResponse } from '@/types/gridHeatmap';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
-import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW, SPECKLE_DIRECT_UPLOAD, SPECKLE_INGESTION } from '@/utils/constants';
+import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
-import type { MeshGeometry, SoundGenerationConfig, FileUploadResponse, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type { ModelImportJob,
+  ModelImportResult,
+  ProjectExportResult,
+  ProjectExportStart,
+  ProjectJob,
+  ModelManifest,
+  ProjectInfo,
+  ProjectRevisionInfo,
+  ProjectUpdateRequest,
+  ModelReimportRequest,
+  ModelReimportResponse,
+  ModelRevisionImpactReport,
+  ModelRevisionImpactRequest,
+  StorageFreeRequest,
+  StorageFreeResponse,
+  StorageUsageResponse,
+  UploadCompleteResponse,
+  UploadStartRequest,
+  UploadStartResponse,
+  UploadStatusResponse,
+} from '@/types';
+import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
-import type { CustomMaterialCoefficients, CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
-import type {
-  AnalyticalDirectivityPreview,
+import type { CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
+import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
   DirectivityInspectResult,
   DirectivityPreview,
   DirectivityRecord,
-  SoundDirectivity,
 } from '@/types/directivity';
-import type {
-  SpeckleProjectModelsResponse,
-  SpeckleLatestReady,
-  SpeckleModelVersionsResponse,
-  SpeckleIngestionStatus,
-  SpeckleUploadProgress,
-} from '@/types/speckle-models';
-import type { ModelVersionImpactReport, ModelVersionImpactRequest } from '@/types/modelVersionImpact';
-import type { SoundscapeSavePayload, SoundscapeSaveResponse, SoundscapeLoadResponse, SoundscapeStats } from '@/types/soundscape';
+import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse } from '@/types/soundscape';
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
 import type { PreflightJobResult, PreflightPayload, SimulationEngine, SimulationMeshSettings } from '@/types/simulationPreflight';
-import type {
-  PffdtdAnimationJobResult,
+import type { PffdtdAnimationJobResult,
   PffdtdFreeGridPoints,
   PffdtdFreeIRFailure,
   PffdtdFreeIRResponse,
@@ -50,7 +61,6 @@ import type {
   PffdtdVoxelPreviewPayload,
 } from '@/types/pffdtd';
 import type { SimulationGeometryRequest } from '@/utils/simulationRequest';
-import type { StudyConfig, StudyEventBatch, StudySnapshotUpload, StudyMomentCreate, StudyMomentNote } from '@/types/study';
 
 /**
  * Enhanced error handling for API calls
@@ -59,12 +69,12 @@ import type { StudyConfig, StudyEventBatch, StudySnapshotUpload, StudyMomentCrea
 function handleApiError(error: unknown, context: string): never {
   // Network errors (no connection, CORS, etc.)
   if (error instanceof TypeError && error.message === 'Failed to fetch') {
-    throw new Error(`Unable to connect to the server. Please check if the backend is running at ${API_BASE_URL}`);
+    throw new ApiError(`Unable to connect to the server. Please check if the backend is running at ${API_BASE_URL}`, null);
   }
 
   // Generic network/fetch errors
   if (error instanceof TypeError) {
-    throw new Error(`Network error: ${error.message}`);
+    throw new ApiError(`Network error: ${error.message}`, null);
   }
 
   // API errors with custom messages
@@ -119,129 +129,24 @@ async function fetchWithErrorHandling(
   }
 }
 
-async function shareLinkRequest(
-  modelId: string,
-  suffix: string,
-  method: 'GET' | 'POST' | 'DELETE',
-  context: string,
-): Promise<ShareLinkInfo> {
-  const response = await fetchWithErrorHandling(
-    `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/share${suffix}`,
-    { method },
-    context,
-  );
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: context }));
-    throw new Error(error.detail || context);
-  }
-  return response.json();
+/** `fetchWithErrorHandling` for routes that answer `{detail}` on refusal: throws an ApiError with that text and the status. */
+async function requestOk(path: string, options: RequestInit | undefined, context: string): Promise<Response> {
+  const response = await fetchWithErrorHandling(path, options, context);
+  if (response.ok) return response;
+  const body: { detail?: unknown } | null = await response.json().catch(() => null);
+  // A validation error (422) has a list of problems as its detail, which is not a text for the user.
+  const detail = typeof body?.detail === 'string' ? body.detail : `${context} failed (HTTP ${response.status})`;
+  if (isSceneConflict(body?.detail)) throw new SceneConflictError(body.detail.message, body.detail.save_revision);
+  throw new ApiError(detail, response.status);
 }
 
-// ─── Speckle file-ingestion polling ─────────────────────────────────────────
-//
-// `POST /api/upload/finalize` triggers Speckle's `startFileIngestion`, which creates the
-// model version asynchronously. Every upload caller (viewer, file-upload store,
-// model analysis) needs the real version_id/object_id, so `uploadFile` waits
-// here until ingestion succeeds instead of each caller racing the pipeline.
-
-/**
- * PUT a model file straight to Speckle's presigned blob URL (CORS-enabled for
- * the app origin). XHR rather than fetch: only XHR reports upload progress.
- * Resolves with the ETag `startFileIngestion` needs; rejects on HTTP error,
- * network error or a stall longer than SPECKLE_DIRECT_UPLOAD.STALL_TIMEOUT_MS.
- */
-function putFileToSpeckleStorage(
-  url: string,
-  file: File,
-  onProgress: (fraction: number) => void
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    let stallTimer: ReturnType<typeof setTimeout> | undefined;
-    const armStallTimer = () => {
-      clearTimeout(stallTimer);
-      stallTimer = setTimeout(() => xhr.abort(), SPECKLE_DIRECT_UPLOAD.STALL_TIMEOUT_MS);
-    };
-
-    xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = (event) => {
-      armStallTimer();
-      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
-    };
-    xhr.onload = () => {
-      clearTimeout(stallTimer);
-      const etag = xhr.getResponseHeader('ETag');
-      if (xhr.status >= 200 && xhr.status < 300 && etag) resolve(etag);
-      else reject(new Error(`Upload to Speckle storage failed (HTTP ${xhr.status})`));
-    };
-    xhr.onerror = () => {
-      clearTimeout(stallTimer);
-      reject(new Error('Upload to Speckle storage failed (network error)'));
-    };
-    xhr.onabort = () => reject(new Error('Upload to Speckle storage stalled — check your connection and try again'));
-
-    armStallTimer();
-    xhr.send(file);
-  });
+async function requestJson<T>(path: string, options: RequestInit | undefined, context: string): Promise<T> {
+  return (await requestOk(path, options, context)).json();
 }
 
-/** Map one ingestion status probe onto the client-side upload progress shape. */
-function toUploadProgress(status: SpeckleIngestionStatus): SpeckleUploadProgress {
-  const stage = status.stage === 'success' || status.stage === 'failed' ? 'materializing' : status.stage;
-  return {
-    stage,
-    message: status.progress_message,
-    progress: stage === 'processing' ? status.progress : null,
-    phase: status.phase,
-    attempt: status.attempt,
-  };
-}
-
-/** Single probe of an ingestion job's status. Throws on transport/HTTP error. */
-async function fetchSpeckleIngestionStatus(ingestionId: string): Promise<SpeckleIngestionStatus> {
-  const response = await fetchWithErrorHandling(
-    `${API_BASE_URL}/api/speckle/ingestion/${encodeURIComponent(ingestionId)}`,
-    undefined,
-    'Speckle ingestion status'
-  );
-
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({ detail: 'Failed to get ingestion status' }));
-    throw new Error(err.detail || 'Failed to get ingestion status');
-  }
-
-  return response.json();
-}
-
-/**
- * Poll an ingestion job until it produces a model version.
- * Transient probe failures are retried; terminal job states throw.
- */
-async function waitForSpeckleIngestion(
-  ingestionId: string,
-  onProgress?: (progress: SpeckleUploadProgress) => void
-): Promise<{ versionId: string; objectId: string }> {
-  for (let attempt = 0; attempt < SPECKLE_INGESTION.MAX_ATTEMPTS; attempt++) {
-    let terminalError: Error | null = null;
-    try {
-      const status = await fetchSpeckleIngestionStatus(ingestionId);
-      if (status.status === 'success' && status.version_id) {
-        return { versionId: status.version_id, objectId: status.object_id ?? '' };
-      }
-      if (status.stage === 'failed') {
-        terminalError = new Error(status.error || `Speckle ingestion ${status.status}`);
-      } else {
-        onProgress?.(toUploadProgress(status));
-      }
-    } catch (err) {
-      // Transient polling failures (network/502) — keep waiting.
-      console.warn('[api] Speckle ingestion status poll failed, retrying:', err);
-    }
-    if (terminalError) throw terminalError;
-    await new Promise((resolve) => setTimeout(resolve, SPECKLE_INGESTION.POLL_INTERVAL_MS));
-  }
-  throw new Error('Speckle ingestion did not finish in time');
+/** Options of a request with a JSON body. */
+function jsonBody(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
 // ─── Unified job-store polling (GET/POST /api/jobs/{id} and /cancel) ────────
@@ -274,7 +179,7 @@ interface UnifiedJobStatus {
   created?: number | null;
 }
 
-/** A workspace job as listed by `GET /api/jobs`, mapped to the frontend JobType. */
+/** A job as listed by `GET /api/jobs`, mapped to the frontend JobType. */
 export interface ActiveJob {
   jobId: string;
   jobType: JobType;
@@ -294,9 +199,24 @@ async function getUnifiedJobStatus(jobId: string): Promise<UnifiedJobStatus> {
   );
   if (!response.ok) {
     const err = await response.json().catch(() => ({ detail: 'Failed to get job status' }));
-    throw new Error(err.detail || 'Failed to get job status');
+    throw new ApiError(err.detail || 'Failed to get job status', response.status);
   }
   return response.json();
+}
+
+/** Status of a job of the local model store (import or export). */
+async function getProjectJob<Result>(jobId: string): Promise<ProjectJob<Result>> {
+  const job = await getUnifiedJobStatus(jobId);
+  return {
+    // The job store knows only these five states.
+    status: job.status as ProjectJob<Result>['status'],
+    progress: job.progress,
+    status_text: job.status_text,
+    queue_position: job.queue_position,
+    queue_total: job.queue_total,
+    result: (job.result ?? null) as Result | null, // shaped by the job type
+    error: job.error,
+  };
 }
 
 /** POST /api/jobs/{id}/cancel — cancel is best-effort, never throws. */
@@ -341,11 +261,11 @@ export function isLegacyJobTerminal(status: {
   return !!(status.completed || status.cancelled || status.error);
 }
 
-/** Geometry form fields shared by the PFFDTD run and voxel preview (pyroomacoustics fields, no scattering). */
-function pffdtdGeometryForm(request: SimulationGeometryRequest, meshSettings?: SimulationMeshSettings): FormData {
+/** Geometry form fields shared by every engine's run, the preflight and the voxel preview (scattering aside). */
+function simulationGeometryForm(request: SimulationGeometryRequest, meshSettings?: SimulationMeshSettings): FormData {
   const formData = new FormData();
-  formData.append('speckle_project_id', request.projectId);
-  formData.append('speckle_version_id', request.versionId);
+  formData.append('project_id', request.projectId);
+  formData.append('model_revision', String(request.modelRevision));
   formData.append('object_materials', JSON.stringify(request.objectMaterials));
   formData.append('custom_materials', JSON.stringify(request.customMaterials));
   formData.append('layer_name', request.layerName);
@@ -353,7 +273,6 @@ function pffdtdGeometryForm(request: SimulationGeometryRequest, meshSettings?: S
     formData.append('geometry_object_ids', JSON.stringify(request.geometryObjectIds));
   }
   formData.append('source_receiver_pairs', JSON.stringify(request.sourceReceiverPairs));
-  formData.append('model_id', request.modelId);  // resolves shared-soundscape directivity copies
   if (meshSettings) formData.append('mesh_settings', JSON.stringify(meshSettings));
   return formData;
 }
@@ -400,70 +319,17 @@ export interface ServiceVersions {
 }
 
 export interface TokenStatus {
-  speckle_token_set: boolean;
-  speckle_project_name: string;
   google_api_key_set: boolean;
   openai_api_key_set: boolean;
   anthropic_api_key_set: boolean;
+  /** Whether this user may change the server keys (an administrator, or local development without Access). */
+  can_edit: boolean;
 }
 
 export interface TokenUpdate {
-  speckle_token?: string;
-  speckle_project_name?: string;
   google_api_key?: string;
   openai_api_key?: string;
   anthropic_api_key?: string;
-}
-
-/** Identity resolved from the Cloudflare Access JWT (or anonymous fallback). */
-export interface CurrentUser {
-  email: string | null;
-  user_id: string | null;
-  display_name: string | null;
-  workspace_id: string | null;
-}
-
-/** Only the owner's changes are saved; every other member is view-only. */
-export type WorkspaceRole = 'owner' | 'viewer';
-
-export interface WorkspaceSummary {
-  id: string;
-  owner_hash: string;
-  name: string;
-  sharing_mode: 'private' | 'link';
-  revision: number;
-  role: WorkspaceRole;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WorkspaceMember {
-  user_hash: string;
-  email: string | null;
-  display_name: string | null;
-  role: WorkspaceRole;
-  joined_at: string;
-}
-
-export interface WorkspaceDetail extends WorkspaceSummary {
-  members?: WorkspaceMember[];
-  presence?: number;
-  /** Present on the join response: the model the invite was scoped to. */
-  model_id?: string | null;
-}
-
-/** Invite metadata for the management list. `id` is a hash, not the secret token. */
-export interface WorkspaceInvite {
-  id: string;
-  role: 'viewer';
-  created_by: string;
-  created_at: string;
-  expires_at: string | null;
-  revoked: boolean;
-  max_uses: number;
-  used_count: number;
-  /** The model this invite is scoped to (opened after joining), if any. */
-  model_id: string | null;
 }
 
 // ─── Preferences wire mapping (camelCase domain ↔ snake_case API) ──────────
@@ -527,31 +393,6 @@ function prefsFromWire(raw: Record<string, unknown>): UserPreferences {
 
 // API Service Layer
 export const apiService = {
-  // ─── Identity ─────────────────────────────────────────────────────────────
-  /** Current identity (email from Cloudflare Access; anonymous fallback). */
-  async getCurrentUser(): Promise<CurrentUser> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/me`,
-      undefined,
-      'Get current user'
-    );
-    if (!response.ok) {
-      throw new Error('Failed to resolve identity');
-    }
-    return response.json();
-  },
-
-  async listWorkspaces(): Promise<WorkspaceSummary[]> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces`,
-      undefined,
-      'List workspaces'
-    );
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.workspaces ?? [];
-  },
-
   // ─── Per-user preferences (Advanced Settings) ───────────────────────────
   /** Fetch the current user's stored Advanced Settings (empty object when unset). */
   async getUserPreferences(): Promise<UserPreferences> {
@@ -622,289 +463,6 @@ export const apiService = {
       throw new Error(`Could not send the report: ${detail}`);
     }
     return response.json();
-  },
-
-  // ─── Research-study logging (routers/study.py; 404 when disabled) ───────
-  /** Study config for this participant, or null when study logging is off. */
-  async getStudyConfig(): Promise<StudyConfig | null> {
-    const response = await fetchWithErrorHandling(`${API_BASE_URL}/api/study/config`, undefined, 'Study config');
-    if (!response.ok) return null;
-    return response.json();
-  },
-
-  /** Post a batch of study events. Throws on failure so the logger can retry. */
-  async postStudyEvents(batch: StudyEventBatch): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/study/events`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch) },
-      'Study events'
-    );
-    if (!response.ok) throw new Error(`Study events rejected (${response.status})`);
-  },
-
-  /** Fire-and-forget delivery on page unload (sendBeacon, text/plain body). */
-  beaconStudyEvents(body: string): boolean {
-    if (typeof navigator === 'undefined' || !navigator.sendBeacon) return false;
-    return navigator.sendBeacon(`${API_BASE_URL}/api/study/events`, body);
-  },
-
-  async postStudySnapshot(snapshot: StudySnapshotUpload): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/study/snapshots`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot) },
-      'Study snapshot'
-    );
-    if (!response.ok) throw new Error(`Study snapshot rejected (${response.status})`);
-  },
-
-  /** Create a moment (screenshot captured at click time); returns its id. */
-  async createStudyMoment(moment: StudyMomentCreate): Promise<string> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/study/moments`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(moment) },
-      'Study moment'
-    );
-    if (!response.ok) throw new Error(`Could not save the moment (${response.status})`);
-    const data = await response.json();
-    return String(data.id);
-  },
-
-  async noteStudyMoment(momentId: string, note: StudyMomentNote): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/study/moments/${encodeURIComponent(momentId)}/note`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(note) },
-      'Study moment note'
-    );
-    if (!response.ok) throw new Error(`Could not save the note (${response.status})`);
-  },
-
-  // ─── Workspaces / collaboration ─────────────────────────────────────────
-  async getWorkspace(workspaceId: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}`,
-      undefined,
-      'Get workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to load workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to load workspace');
-    }
-    return response.json();
-  },
-
-  async createWorkspace(name?: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      },
-      'Create workspace'
-    );
-    if (!response.ok) throw new Error('Failed to create workspace');
-    return response.json();
-  },
-
-  async switchWorkspace(workspaceId: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/switch`,
-      { method: 'POST' },
-      'Switch workspace'
-    );
-    if (!response.ok) throw new Error('Failed to switch workspace');
-    return response.json();
-  },
-
-  async updateWorkspace(workspaceId: string, patch: { name?: string; sharing_mode?: 'private' | 'link' }): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      },
-      'Update workspace'
-    );
-    if (!response.ok) throw new Error('Failed to update workspace');
-    return response.json();
-  },
-
-  async createWorkspaceInvite(
-    workspaceId: string,
-    options?: { expiresInS?: number; maxUses?: number; modelId?: string | null },
-  ): Promise<{ token: string; role: string; url: string; model_id: string | null; expires_at: string | null; max_uses: number }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          expires_in_s: options?.expiresInS,
-          max_uses: options?.maxUses,
-          model_id: options?.modelId ?? null,
-        }),
-      },
-      'Create invite'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to create invite' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to create invite');
-    }
-    return response.json();
-  },
-
-  async listWorkspaceInvites(workspaceId: string): Promise<WorkspaceInvite[]> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
-      undefined,
-      'List invites'
-    );
-    if (!response.ok) return [];
-    const data = await response.json();
-    return data.invites ?? [];
-  },
-
-  async revokeWorkspaceInvite(workspaceId: string, inviteId: string): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/invites/${encodeURIComponent(inviteId)}`,
-      { method: 'DELETE' },
-      'Revoke invite'
-    );
-    if (!response.ok) throw new Error('Failed to revoke invite');
-  },
-
-  async leaveWorkspace(workspaceId: string): Promise<void> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/leave`,
-      { method: 'POST' },
-      'Leave workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to leave workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to leave workspace');
-    }
-  },
-
-  async removeWorkspaceMember(workspaceId: string, userHash: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userHash)}`,
-      { method: 'DELETE' },
-      'Remove member'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to remove member' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to remove member');
-    }
-    return response.json();
-  },
-
-  async transferWorkspaceOwnership(workspaceId: string, userHash: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/transfer`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_hash: userHash }),
-      },
-      'Transfer ownership'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to transfer ownership' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to transfer ownership');
-    }
-    return response.json();
-  },
-
-  async joinWorkspace(token: string): Promise<WorkspaceDetail> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/join`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      },
-      'Join workspace'
-    );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to join workspace' }));
-      throw new Error(typeof err.detail === 'string' ? err.detail : 'Failed to join workspace');
-    }
-    return response.json();
-  },
-
-  async workspaceHeartbeat(workspaceId: string): Promise<{ presence: number; revision: number; role?: WorkspaceRole }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/workspaces/${encodeURIComponent(workspaceId)}/presence`,
-      { method: 'POST' },
-      'Workspace presence'
-    );
-    if (!response.ok) return { presence: 1, revision: 0 };
-    return response.json();
-  },
-
-  // File Upload
-  async uploadFile(
-    file: File,
-    onProgress?: (progress: SpeckleUploadProgress) => void,
-    /** Existing model to add the file to as a new version (else matched by file name). */
-    targetModelId?: string,
-  ): Promise<FileUploadResponse | MeshGeometry> {
-    try {
-      onProgress?.({ stage: 'uploading', message: null, progress: null, phase: null, attempt: null });
-
-      // 1. Presigned Speckle blob URL — the file itself never goes through our server.
-      const prepareResponse = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/upload/prepare`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_name: file.name }),
-        },
-        'File upload'
-      );
-      if (!prepareResponse.ok) {
-        const err = await prepareResponse.json().catch(() => ({ detail: 'File upload failed' }));
-        throw new Error(err.detail || 'File upload failed');
-      }
-      const { upload_url, file_id } = (await prepareResponse.json()) as { upload_url: string; file_id: string };
-
-      // 2. Browser → blob storage, with live byte progress.
-      const etag = await putFileToSpeckleStorage(upload_url, file, (fraction) =>
-        onProgress?.({ stage: 'uploading', message: null, progress: fraction, phase: null, attempt: null })
-      );
-
-      // 3. Start Speckle ingestion of the uploaded blob.
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/upload/finalize`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_id, etag, file_name: file.name, model_id: targetModelId ?? null }),
-        },
-        'File upload'
-      );
-
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({ detail: 'File upload failed' }));
-        throw new Error(err.detail || 'File upload failed');
-      }
-
-      const data = await response.json();
-
-      // Speckle file ingestion is asynchronous — wait for the created model version so
-      // the viewer can load it and simulations have a valid version_id.
-      const speckle = (data as FileUploadResponse | undefined)?.speckle;
-      if (speckle?.ingestion_id && !speckle.version_id) {
-        const resolved = await waitForSpeckleIngestion(speckle.ingestion_id, onProgress);
-        speckle.version_id = resolved.versionId;
-        speckle.object_id = resolved.objectId;
-      }
-
-      return data;
-    } catch (error) {
-      handleApiError(error, 'File upload');
-    }
   },
 
   // Load Sample Audio
@@ -988,7 +546,7 @@ export const apiService = {
   // Delete a single SED-extracted segment audio file (one variant of an
   // audio-analysis sound card). Returns true when the file was removed, false
   // when it was already gone (404).
-  async deleteSedSegmentAudio(url: string): Promise<boolean> {
+  async deleteSedSegmentAudio(url: string, projectId?: string): Promise<boolean> {
     try {
       const filename = (() => {
         try {
@@ -1000,7 +558,7 @@ export const apiService = {
       if (!filename) return false;
 
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}`,
+        `${API_BASE_URL}/api/extract-sed-segments/${encodeURIComponent(filename)}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''}`,
         { method: 'DELETE' },
         'Delete audio segment'
       );
@@ -1558,8 +1116,8 @@ export const apiService = {
   },
 
   /** Binary balloon of a measured directivity for real-time playback (lib/audio/utils/source-directivity.ts). */
-  async fetchDirectivityBalloon(directivityId: string, modelId?: string): Promise<ArrayBuffer> {
-    const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : '';
+  async fetchDirectivityBalloon(directivityId: string, projectId?: string): Promise<ArrayBuffer> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     const response = await fetchWithErrorHandling(
       `${API_BASE_URL}/api/directivities/${encodeURIComponent(directivityId)}/balloon${query}`,
       undefined,
@@ -1570,8 +1128,8 @@ export const apiService = {
   },
 
   /** Polar preview of a measured directivity (`{analytical, p}` for analytical presets). */
-  async getDirectivityPreview(directivityId: string, modelId?: string): Promise<DirectivityPreview | AnalyticalDirectivityPreview> {
-    const query = modelId ? `?model_id=${encodeURIComponent(modelId)}` : '';
+  async getDirectivityPreview(directivityId: string, projectId?: string): Promise<DirectivityPreview | AnalyticalDirectivityPreview> {
+    const query = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
     const response = await fetchWithErrorHandling(
       `${API_BASE_URL}/api/directivities/${encodeURIComponent(directivityId)}/preview${query}`,
       undefined,
@@ -1582,21 +1140,11 @@ export const apiService = {
   },
 
   /**
-   * Run Pyroomacoustics simulation with Speckle geometry
-   *
-   * @param speckleProjectId - Speckle project ID
-   * @param speckleVersionId - Speckle version/commit ID
-   * @param objectMaterials - Map of Speckle object ID to material ID
-   * @param layerName - Name of the layer to extract geometry from (e.g., "Acoustics")
-   * @param simulationName - Name for the simulation
-   * @param settings - Simulation settings
-   * @param sourceReceiverPairs - Array of source-receiver position pairs
+   * Enqueue a simulation of the geometric engine on the project's stored model. Returns the job id (also as
+   * `simulation_id`); poll with getPyroomacousticsSimulationStatus().
    */
-  async runPyroomacousticsSimulationSpeckle(
-    speckleProjectId: string,
-    speckleVersionId: string,
-    objectMaterials: Record<string, string>,
-    layerName: string,
+  async runPyroomacousticsSimulation(
+    request: SimulationGeometryRequest,
     simulationName: string,
     settings: {
       max_order: number;
@@ -1608,32 +1156,12 @@ export const apiService = {
       enable_grid?: boolean;
       sound_speed?: number;
     } & GeometricEngineSettings,
-    sourceReceiverPairs: Array<{
-      source_position: number[];
-      receiver_position: number[];
-      source_id: string;
-      receiver_id: string;
-      source_directivity?: SoundDirectivity;
-      receiver_kind?: string;
-      grid_id?: string;
-      point_index?: number;
-    }>,
-    geometryObjectIds?: string[],
-    objectScattering?: Record<string, number>,
     meshSettings?: SimulationMeshSettings,
-    customMaterials?: Record<string, CustomMaterialCoefficients>,
-    /** Speckle model id — resolves shared-soundscape directivity copies on the backend. */
-    modelId?: string,
   ): Promise<{ simulation_id: string } & { job_id: string }> {
     try {
-      const formData = new FormData();
+      const formData = simulationGeometryForm(request, meshSettings);
       formData.append('simulation_name', simulationName);
-      formData.append('speckle_project_id', speckleProjectId);
-      formData.append('speckle_version_id', speckleVersionId);
-      formData.append('object_materials', JSON.stringify(objectMaterials));
-      formData.append('custom_materials', JSON.stringify(customMaterials ?? {}));
-      formData.append('layer_name', layerName);
-      if (modelId) formData.append('model_id', modelId);
+      formData.append('object_scattering', JSON.stringify(request.objectScattering));
       formData.append('max_order', settings.max_order.toString());
       formData.append('ray_tracing', settings.ray_tracing.toString());
       formData.append('air_absorption', settings.air_absorption.toString());
@@ -1641,11 +1169,10 @@ export const apiService = {
       if (settings.parallel !== undefined) {
         formData.append('parallel', settings.parallel.toString());
       }
-      formData.append('object_scattering', JSON.stringify(objectScattering || {}));
 
       // Apply what the chosen engine can actually run (e.g. drop HOA/diffraction on pra).
       // grid listeners in a ray-traced run: MONO / FOA, SH-moments tail, no diffraction (GRID_HEATMAP)
-      const gridRun = settings.ray_tracing && hasGridPairs(sourceReceiverPairs);
+      const gridRun = settings.ray_tracing && hasGridPairs(request.sourceReceiverPairs);
       const { settings: effective } = effectiveEngineSettings(settings, null, gridRun);
       formData.append('simulation_mode', effective.simulation_mode);
       formData.append('enable_grid', (settings.enable_grid ?? false).toString());
@@ -1655,32 +1182,17 @@ export const apiService = {
       // compas_acoustics engine settings (diffraction, HOA order, tail, air, seed, edge selection)
       for (const [key, value] of Object.entries(engineFormFields(effective))) formData.append(key, value);
 
-      // Send explicit geometry object IDs from the frontend to bypass layer-name filtering
-      if (geometryObjectIds && geometryObjectIds.length > 0) {
-        formData.append('geometry_object_ids', JSON.stringify(geometryObjectIds));
-      }
-
-      formData.append('source_receiver_pairs', JSON.stringify(sourceReceiverPairs));
-      if (meshSettings) formData.append('mesh_settings', JSON.stringify(meshSettings));
-
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/pyroomacoustics/run-simulation-speckle`,
-        {
-          method: 'POST',
-          body: formData
-        },
-        'Run Pyroomacoustics Speckle simulation'
+        `${API_BASE_URL}/api/pyroomacoustics/run-simulation`,
+        { method: 'POST', body: formData },
+        'Run simulation'
       );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Speckle simulation failed' }));
-        throw new Error(error.detail || 'Speckle simulation failed');
-      }
+      if (!response.ok) throw new Error(await responseErrorDetail(response, 'Simulation failed'));
 
       const json = await response.json();
       return { ...json, simulation_id: json.job_id };
     } catch (error) {
-      handleApiError(error, 'Run Pyroomacoustics Speckle simulation');
+      handleApiError(error, 'Run simulation');
     }
   },
 
@@ -1728,26 +1240,10 @@ export const apiService = {
    */
   async runSimulationPreflight(params: {
     engine: SimulationEngine;
-    projectId: string;
-    /** Loaded Speckle version id (a bare model id resolves to the latest version). */
-    versionId: string;
-    objectMaterials: Record<string, string>;
-    customMaterials: Record<string, CustomMaterialCoefficients>;
-    layerName: string;
-    geometryObjectIds?: string[];
-    objectScattering?: Record<string, number>;
-    sourceReceiverPairs: Array<{
-      source_position: number[];
-      receiver_position: number[];
-      source_id: string;
-      receiver_id: string;
-      source_directivity?: SoundDirectivity;
-    }>;
+    request: SimulationGeometryRequest;
     maxOrder?: number;
     rayTracing?: boolean;
     meshSettings: SimulationMeshSettings;
-    /** Speckle model id — resolves shared-soundscape directivity copies on the backend. */
-    modelId?: string;
     /** PFFDTD: output mode and free-positioning mode (run count / refusal of directional sources). */
     simulationMode?: string;
     freeMode?: string;
@@ -1757,16 +1253,10 @@ export const apiService = {
     /** PFFDTD: the card's grid and solver (GPU memory and runtime checks). */
     pffdtd?: { fmax: number; ppw: number; duration: number | null; precision: PffdtdPrecision };
   }): Promise<{ job_id: string }> {
-    const formData = new FormData();
+    const formData = simulationGeometryForm(params.request, params.meshSettings);
     formData.append('engine', params.engine);
     if (params.geometricEngine) formData.append('geometric_engine', params.geometricEngine);
     if (params.diffraction) formData.append('diffraction', params.diffraction);
-    formData.append('speckle_project_id', params.projectId);
-    formData.append('speckle_version_id', params.versionId);
-    formData.append('object_materials', JSON.stringify(params.objectMaterials));
-    formData.append('custom_materials', JSON.stringify(params.customMaterials));
-    formData.append('layer_name', params.layerName);
-    if (params.modelId) formData.append('model_id', params.modelId);
     if (params.simulationMode) formData.append('simulation_mode', params.simulationMode);
     if (params.freeMode) formData.append('free_mode', params.freeMode);
     if (params.pffdtd) {
@@ -1776,17 +1266,12 @@ export const apiService = {
       if (params.pffdtd.duration !== null) formData.append('duration', String(params.pffdtd.duration));
       formData.append('precision', params.pffdtd.precision);
     }
-    if (params.geometryObjectIds?.length) {
-      formData.append('geometry_object_ids', JSON.stringify(params.geometryObjectIds));
-    }
-    formData.append('object_scattering', JSON.stringify(params.objectScattering ?? {}));
-    formData.append('source_receiver_pairs', JSON.stringify(params.sourceReceiverPairs));
+    formData.append('object_scattering', JSON.stringify(params.request.objectScattering));
     if (params.maxOrder !== undefined) formData.append('max_order', String(params.maxOrder));
     if (params.rayTracing !== undefined) formData.append('ray_tracing', String(params.rayTracing));
-    formData.append('mesh_settings', JSON.stringify(params.meshSettings));
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/simulation/preflight-speckle`,
+      `${API_BASE_URL}/api/simulation/preflight`,
       { method: 'POST', body: formData },
       'Run geometry preflight'
     );
@@ -1953,13 +1438,13 @@ export const apiService = {
    * Enqueue a wave-based simulation on the PFFDTD worker. Returns the unified
    * job id; poll with getPffdtdSimulationStatus().
    */
-  async runPffdtdSimulationSpeckle(
+  async runPffdtdSimulation(
     request: SimulationGeometryRequest,
     simulationName: string,
     settings: PffdtdSettings,
     meshSettings?: SimulationMeshSettings,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('simulation_name', simulationName);
     formData.append('simulation_mode', settings.simulation_mode);
     formData.append('fmax', String(settings.fmax));
@@ -1972,7 +1457,7 @@ export const apiService = {
     formData.append('free_grid_spacing', String(settings.free_grid_spacing));
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/pffdtd/run-simulation-speckle`,
+      `${API_BASE_URL}/api/pffdtd/run-simulation`,
       { method: 'POST', body: formData },
       'Run wave-based simulation'
     );
@@ -1987,7 +1472,7 @@ export const apiService = {
    * Enqueue a hybrid (wave below the crossover, rays above) simulation. Polled and cancelled
    * like a wave-based one (getPffdtdSimulationStatus / cancelPffdtdSimulation).
    */
-  async runHybridSimulationSpeckle(
+  async runHybridSimulation(
     request: SimulationGeometryRequest,
     simulationName: string,
     settings: HybridSettings,
@@ -1995,13 +1480,13 @@ export const apiService = {
     meshSettings?: SimulationMeshSettings,
     room: HybridRoom | null = null,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('simulation_name', simulationName);
-    formData.append('object_scattering', JSON.stringify(request.objectScattering ?? {}));
+    formData.append('object_scattering', JSON.stringify(request.objectScattering));
     for (const [key, value] of Object.entries(hybridFormFields(settings, soundSpeed, room))) formData.append(key, value);
 
     const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/hybrid/run-simulation-speckle`,
+      `${API_BASE_URL}/api/hybrid/run-simulation`,
       { method: 'POST', body: formData },
       'Run hybrid simulation'
     );
@@ -2173,7 +1658,7 @@ export const apiService = {
     grid: { fmax: number; ppw: number; precision: PffdtdPrecision },
     meshSettings?: SimulationMeshSettings,
   ): Promise<{ job_id: string; position: number; total: number }> {
-    const formData = pffdtdGeometryForm(request, meshSettings);
+    const formData = simulationGeometryForm(request, meshSettings);
     formData.append('fmax', String(grid.fmax));
     formData.append('ppw', String(grid.ppw));
     formData.append('precision', grid.precision);
@@ -2236,390 +1721,42 @@ export const apiService = {
     };
   },
 
-  // Speckle API Methods
-
-  /**
-   * Get all Speckle models with detailed metadata.
-   * Returns the full response envelope including project_id, models, and auth_token.
-   */
-  async getSpeckleModels(ownWorkspace = false): Promise<SpeckleProjectModelsResponse> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/models${ownWorkspace ? '?own_workspace=true' : ''}`,
-        undefined,
-        'Get Speckle models'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to get Speckle models' }));
-        throw new Error(error.detail || 'Failed to get Speckle models');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Get Speckle models');
-    }
-  },
-
-  /**
-   * Non-blocking readiness probe of a model's latest version. Starts the
-   * background materialization of a fresh bundle upload when needed and
-   * reports `preparing` until the version is viewer-loadable.
-   */
-  async prepareModelLatestVersion(modelId: string): Promise<SpeckleLatestReady | null> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/prepare-latest`,
-      { method: 'POST' },
-      'Prepare latest model version'
-    );
-
-    if (response.status === 404) return null;
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to prepare the latest model version' }));
-      throw new Error(error.detail || 'Failed to prepare the latest model version');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * Version history of a model, newest first (one entry per user-visible
-   * version; ids are always viewer-loadable). Read-only.
-   */
-  async getModelVersions(modelId: string): Promise<SpeckleModelVersionsResponse> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/versions`,
-      undefined,
-      'Get model versions'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to get model versions' }));
-      throw new Error(error.detail || 'Failed to get model versions');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * What changed between two versions of the open model above tolerance, scoped
-   * to the acoustic region, plus listeners / free sounds now misplaced.
-   */
-  async getModelVersionImpact(request: ModelVersionImpactRequest): Promise<ModelVersionImpactReport> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/version-impact`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      },
-      'Compare model versions'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to compare model versions' }));
-      throw new Error(error.detail || 'Failed to compare model versions');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * Ensure a model's latest version is loadable by the pinned viewer.
-   *
-   * Re-materializes bundle-only / pre-fix legacy versions into a viewer-safe
-   * version on the backend, then resolves. Best-effort callers should swallow
-   * failures — the viewer still attempts to load the current version.
-   *
-   * @param modelId - The Speckle model ID
-   * @returns The current loadable `{version_id, object_id}`
-   */
-  async ensureSpeckleModelReady(modelId: string): Promise<{ version_id: string; object_id: string; created_at?: string | null }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/models/${encodeURIComponent(modelId)}/ensure-ready`,
-      { method: 'POST' },
-      'Prepare Speckle model'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to prepare Speckle model' }));
-      throw new Error(error.detail || 'Failed to prepare Speckle model');
-    }
-
-    return response.json();
-  },
-
   // Soundscape Data Persistence
-
-  /**
-   * Save soundscape data (configs, events, audio files) to Speckle + local storage.
-   * @param payload - Soundscape save payload with data and audio URLs
-   */
-  async saveSoundscapeToSpeckle(payload: SoundscapeSavePayload): Promise<SoundscapeSaveResponse> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/save`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-        'Save soundscape to Speckle'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to save soundscape' }));
-        const detail = error.detail;
-        // Optimistic-concurrency conflict (shared workspace): surface the
-        // current revision so the caller can refetch instead of clobbering.
-        if (response.status === 409 && detail && typeof detail === 'object') {
-          const conflict = new Error(detail.message || 'This workspace changed since you last loaded it.');
-          (conflict as Error & { conflictRevision?: number }).conflictRevision = detail.revision;
-          throw conflict;
-        }
-        if (Array.isArray(detail)) {
-          const msgs = detail.map((d: any) => `${d.loc?.join('.') ?? '?'}: ${d.msg}`).join('; ');
-          throw new Error(msgs || 'Failed to save soundscape');
-        }
-        throw new Error(typeof detail === 'string' ? detail : 'Failed to save soundscape');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Save soundscape to Speckle');
-    }
-  },
-
-  /**
-   * Copy sound scenes from a saved model into another model of the active
-   * workspace (owner-only). The source must be saved first — the backend reads
-   * its soundscape.json. Throws an Error with `.conflictRevision` on 409.
-   */
-  async sendScenesToModel(sourceModelId: string, request: SendScenesRequest): Promise<SendScenesResponse> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(sourceModelId)}/send-scenes`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      },
-      'Send scenes to model'
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Failed to send scenes' }));
-      const detail = error.detail;
-      if (response.status === 409 && detail && typeof detail === 'object') {
-        const conflict = new Error(detail.message || 'This workspace changed since you last loaded it.');
-        (conflict as Error & { conflictRevision?: number }).conflictRevision = detail.revision;
-        throw conflict;
-      }
-      throw new Error(typeof detail === 'string' ? detail : 'Failed to send scenes');
-    }
-
-    return response.json();
-  },
-
-  /**
-   * Load soundscape data for a Speckle model (local-first, Speckle fallback).
-   * @param modelId - Speckle model ID
-   */
-  async loadSoundscapeFromSpeckle(modelId: string, workspaceId?: string | null): Promise<SoundscapeLoadResponse> {
-    try {
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}${qs}`,
-        undefined,
-        'Load soundscape from Speckle'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to load soundscape' }));
-        throw new Error(error.detail || 'Failed to load soundscape');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Load soundscape from Speckle');
-    }
-  },
 
   /** Anonymous: the filtered soundscape behind a public share link. */
   async loadSharedSoundscape(shareId: string): Promise<PublicShareResponse> {
-    const response = await fetchWithErrorHandling(
+    return requestJson(
       `${API_BASE_URL}${SHARE_VIEW.PUBLIC_API_PREFIX}/share/${encodeURIComponent(shareId)}`,
       undefined,
       'Load shared soundscape',
     );
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: SHARE_VIEW.LOAD_FAILED }));
-      throw new Error(error.detail || SHARE_VIEW.LOAD_FAILED);
-    }
-    return response.json();
   },
 
-  /** Owner: current share link of a model (share_id null = not shared). */
-  async getShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'GET', 'Load share link');
+  /** Owner: current share link of a project (share_id null = not shared). */
+  async getShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, undefined, 'Load share link');
   },
 
   /** Owner: create (or return the existing) share link. */
-  async createShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'POST', 'Create share link');
+  async createShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, { method: 'POST' }, 'Create share link');
   },
 
   /** Owner: revoke the old link and issue a new one. */
-  async regenerateShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '/regenerate', 'POST', 'Regenerate share link');
+  async regenerateShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share/regenerate`,
+      { method: 'POST' },
+      'Regenerate share link',
+    );
   },
 
   /** Owner: revoke the share link (the URL then 404s). */
-  async revokeShareLink(modelId: string): Promise<ShareLinkInfo> {
-    return shareLinkRequest(modelId, '', 'DELETE', 'Revoke share link');
-  },
-
-  /**
-   * Probe whether a saved soundscape exists for a model in a workspace.
-   * Lightweight — does not load/restore files or auto-join. Used by the
-   * invite flow to detect a collision with the recipient's own soundscape.
-   */
-  async soundscapeExists(modelId: string, workspaceId?: string | null): Promise<{ found: boolean; workspace_id: string | null }> {
-    try {
-      const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/exists${qs}`,
-        undefined,
-        'Check soundscape exists'
-      );
-      if (!response.ok) return { found: false, workspace_id: workspaceId ?? null };
-      return response.json();
-    } catch {
-      return { found: false, workspace_id: workspaceId ?? null };
-    }
-  },
-
-  /**
-   * Upload a blob audio file to the soundscape folder on the server.
-   * Used for library/uploaded sounds that only have browser blob URLs.
-   *
-   * @param modelId - Speckle model ID (used as folder name)
-   * @param soundId - Sound event ID (used to derive filename)
-   * @param audioBlob - The audio data as a Blob
-   * @returns Object with the saved filename and sound_id
-   */
-  async uploadSoundscapeAudio(
-    modelId: string,
-    soundId: string,
-    audioBlob: Blob,
-  ): Promise<{ filename: string; sound_id: string }> {
-    try {
-      const formData = new FormData();
-      formData.append('sound_id', soundId);
-      formData.append('audio', audioBlob, `${soundId}.wav`);
-
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/upload-audio`,
-        {
-          method: 'POST',
-          body: formData,
-        },
-        'Upload soundscape audio'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to upload audio' }));
-        throw new Error(error.detail || 'Failed to upload audio');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Upload soundscape audio');
-    }
-  },
-
-  /**
-   * Save a sound scene's reference image with the project (model media dir).
-   *
-   * @param modelId - Speckle model ID (or the sandbox id)
-   * @param image - PNG / JPEG / WebP image
-   * @returns The saved filename, resolved later against the load's `audio_base_url`
-   */
-  async uploadSceneImage(modelId: string, image: Blob): Promise<{ filename: string }> {
-    try {
-      const formData = new FormData();
-      formData.append('image', image, 'scene-image');
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/upload-image`,
-        { method: 'POST', body: formData },
-        'Upload scene image',
-      );
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to upload image' }));
-        throw new Error(error.detail || 'Failed to upload image');
-      }
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Upload scene image');
-    }
-  },
-
-  /**
-   * List locally saved Home (sandbox) projects for this workspace
-   * (`ownWorkspace`: the caller's own workspace, for scene-send targets).
-   */
-  async listHomeProjects(ownWorkspace = false): Promise<{
-    projects: Array<{ model_id: string; name: string; saved_at: string }>;
-  }> {
-    const response = await fetchWithErrorHandling(
-      `${API_BASE_URL}/api/speckle/soundscape/home-projects${ownWorkspace ? '?own_workspace=true' : ''}`,
-      undefined,
-      'List home projects'
-    );
-    return response.json();
-  },
-
-  /**
-   * Delete a project's saved history (soundscape data, audio, IRs, analysis).
-   * @param modelId - Speckle model ID
-   */
-  async deleteSoundscapeHistory(modelId: string): Promise<{ success: boolean }> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}`,
-        { method: 'DELETE' },
-        'Delete soundscape history'
-      );
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to delete history' }));
-        throw new Error(error.detail || 'Failed to delete history');
-      }
-
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Delete soundscape history');
-    }
-  },
-
-  /**
-   * Get file statistics for a saved soundscape (counts, sizes, dates).
-   * @param modelId - Speckle model ID
-   */
-  async getSoundscapeStats(modelId: string): Promise<SoundscapeStats> {
-    try {
-      const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/speckle/soundscape/${encodeURIComponent(modelId)}/stats`,
-        undefined,
-        'Get soundscape stats'
-      );
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: 'Failed to get stats' }));
-        throw new Error(error.detail || 'Failed to get stats');
-      }
-      return response.json();
-    } catch (error) {
-      handleApiError(error, 'Get soundscape stats');
-    }
+  async revokeShareLink(projectId: string): Promise<ShareLinkInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/share`, { method: 'DELETE' }, 'Revoke share link');
   },
 
   async getServiceVersions(llm_model?: string): Promise<ServiceVersions> {
@@ -2772,8 +1909,8 @@ export const apiService = {
   },
 
   /**
-   * Publish a job's card mapping (model id, config ids, …) so other members of
-   * the shared workspace can reattach it to the right cards. Best-effort.
+   * Publish a job's card mapping (model id, config ids, …) so another tab or
+   * device of the same user can reattach it to the right cards. Best-effort.
    */
   async setJobClientMeta(jobId: string, meta: NonNullable<JobRecord['meta']>): Promise<void> {
     try {
@@ -2787,24 +1924,19 @@ export const apiService = {
         'Job meta',
       );
     } catch {
-      // Non-critical — only other members' recovery depends on it.
+      // Non-critical — only another tab's or device's recovery depends on it.
     }
   },
 
   /**
-   * List every job for the caller's workspace (scoped by session cookie).
-   * Used on page load to reattach to work started before the window closed,
-   * even when local storage has been cleared or the app is opened elsewhere.
-   */
-  /**
-   * Finished simulation jobs of a model in this workspace, newest first
+   * Finished simulation jobs of a project, newest first
    * (GET /api/finished-simulations). Kept past the job hash's 1 h TTL, so a
    * result is applied even when no tab was polling when it finished. Never throws.
    */
-  async getFinishedSimulations(modelId: string): Promise<FinishedSimulation[]> {
+  async getFinishedSimulations(projectId: string): Promise<FinishedSimulation[]> {
     try {
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/finished-simulations?model_id=${encodeURIComponent(modelId)}`,
+        `${API_BASE_URL}/api/finished-simulations?project_id=${encodeURIComponent(projectId)}`,
         undefined,
         'Finished simulations'
       );
@@ -2829,6 +1961,220 @@ export const apiService = {
     }
   },
 
+  // ─── Local models: projects, uploads, geometry, versions, storage ──────────
+  // Every failure is an ApiError whose message is the server's text for the user.
+
+  /** The user's projects, the most recently changed first. */
+  async listProjects(): Promise<ProjectInfo[]> {
+    return requestJson(`${API_BASE_URL}/api/projects`, undefined, 'List projects');
+  },
+
+  async createProject(name: string): Promise<ProjectInfo> {
+    return requestJson(`${API_BASE_URL}/api/projects`, jsonBody('POST', { name }), 'Create project');
+  },
+
+  /** Rename, or set the units and up axis the next uploads are read with. */
+  async updateProject(projectId: string, changes: ProjectUpdateRequest): Promise<ProjectInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}`, jsonBody('PATCH', changes), 'Update project');
+  },
+
+  /** Delete a project and everything in it. There is no way back. */
+  async deleteProject(projectId: string): Promise<StorageFreeResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}`, { method: 'DELETE' }, 'Delete project');
+  },
+
+  /** The project's saved scene. `soundscape_data` is null when nothing has been saved yet. */
+  async loadScene(projectId: string): Promise<SceneLoadResponse> {
+    return requestJson(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene`, undefined, 'Load project');
+  },
+
+  /** Save the scene. Rejects with SceneConflictError when `baseRevision` is not the project's last save. */
+  async saveScene(projectId: string, payload: ScenePayload, baseRevision: number): Promise<SceneSaveResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene`,
+      jsonBody('PUT', { ...payload, base_revision: baseRevision }),
+      'Save project',
+    );
+  },
+
+  /** Keep a sound that exists only in the browser; the scene refers to it by the returned file name. */
+  async uploadSceneAudio(projectId: string, soundId: string, audio: Blob): Promise<{ filename: string }> {
+    const form = new FormData();
+    form.append('sound_id', soundId);
+    form.append('audio', audio, `${soundId}.wav`);
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/audio`,
+      { method: 'POST', body: form }, 'Save sound');
+  },
+
+  /** Keep a sound scene's reference image (PNG / JPEG / WebP), served under the scene's `audio_base_url`. */
+  async uploadSceneImage(projectId: string, image: Blob): Promise<{ filename: string }> {
+    const form = new FormData();
+    form.append('image', image, 'scene-image');
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/image`,
+      { method: 'POST', body: form }, 'Save scene image');
+  },
+
+  /** Copy sound scenes of a project, as last saved, into another one. */
+  async sendScenes(projectId: string, request: SendScenesRequest): Promise<SendScenesResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/scene/send-scenes`,
+      jsonBody('POST', request), 'Send scenes');
+  },
+
+  async getProjectStats(projectId: string): Promise<ProjectStats> {
+    return requestJson(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/stats`, undefined, 'Project info');
+  },
+
+  async startUpload(request: UploadStartRequest): Promise<UploadStartResponse> {
+    return requestJson(`${API_BASE_URL}/api/uploads`, jsonBody('POST', request), 'Start upload');
+  },
+
+  /** Which parts have arrived, and the latest import job. */
+  async getUpload(uploadId: string): Promise<UploadStatusResponse> {
+    return requestJson(`${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}`, undefined, 'Upload status');
+  },
+
+  /** Send part `part` (from 0): exactly `chunk_bytes` bytes, the last part the rest. */
+  async putUploadPart(uploadId: string, part: number, body: Blob, signal?: AbortSignal): Promise<UploadStatusResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}/parts/${part}`,
+      { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body, signal },
+      'Upload part',
+    );
+  },
+
+  /** Queue the import; call it again after `needs_space`. 409 while a job of this upload is active. */
+  async completeUpload(uploadId: string): Promise<UploadCompleteResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST' }, 'Import model');
+  },
+
+  /** Delete what has arrived of an upload. 409 while its import is queued or running. */
+  async discardUpload(uploadId: string): Promise<void> {
+    await requestOk(`${API_BASE_URL}/api/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }, 'Discard upload');
+  },
+
+  /** Poll a model import job (unified GET /api/jobs/{id}). */
+  async getModelImportJob(jobId: string): Promise<ModelImportJob> {
+    return getProjectJob<ModelImportResult>(jobId);
+  },
+
+  /** Queue the export of what is saved now; the job's result names the file (`projectExportUrl`). */
+  async startProjectExport(projectId: string): Promise<ProjectExportStart> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/export`, { method: 'POST' }, 'Export project');
+  },
+
+  async getProjectExportJob(jobId: string): Promise<ProjectJob<ProjectExportResult>> {
+    return getProjectJob<ProjectExportResult>(jobId);
+  },
+
+  /** Address of an exported project file, for 24 h; the answer is an attachment. */
+  projectExportUrl(exportId: string): string {
+    return `${API_BASE_URL}/api/projects/exports/${encodeURIComponent(exportId)}`;
+  },
+
+  /** Cancel a model import job (best-effort, never throws). */
+  async cancelModelImport(jobId: string): Promise<void> {
+    await cancelUnifiedJob(jobId);
+  },
+
+  /**
+   * Manifest of a revision, the head by default. 404 without a model, 410 when its geometry was deleted.
+   * In the share view always the head of the shared project: visitors get no other revision.
+   */
+  async getModelManifest(projectId: string, revision?: number, signal?: AbortSignal): Promise<ModelManifest> {
+    const query = revision === undefined ? '' : `?revision=${revision}`;
+    return requestJson(
+      publicShareUrl('model') ?? `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model${query}`,
+      { signal },
+      'Load model',
+    );
+  },
+
+  /**
+   * Framed mesh blobs (`lib/model/mesh-format.ts`). May stop early: `createMeshFetcher` asks for the rest.
+   * In the share view 404 when one of them is not in the project's head.
+   */
+  async getModelMeshes(projectId: string, hashes: string[], signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await requestOk(
+      publicShareUrl('model/meshes') ?? `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/meshes`,
+      { ...jsonBody('POST', { hashes }), signal },
+      'Load model geometry',
+    );
+    return response.arrayBuffer();
+  },
+
+  /** Kept versions of a project's model, newest first. */
+  async getProjectVersions(projectId: string): Promise<ProjectRevisionInfo[]> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions`, undefined, 'List versions');
+  },
+
+  /** Make an older version the latest; returns the new version. */
+  async restoreProjectVersion(projectId: string, version: number): Promise<ProjectRevisionInfo> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions/${version}/restore`,
+      { method: 'POST' },
+      'Restore version',
+    );
+  },
+
+  /** Delete an older version; the latest one goes only with its project (409). */
+  async deleteProjectVersion(projectId: string, version: number): Promise<StorageFreeResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/versions/${version}`,
+      { method: 'DELETE' },
+      'Delete version',
+    );
+  },
+
+  /**
+   * What changed between two revisions above the tolerance, scoped to the acoustic region, and which listeners and
+   * free sounds are misplaced now. The first report on a very large model takes about 15 s.
+   */
+  async getModelRevisionImpact(projectId: string, request: ModelRevisionImpactRequest): Promise<ModelRevisionImpactReport> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/impact`,
+      jsonBody('POST', request),
+      'Compare versions',
+    );
+  },
+
+  /** Import the file uploaded last again, read with other units or another up axis, as a new version. */
+  async reimportModel(projectId: string, options: ModelReimportRequest): Promise<ModelReimportResponse> {
+    return requestJson(
+      `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/model/reimport`,
+      jsonBody('POST', options),
+      'Import again',
+    );
+  },
+
+  /** Event stream of a project, read by `connectProjectEvents`. Its events are named. */
+  openProjectEvents(projectId: string): EventSource {
+    if (isShareViewActive()) throw new Error(SHARE_VIEW.BLOCKED_REQUEST);
+    return new EventSource(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/events`, { withCredentials: true });
+  },
+
+  /** Model storage used per project and version, the largest project first. */
+  async getStorageUsage(): Promise<StorageUsageResponse> {
+    return requestJson(`${API_BASE_URL}/api/storage`, undefined, 'Storage usage');
+  },
+
+  /** Delete versions and whole projects, all or nothing; with `dry_run` only say what that frees. */
+  async freeStorage(request: StorageFreeRequest): Promise<StorageFreeResponse> {
+    return requestJson(`${API_BASE_URL}/api/storage/free`, jsonBody('POST', request), 'Free storage');
+  },
+
+  /**
+   * List every job of the caller (scoped by session cookie).
+   * Used on page load to reattach to work started before the window closed,
+   * even when local storage has been cleared or the app is opened elsewhere.
+   */
   async getActiveJobs(): Promise<ActiveJob[]> {
     // Backend job type names differ from the frontend JobType union for pyroom
     // and the Stable Audio 3 lane (its own queue, but polled as a sound job).

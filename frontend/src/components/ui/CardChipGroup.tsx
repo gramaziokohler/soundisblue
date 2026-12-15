@@ -40,8 +40,7 @@ function chipStyle(active: boolean, onBlue: boolean): React.CSSProperties {
  * CardChipGroup Component
  *
  * Compact chips sized and coloured like the other sound-card controls (10 px
- * text, card greys, or white-on-blue on a generated card). Use it inside cards
- * instead of ChipToggleGroup, whose larger bug-report chips belong to panels.
+ * text, card greys, or white-on-blue on a generated card). Use it inside cards.
  *
  * Usage:
  * ```tsx

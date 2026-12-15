@@ -145,7 +145,7 @@ export function BugReportPanel({ state, methods, style }: BugReportPanelProps) {
             checked={state.anonymous}
             onChange={methods.setAnonymous}
             label="Send anonymously"
-            hint="Your name and workspace are not recorded"
+            hint="Your name and account are not recorded"
           />
           <p className="bug-report__hint bug-report__note">
             Page link, browser, interface mode, and diagnostics ({diagnosticsHint}) are always included.

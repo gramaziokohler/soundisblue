@@ -10,7 +10,6 @@
 import { apiService, isLegacyJobTerminal } from '@/services/api';
 import { useUIStore } from '@/store/uiStore';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
-import { logSimulationResult } from '@/lib/study/simulationEvents';
 import { importPffdtdIRFiles, buildPffdtdSimulationResultsText } from '@/utils/acousticMetrics';
 import { captureGenerationSignature } from '@/utils/generationSignature';
 import { SIMULATION_STATUS_MISS_TOLERANCE, PFFDTD } from '@/utils/constants';
@@ -39,13 +38,13 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
   const { index, config, request, pollIntervals, receivers, gridListenerSnapshot, onIRImported } = deps;
   const update = (patch: HybridPatch) => deps.update(index, patch as Partial<SimulationConfig>);
   const runSignature = captureGenerationSignature(config);
-  const { versionId } = request;
+  const { modelRevision } = request;
 
   update({ isRunning: true, progress: 0, status: 'Submitting...', error: null, waveAdjustment: null });
 
   let jobId: string;
   try {
-    ({ job_id: jobId } = await apiService.runHybridSimulationSpeckle(
+    ({ job_id: jobId } = await apiService.runHybridSimulation(
       request,
       config.display_name || 'Simulation',
       config.settings,
@@ -59,7 +58,7 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
   }
 
   update({ currentSimulationRunId: jobId });
-  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, versionId });
+  recordInflightJob(jobId, 'pffdtd', { configId: config.id, instanceId: config.simulationInstanceId, modelRevision });
 
   const stop = () => {
     const timer = pollIntervals.get(index);
@@ -110,7 +109,6 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
 
       update({ status: 'Importing impulse responses...' });
       const irImportResult = await importPffdtdIRFiles(result.simulation_id, result.ir_files);
-      logSimulationResult(index, 'hybrid', result.simulation_id, irImportResult);
       if (irImportResult.importedCount === 0) {
         update({ isRunning: false, error: 'Simulation completed but failed to import impulse responses.', currentSimulationRunId: null });
         return;
@@ -126,7 +124,7 @@ export async function runHybridSimulation(deps: RunHybridSimulationDeps): Promis
         state: 'completed',
         completedAt: Date.now(),
         ...runSignature,
-        simulatedVersionId: versionId,
+        simulatedRevision: modelRevision,
         simulationResults: `${hybridResultLine(hybridInfo)}\n${metricsText}`,
         hybridInfo,
         waveAdjustment: waveAdjustmentFrom(hybridInfo),

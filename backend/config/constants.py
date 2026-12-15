@@ -940,7 +940,7 @@ DIRECTIVITY_SOFA_DIRPAT_RESHAPE = 36  # the DIRPAT files flatten the mic grid wr
 DIRECTIVITY_DATA_DIR = str(BACKEND_DIR / "data" / "directivities")            # <user_hash>/<id>.npz
 DIRECTIVITY_PRESET_DIR = str(BACKEND_DIR / "data" / "directivities" / "presets")
 DIRECTIVITY_UPLOAD_DIR = str(BACKEND_DIR / "temp" / "uploads" / "directivities")
-DIRECTIVITY_SOUNDSCAPE_SUBDIR = "directivities"  # copies inside data/soundscapes/<ws>/<model>/
+DIRECTIVITY_SOUNDSCAPE_SUBDIR = "directivities"  # copies inside the project folder
 DIRECTIVITY_PRESET_BUILD_MARKER_TTL_S = 1800
 DIRECTIVITY_SAMPLE_RATE = AUDIO_SAMPLE_RATE
 DIRECTIVITY_IR_TAPS = 512               # 10.7 ms at 48 kHz; ISM cost grows with images x taps
@@ -1055,13 +1055,18 @@ TEMP_PARENT_DIR = str(BACKEND_DIR / "temp")
 
 # Temporary Subdirectories (using absolute paths from BACKEND_DIR)
 TEMP_UPLOADS_DIR = str(BACKEND_DIR / "temp" / "uploads")
+TEMP_EXPORTS_DIR = str(BACKEND_DIR / "temp" / "exports")  # + /<space_id>/<export_id>.sibproj
 TEMP_LIBRARY_DIR = str(BACKEND_DIR / "temp" / "library_downloads")
 TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
-# One JSON record per finished acoustics simulation job (<workspace>/<job_id>.json),
+# One JSON record per finished acoustics simulation job (<space_id>/<project_id>_r<revision>_<job_id>.json),
 # written by the worker so a client can apply the result after the Redis job hash
 # expired (JOB_RESULT_TTL_S). Pruned by the temp janitor with the IR files it points to.
 TEMP_FINISHED_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "finished_simulations")
-PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<workspace id>/preflight_<id>.json
+# Which spaces may read a simulation's files (services/simulation_owners.py): one empty file per owner,
+# <simulation_id>/<space_id>, written when the run is queued or its project is loaded. Pruned by the janitor.
+SIMULATION_OWNERS_DIR = str(BACKEND_DIR / "temp" / "simulation_owners")
+SIMULATION_ID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"  # str(uuid4()), no anchors
+PREFLIGHT_PAYLOAD_DIR = str(BACKEND_DIR / "temp" / "simulations" / "preflight")  # + /<space_id>/preflight_<id>.json
 TEMP_STATIC_DIR = str(BACKEND_DIR / "temp" / "static")
 TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")
 
@@ -1071,6 +1076,7 @@ TEMP_ANALYSIS_DIR = str(BACKEND_DIR / "temp" / "analysis")
 ATOMIC_JSON_RETRY_DELAY_S = 0.02
 ATOMIC_JSON_PROGRESS_RETRIES = 5
 ATOMIC_JSON_RESULT_RETRIES = 20
+SCENE_REPLACE_RETRIES = 10  # at most about 1 s: other requests wait for the database meanwhile
 
 # ============================================================================
 # Directory Configuration - Audio
@@ -1312,54 +1318,140 @@ PFFDTD_IR_SERVER_REQUEST_TIMEOUT_S = 60.0
 PFFDTD_IR_SERVER_IDLE_S = 900.0          # the resident process exits after this long unused
 
 # ============================================================================
-# Speckle Configuration
-# ============================================================================
-
-# Speckle Server
-SPECKLE_SERVER_URL = "app.speckle.systems"  # Without https://
-
-# Speckle Project
-SPECKLE_PROJECT_NAME = "soundscape-viewer"
-
-# Supported File Formats for Speckle Upload
-SPECKLE_SUPPORTED_FORMATS = ["3dm", "obj", "ifc"]
-
-# Bundle → legacy re-materialization after ingestion runs in a background thread
-# pool so ingestion status polls return immediately (stage "materializing").
-SPECKLE_MATERIALIZE_WORKERS = 1
-# Per-request timeout (s) for the shared Speckle GraphQL client. Without it a hung
-# request keeps the gql transport "connected" and blocks every other Speckle call.
-SPECKLE_GRAPHQL_TIMEOUT_S = 60
-SPECKLE_MATERIALIZING_MESSAGE = "Preparing the model for the viewer..."
-
-# Ingestion converters for formats that carry no units (OBJ). Speckle labels their
-# meshes "mm" even though OBJ exports are almost always in metres.
-SPECKLE_UNITLESS_SOURCE_APPS = ["obj-rhino-converter"]
-# Largest model extent (in the declared units) at which a "mm"-labelled unitless model
-# is treated as metres — no real room is under 0.2 m wide.
-SPECKLE_UNITLESS_METRE_MAX_EXTENT = 200.0
-
-# ============================================================================
 # Soundscape Data Persistence Configuration
 # ============================================================================
 
-# Local storage for saved soundscapes (per model_id)
+# Archive of the scenes saved on Speckle models, one folder per workspace and model: only scripts read it.
 # Lives outside temp/ so it is NOT touched by the age-based temp janitor
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
-SOUNDSCAPE_DATA_URL_PREFIX = "/soundscapes"
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
-# Reserved model id of the unsaved Home sandbox (frontend utils/constants.ts SANDBOX_MODEL_ID)
-SANDBOX_MODEL_ID = "local"
+
+# ============================================================================
+# Local models (docs/plans/2026-12-14-local-models.md)
+# ============================================================================
+# One folder per project: <space_id>/<project_id>/ (layout in services/paths.py).
+PROJECTS_DATA_DIR = str(BACKEND_DIR / "data" / "projects")
+# Saved media of a project, served by a mount in main.py that lets only these two folders through
+PROJECT_FILES_URL_PREFIX = "/project-files"
+PROJECT_AUDIO_SUBDIR = "audio"    # sounds and scene images
+PROJECT_IR_SUBDIR = "ir_files"
+SCENE_AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm", ".aif", ".aiff")
+# One sound kept in a project (POST /api/projects/{id}/scene/audio), the whole request: like the other request bodies,
+# well under the 100 MB request cap of the Cloudflare tunnel. Checked while the body streams in.
+SCENE_AUDIO_MAX_BYTES = 64 * 1024**2
+# Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
+PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
+PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
+SPACE_ID_PATTERN = r"^[0-9a-f]{32}$"   # uuid4 hex
+MESH_HASH_PATTERN = r"^[0-9a-f]{32}$"  # first 32 characters of the blob's sha256
+UPLOAD_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
+EXPORT_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex
+
+MODEL_MESH_MAGIC = b"SBM1"  # first bytes of a mesh blob
+MODEL_MANIFEST_FORMAT = 1
+MODEL_FILE_EXTENSIONS = (".3dm", ".obj", ".stl", ".glb", ".ply")
+PROJECT_NAME_MAX_CHARS = 200
+MODEL_REVISION_MAX = 2**31 - 1  # largest revision or version number a request may name
+
+# Geometry download (POST /api/projects/{id}/model/meshes): bytes of one response, frame headers included. The
+# same figure as MODEL_MESH.BATCH_MAX_BYTES in the frontend, which splits its requests by it.
+MODEL_MESH_BATCH_BYTES = 64 * 1024**2
+MODEL_MESH_INDEX_CACHE_SIZE = 16  # revisions whose mesh list stays in memory; one has up to MODEL_MAX_OBJECTS
+
+# Push channel of a project (services/project_events.py): Redis pub/sub, relayed as server-sent events
+PROJECT_EVENTS_CHANNEL_PREFIX = "project-events:"
+PROJECT_EVENTS_HEARTBEAT_S = 15
+PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
+PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
+PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
+PROJECT_EVENT_REVISION = "model.revision"  # the head moved
+
+# Versions kept per project, and storage per space (mesh blobs + kept source files).
+MODEL_VERSIONS_KEEP = 10
+MODEL_STORAGE_LIMIT_BYTES = 10 * 1024**3
+MODEL_DISK_MIN_FREE_GB = 20  # uploads are refused below this much free space on the data disk
+
+# Model store file work (services/model_files.py, services/model_store.py)
+# Windows scans a new file on its first read (about 5 ms each), which threads overlap: 10,000 first reads took
+# 50 s with 1 thread, 6 s with 16 (dev PC, 2026-12-14).
+MODEL_BLOB_IO_THREADS = 16
+MODEL_BLOB_IO_CHUNK = 64  # blobs per thread task
+MODEL_REPLACE_RETRIES = 5  # a target file open in another process cannot be replaced on Windows
+MODEL_COMMIT_ATTEMPTS = 5  # another commit moved the head, a needed blob was swept, or the database is locked
+MODEL_SWEEP_BATCH = 500  # files deleted per write lock, so other processes never wait long
+MODEL_ORPHAN_MIN_AGE_S = 3600  # younger unreferenced files may belong to a commit that is still writing
+
+# Import limits: above one of these the upload or the import job fails with the figure.
+MODEL_MAX_FILE_BYTES = 500 * 1024**2
+MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel
+# Unfinished uploads one space may have under temp/uploads (sent, failed or abandoned; the janitor clears them after
+# TEMP_JANITOR_MAX_AGE_H), so one user or a retrying client cannot fill the disk reserve for everybody. The browser
+# sends one file per project at a time: 20 uploads, or 10 GB announced (five project files of the largest size,
+# twenty model files of the largest size, the whole model storage of a space), is far beyond what a user leaves open.
+UPLOADS_OPEN_PER_SPACE_MAX = 20
+UPLOADS_OPEN_PER_SPACE_MAX_BYTES = 10 * 1024**3
+MODEL_FILE_NAME_MAX_CHARS = 1000  # as sent; only the part after the last separator is kept, for display
+MODEL_MAX_TRIANGLES = 5_000_000
+MODEL_MAX_OBJECTS = 50_000
+MODEL_MAX_BLOCK_DEPTH = 32
+MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so nested blocks cannot run forever
+
+# Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
+# a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one
+# per object; placement points are the scene's listeners and free sounds; the storage dialog lists the space's
+# versions (MODEL_VERSIONS_KEEP per project) and projects.
+MODEL_REQUEST_MAX_REGION_IDS = 4 * MODEL_MAX_OBJECTS
+MODEL_REQUEST_MAX_REGION_LAYERS = MODEL_MAX_OBJECTS
+MODEL_REQUEST_MAX_POINTS = 10_000
+STORAGE_REQUEST_MAX_ITEMS = 10_000
+
+# Object, block member and layer ids (services/model_import/stable_ids.py). Part of the model format: changing the
+# namespace gives every stored object a new id (docs/reference/model-format.md).
+MODEL_ID_NAMESPACE = "8d8e0f05-4be8-54b4-93ff-690841510427"  # uuid5(NAMESPACE_URL, "https://soundisblue.com/model-format/1")
+MODEL_ID_MATCH_MIN_SHARE = 0.01  # nearest-centre rounds stop below this share of new pairs; the rest pair in file order
+
+MODEL_DEFAULT_LAYER = "Model"        # objects of a file, or of a part of it, that has no layers
+MODEL_DEFAULT_OBJECT_NAME = "Object"
+MODEL_LAYER_SEPARATOR = "/"
+# Units a project can force (projects.import_units) and a manifest names (source.units), with their length in metres.
+MODEL_UNITS_TO_M = {
+    "um": 1e-6, "mm": 1e-3, "cm": 1e-2, "dm": 1e-1, "m": 1.0, "km": 1e3,
+    "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344,
+}
+MODEL_UP_AXES = ("y", "z")  # projects.import_up_axis
+# rhino3dm.UnitSystem name -> unit above; any other unit system needs a forced unit
+MODEL_RHINO_UNITS = {
+    "Microns": "um", "Millimeters": "mm", "Centimeters": "cm", "Decimeters": "dm", "Meters": "m",
+    "Kilometers": "km", "Inches": "in", "Feet": "ft", "Yards": "yd", "Miles": "mi",
+}
+# A file without units whose largest extent exceeds this is in millimetres, else in metres.
+MODEL_UNITLESS_METRE_MAX_EXTENT = 200.0
+# glTF extensions that hold geometry trimesh does not read: it returns wrong vertices instead of failing.
+MODEL_UNSUPPORTED_GLB_EXTENSIONS = {
+    "KHR_draco_mesh_compression": "Draco mesh compression",
+    "EXT_meshopt_compression": "meshopt compression",
+    "EXT_mesh_gpu_instancing": "GPU instancing",
+}
+# Warning codes of the import (ModelWarning.code) and what the user can do about each.
+MODEL_IMPORT_REMEDIES = {
+    "no_render_mesh": "In Rhino, set a viewport to Shaded and save (not Save Small), then upload again.",
+    "partial_render_mesh": "Some faces have no mesh and are missing. In Rhino, set a viewport to Shaded and save "
+                           "(not Save Small), then upload again.",
+    "not_meshable": "SubD objects and single surfaces cannot be read from the file: convert them to meshes in Rhino "
+                    "(command Mesh), then upload again.",
+    "missing_block": "A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.",
+    "empty_mesh": "The object has no triangle with an area.",
+    "invalid_vertices": "Triangles with invalid coordinates were left out.",
+}
 
 # Scene reference images (composer image of a sound scene), saved with the project
-# in the model's media dir (data/soundscapes/<ws>/<model>/audio/, served with the audio).
+# in its audio folder (served with the audio).
 SCENE_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 SCENE_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 SCENE_IMAGE_FILENAME_PREFIX = "scene-image"
 
-# Scene transfer (in-app "Send scenes to another model" + scripts/transfer_scenes.py)
-# Older saves kept audio per workspace (data/soundscapes/<ws>/audio/), not per model.
-SCENE_TRANSFER_LEGACY_AUDIO_DIR = "audio"
+# Scene transfer ("Send scenes" to another project)
+SCENE_TRANSFER_ATTEMPTS = 3  # merges again when the target is saved at the same moment
 # Hex chars appended to a copied audio filename that clashes with a different target file.
 SCENE_TRANSFER_RENAME_HEX_LEN = 6
 
@@ -1417,6 +1509,7 @@ TTS_RATE_LIMIT_TICK_S = 1.0
 # Job lifecycle
 JOB_HEARTBEAT_TIMEOUT_S = int(os.environ.get("JOB_HEARTBEAT_TIMEOUT_S", "90"))
 JOB_RESULT_TTL_S = int(os.environ.get("JOB_RESULT_TTL_S", "3600"))
+JOB_SCAN_COUNT = 1000  # keys per SCAN round trip when all jobs are read
 # Max size of the client card-mapping attached to a job (POST /api/jobs/{id}/meta)
 JOB_CLIENT_META_MAX_BYTES = 16 * 1024
 JOB_REAPER_INTERVAL_S = int(os.environ.get("JOB_REAPER_INTERVAL_S", "30"))
@@ -1426,6 +1519,49 @@ JOB_MAX_ATTEMPTS = int(os.environ.get("JOB_MAX_ATTEMPTS", "2"))
 JOB_QUEUED_MAX_AGE_S = int(os.environ.get("JOB_QUEUED_MAX_AGE_S", str(24 * 3600)))
 JOB_QUEUED_EXPIRED_MESSAGE = "Expired: still queued after 24 h"
 WORKER_HEARTBEAT_INTERVAL_S = int(os.environ.get("WORKER_HEARTBEAT_INTERVAL_S", "10"))
+
+# ─── Project files (.sibproj, docs/reference/project-file.md) ────────────────
+# Written by services/project_archive.py, read by services/project_archive_reader.py. An export is refused above the
+# same caps as an import, so that every exported file can be imported.
+PROJECT_ARCHIVE_EXTENSION = ".sibproj"
+PROJECT_ARCHIVE_FORMAT = 1
+PROJECT_ARCHIVE_HEADER = "project.json"
+APP_PACKAGE_JSON = BACKEND_DIR.parent / "frontend" / "package.json"  # its version is the app's
+PROJECT_ARCHIVE_MAX_BYTES = 2 * 1024**3           # the file; the largest saved scene on 2026-12-14 has 528 MB
+PROJECT_ARCHIVE_MAX_UNPACKED_BYTES = 4 * 1024**3  # all entries together
+PROJECT_ARCHIVE_MAX_ENTRIES = 60_000              # MODEL_MAX_OBJECTS meshes, and 10,000 files of the scene
+PROJECT_ARCHIVE_MAX_DIRECTORY_BYTES = 32 * 1024**2  # the ZIP's list of entries, which is read into memory at once
+# One JSON file. Parsing takes up to 26 times its size in memory; the largest saved scene has 3.5 MB, the manifest of
+# MODEL_MAX_OBJECTS about 20 MB.
+PROJECT_ARCHIVE_MAX_JSON_BYTES = 64 * 1024**2
+# Zip bombs: an entry above MIN_BYTES may not be compressed better than this. Files that are (silence, rows of zeros)
+# are exported uncompressed.
+PROJECT_ARCHIVE_MAX_RATIO = 100
+PROJECT_ARCHIVE_RATIO_MIN_BYTES = 1024**2
+PROJECT_ARCHIVE_MAX_NAME_CHARS = 255  # one file or folder name, the limit of NTFS
+PROJECT_ARCHIVE_CHUNK_BYTES = 1024**2
+PROJECT_EXPORT_ATTEMPTS = 3       # files of the project vanished, or one was only half written, during the export
+PROJECT_EXPORT_MESH_BATCH = 1024  # meshes in memory at once
+PROJECT_EXPORT_SKIPPED_MAX = 20   # names listed in the job's result
+PROJECT_DOWNLOAD_NAME_MAX_CHARS = 100
+PROJECT_DOWNLOAD_NAME_FALLBACK = "project"
+# The ids of the exporting user's project inside the JSON files (file URLs hold both). The space id has to stay
+# unguessable, so the file carries these instead and the import fills in the new ids.
+PROJECT_ARCHIVE_SPACE_TOKEN = "@@sib-space@@"
+PROJECT_ARCHIVE_PROJECT_TOKEN = "@@sib-project@@"
+# Folders of a project that belong to its scene -> levels of folders below, and file types. Nothing else travels: the
+# project folder is served to the browser, so an imported file must never be a page or a script.
+PROJECT_SCENE_FOLDERS = {
+    "audio": (0, (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm", ".aif", ".aiff", ".mp4",
+                  ".png", ".jpg", ".jpeg", ".webp")),  # scene images are kept with the sounds
+    "ir_files": (0, (".wav",)),
+    "analysis": (0, (".json",)),
+    DIRECTIVITY_SOUNDSCAPE_SUBDIR: (0, (".npz",)),
+    GRID_HEATMAP_SAVED_DIRNAME: (1, (".npz", ".json")),
+}
+# Where an imported simulation ran when that revision is not in the project. Never a real revision and, unlike 0, not
+# falsy in the browser, where a missing value means "unknown, not outdated".
+MODEL_REVISION_NOT_IN_PROJECT = -1
 
 # Janitor (replaces the startup temp wipe — see utils/file_operations.py)
 TEMP_JANITOR_MAX_AGE_H = int(os.environ.get("TEMP_JANITOR_MAX_AGE_H", "24"))
@@ -1441,6 +1577,9 @@ JOB_TYPE_PFFDTD = "pffdtd"
 JOB_TYPE_PFFDTD_ANIMATION = "pffdtd_animation"  # on-demand wave animation of a finished run
 JOB_TYPE_DIRECTIVITY_IMPORT = "directivity_import"  # parse + process a SOFA / BRAS balloon (CPU queue)
 JOB_TYPE_DIRECTIVITY_PRESET_BUILD = "directivity_preset_build"  # measured presets from the bundled SOFA
+JOB_TYPE_MODEL_IMPORT = "model_import"  # uploaded model file -> mesh blobs + manifest (CPU queue)
+JOB_TYPE_PROJECT_EXPORT = "project_export"  # project folder -> .sibproj (CPU queue)
+JOB_TYPE_PROJECT_IMPORT = "project_import"  # uploaded .sibproj -> new project (CPU queue)
 
 # IO job types (asyncio.create_task in the API process — no queue, no worker)
 JOB_TYPE_TTS = "tts"
@@ -1471,23 +1610,27 @@ JOB_TYPE_QUEUE = {
     JOB_TYPE_PFFDTD_ANIMATION: "queue:pffdtd",
     JOB_TYPE_DIRECTIVITY_IMPORT: QUEUE_CPU_LIGHT,
     JOB_TYPE_DIRECTIVITY_PRESET_BUILD: QUEUE_CPU_LIGHT,
+    JOB_TYPE_MODEL_IMPORT: QUEUE_CPU_LIGHT,
+    JOB_TYPE_PROJECT_EXPORT: QUEUE_CPU_LIGHT,
+    JOB_TYPE_PROJECT_IMPORT: QUEUE_CPU_LIGHT,
 }
 CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 
 # ─── Simulation scheduler (services/sim_scheduler.py) ────────────────────────
-# Card simulations (pyroomacoustics job variants below) wait in one list per workspace,
-# SIM_QUEUE_PREFIX + <workspace>. A CPU worker's simulation slot takes the next one from the
-# workspace with the fewest simulations running (oldest first within a workspace), at most
+# Card simulations (pyroomacoustics job variants below) wait in one list per user,
+# SIM_QUEUE_PREFIX + <space_id>. A CPU worker's simulation slot takes the next one from the
+# user with the fewest simulations running (oldest first within one user's), at most
 # SIM_MAX_CONCURRENT at once on the host. Benchmark 2026-11-21 (8-core host): one simulation
 # saturates the machine at 4-8 processes; more at once barely raise throughput, delay every
 # result and can run out of memory.
 # "hybrid_rays": a hybrid card with its wave part off (services/hybrid_single_part.py) needs no GPU, so it
 # runs here like a ray-tracing card instead of on queue:pffdtd.
 HYBRID_RAYS_VARIANT = "hybrid_rays"
-SIMULATION_VARIANTS = ("pyroomacoustics_speckle", "pyroomacoustics_geometry", HYBRID_RAYS_VARIANT)
+MODEL_SIMULATION_VARIANT = "pyroomacoustics_model"  # a ray-tracing card on a stored model revision
+SIMULATION_VARIANTS = (MODEL_SIMULATION_VARIANT, "pyroomacoustics_geometry", HYBRID_RAYS_VARIANT)
 SIM_QUEUE_PREFIX = "simq:"
-SIM_WORKSPACES_KEY = "sim:workspaces"   # set of workspaces with queued simulations
-SIM_ACTIVE_KEY = "sim:active"           # hash job_id -> workspace of running simulations
+SIM_SPACES_KEY = "sim:spaces"           # set of space ids with queued simulations
+SIM_ACTIVE_KEY = "sim:active"           # hash job_id -> space id of running simulations
 SIM_LEASE_LOCK_KEY = "sim:lease-lock"
 SIM_LEASE_LOCK_MS = 10_000
 SIM_MAX_CONCURRENT = int(os.environ.get("SIM_MAX_CONCURRENT", "2"))
@@ -1534,6 +1677,10 @@ CF_ACCESS_JWKS_CACHE_TTL_S = int(os.environ.get("CF_ACCESS_JWKS_CACHE_TTL_S", "3
 # every freshly issued token, so only older sessions resolve and new logins
 # silently fall back to anonymous. Default 60 s.
 CF_ACCESS_JWT_LEEWAY_S = int(os.environ.get("CF_ACCESS_JWT_LEEWAY_S", "60"))
+# Administrators: comma-separated emails (case-insensitive) of verified Access identities that may change the
+# server's API keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may,
+# once Access is configured; without Access (local development) everyone may.
+ADMIN_EMAILS_ENV = "ADMIN_EMAILS"
 
 # Load testing through Cloudflare Access (scripts/loadtest/). A service-token JWT
 # carries `common_name` (the token's client id) but no `email`. When that client
@@ -1547,28 +1694,21 @@ LOADTEST_USER_HEADER = "X-Loadtest-User"
 LOADTEST_EMAIL_DOMAIN = "loadtest.local"
 LOADTEST_USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
 
-# Opaque session cookie. Sessions are non-expiring (sliding): the cookie is
-# re-issued on every visit and the server-side row never expires.
+# Names an anonymous user (no Cloudflare Access, middleware/session.py). A signed-in user gets none.
 SESSION_COOKIE = "soundisblue_session"
-# Name used before the app was renamed. Read only as a fallback: the anonymous cookie's value is the
-# workspace id, so dropping it would orphan data/soundscapes/<uuid>/. Never written.
+# Name used before the app was renamed. Read only as a fallback: the cookie's value is who an anonymous user
+# is, so dropping it would cut older browsers off from their materials and settings. Never written.
 SESSION_COOKIE_LEGACY = "compas_session"
-SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 10  # ~10 years (browsers cap ~400d, re-issued on each visit)
+SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 10  # ~10 years (browsers cap it at ~400 days)
 SESSION_TOKEN_BYTES = 32
-
-# Workspace invites. Links expire by default (7 days) and can be limited in how
-# many times they may be redeemed (0 = unlimited). Owners can revoke any invite.
-INVITE_DEFAULT_TTL_S = int(os.environ.get("INVITE_DEFAULT_TTL_S", str(7 * 24 * 3600)))
-INVITE_MAX_USES_DEFAULT = int(os.environ.get("INVITE_MAX_USES_DEFAULT", "0"))  # 0 = unlimited
-INVITE_MAX_USES_HARD_CAP = 100
+# Users whose (user_hash, space_id) the API process keeps in memory, so a known user's request never waits on the
+# database (middleware/session.py). An entry is a few hundred bytes: 10,000 cost a few MB and exceed the users of a
+# day; a flood of new anonymous cookies only pushes out the least recent, who are looked up once more.
+IDENTITY_CACHE_MAX_USERS = 10_000
 
 # ============================================================================
 # Public read-only share links (/share/<share_id>)
 # ============================================================================
-# Anonymous viewers never get the server SPECKLE_TOKEN. They load the model with
-# this separate read-only Speckle personal access token (scope: streams:read).
-# When unset, the public share endpoint answers 503.
-SPECKLE_SHARE_TOKEN = os.environ.get("SPECKLE_SHARE_TOKEN", "").strip()
 SHARE_ID_BYTES = 16  # secrets.token_urlsafe(16) -> 22-char unguessable id
 # Unauthenticated API prefix: the session middleware skips identity + cookies
 # here, and Cloudflare Access needs a Bypass application for it.
@@ -1578,19 +1718,40 @@ PUBLIC_SHARE_PREFIX = f"{PUBLIC_API_PREFIX}/share"
 SHARE_SCENE_CONFIG_TYPES = ("scenario", "text", "freeform")
 # Keys of a shared scene card that stay with the owner (the scene-edit chat history).
 SHARE_OWNER_ONLY_SCENE_KEYS = ("editChat",)
+# Mounts whose addresses hold a space or session id. No text that starts with one reaches a visitor.
+SHARE_PRIVATE_URL_PREFIXES = (PROJECT_FILES_URL_PREFIX, "/static", "/soundscapes")
 # Results JSON (acoustic metrics) a share viewer may read for a shared simulation:
-# <prefix><simulation_id><suffix>, in the model folder (saved) or TEMP_SIMULATIONS_DIR.
+# <prefix><simulation_id><suffix>, in the project folder (saved) or TEMP_SIMULATIONS_DIR.
 SHARE_RESULTS_FILE_PREFIXES = {"pyroomacoustics": "simulation_", "pffdtd": "pffdtd_"}
 SIMULATION_RESULTS_FILE_SUFFIX = "_results.json"
 # Every results JSON prefix a run can write (pyroomacoustics / CA "simulation_", PFFDTD and hybrid "pffdtd_");
 # saving a soundscape copies whichever exists for a card's run into the model folder.
 SIMULATION_RESULTS_FILE_PREFIXES = tuple(dict.fromkeys(SHARE_RESULTS_FILE_PREFIXES.values()))
 
+# Old shared scenes moved to projects under their old link (scripts/import_shared_scene.py,
+# services/shared_scene_import.py). The export of each share is <data>/share_export/<share_id>/.
+SHARE_EXPORT_DIRNAME = "share_export"
+SHARE_IMPORT_STAGING_DIRNAME = "share_import.partial"  # beside data/projects: same disk, so a folder rename moves it
+SHARE_IMPORT_SOURCE_FORMAT = "speckle"  # ModelSource.format of a model converted from the old Speckle model
+OLD_SCENES_URL_PREFIX = "/soundscapes"  # mount of data/soundscapes/<workspace>/<model>/ in the old app
+# Id of the explorer's root node, frontend MODEL_TREE.ROOT_ID_PREFIX + project id (lib/model/model-tree.ts)
+MODEL_TREE_ROOT_ID_PREFIX = "model:"
+# An object id as the old scenes stored it: a Speckle hash or a GUID, with the viewer's "#<n>" for a second node
+# of the same id. Speckle ids are 32 hex characters.
+OLD_OBJECT_ID_PATTERN = (
+    r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#\d+)?")
+GUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+# Scene fields that name model objects: lists of ids, and dicts keyed by id (export_shared_scenes.py names the same).
+SCENE_OBJECT_ID_LIST_KEYS = (
+    "geometry_ids", "selectedObjectIds", "speckle_geometry_object_ids", "hidden_ids", "isolated_ids", "excluded_ids",
+    "allObjectIds", "all_object_ids")
+SCENE_OBJECT_ID_DICT_KEYS = ("speckle_material_assignments", "speckle_scattering_assignments")
+
 # ============================================================================
-# SQLite metadata store (workspaces/users/membership/blob refs)
+# SQLite metadata store (users, projects, share links, per-user libraries)
 # ============================================================================
 # Metadata only — audio/media stays on the filesystem. Note this amends the
-# former "no database" rule; durable workspace data still lives under data/.
+# former "no database" rule.
 APP_DB_PATH = str(BACKEND_DIR / "data" / "app.db")
 
 # ============================================================================
@@ -1613,21 +1774,17 @@ CLIENT_DIAGNOSTICS_LOG = BACKEND_DIR / "data" / "logs" / "client_diagnostics.jso
 CLIENT_DIAGNOSTICS_MAX_LOG_BYTES = 5 * 1024 * 1024  # rotated to .1 beyond this
 CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES = 16 * 1024
 CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS = 512
+# Rate limit (429 above it), so a flood cannot rotate real crash reports away. A client is the visitor's address
+# (Cloudflare's CF-Connecting-IP, else the socket peer); the global cap holds when that header is forged.
+CLIENT_DIAGNOSTICS_RATE_PER_CLIENT = 30
+CLIENT_DIAGNOSTICS_RATE_GLOBAL = 300
+CLIENT_DIAGNOSTICS_RATE_WINDOW_S = 60.0
+CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS = 10_000  # clients remembered; the oldest are forgotten beyond this
+CLIENT_IP_HEADER = "CF-Connecting-IP"  # set by Cloudflare at its edge, replacing what the visitor sent
 
 # ============================================================================
-# Model versions & update impact (services/speckle_version_service.py,
-# services/model_version_impact_service.py, routers/speckle.py)
+# Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)
 # ============================================================================
-# Raw Speckle versions fetched per listing. Every app upload is TWO raw versions
-# (bundle + legacy copy, see speckle.mdc), so this covers ~50 displayed versions.
-SPECKLE_VERSIONS_FETCH_LIMIT = 100
-# Ingestion records fetched to resolve each uploaded version's original file name.
-SPECKLE_INGESTION_HISTORY_LIMIT = 100
-# Source application stamped on the legacy copies the app materializes.
-SPECKLE_LEGACY_COPY_SOURCE_APP = "soundisblue"
-# Every value a legacy copy can carry: the current one, then the stamp used before the app was renamed
-# (versions already stored in Speckle keep it, so the healing code must still recognise it).
-SPECKLE_LEGACY_COPY_SOURCE_APPS = (SPECKLE_LEGACY_COPY_SOURCE_APP, "compas-soundscape")
 # Per-version object statistics kept in memory (versions are immutable).
 MODEL_VERSION_STATS_CACHE_SIZE = 8
 # Tolerance bounds accepted from the client (defaults live in the frontend constants).
@@ -1649,72 +1806,15 @@ MODEL_VERSION_SOLID_MAX_THICKNESS_M = 1.0
 MODEL_VERSION_ENCLOSED_RAY_SHARE = 0.75
 
 # ============================================================================
-# Research-study interaction logging (routers/study.py, services/study_*.py,
-# scripts/export_study_logs.py). Inert unless STUDY_LOGGING_ENABLED is set:
-# every /api/study route 404s and no server hook runs. Sub-flags are kill
-# switches for the risk-gated features and only apply while the master is on
-# (read at call time through services/study_config.py).
-# ============================================================================
-def _study_flag(name: str, default: bool) -> bool:
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
-    return raw.strip().lower() in ("true", "1", "yes", "on")
-
-
-STUDY_LOGGING_ENABLED = _study_flag("STUDY_LOGGING_ENABLED", False)
-STUDY_FEATURE_SNAPSHOTS = _study_flag("STUDY_FEATURE_SNAPSHOTS", True)
-STUDY_FEATURE_STATE_DIFF = _study_flag("STUDY_FEATURE_STATE_DIFF", True)
-STUDY_FEATURE_POSE_SAMPLING = _study_flag("STUDY_FEATURE_POSE_SAMPLING", True)
-STUDY_FEATURE_AUDIO_ARCHIVE = _study_flag("STUDY_FEATURE_AUDIO_ARCHIVE", True)
-STUDY_FEATURE_SERVER_JOB_EVENTS = _study_flag("STUDY_FEATURE_SERVER_JOB_EVENTS", True)
-STUDY_FEATURE_MOMENT_SCREENSHOT = _study_flag("STUDY_FEATURE_MOMENT_SCREENSHOT", True)
-
-# Own SQLite file + media, durable (never temp/). STUDY_DIR is overridable for tests.
-STUDY_DIR = Path(os.environ.get("STUDY_DIR") or (BACKEND_DIR / "data" / "study"))
-STUDY_DB_PATH = str(STUDY_DIR / "study_log.db")
-STUDY_AUDIO_DIR = STUDY_DIR / "audio"        # + /<workspace_id>/<mount>/<relative path>
-STUDY_MOMENTS_DIR = STUDY_DIR / "moments"    # + /<workspace_id>/<moment_id>.jpg
-
-# Client batching (sent to the frontend by GET /api/study/config).
-STUDY_FLUSH_INTERVAL_MS = 5000
-STUDY_MAX_BATCH_EVENTS = 200
-STUDY_MAX_BATCH_BYTES = 1_000_000
-STUDY_MAX_SNAPSHOT_BYTES = 5_000_000
-# The snapshot JSON travels as an escaped string inside the request body.
-STUDY_MAX_SNAPSHOT_BODY_BYTES = STUDY_MAX_SNAPSHOT_BYTES * 2
-STUDY_MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
-# Moment body = screenshot data URL (base64 inflates by 4/3) + small fields.
-STUDY_MAX_MOMENT_BODY_BYTES = STUDY_MAX_SCREENSHOT_BYTES * 4 // 3 + 64 * 1024
-STUDY_MAX_NOTE_CHARS = 10_000
-STUDY_MAX_TAGS = 20
-STUDY_MAX_ID_CHARS = 128
-STUDY_MAX_KNOWN_HASHES = 500
-STUDY_PSEUDONYM_PREFIX = "P"
-
-# Payload sanitizer (server events and client payloads): data: URLs and strings
-# longer than STUDY_MAX_FIELD_CHARS become "<omitted, N chars>"; deeper levels
-# and longer lists are truncated so a job payload is logged as a summary.
-STUDY_MAX_FIELD_CHARS = 20_000
-STUDY_MAX_PAYLOAD_DEPTH = 8
-STUDY_MAX_LIST_ITEMS = 200
-
-# Audio archive (services/study_audio_archive.py): URL prefix -> served root.
-# Mirrors the static mounts in main.py ("/static" wins over its sub-mounts).
-STUDY_ARCHIVE_URL_ROOTS = {
-    "/static": BACKEND_DIR / "temp" / "static",
-    "/soundscapes": BACKEND_DIR / "data" / "soundscapes",
-}
-STUDY_ARCHIVE_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm")
-STUDY_ARCHIVE_MIN_FREE_GB = 5
-STUDY_EXPORT_SUMMARY_WINDOW_S = 3600
-
-# ============================================================================
 # Data backups (scripts/backup_data.py, scheduled by `soundisblue backup-setup`)
 # ============================================================================
-# Everything needed to rebuild a model's soundscape from its Speckle version:
-# soundscape.json + audio/ + ir_files/ + analysis/ + results per model, the
-# directivity library, app.db (owners, workspaces, members) and the study data.
+# Server of the models the archived scenes (data/soundscapes) were made on, for a snapshot's models.json.
+SPECKLE_SERVER_URL = "app.speckle.systems"
+# Everything a user's work needs: the projects (data/projects/<space>/<project>/: scene, media, results, mesh
+# blobs, revision manifests, the kept source file), the archive of the old scenes on Speckle models
+# (data/soundscapes/), the directivity library, bug report screenshots, app.db (users, projects and their
+# revisions, the owners of the archived scenes) and the past study data (data/study/: its logging code is gone,
+# the recorded data stays in every snapshot, so these three paths are literals, not the removed study constants).
 # Not backed up: temp/ (rebuilt on load from these copies) and data/models,
 # data/tfhub_modules (downloadable ML weights). Snapshots hardlink unchanged
 # files to the previous snapshot, so each one only costs the changed bytes.
@@ -1723,16 +1823,17 @@ BACKUP_DIR = Path(os.environ.get("SOUNDISBLUE_BACKUP_DIR") or (BACKEND_DIR / "ba
 # backup API (consistent even while the API writes); the rest file by file.
 BACKUP_SQLITE_SOURCES = (
     ("app.db", Path(APP_DB_PATH)),
-    ("study/study_log.db", Path(STUDY_DB_PATH)),
+    ("study/study_log.db", BACKEND_DIR / "data" / "study" / "study_log.db"),
 )
 # Left out of the DB change check (still copied): rewritten on every visit.
 BACKUP_SQLITE_VOLATILE_TABLES = ("sessions",)
 BACKUP_TREE_SOURCES = (
+    ("projects", Path(PROJECTS_DATA_DIR)),
     ("soundscapes", Path(SOUNDSCAPE_DATA_DIR)),
     ("directivities", Path(DIRECTIVITY_DATA_DIR)),
     ("bug_reports", BUG_REPORTS_DIR),
-    ("study/audio", STUDY_AUDIO_DIR),
-    ("study/moments", STUDY_MOMENTS_DIR),
+    ("study/audio", BACKEND_DIR / "data" / "study" / "audio"),
+    ("study/moments", BACKEND_DIR / "data" / "study" / "moments"),
 )
 # Model folders the load tests create (scripts/loadtest): never worth keeping.
 BACKUP_EXCLUDE_DIR_PREFIXES = ("loadtest-",)
@@ -1741,6 +1842,8 @@ BACKUP_EXCLUDE_SUFFIXES = (".tmp", ".partial", "-wal", "-shm", "-journal")
 # whatever the size threshold (an edited soundscape.json is a few KB).
 BACKUP_CRITICAL_NAMES = ("soundscape.json", "app.db")
 BACKUP_CRITICAL_SUFFIXES = ("_results.json", ".npz")
+# A file in one of these folders is critical too: a new model revision (its blobs are bulk data).
+BACKUP_CRITICAL_PARENTS = ("revisions",)
 BACKUP_MIN_CHANGE_MB = 50      # bulk (audio, IRs) change that triggers a backup
 BACKUP_MAX_AGE_DAYS = 7        # any change at all is backed up after this long
 BACKUP_KEEP_DAILY = 14         # retention: newest snapshot of each of the last N days

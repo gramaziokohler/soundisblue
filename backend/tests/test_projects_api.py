@@ -350,6 +350,28 @@ def test_a_full_space_or_disk_refuses_the_upload(env, alice, monkeypatch):
     alice.put(upload_id, 0, part(ONE, 0), 503)
 
 
+def test_a_space_has_a_limited_number_of_open_uploads(env, alice, bob, monkeypatch):
+    monkeypatch.setattr(upload_sessions, "UPLOADS_OPEN_PER_SPACE_MAX", 2)
+    first = alice.start(ONE)["upload_id"]
+    alice.start(TWO)
+    detail = alice.start(ONE, status=503)["detail"]
+    assert "cancel" in detail.lower() and "24 h" in detail
+    assert len(list((env.root / "uploads" / env.space("alice")).iterdir())) == 2
+    bob.start(ONE)  # another space is not concerned
+    alice.call("DELETE", f"/api/uploads/{first}", 204)
+    alice.start(ONE)  # a cancelled upload gives its place back
+
+
+def test_the_open_uploads_of_a_space_have_a_limited_total_size(env, alice, monkeypatch):
+    monkeypatch.setattr(upload_sessions, "UPLOADS_OPEN_PER_SPACE_MAX_BYTES", len(TWO) + len(ONE))
+    first = alice.start(TWO)["upload_id"]
+    alice.start(ONE)
+    detail = alice.start(ONE, status=503)["detail"]
+    assert "cancel" in detail.lower() and "24 h" in detail
+    alice.call("DELETE", f"/api/uploads/{first}", 204)
+    alice.start(TWO)
+
+
 # ── uploads: complete ────────────────────────────────────────────────────
 def test_complete_twice_enqueues_one_job(env, alice):
     upload_id = alice.send_parts(ONE)

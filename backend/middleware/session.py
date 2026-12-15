@@ -17,11 +17,16 @@ email verified from a Cloudflare Access JWT, and None for every other identity
 (``access_service.may_change_api_keys``). The cookie only says
 which anonymous user this is. It never holds the space id, which is in the
 owner's media addresses and must not work as a credential.
+
+The database is off the hot path: the first request of a user looks the ids up in a thread, later ones find them in
+memory (``_KnownUsers``), so a writer holding the store's lock never stalls the event loop.
 """
 
+import asyncio
 import logging
 import os
 import secrets
+from collections import OrderedDict
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
@@ -30,6 +35,7 @@ from config.constants import (
     AUTH_DEV_BYPASS,
     CF_ACCESS_REQUIRE,
     DEV_USER_EMAIL,
+    IDENTITY_CACHE_MAX_USERS,
     PROJECT_FILES_URL_PREFIX,
     PUBLIC_API_PREFIX,
     SESSION_COOKIE,
@@ -38,7 +44,7 @@ from config.constants import (
     SESSION_TOKEN_BYTES,
 )
 from services.access_service import cf_configured, extract_email, extract_loadtest_email
-from services.metadata_store import metadata_store
+from services.metadata_store import MetadataStore, metadata_store
 
 logger = logging.getLogger(__name__)
 
@@ -61,10 +67,54 @@ def _set_cookie(response, token: str) -> None:
     )
 
 
-def _identify(email: str, display_name: str | None = None) -> tuple[str, str]:
-    """``(user_hash, space_id)`` of the user with this email, created on the first visit."""
-    user = metadata_store.get_or_create_user(email, display_name)
-    return user["user_hash"], user["space_id"] or metadata_store.ensure_space_id(user["user_hash"])
+class _KnownUsers:
+    """``(user_hash, space_id)`` of the users this process has seen, by email, the least recent dropped first.
+
+    A user's space id never changes once set, so an entry needs no expiry. The entries are facts of one database:
+    a store opened on another file (tests) starts the cache afresh. Only the event loop's thread reads and writes it.
+    """
+
+    def __init__(self) -> None:
+        self._store: MetadataStore | None = None
+        self._ids: OrderedDict[str, tuple[str, str]] = OrderedDict()
+
+    def get(self, store: MetadataStore, email: str) -> tuple[str, str] | None:
+        if store is not self._store:
+            self._store, self._ids = store, OrderedDict()
+            return None
+        ids = self._ids.get(email)
+        if ids is not None:
+            self._ids.move_to_end(email)
+        return ids
+
+    def put(self, store: MetadataStore, email: str, ids: tuple[str, str]) -> None:
+        if store is not self._store:
+            return  # the store was replaced while the lookup ran
+        self._ids[email] = ids
+        while len(self._ids) > IDENTITY_CACHE_MAX_USERS:
+            self._ids.popitem(last=False)
+
+
+_known_users = _KnownUsers()
+
+
+def _look_up(store: MetadataStore, email: str, display_name: str | None) -> tuple[str, str]:
+    """``(user_hash, space_id)`` of the user with this email, created on the first visit. Blocks on the store's lock."""
+    user = store.get_or_create_user(email, display_name)
+    return user["user_hash"], user["space_id"] or store.ensure_space_id(user["user_hash"])
+
+
+async def _identify(email: str, display_name: str | None = None) -> tuple[str, str]:
+    """``(user_hash, space_id)``: from memory for a known user, else from the database in a thread, so a slow writer
+    holding the store's lock never stalls the event loop."""
+    store = metadata_store
+    known = _known_users.get(store, email)
+    if known is not None:
+        return known
+    user_hash, space_id = await asyncio.to_thread(_look_up, store, email, display_name)
+    if space_id:
+        _known_users.put(store, email, (user_hash, space_id))
+    return user_hash, space_id
 
 
 class SessionMiddleware(BaseHTTPMiddleware):
@@ -105,13 +155,13 @@ class SessionMiddleware(BaseHTTPMiddleware):
         new_token = None
         try:
             if email:
-                user_hash, space_id = _identify(email)
+                user_hash, space_id = await _identify(email)
             else:
                 token = request.cookies.get(SESSION_COOKIE) or request.cookies.get(SESSION_COOKIE_LEGACY)
                 if not token:
                     token = new_token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
                 email = f"anon+{token}@local"
-                user_hash, space_id = _identify(email, "Anonymous")
+                user_hash, space_id = await _identify(email, "Anonymous")
         except Exception as exc:  # noqa: BLE001 - whatever fails, nobody is served without a space of their own
             logger.exception("Identity resolution failed: %s", exc)
             return JSONResponse(

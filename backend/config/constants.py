@@ -1383,6 +1383,12 @@ MODEL_ORPHAN_MIN_AGE_S = 3600  # younger unreferenced files may belong to a comm
 # Import limits: above one of these the upload or the import job fails with the figure.
 MODEL_MAX_FILE_BYTES = 500 * 1024**2
 MODEL_UPLOAD_PART_BYTES = 16 * 1024**2  # well under the 100 MB request cap of the Cloudflare tunnel
+# Unfinished uploads one space may have under temp/uploads (sent, failed or abandoned; the janitor clears them after
+# TEMP_JANITOR_MAX_AGE_H), so one user or a retrying client cannot fill the disk reserve for everybody. The browser
+# sends one file per project at a time: 20 uploads, or 10 GB announced (five project files of the largest size,
+# twenty model files of the largest size, the whole model storage of a space), is far beyond what a user leaves open.
+UPLOADS_OPEN_PER_SPACE_MAX = 20
+UPLOADS_OPEN_PER_SPACE_MAX_BYTES = 10 * 1024**3
 MODEL_FILE_NAME_MAX_CHARS = 1000  # as sent; only the part after the last separator is kept, for display
 MODEL_MAX_TRIANGLES = 5_000_000
 MODEL_MAX_OBJECTS = 50_000
@@ -1694,6 +1700,10 @@ SESSION_COOKIE = "soundisblue_session"
 SESSION_COOKIE_LEGACY = "compas_session"
 SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 365 * 10  # ~10 years (browsers cap it at ~400 days)
 SESSION_TOKEN_BYTES = 32
+# Users whose (user_hash, space_id) the API process keeps in memory, so a known user's request never waits on the
+# database (middleware/session.py). An entry is a few hundred bytes: 10,000 cost a few MB and exceed the users of a
+# day; a flood of new anonymous cookies only pushes out the least recent, who are looked up once more.
+IDENTITY_CACHE_MAX_USERS = 10_000
 
 # ============================================================================
 # Public read-only share links (/share/<share_id>)

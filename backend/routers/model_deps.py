@@ -40,6 +40,7 @@ _RESPONSES: tuple[tuple[type[Exception], int, str | None], ...] = (
     (upload_errors.UploadPartError, 400, None),
     (upload_errors.UploadConflictError, 409, None),
     (upload_errors.DiskFullError, 503, None),
+    (upload_errors.OpenUploadsLimitError, 503, None),
     (export_errors.ExportNotFoundError, 404, None),
     (sqlite3.OperationalError, 503, _BUSY),
     (RedisError, 503, "The job queue is not reachable. Try again in a moment."),

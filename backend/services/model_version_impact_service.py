@@ -64,7 +64,7 @@ class Region:
     def contains(self, obj: ObjectStats) -> bool:
         if self.whole_model:
             return True
-        if obj.aliases & self.ids:
+        if obj.key in self.ids:
             return True
         return not obj.layer_keys.isdisjoint(self.layers)
 
@@ -166,8 +166,6 @@ class ModelVersionImpactService:
             "key": obj.key,
             "name": obj.name,
             "layer": obj.layer,
-            "application_id": obj.app_id,
-            "raw_ids": sorted(obj.raw_ids),
             "status": status,
             "in_region": in_region,
             "change": change,

@@ -92,20 +92,6 @@ export interface SoundEvent {
   directivity?: SoundDirectivity;
 }
 
-export interface EntityData {
-  index: number;
-  type: string;
-  name?: string;
-  layer?: string;
-  material?: string;
-  position: number[];
-  bounds: {
-    min: number[];
-    max: number[];
-    center?: number[];
-  };
-}
-
 /** Shape of a linked 3D entity (Speckle object or Three.js entity) */
 export interface SoundEntity {
   index?: number;
@@ -118,9 +104,9 @@ export interface SoundEntity {
     center?: number[];
   };
   nodeId?: string;
+  /** The linked object's id (manifest id = viewer node id); `nodeId` holds the same id. */
   id?: string;
-  applicationId?: string;
-  /** Layer path of the entity, used as a fallback identity when applicationId changes. */
+  /** Layer path of the entity, shown with the link. */
   layer?: string;
   speckle_type?: string;
   geometry?: any;

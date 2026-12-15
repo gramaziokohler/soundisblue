@@ -241,7 +241,8 @@ def test_impact_between_two_revisions(two_revisions):
         (None, None), ("Desk", None), (None, "Furniture")]
     assert objects["desk"]["name"] == "Big desk" and objects["lamp"]["layer"] == "Acoustics"
     assert objects["desk"]["change"] is None  # same mesh: nothing to measure
-    assert objects["panel"]["raw_ids"] == ["panel"] and objects["panel"]["application_id"] == "panel"
+    assert objects["panel"]["key"] == "panel"
+    assert not {"application_id", "raw_ids"} & objects["panel"].keys()  # one id: the object key
 
 
 OUTSIDE = {"id": "out", "status": "outside"}

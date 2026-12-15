@@ -8,10 +8,21 @@
 import { describe, expect, it } from 'vitest';
 import { buildSoundscapeSavePayload, restoreSoundscapeState } from './soundscape-serializer';
 import type { SoundscapeData } from '@/types/soundscape';
+import type { SimulationAcousticSelection } from '@/types/acoustics';
+import type { SavedObjectVisibility } from '@/types/card';
 import beforeOneId from './fixtures/soundscape-before-one-id.json';
 
 const WALL = 'a1b2c3d4-0000-4000-8000-000000000001';
 const GLASS = '3c4d5e6f-0000-4000-8000-000000000002';
+
+/** The model fields every engine card carries after a restore (the serializer writes them untyped). */
+interface ModelFields {
+  speckleMaterialAssignments?: Record<string, string>;
+  speckleScatteringAssignments?: Record<string, number>;
+  speckleGeometryObjectIds?: string[];
+  speckleAcousticSelection?: SimulationAcousticSelection;
+  savedObjectVisibility?: SavedObjectVisibility;
+}
 
 const oldScene = (): SoundscapeData => structuredClone(beforeOneId) as unknown as SoundscapeData;
 
@@ -40,7 +51,7 @@ describe('a scene saved before one object id', () => {
 
   it('restores material and scattering assignments, the hidden objects and the simulation region', () => {
     const { restored } = restoreAndSave(oldScene());
-    const sim = restored.simulationConfigs[0];
+    const sim = restored.simulationConfigs[0] as ModelFields;
     expect(sim.speckleMaterialAssignments).toEqual({ [WALL]: 'concrete', [GLASS]: 'glass' });
     expect(sim.speckleScatteringAssignments).toEqual({ [WALL]: 0.3 });
     expect(sim.speckleGeometryObjectIds).toEqual([WALL, GLASS]);

@@ -23,7 +23,6 @@ import { useObjectSelectionPhase } from "@/hooks/useObjectSelectionPhase";
 import { buildEntityFromObjectId } from "@/lib/three/speckle-entity-utils";
 import {
   useAudioControlsStore,
-  useFileUploadStore,
   useSoundscapeStore,
   useAnalysisStore,
   useSpeckleStore,
@@ -78,7 +77,7 @@ import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
 import { useStudyLogging } from "@/hooks/useStudyLogging";
 import { apiService } from "@/services/api";
-import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, DEFAULT_NUM_SOUNDS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
+import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
 import { parseAuthoredSeconds } from "@/lib/audio/utils/timeline-utils";
 import { isCardInActiveScene } from "@/lib/audio/utils/mute-solo";
 import { getCameraFrontSpiralPosition } from "@/lib/three/spiral-placement";
@@ -95,7 +94,6 @@ import { deselectActiveScene } from "@/utils/sceneSelection";
 import type { AcousticSimulationMode, ActiveIRSimulation, ResonanceRoomSpec, SourceReceiverIRMapping } from "@/types/audio";
 import { AudioAnalysisConfig } from "@/types/analysis";
 import { CARD_TYPE_LABELS } from "@/types/card";
-import type { SelectedGeometry, AcousticMaterial } from "@/types/materials";
 import type { AudioRenderingMode } from "@/components/audio/AudioRenderingModeSelector";
 import { getStoredJobs } from "@/lib/job-tracker";
 import { ImportSandboxModal } from "@/components/scene/ImportSandboxModal";
@@ -244,7 +242,6 @@ function HomeContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const fileUpload = useFileUploadStore();
   const handleApiError = useApiErrorHandler();
   const addError = useErrorsStore((s) => s.addError);
   const soundGen = useSoundscapeStore();
@@ -324,7 +321,6 @@ function HomeContent() {
     linkObjectToSound,
     unlinkObjectFromSound,
     setSelectedEntity,
-    setModelFileName,
     getViewerRef,
   } = useSpeckleStore.getState();
   // Non-reactive compat shim — .current always returns latest viewer via getter
@@ -633,11 +629,6 @@ function HomeContent() {
   const [isLinkingEntity, setIsLinkingEntity] = useState(false);
   const [linkingConfigIndex, setLinkingConfigIndex] = useState<number | null>(null);
 
-  // Material assignment state (NEW)
-  const [selectedGeometry, setSelectedGeometry] = useState<SelectedGeometry | null>(null);
-  const [, setHoveredGeometry] = useState<SelectedGeometry | null>(null);
-  const [modelType, setModelType] = useState<'3dm' | 'obj' | 'ifc' | null>(null);
-
   // Go to receiver state (triggers first-person view at specific receiver)
   const [goToReceiverId, setGoToReceiverId] = useState<string | null>(null);
   // Go to a grid listener point directly by position (when no receiver mesh exists)
@@ -680,30 +671,6 @@ function HomeContent() {
 
   // FPS listener orientation lives in uiStore (persisted + synced to the user's
   // preferences) so it survives refresh.
-
-  // Detect model type from file extension and set model filename in context
-  useEffect(() => {
-    const { modelFile } = fileUpload;
-    if (modelFile) {
-      const fileName = modelFile.name.toLowerCase();
-      console.log('[page.tsx] Setting model filename in context:', modelFile.name);
-      if (fileName.endsWith('.3dm')) {
-        setModelType('3dm');
-      } else if (fileName.endsWith('.obj')) {
-        setModelType('obj');
-      } else if (fileName.endsWith('.ifc')) {
-        setModelType('ifc');
-      } else {
-        setModelType(null);
-      }
-      // Update model filename in Speckle viewer context
-      setModelFileName(modelFile.name);
-    } else {
-      console.log('[page.tsx] Clearing model filename from context');
-      setModelType(null);
-      setModelFileName(null);
-    }
-  }, [fileUpload.modelFile, setModelFileName]);
 
   // ============================================================================
   // Effect - Register Entity-Sound Links When Sounds Are Generated
@@ -1061,8 +1028,6 @@ function HomeContent() {
           objectData?.model?.name || objectData?.raw?.name || undefined;
         const speckleType: string | undefined =
           objectData?.raw?.speckle_type || undefined;
-        const applicationId: string | undefined =
-          objectData?.raw?.applicationId || undefined;
 
         let position: [number, number, number] = [0, 0, 0];
         let entityBounds: any;
@@ -1095,7 +1060,6 @@ function HomeContent() {
         return {
           id: treeId,
           nodeId: treeId,
-          applicationId,
           name: objectName,
           type: speckleType,
           position,
@@ -1263,19 +1227,6 @@ function HomeContent() {
     useAcousticsSimulationStore.getState().handleAddConfig(mode, resonanceBounds);
   }, []);
 
-  // Handler: Analyze sound events when audio file is uploaded
-  const handleAnalyzeSoundEvents = useCallback(async () => {
-    if (!fileUpload.audioFile) return;
-
-    try {
-      // Use numSounds from text generation settings
-      await sed.analyzeSoundEvents(fileUpload.audioFile, DEFAULT_NUM_SOUNDS);
-      console.log('✓ Sound event analysis complete');
-    } catch (error) {
-      console.error('Failed to analyze sound events:', error);
-    }
-  }, [fileUpload.audioFile, sed]);
-
   // Handler: Load detected sounds to sound generation tab
   const handleLoadSoundsFromSED = useCallback(() => {
     // Format SED results as sound configs
@@ -1332,22 +1283,6 @@ function HomeContent() {
     listener: { fpsActive: isFPSModeActive, activeListenerId: activeIRGroupId },
     activeGridListenerId,
   });
-
-  // Wrapped file change handler to clear SED results and load audio info
-  const handleFileChangeWithSEDClear = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    fileUpload.handleFileChange(e);
-
-    // Only clear SED results if it's an audio file (to replace previous audio)
-    const selectedFile = e.target.files?.[0];
-    if (selectedFile) {
-      // Check if it's an audio file by extension
-      const isAudio = /\.(wav|mp3|flac|ogg|m4a|aac)$/i.test(selectedFile.name);
-      if (isAudio) {
-        sed.clearSEDResults();
-        await sed.loadAudioInfo(selectedFile);
-      }
-    }
-  }, [fileUpload, sed]);
 
   // Note: model upload for context cards is handled at load time (global Speckle data).
 
@@ -1434,15 +1369,11 @@ function HomeContent() {
 
     const currentConfig = soundGen.soundConfigs[configIndex];
     const existingEntities: any[] = currentConfig?.entities || [];
-    // Dedupe by stable identity (applicationId) AND current tree id, so clicking a
-    // display mesh whose host is already linked does not create a duplicate.
+    // Dedupe by object id: an object already linked to the card is not linked twice.
     const existingIds = new Set<string>();
     existingEntities.forEach((e: any) => {
-      if (e.applicationId) existingIds.add(e.applicationId);
       const current = resolveEntityObjectId(e);
       if (current) existingIds.add(current);
-      if (e.nodeId) existingIds.add(e.nodeId);
-      if (e.id) existingIds.add(e.id);
     });
 
     // Dedupe against already-linked entities, then append each new one.
@@ -1453,7 +1384,7 @@ function HomeContent() {
         ? buildEntityFromObjectId(worldTree, id, [...existingEntities, ...newEntities])
         : null;
       if (!entity) continue;
-      const stableKey = entity.applicationId || entity.nodeId || entity.id;
+      const stableKey = resolveEntityObjectId(entity);
       if (stableKey && existingIds.has(stableKey)) continue;
       if (stableKey) existingIds.add(stableKey);
       newEntities.push(entity);
@@ -1702,94 +1633,6 @@ function HomeContent() {
       });
     }
   }, []);
-
-  // Handler: Material assignment selection (NEW)
-  const handleSelectGeometry = useCallback((selection: SelectedGeometry | null) => {
-    setSelectedGeometry(selection);
-  }, []);
-
-  // Handler: Geometry hover (NEW - for hover highlighting)
-  const handleHoverGeometry = useCallback((selection: SelectedGeometry | null) => {
-    setHoveredGeometry(selection);
-  }, []);
-
-  // Handler: Material assignment (NEW)
-  const handleAssignMaterial = useCallback((selection: SelectedGeometry, material: AcousticMaterial | null) => {
-    console.log('[Page] Material assigned:', { selection, material });
-
-    // Update the active simulation's faceToMaterialMap for immediate 3D coloring
-    if (acousticsSimulation.activeSimulationIndex !== null) {
-      const activeConfig = acousticsSimulation.simulationConfigs[acousticsSimulation.activeSimulationIndex];
-
-      if (activeConfig && (activeConfig as any).faceToMaterialMap) {
-        const updatedMap = new Map((activeConfig as any).faceToMaterialMap);
-
-        // Get the geometry data to find all faces affected by this assignment
-        const geometryData = fileUpload.geometryData;
-
-        // Strip prefix from material ID (pyroom_) to match backend format
-        const materialId = material ? (
-          material.id.startsWith('pyroom_') ? material.id.substring(7) :
-          material.id
-        ) : null;
-
-        if (selection.type === 'face' && selection.faceIndex !== undefined) {
-          // Single face assignment
-          if (materialId) {
-            updatedMap.set(selection.faceIndex, materialId);
-          } else {
-            updatedMap.delete(selection.faceIndex);
-          }
-        } else if (selection.type === 'entity' && selection.entityIndex !== undefined && geometryData?.face_entity_map) {
-          // Entity-level assignment: update all faces of this entity
-          geometryData.face_entity_map.forEach((entityIndex, faceIndex) => {
-            if (entityIndex === selection.entityIndex) {
-              if (materialId) {
-                updatedMap.set(faceIndex, materialId);
-              } else {
-                updatedMap.delete(faceIndex);
-              }
-            }
-          });
-        } else if (selection.type === 'layer' && selection.layerId && geometryData?.face_entity_map) {
-          // Layer-level assignment: update all faces of entities in this layer
-          geometryData.face_entity_map.forEach((entityIndex, faceIndex) => {
-            const entity = fileUpload.modelEntities.find(e => e.index === entityIndex);
-            if (entity && entity.layer === selection.layerId) {
-              if (materialId) {
-                updatedMap.set(faceIndex, materialId);
-              } else {
-                updatedMap.delete(faceIndex);
-              }
-            }
-          });
-        } else if (selection.type === 'global' && geometryData?.faces) {
-          // Global assignment: update all faces
-          if (materialId) {
-            for (let i = 0; i < geometryData.faces.length; i++) {
-              updatedMap.set(i, materialId);
-            }
-          } else {
-            updatedMap.clear();
-          }
-        }
-
-        // Update the simulation config with the new faceToMaterialMap
-        acousticsSimulation.handleUpdateConfig(acousticsSimulation.activeSimulationIndex, {
-          faceToMaterialMap: updatedMap
-        } as any);
-
-        console.log('[Page] Updated active simulation faceToMaterialMap:', {
-          simulationIndex: acousticsSimulation.activeSimulationIndex,
-          mapSize: updatedMap.size,
-          selection,
-          material: material?.name,
-          materialId: materialId,
-          originalId: material?.id
-        });
-      }
-    }
-  }, [acousticsSimulation, fileUpload.geometryData, fileUpload.modelEntities]);
 
   // Handler: Audio Rendering Mode Change (unified handler for all 3 modes)
   const handleAudioRenderingModeChange = useCallback(async (mode: AudioRenderingMode) => {
@@ -2204,16 +2047,6 @@ function HomeContent() {
   // Props shared by the expert Sidebar and the Simple-mode scene panel
   // (which renders the same SoundGenerationSection for one scene).
   const sidebarProps: SidebarProps = {
-    // File upload props
-    audioFile: fileUpload.audioFile,
-    uploadError: fileUpload.uploadError,
-    isDragging: fileUpload.isDragging,
-    modelEntities: fileUpload.modelEntities,
-    onFileChange: handleFileChangeWithSEDClear,
-    onDragOver: fileUpload.handleDragOver,
-    onDragLeave: fileUpload.handleDragLeave,
-    onDrop: fileUpload.handleDrop,
-    onLoadSampleIfc: () => {},
     activeLoadTab: activeLoadTab,
     setActiveLoadTab: setActiveLoadTab,
     onWidthChange: setLeftSidebarContentWidth,
@@ -2224,7 +2057,6 @@ function HomeContent() {
     sedDetectedSounds: sed.sedDetectedSounds,
     sedError: sed.sedError,
     sedAnalysisOptions: sed.sedAnalysisOptions,
-    onAnalyzeSoundEvents: handleAnalyzeSoundEvents,
     onToggleSEDOption: sed.toggleSEDOption,
     onLoadSoundsFromSED: handleLoadSoundsFromSED,
     // Sound generation props
@@ -2410,7 +2242,6 @@ function HomeContent() {
             auralizationConfig={auralizationConfig}
             // Soundscape data (filtered to active parent when Sounds step is active)
             soundscapeData={unifiedSoundscapeData}
-            scaleForSounds={fileUpload.scaleForSounds}
             // Receivers
             receivers={receivers.receivers}
             selectedReceiverId={receivers.selectedReceiverId}
@@ -2554,14 +2385,6 @@ function HomeContent() {
         // Audio Orchestrator props
         audioRenderingMode={audioRenderingMode}
         onAudioRenderingModeChange={handleAudioRenderingModeChange}
-        // Material assignment props
-        modelType={modelType}
-        modelEntities={fileUpload.modelEntities}
-        geometryData={fileUpload.geometryData}
-        selectedGeometry={selectedGeometry}
-        onSelectGeometry={handleSelectGeometry}
-        onHoverGeometry={handleHoverGeometry}
-        onAssignMaterial={handleAssignMaterial}
         soundscapeData={soundGen.soundscapeData}
         onIRImported={handleIRImported}
         irRefreshTrigger={irRefreshTrigger}

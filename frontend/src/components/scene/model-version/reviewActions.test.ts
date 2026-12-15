@@ -8,7 +8,6 @@ vi.mock('@speckle/viewer', () => ({
   Viewer: class {},
 }));
 vi.mock('@/components/layout/sidebar/acoustics/openMaterialsExplorer', () => ({ openMaterialsExplorer: vi.fn() }));
-vi.mock('@/lib/three/speckle-selection-actions', () => ({ getSelectionLeafIds: (ids: string[]) => ids }));
 import { openMaterialsExplorer } from '@/components/layout/sidebar/acoustics/openMaterialsExplorer';
 import { useAcousticMaterialStore, useModelStore, useSpeckleStore } from '@/store';
 import { assignMaterialToObjects, focusObjectsForMaterial } from './reviewActions';

@@ -172,20 +172,9 @@ export function describeObjectChange(obj: ModelRevisionObjectImpact): string {
   }
 }
 
-/**
- * Material id assigned to an object. Live assignments are keyed by viewer tree /
- * geometry-leaf ids (pass them as `geometryIds`), persisted ones by applicationId.
- */
-export function assignedMaterialId(
-  obj: ModelRevisionObjectImpact,
-  assignments: Map<string, string>,
-  geometryIds: string[] = [],
-): string | null {
-  for (const id of [obj.key, ...geometryIds]) {
-    const materialId = assignments.get(id);
-    if (materialId) return materialId;
-  }
-  return null;
+/** Material id assigned to an object: assignments are keyed by the object's id (`obj.key`). */
+export function assignedMaterialId(obj: ModelRevisionObjectImpact, assignments: Map<string, string>): string | null {
+  return assignments.get(obj.key) || null;
 }
 
 /** Relative change, e.g. "+6 %", for region totals. */

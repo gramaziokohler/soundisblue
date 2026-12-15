@@ -92,37 +92,20 @@ function countMeshFaces(raw: any): number {
 }
 
 /**
- * Canonical viewer node id for an ExplorerNode / NodeData.
- *
- * The app walks the viewer's tree nodes, and for most nodes the object is the
- * viewer's `NodeData` — which exposes the unique id directly as `.id` (a
- * `TreeNode` nests it under `.model.id`). When the same content hash appears
- * twice, the viewer keeps the first as the bare hash and suffixes every later
- * copy with `#<n>` (`hash#10`). Keying by `raw.id` collapses all duplicates onto
- * the bare hash, so the acoustic region / visibility sets cannot select one copy.
- * Prefer `.id`, then `.model.id`, then the raw hash.
+ * Id of an ExplorerNode / NodeData: the model's object id (or layer id). A viewer `NodeData` exposes it as `.id`,
+ * a `TreeNode` under `.model.id`; all of them hold the same id as `raw.id`.
  */
 export function getExplorerNodeId(node: any): string | undefined {
   return node?.id || node?.model?.id || node?.raw?.id || node?.node?.id;
 }
 
-/**
- * Walk an ExplorerNode's tree collecting geometry leaf ids and mesh-face counts.
- *
- * Geometry units are keyed by the viewer's UNIQUE node id (`node.id`, e.g.
- * `hash#4`) so each duplicate surface is addressable independently. Raw objects
- * that only appear inside a property graph (no tree node of their own) are
- * collected by their raw hash as a fallback — but only when that hash is not
- * already covered by a node id (otherwise the bare hash would be reintroduced
- * next to its unique `#N` sibling).
- */
+/** Walk an ExplorerNode's tree collecting geometry leaf ids (object ids) and mesh-face counts. */
 function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[]; faceCounts: Map<string, number> } {
   const ids = new Set<string>();
   // Ids that stand for one object: every geometry id except a host's display meshes.
   const unitIds = new Set<string>();
   const faceCounts = new Map<string, number>();
   const seenNodes = new WeakSet<object>();
-  const seenRaw = new WeakSet<object>();
   // A display-mesh row stands for its whole host unit (see ExplorerNode.geometryRoot).
   const root = node?.geometryRoot ?? node;
 
@@ -131,7 +114,7 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
     ids.add(id);
   };
 
-  // Pass 1 — walk the viewer tree; key node-backed geometry by unique node id.
+  // Walk the tree; every object with a mesh is one node with one id.
   const walkNode = (n: any, hostDisplayIds?: Set<string>) => {
     if (!n || typeof n !== 'object' || seenNodes.has(n)) return;
     seenNodes.add(n);
@@ -142,7 +125,6 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
         addGeometry(viewId, raw);
         // A display mesh of the parent host is an alias of that host, not an object of its own.
         if (!hostDisplayIds?.has(raw.id)) unitIds.add(viewId);
-        seenRaw.add(raw); // display meshes are walked as child nodes
       }
     }
     const children = n.model?.children || n.children;
@@ -152,35 +134,6 @@ function collectGeometryFromNode(node: any): { ids: string[]; unitIds: string[];
     }
   };
   walkNode(root);
-
-  // Pass 2 — fallback for geometry that has no tree node of its own.
-  const coveredBase = new Set<string>();
-  ids.forEach((id) => {
-    const i = id.indexOf('#');
-    coveredBase.add(i === -1 ? id : id.slice(0, i));
-  });
-  const collectRaw = (raw: any) => {
-    if (!raw || typeof raw !== 'object' || seenRaw.has(raw)) return;
-    seenRaw.add(raw);
-    if (raw.id && rawHasGeometry(raw)) {
-      if (!coveredBase.has(raw.id)) {
-        addGeometry(raw.id, raw);
-        unitIds.add(raw.id);
-      }
-      return; // assignable unit — don't descend into its display meshes
-    }
-    for (const key of Object.keys(raw)) {
-      const v = (raw as any)[key];
-      if (!v || typeof v !== 'object') continue;
-      if (Array.isArray(v)) {
-        v.forEach((item) => { if (item && typeof item === 'object') collectRaw(item); });
-      } else {
-        collectRaw(v);
-      }
-    }
-  };
-  const rootRaw = root?.model?.raw || root?.raw;
-  if (rootRaw && !seenRaw.has(rootRaw)) collectRaw(rootRaw);
 
   return { ids: Array.from(ids), unitIds: Array.from(unitIds), faceCounts };
 }
@@ -595,24 +548,15 @@ export function useSpeckleTree(worldTree: any, updateTrigger?: number, modelFile
   }, [worldTree, updateTrigger, modelFileName]);
 
   /**
-   * Nodes that must ALWAYS stay expanded: the top-level model roots and the
-   * "Received model" collection (Speckle's `artifact-root`). Collapsing everything
-   * must stop at these so the layer list stays visible.
+   * Nodes that must ALWAYS stay expanded: the model root. Collapsing everything must stop there so the layer list
+   * stays visible.
    */
   const pinnedExpandedIds = useMemo(() => {
     const pinned = new Set<string>();
-    const walk = (nodes: any[], depth: number) => {
-      for (const node of nodes) {
-        const raw = node?.raw || node?.model?.raw || {};
-        const id: string | undefined = getExplorerNodeId(node);
-        if (id && (depth === 0 || raw.applicationId === 'artifact-root' || raw.name === 'Received model')) {
-          pinned.add(id);
-        }
-        const children = node?.model?.children || node?.children || [];
-        if (children.length > 0) walk(children, depth + 1);
-      }
-    };
-    walk(rootNodes, 0);
+    for (const node of rootNodes) {
+      const id: string | undefined = getExplorerNodeId(node);
+      if (id) pinned.add(id);
+    }
     return pinned;
   }, [rootNodes]);
 

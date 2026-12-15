@@ -27,7 +27,6 @@ type Vec3 = [number, number, number];
 export interface ReconciledEntity {
   id?: string;
   nodeId?: string;
-  applicationId?: string;
   index?: number;
   name?: string;
   layer?: string;
@@ -37,14 +36,14 @@ export interface ReconciledEntity {
 
 /**
  * Outcome of one reconciliation, keyed by EVERY identity of the previous entity
- * (applicationId, nodeId, id): the reconciled entity, or null when deleted.
+ * (nodeId, id: both the object id): the reconciled entity, or null when deleted.
  */
 export type EntityReconciliation = Map<string, ReconciledEntity | null>;
 
 type SoundRecord = Record<string, unknown> & { id?: string; prompt_index?: number; entity_index?: number };
 
 export function entityIdentities(ent: ReconciledEntity): string[] {
-  return [ent.applicationId, ent.nodeId, ent.id].filter((k): k is string => typeof k === 'string' && k.length > 0);
+  return [ent.nodeId, ent.id].filter((k): k is string => typeof k === 'string' && k.length > 0);
 }
 
 function centerOf(ent: ReconciledEntity): Vec3 | null {
@@ -84,7 +83,6 @@ function reconcileCard(entities: ReconciledEntity[] | undefined, outcome: Entity
       layer: next.layer ?? ent.layer,
       position: next.position ?? ent.position,
       bounds: next.bounds ?? ent.bounds,
-      applicationId: next.applicationId ?? ent.applicationId,
     });
   });
   if (!changed) return null;

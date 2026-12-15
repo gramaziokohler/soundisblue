@@ -77,7 +77,7 @@ export {
 } from './acousticLayerStore';
 
 export { useUIStore };
-export { hasOpenModel, selectHasProject, useHasOpenModel } from './openModel';
+export { hasOpenModel, openModelBounds, selectHasProject, useHasOpenModel } from './openModel';
 
 export {
   useSceneWorkflowStore,
@@ -89,7 +89,6 @@ export {
   useSceneEditStore,
 } from './sceneEditStore';
 
-export { useFileUploadStore } from './fileUploadStore';
 
 export { useSpeckleStore };
 export { setAllModelGeometryIds } from './speckleStore';

@@ -13,9 +13,8 @@ import { getRootNodesForModel, getGeometryLeafIdsFromNode, getExplorerNodeId } f
 import { getHierarchyTree } from '@/lib/model/tree-source';
 
 type TreeNode = {
-  model?: { children?: TreeNode[]; raw?: { applicationId?: string } };
+  model?: { children?: TreeNode[] };
   children?: TreeNode[];
-  raw?: { applicationId?: string };
 };
 
 function findTreeNode(nodes: TreeNode[], id: string): TreeNode | null {
@@ -102,13 +101,12 @@ export function fitSelectionToView(): void {
   if (ids.length > 0 && camera) camera.setCameraView(ids, true);
 }
 
-/** Application id (e.g. Rhino GUID) of the first selected object that has one. */
-export function getSelectionApplicationId(): string | null {
+/** Id of the first selected model object (a Rhino GUID for a .3dm), skipping selected layers. */
+export function getSelectionObjectId(): string | null {
   const roots = getRootNodes();
   for (const id of useSpeckleStore.getState().selectedObjectIds) {
     const node = findTreeNode(roots, id);
-    const appId = node?.raw?.applicationId ?? node?.model?.raw?.applicationId;
-    if (appId) return appId;
+    if (node && !(node.model?.children || node.children)?.length) return id;
   }
   return null;
 }

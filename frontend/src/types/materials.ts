@@ -66,13 +66,3 @@ export interface CustomMaterialInput {
   description: string;
   coeffs: number[];
 }
-
-/**
- * Selected face/entity for highlighting and UI interaction
- */
-export interface SelectedGeometry {
-  type: 'face' | 'entity' | 'layer' | 'global';
-  faceIndex?: number;
-  entityIndex?: number;
-  layerId?: string;
-}

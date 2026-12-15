@@ -29,10 +29,6 @@ import { useHierarchyTree } from '@/lib/model/tree-source';
 export interface HierarchicalMeshObject extends SpeckleMeshObject {
   children: HierarchicalMeshObject[];
   hasGeometry: boolean;
-  /** Original Speckle server hash — may differ from id when WorldTree applies duplicate suffixes */
-  rawId?: string;
-  /** Stable CAD application ID (e.g. Rhino GUID) — persists across model republishes */
-  applicationId?: string;
 }
 
 interface UseSpeckleSurfaceMaterialsReturn {
@@ -51,10 +47,6 @@ interface UseSpeckleSurfaceMaterialsReturn {
   getColorGroups: () => ObjectColorGroup[];
   clearMaterialAssignments: () => void;
   getAllObjectIds: () => string[]; // Get all object IDs in the tree
-  /** Map from raw Speckle hash → WorldTree model.id, for migrating saved assignments */
-  rawIdToModelIdMap: Map<string, string>;
-  /** Map from applicationId (Rhino GUID) → current tree ID, for cross-session persistence */
-  appIdToTreeIdMap: Map<string, string>;
 }
 
 /**
@@ -206,8 +198,6 @@ function buildHierarchicalTree(node: any): HierarchicalMeshObject | null {
     speckle_type: speckleType,
     hasGeometry,
     children,
-    rawId: raw.id || undefined,
-    applicationId: raw.applicationId || undefined,
   };
 }
 
@@ -269,40 +259,6 @@ function findLeafIdsInWorldTree(worldTree: any, objectId: string): string[] | nu
   if (!node) return null;
   const ids = getGeometryLeafIdsFromNode(node);
   return ids.length > 0 ? ids : null;
-}
-
-/**
- * Build mapping from rawId → model.id for migrating saved assignments.
- * Saved soundscapes may store object IDs using raw.id (Speckle hash) which
- * differs from the WorldTree node model.id when duplicates exist.
- */
-function buildRawIdToModelIdMap(objects: HierarchicalMeshObject[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const obj of objects) {
-    if (obj.rawId && obj.rawId !== obj.id) {
-      map.set(obj.rawId, obj.id);
-    }
-    const childMap = buildRawIdToModelIdMap(obj.children);
-    childMap.forEach((v, k) => map.set(k, v));
-  }
-  return map;
-}
-
-/**
- * Build mapping from applicationId (Rhino GUID) → current tree ID.
- * Used for cross-session persistence: saved soundscapes use applicationId as keys,
- * which are stable across model republishes (unlike content-hash raw.id).
- */
-function buildAppIdToTreeIdMap(objects: HierarchicalMeshObject[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const obj of objects) {
-    if (obj.applicationId) {
-      map.set(obj.applicationId, obj.id);
-    }
-    const childMap = buildAppIdToTreeIdMap(obj.children);
-    childMap.forEach((v, k) => map.set(k, v));
-  }
-  return map;
 }
 
 /**
@@ -603,12 +559,6 @@ export function useSpeckleSurfaceMaterials(
     setMaterialAssignments(new Map());
   }, []);
 
-  // Build rawId → modelId mapping for migrating saved assignments that used raw.id
-  const rawIdToModelIdMap = useMemo(() => buildRawIdToModelIdMap(meshObjects), [meshObjects]);
-
-  // Build applicationId → treeId mapping for cross-session persistence
-  const appIdToTreeIdMap = useMemo(() => buildAppIdToTreeIdMap(meshObjects), [meshObjects]);
-
   return {
     selectedLayerId,
     layerOptions,
@@ -622,7 +572,5 @@ export function useSpeckleSurfaceMaterials(
     getColorGroups,
     clearMaterialAssignments,
     getAllObjectIds,
-    rawIdToModelIdMap,
-    appIdToTreeIdMap,
   };
 }

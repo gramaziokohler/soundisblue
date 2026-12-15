@@ -224,6 +224,15 @@ export function getBlobUrlSounds(soundEvents: SoundEvent[]): SoundEvent[] {
   );
 }
 
+/** The objects a card is linked to, by object id, with each entity's index in the card (its position when unset). */
+function linkedEntities(config: SoundGenerationConfig): { objectId: string; index: number }[] | undefined {
+  if (!config.entities?.length) return undefined;
+  return config.entities.flatMap((e, i) => {
+    const objectId = typeof e.id === 'string' && e.id ? e.id : e.nodeId;
+    return objectId ? [{ objectId, index: typeof e.index === 'number' ? e.index : i }] : [];
+  });
+}
+
 /**
  * Build a save payload from the current runtime state.
  *
@@ -292,28 +301,10 @@ export function buildSoundscapeSavePayload(
       display_name: config.display_name || undefined,
       dbfs: config.dbfs,
       interval_seconds: config.interval_seconds,
-      // Legacy single-entity fields (kept for backward compat with older saves)
-      entity_index: config.entities?.[0]?.id !== undefined
-        ? (typeof config.entities[0].id === 'number'
-          ? config.entities[0].id as number
-          : parseInt(config.entities[0].id as string, 10))
-        : undefined,
-      entity_node_id: config.entities?.[0]?.applicationId
-        || config.entities?.[0]?.nodeId
-        || (typeof config.entities?.[0]?.id === 'string' ? config.entities[0].id as string : undefined),
-      // Multi-entity fields (new format)
-      entity_indices: config.entities?.length
-        ? (config.entities
-            .map((e: any) => e.id !== undefined
-              ? (typeof e.id === 'number' ? e.id as number : parseInt(e.id as string, 10))
-              : undefined)
-            .filter((i: number | undefined): i is number => i !== undefined && !isNaN(i)))
-        : undefined,
-      entity_node_ids: config.entities?.length
-        ? (config.entities
-            .map((e: any) => e.applicationId || e.nodeId || (typeof e.id === 'string' ? e.id as string : undefined))
-            .filter((id: string | undefined): id is string => !!id))
-        : undefined,
+      // A link is the linked objects' ids (the model's object ids) and, aligned with them, each entity's
+      // index in the card, which the card's sound events point at with entity_index.
+      entity_indices: linkedEntities(config)?.map((e) => e.index),
+      entity_node_ids: linkedEntities(config)?.map((e) => e.objectId),
       entity_meta: config.entities?.length
         ? config.entities.map((e: any) => ({ name: e.name, layer: e.layer }))
         : undefined,
@@ -769,7 +760,6 @@ export function restoreSoundscapeState(
           return nodeIds.map((nodeId: string, i: number) => ({
             id: nodeId,
             nodeId,
-            applicationId: nodeId,
             index: indicesAligned ? saved.entity_indices![i] : i,
             name: saved.entity_meta?.[i]?.name,
             layer: saved.entity_meta?.[i]?.layer,
@@ -780,7 +770,6 @@ export function restoreSoundscapeState(
           return saved.entity_indices.map((idx: number, i: number) => ({
             id: saved.entity_node_ids?.[i] || String(idx),
             nodeId: saved.entity_node_ids?.[i],
-            applicationId: saved.entity_node_ids?.[i],
             index: idx,
             name: saved.entity_meta?.[i]?.name,
             layer: saved.entity_meta?.[i]?.layer,
@@ -789,11 +778,8 @@ export function restoreSoundscapeState(
         // Backward compat: old single entity_index format
         if (saved.entity_index != null) {
           return [{
-            // entity_node_id is a stable applicationId (Rhino GUID) —
-            // the actual Speckle tree ID must be resolved at runtime via appIdToTreeIdMap.
             id: saved.entity_node_id || String(saved.entity_index),
             nodeId: saved.entity_node_id,
-            applicationId: saved.entity_node_id,
             index: saved.entity_index,
           }];
         }

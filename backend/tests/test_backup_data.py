@@ -19,6 +19,16 @@ sys.modules["backup_data"] = bd
 _spec.loader.exec_module(bd)
 
 
+C_TREES = bd.C.BACKUP_TREE_SOURCES
+C_DBS = bd.C.BACKUP_SQLITE_SOURCES
+SPACE = "a" * 32
+PROJECT = "0123456789abcdef"
+
+
+def _relocate(path, data: Path) -> Path:
+    return data / Path(path).relative_to(Path(bd.C.BACKEND_DIR) / "data")
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     data = tmp_path / "data"
@@ -34,11 +44,15 @@ def env(tmp_path, monkeypatch):
     con.execute("CREATE TABLE users (user_hash TEXT, email TEXT)")
     con.execute("CREATE TABLE sessions (token_hash TEXT, last_seen TEXT)")
     con.execute("INSERT INTO workspaces VALUES ('ws1', 'Mine', 'u1')")
+    con.execute("CREATE TABLE projects (project_id TEXT, space_id TEXT, name TEXT, model_revision INTEGER)")
+    con.execute(f"INSERT INTO projects VALUES ('{PROJECT}', '{SPACE}', 'Hall', 2)")
     con.commit()
     con.close()
-    monkeypatch.setattr(bd.C, "BACKUP_TREE_SOURCES", (("soundscapes", data / "soundscapes"),))
-    monkeypatch.setattr(bd.C, "BACKUP_SQLITE_SOURCES", (("app.db", db),))
+    # The real source lists, moved under tmp_path: a folder missing from them is missing from the test too.
+    monkeypatch.setattr(bd.C, "BACKUP_TREE_SOURCES", tuple((n, _relocate(p, data)) for n, p in C_TREES))
+    monkeypatch.setattr(bd.C, "BACKUP_SQLITE_SOURCES", tuple((n, _relocate(p, data)) for n, p in C_DBS))
     monkeypatch.setattr(bd.C, "SOUNDSCAPE_DATA_DIR", str(data / "soundscapes"))
+    monkeypatch.setattr(bd.C, "PROJECTS_DATA_DIR", str(data / "projects"))
     monkeypatch.setattr(bd.C, "BACKUP_JSON_RETRY_DELAY_S", 0.0)
     bd.log.handlers.clear()
     return tmp_path / "backups", model, db
@@ -115,9 +129,105 @@ def test_restore_model_in_place_moves_live_copy_aside(env):
     dest, model, _ = env
     _run(dest)
     (model / "soundscape.json").write_text("{\"broken\": true}", encoding="utf-8")
-    args = argparse.Namespace(dest=dest, snapshot="latest", model="m1", workspace=None, to=None, in_place=True)
+    args = argparse.Namespace(dest=dest, snapshot="latest", model="m1", workspace=None, project=None,
+                              space=None, to=None, in_place=True)
     assert bd.cmd_restore(args) == 0
     assert json.loads((model / "soundscape.json").read_text(encoding="utf-8"))["version_id"] == "v1"
     assert os.access(model / "soundscape.json", os.W_OK)  # the app rewrites it in place
     aside = [p for p in model.parent.iterdir() if p.name.startswith("m1.pre-restore-")]
     assert len(aside) == 1
+
+
+# --------------------------------------------------------------------------- local-model projects (S5.4)
+
+def _fake_project(data: Path, n_blobs: int = 3) -> Path:
+    """data/projects/<space>/<project>/ as the app writes it: scene, media, blobs, manifests, source file."""
+    proj = data / "projects" / SPACE / PROJECT
+    for sub in ("audio", "ir_files", "model/revisions", "model/source"):
+        (proj / sub).mkdir(parents=True, exist_ok=True)
+    (proj / "soundscape.json").write_text(json.dumps({"project_id": PROJECT}), encoding="utf-8")
+    (proj / "audio" / "rain.wav").write_bytes(bytes(range(256)) * 40)
+    (proj / "ir_files" / "s1_r1.wav").write_bytes(b"\x07" * 300)
+    (proj / "sim1_results.json").write_text("{}", encoding="utf-8")
+    for i in range(n_blobs):
+        h = f"{i:032x}"
+        (proj / "model/meshes" / h[:2]).mkdir(parents=True, exist_ok=True)
+        (proj / "model/meshes" / h[:2] / f"{h}.bin").write_bytes(i.to_bytes(4, "little") * 50)
+    for rev in (1, 2):
+        (proj / "model/revisions" / f"{rev}.json").write_text(json.dumps({"revision": rev}), encoding="utf-8")
+    (proj / "model/source" / "latest.3dm").write_bytes(b"3dm" * 500)
+    return proj
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_sources_cover_projects_archive_and_study():
+    trees = dict(C_TREES)
+    assert Path(trees["projects"]) == Path(bd.C.PROJECTS_DATA_DIR)
+    assert Path(trees["soundscapes"]) == Path(bd.C.SOUNDSCAPE_DATA_DIR)  # the archive of the old scenes
+    study = Path(bd.C.BACKEND_DIR) / "data" / "study"
+    assert Path(trees["study/audio"]) == study / "audio"
+    assert Path(trees["study/moments"]) == study / "moments"
+    assert Path(dict(C_DBS)["study/study_log.db"]) == study / "study_log.db"
+    assert Path(dict(C_DBS)["app.db"]) == Path(bd.C.APP_DB_PATH)
+
+
+def test_full_restore_of_a_project_is_byte_identical(env, tmp_path):
+    dest, _, _ = env
+    proj = _fake_project(tmp_path / "data")
+    _run(dest)
+    snap = bd._snapshot_dirs(dest)[-1]
+    rel = f"projects/{SPACE}/{PROJECT}"
+    assert _files(snap / rel) == _files(proj)
+    out = tmp_path / "restored"
+    args = argparse.Namespace(dest=dest, snapshot="latest", model=None, workspace=None, project=None,
+                              space=None, to=out, in_place=False)
+    assert bd.cmd_restore(args) == 0
+    assert _files(out / rel) == _files(proj)
+    assert (out / "app.db").is_file() and (out / "soundscapes/ws1/m1/audio/a.wav").is_file()
+
+
+def test_project_restore_to_folder_and_in_place_refused(env, tmp_path):
+    dest, _, _ = env
+    proj = _fake_project(tmp_path / "data")
+    _run(dest)
+    out = tmp_path / "one"
+    args = argparse.Namespace(dest=dest, snapshot="latest", model=None, workspace=None, project=PROJECT,
+                              space=None, to=out, in_place=False)
+    assert bd.cmd_restore(args) == 0
+    assert _files(out) == _files(proj)
+    args.in_place = True
+    with pytest.raises(SystemExit, match="app.db"):
+        bd.cmd_restore(args)
+
+
+def test_new_model_revision_triggers_backup(env, tmp_path):
+    dest, _, _ = env
+    proj = _fake_project(tmp_path / "data")
+    _run(dest)
+    (proj / "model/revisions/3.json").write_text("{}", encoding="utf-8")
+    r = _run(dest)
+    assert r["decision"] == "backup" and r["added"] == 1
+
+
+def test_catalog_lists_projects(env, tmp_path):
+    dest, _, _ = env
+    _fake_project(tmp_path / "data")
+    _run(dest)
+    catalog = json.loads((bd._snapshot_dirs(dest)[-1] / bd.CATALOG).read_text(encoding="utf-8"))
+    (p,) = catalog["projects"]
+    assert (p["space_id"], p["project_id"], p["name"], p["model_revision"]) == (SPACE, PROJECT, "Hall", 2)
+    assert p["mesh_blobs"] == 3 and p["bytes"] > 0
+
+
+def test_manifest_hashes_match_snapshot_files(env, tmp_path):
+    dest, _, _ = env
+    _fake_project(tmp_path / "data")
+    _run(dest)
+    snap = bd._snapshot_dirs(dest)[-1]
+    files = bd._load_manifest(snap)["files"]
+    for rel, (size, _mtime, sha) in files.items():
+        if rel != "app.db":  # databases carry a row fingerprint, not a file hash
+            assert (snap / rel).stat().st_size == size and bd._sha256(snap / rel) == sha, rel

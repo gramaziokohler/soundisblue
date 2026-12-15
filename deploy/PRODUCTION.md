@@ -188,14 +188,16 @@ version of this file for the options).
 
 ## Data backups
 
-`backend/scripts/backup_data.py` snapshots the app's own data: `data/soundscapes/` (scenes of the old
-system, kept as an archive), `data/directivities/`, `data/bug_reports/`, `data/study/` and `app.db`. Not
-included: `temp/` (loading a project restores its IRs from `ir_files/`), the ML weights in `data/models` and
-`data/tfhub_modules` (downloadable), and the load-test folders `loadtest-*`. **The projects of the new
-store (`data/projects/`: scenes, audio, results and the model geometry) are added to the snapshot by plan step S5.4
-(`docs/plans/2026-12-14-local-models.md`): check that this has merged before relying on a snapshot for a project,
-and update this section then.** Geometry is no longer on a Speckle server, so a project that is not in the
-snapshot cannot be rebuilt. Model blobs are immutable files, so the hardlinks below store each one once.
+`backend/scripts/backup_data.py` snapshots every user's work: `data/projects/` (per project: the scene,
+audio, IRs, analysis, results, the model's revision manifests and content-addressed mesh blobs, and the
+kept source file), `app.db` (users, projects and their revisions), `data/soundscapes/` (scenes of the old
+system, kept as an archive), `data/directivities/`, `data/bug_reports/` and `data/study/` (past study data).
+Not included: `temp/` (loading a project restores its IRs from `ir_files/`), the ML weights in `data/models`
+and `data/tfhub_modules` (downloadable), and the load-test folders `loadtest-*`. Geometry is no longer on a
+Speckle server, so a project that is not in the snapshot cannot be rebuilt. Model blobs are immutable files,
+so the hardlinks below store each one once. Each snapshot's `models.json` lists the projects (space, name,
+model revision, blob count, size) and, for the archive, the Speckle server, project and version each old
+scene was built on.
 
 **Schedule.** The `SoundIsBlueBackup` task (SYSTEM) runs `soundisblue backup run` every night at
 `BackupTime` (02:00). It snapshots only when one is due:
@@ -203,8 +205,8 @@ snapshot cannot be rebuilt. Model blobs are immutable files, so the hardlinks be
 | Change since the last snapshot | Snapshot? |
 | --- | --- |
 | none | no |
-| any `soundscape.json`, `*_results.json`, directivity `.npz` or `app.db` row (login sessions excepted) | yes, whatever the size |
-| `BackupMinChangeMB` (50 MB) or more of audio / IRs / study data | yes |
+| any `soundscape.json`, `*_results.json`, directivity `.npz`, model revision manifest or `app.db` row (login sessions excepted) | yes, whatever the size |
+| `BackupMinChangeMB` (50 MB) or more of audio / IRs / mesh blobs / source files / study data | yes |
 | smaller bulk changes | not yet: they add up until one of the rules above fires, or until the last snapshot is `BackupMaxAgeDays` (7) old |
 
 Each snapshot is a full tree in `BackupDir\snapshots\<yyyymmdd-hhmmss>\`, but unchanged files are
@@ -218,19 +220,25 @@ read-only: never edit them in place, since every hardlinked snapshot would chang
 `SoundIsBlueBackupOffsite` task then mirrors the latest snapshot there at `BackupOffsiteTime` as the
 logged-on user (SYSTEM cannot see the Drive mount), plus a zip of the small state files per
 snapshot in `history/`. `study/` (participant data) is left out unless
-`BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails) and every user's scenes, so keep
-the offsite folder private. A version deleted in the app stays in older snapshots until they expire.
+`BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails), every user's scenes and the
+Speckle tokens stored in the archived `soundscape.json` files, so keep the offsite folder private. A version
+deleted in the app stays in older snapshots until they expire.
 
 ```
 soundisblue backup-setup                    # once, elevated: registers the task(s)
 soundisblue backup                          # last run, snapshot count, schedule (also in `soundisblue status`)
 soundisblue backup now                      # snapshot now, whatever the rules say
 soundisblue backup list
-soundisblue backup restore latest --workspace <ws> --model <model>              # copy to BackupDir\restores\
-soundisblue backup restore latest --workspace <ws> --model <model> --in-place   # live folder moved aside first
 soundisblue backup restore <snapshot>       # whole snapshot to a folder; to put it back: soundisblue stop,
                                        # copy over backend\data\, soundisblue start
+soundisblue backup restore latest --project <project_id> [--space <space_id>]  # one project's folder to BackupDir\restores\
+soundisblue backup restore latest --workspace <ws> --model <model>              # one archived scene to BackupDir\restores\
+soundisblue backup restore latest --workspace <ws> --model <model> --in-place   # live folder moved aside first
 ```
+
+A project is its folder plus its rows in `app.db` (`projects`, `project_revisions`), so `--project`
+never restores in place: it copies the folder out for inspection. To put projects back, restore the whole
+snapshot (folder and `app.db` together).
 
 Logs: `BackupDir\backup.log` and `last-run.json`. A failed run is written to `supervisor.log` and the
 Windows event log (source `SoundIsBlueSupervisor`).

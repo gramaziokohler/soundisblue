@@ -55,7 +55,7 @@ header comment or docstring. Grep this file to find where something lives before
 
 ## backend/scripts
 
-- `backup_data.py` — Incremental backups of everything needed to rebuild every model from its Speckle version.
+- `backup_data.py` — Incremental backups of everything a user's work needs: projects, models, scenes, media.
 - `list_bug_reports.py` — Print recent in-app bug reports from data/app.db.
 - `list_users.py` — Admin tool (read-only): every user's email, projects and space id.
 

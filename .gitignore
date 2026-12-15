@@ -59,3 +59,8 @@ scripts/loadtest/results/
 # ---- Local test leftovers ----
 frontend/ui-testing/
 backend/tests/benchmarks/bras/cache/
+
+# Rhino plugin build output (rhino-plugin/README.md)
+rhino-plugin/**/bin/
+rhino-plugin/**/obj/
+rhino-plugin/**/TestResults/

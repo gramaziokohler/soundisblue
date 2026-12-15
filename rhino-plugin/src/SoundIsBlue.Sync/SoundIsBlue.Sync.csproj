@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything of the live sync that does not need Rhino: SBM1 blobs and hashes, the import's mesh rules, ids,
+       the revision delta, the HTTP client of /api/plugin, the dirty set, the debounce and the reconcile.
+       Unit-tested by tests/SoundIsBlue.Sync.Tests without Rhino. -->
+  <PropertyGroup>
+    <TargetFramework>net7.0</TargetFramework>
+    <RootNamespace>SoundIsBlue.Sync</RootNamespace>
+    <AssemblyName>SoundIsBlue.Sync</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SoundIsBlue.Sync.Tests" />
+  </ItemGroup>
+</Project>

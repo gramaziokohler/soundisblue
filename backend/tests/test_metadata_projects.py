@@ -110,7 +110,7 @@ def test_migration_is_additive_only(old_db):
         new_columns, new_rows = after[table]
         assert new_columns[: len(columns)] == columns, table
         assert [{c: r[c] for c in columns} for r in new_rows] == rows, table
-    assert set(after) - set(before) == {"projects", "project_revisions", "project_shares"}
+    assert set(after) - set(before) == {"projects", "project_revisions", "project_shares", "plugin_tokens"}
     assert set(after["users"][0]) - set(before["users"][0]) == {"space_id"}
     changed = [t for t in before if after[t][0] != before[t][0]]
     assert changed == ["users"]
@@ -127,6 +127,8 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
         "file_name", "n_objects", "n_triangles", "created_at",
     ]
     assert tables["project_shares"][0] == ["share_id", "project_id", "created_at", "revoked_at"]
+    assert tables["plugin_tokens"][0] == [
+        "token_hash", "user_hash", "device_name", "created_at", "last_used_at", "revoked_at"]
     assert "space_id" in tables["users"][0]
 
 

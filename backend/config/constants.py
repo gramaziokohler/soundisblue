@@ -1792,3 +1792,30 @@ BACKUP_KEEP_MONTHLY = 12       # ... of each of the last N months
 BACKUP_OFFSITE_HISTORY = 90    # metadata-only zips kept in the offsite history/
 BACKUP_JSON_RETRIES = 5        # soundscape.json is rewritten in place on autosave
 BACKUP_JSON_RETRY_DELAY_S = 1.0
+
+# ─── Rhino plugin API (routers/plugin.py, docs/reference/plugin-protocol.md) ───
+PLUGIN_API_PREFIX = "/api/plugin/"           # the only paths where a device token (Authorization: Bearer) counts
+PLUGIN_PAIR_PATH = "/api/plugin/pair"        # the only plugin route without identity
+PLUGIN_PAIRING_CODE_LENGTH = 8
+PLUGIN_PAIRING_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: read aloud or typed by hand
+PLUGIN_PAIRING_CODE_TTL_S = 600
+PLUGIN_PAIRING_KEY_PREFIX = "plugin-pairing:"  # Redis: code -> user_hash, single use
+PLUGIN_TOKEN_PREFIX = "sib_"
+PLUGIN_TOKEN_BYTES = 32                       # secrets.token_urlsafe; only its sha256 is stored
+PLUGIN_DEVICE_ID_CHARS = 16                   # device id = first characters of the token's sha256
+PLUGIN_DEVICE_ID_PATTERN = r"^[0-9a-f]{16}$"
+PLUGIN_DEVICE_NAME_MAX_CHARS = 100
+PLUGIN_TOKEN_TOUCH_S = 60                     # last_used_at is written at most this often
+PLUGIN_TEXT_MAX_CHARS = 1000                  # names, layer paths, source types, document names
+PLUGIN_ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # Rhino GUID or uuid5, lowercase
+PLUGIN_SESSION_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex, made by the plugin
+PLUGIN_BLOB_BATCH_BYTES = 32 * 1024**2        # PUT …/model/blobs body, frame headers included
+PLUGIN_SESSION_TTL_S = 30                     # a live session ends this long after its last renewal
+PLUGIN_SESSION_HEARTBEAT_S = 10               # how often the plugin renews it
+PLUGIN_SESSION_KEY_PREFIX = "plugin-session:"  # Redis: project_id -> the live session (JSON)
+PLUGIN_SESSION_DEADLINES_KEY = "plugin-session-deadlines"  # Redis sorted set: project_id -> expiry time
+PLUGIN_SESSION_WATCH_ATTEMPTS = 5            # another call changed the session key between WATCH and EXEC
+PLUGIN_SESSION_SWEEP_S = 5                    # how often the API announces sessions that expired
+PLUGIN_SOURCE_KIND = "plugin"                 # project_revisions.source_kind of a push
+PLUGIN_DEFAULT_UNITS = "m"
+PROJECT_EVENT_PLUGIN_SESSION = "plugin.session"  # a live session started or ended

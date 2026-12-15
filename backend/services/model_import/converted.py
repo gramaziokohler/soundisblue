@@ -12,7 +12,7 @@ from models.schemas import ConvertedModel, ModelLayer, ModelManifest, ModelObjec
 from services.model_import.normalize import ImportedObject, ImportOptions, ImportResult
 from services.model_import.stable_ids import Identity, assign_ids
 from utils.atomic_json import write_json
-from utils.model_mesh import encode, mesh_hash
+from utils.model_mesh import bbox_of, encode, mesh_hash
 
 _MANIFEST = "converted.json"
 _MESHES = "converted.bin"
@@ -39,10 +39,9 @@ def _convert_object(obj: ImportedObject, blobs: dict[str, bytes]) -> ModelObject
     blob = encode(obj.positions, obj.triangles)
     name = mesh_hash(blob)
     blobs.setdefault(name, blob)
-    bbox = [*obj.positions.min(axis=0).tolist(), *obj.positions.max(axis=0).tolist()]
     return ModelObject(
         id=obj.id or "", name=obj.name, layer=obj.layer, mesh=name, n_vertices=len(obj.positions),
-        n_triangles=len(obj.triangles), bbox=bbox, source_type=obj.source_type, visible=obj.visible)
+        n_triangles=len(obj.triangles), bbox=bbox_of(obj.positions), source_type=obj.source_type, visible=obj.visible)
 
 
 def objects_with_ids(model: ConvertedModel, head: Optional[ModelManifest]) -> list[ModelObject]:

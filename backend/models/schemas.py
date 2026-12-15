@@ -1831,3 +1831,125 @@ class StorageFreeRequest(BaseModel):
 
 class StorageFreeResponse(BaseModel):
     freed_bytes: int
+
+
+# ─── Rhino plugin API (routers/plugin.py, docs/reference/plugin-protocol.md) ───
+from config.constants import (  # noqa: E402 - kept with the block it serves
+    PLUGIN_DEVICE_NAME_MAX_CHARS,
+    PLUGIN_ID_PATTERN,
+    PLUGIN_SESSION_ID_PATTERN,
+    PLUGIN_TEXT_MAX_CHARS,
+)
+
+PluginId = Annotated[str, Field(pattern=PLUGIN_ID_PATTERN)]
+PluginText = Annotated[str, Field(max_length=PLUGIN_TEXT_MAX_CHARS)]
+PluginSessionId = Annotated[str, Field(pattern=PLUGIN_SESSION_ID_PATTERN)]
+
+
+class PluginPairingCodeResponse(BaseModel):
+    code: str
+    expires_in_s: int
+
+
+class PluginPairRequest(BaseModel):
+    code: str = Field(..., max_length=PLUGIN_TEXT_MAX_CHARS)
+    device_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PLUGIN_DEVICE_NAME_MAX_CHARS)]
+
+
+class PluginPairResponse(BaseModel):
+    """The token is shown once; the server keeps its sha256 only."""
+    token: str
+    device_id: str
+    device_name: str
+
+
+class PluginDevice(BaseModel):
+    device_id: str
+    device_name: str
+    created_at: str
+    last_used_at: Optional[str]
+
+
+class PluginHeadResponse(BaseModel):
+    """``revision`` null: the project has no model yet."""
+    revision: Optional[int]
+    objects: dict[str, str] = Field(..., description="object id -> mesh hash")
+
+
+class PluginHashesRequest(BaseModel):
+    hashes: list[Annotated[str, Field(pattern=MESH_HASH_PATTERN)]] = Field(
+        ..., min_length=1, max_length=MODEL_MAX_OBJECTS)
+
+
+class PluginMissingResponse(BaseModel):
+    missing: list[str]
+
+
+class PluginBlobsResponse(BaseModel):
+    stored: int = Field(..., description="Blobs the project did not hold yet")
+    received: int
+
+
+class PluginLayer(BaseModel):
+    id: PluginId
+    name: PluginText
+    path: PluginText
+    parent: Optional[PluginId] = None
+    visible: bool = True
+
+
+class PluginObject(BaseModel):
+    """An object as the plugin sends it: counts and bounding box are read from its blob."""
+    id: PluginId
+    name: PluginText = ""
+    layer: PluginId
+    mesh: str = Field(..., pattern=MESH_HASH_PATTERN)
+    source_type: PluginText
+    visible: bool = True
+
+
+class PluginWarning(BaseModel):
+    code: PluginText
+    object_id: Optional[PluginId] = None
+    name: Optional[PluginText] = None
+    layer: Optional[PluginId] = None
+    source_type: Optional[PluginText] = None
+
+
+class PluginRevisionRequest(BaseModel):
+    session_id: PluginSessionId
+    base_revision: int = Field(..., ge=0, le=MODEL_REVISION_MAX, description="0: the project has no model yet")
+    full: bool = False
+    units: Optional[ImportUnits] = None
+    layers: Optional[list[PluginLayer]] = Field(None, max_length=MODEL_MAX_OBJECTS)
+    upserts: list[PluginObject] = Field(default_factory=list, max_length=MODEL_MAX_OBJECTS)
+    deletes: list[PluginId] = Field(default_factory=list, max_length=MODEL_MAX_OBJECTS)
+    warnings: Optional[list[PluginWarning]] = Field(None, max_length=MODEL_MAX_OBJECTS)
+
+
+class PluginRevisionResponse(BaseModel):
+    revision: int
+    version: int
+
+
+class PluginSessionRequest(BaseModel):
+    session_id: PluginSessionId
+    doc_name: Optional[PluginText] = Field(None, description="Rhino document name; null keeps the current one")
+
+
+class PluginSessionResponse(BaseModel):
+    session_id: str
+    device_name: str
+    doc_name: str
+    started_at: str
+    expires_in_s: int
+    heartbeat_s: int
+
+
+class LiveSessionInfo(BaseModel):
+    """``GET /api/projects/{project_id}/live-session`` and the ``plugin.session`` event."""
+    active: bool
+    device_name: Optional[str] = None
+    doc_name: Optional[str] = None
+    started_at: Optional[str] = None

@@ -251,6 +251,18 @@ CREATE TABLE IF NOT EXISTS project_shares (
     revoked_at    TEXT
 );
 
+-- Rhino plugin devices (phase 6, routers/plugin.py): a device token maps to its user. Only the token's
+-- sha256 is stored; `revoked_at` set = the token no longer works.
+CREATE TABLE IF NOT EXISTS plugin_tokens (
+    token_hash    TEXT PRIMARY KEY,
+    user_hash     TEXT NOT NULL,
+    device_name   TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    last_used_at  TEXT,
+    revoked_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_plugin_tokens_user ON plugin_tokens(user_hash);
+
 CREATE INDEX IF NOT EXISTS idx_projects_space ON projects(space_id);
 CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_hash);
@@ -809,6 +821,44 @@ class MetadataStore:
             (share_id,),
         )
         return dict(rows[0]) if rows else None
+
+    # ── Rhino plugin devices (phase 6) ───────────────────────────────────
+    def add_plugin_token(self, token_hash: str, user_hash: str, device_name: str) -> None:
+        self._execute(
+            "INSERT INTO plugin_tokens (token_hash, user_hash, device_name, created_at) VALUES (?, ?, ?, ?)",
+            (token_hash, user_hash, device_name, _now()),
+        )
+
+    def plugin_token_user(self, token_hash: str) -> Optional[dict]:
+        """The user row of an active token, plus its ``device_name`` and ``last_used_at``; None when it is unknown
+        or revoked."""
+        rows = self._query(
+            "SELECT u.*, t.device_name, t.last_used_at FROM plugin_tokens t JOIN users u ON u.user_hash = t.user_hash "
+            "WHERE t.token_hash = ? AND t.revoked_at IS NULL",
+            (token_hash,),
+        )
+        return dict(rows[0]) if rows else None
+
+    def touch_plugin_token(self, token_hash: str, older_than: str) -> None:
+        """Set ``last_used_at`` to now when it is unset or before ``older_than`` (ISO time)."""
+        self._execute(
+            "UPDATE plugin_tokens SET last_used_at = ? WHERE token_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)",
+            (_now(), token_hash, older_than),
+        )
+
+    def list_plugin_tokens(self, user_hash: str) -> list[dict]:
+        """The user's active devices, newest first."""
+        rows = self._query(
+            "SELECT * FROM plugin_tokens WHERE user_hash = ? AND revoked_at IS NULL ORDER BY created_at DESC",
+            (user_hash,),
+        )
+        return [dict(r) for r in rows]
+
+    def revoke_plugin_token(self, user_hash: str, token_hash: str) -> bool:
+        return self._execute(
+            "UPDATE plugin_tokens SET revoked_at = ? WHERE user_hash = ? AND token_hash = ? AND revoked_at IS NULL",
+            (_now(), user_hash, token_hash),
+        ) > 0
 
     def close(self) -> None:
         with self._lock:

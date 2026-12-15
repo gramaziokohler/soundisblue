@@ -20,6 +20,7 @@ which anonymous user this is. It never holds the space id, which is in the
 owner's media addresses and must not work as a credential.
 """
 
+import asyncio
 import logging
 import os
 import secrets
@@ -78,11 +79,11 @@ def _bearer_token(request) -> str | None:
     return token.strip() or None if scheme.lower() == "bearer" else None
 
 
-def _plugin_identity(request, token: str):
+async def _plugin_identity(request, token: str):
     """Rhino plugin (``/api/plugin/*`` only): the device token names the user. Refused at once when unknown or
     revoked; never falls back to another identity. Returns a response to send, or None to go on."""
     try:
-        identity = token_identity(metadata_store, token)
+        identity = await asyncio.to_thread(token_identity, metadata_store, token)  # SQLite may wait on a lock
     except Exception as exc:  # noqa: BLE001 - as below: nobody is served without a verified identity
         logger.exception("Plugin token check failed: %s", exc)
         return JSONResponse({"code": "busy", "detail": PLUGIN_BUSY}, status_code=503)
@@ -102,7 +103,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         # Rhino plugin: a bearer token counts on /api/plugin/ and nowhere else; `pair` has no identity (the code
         # is the credential). Plugin calls without a token (the browser's codes and devices) go on below.
         if path.startswith(PLUGIN_API_PREFIX) and path != PLUGIN_PAIR_PATH and (token := _bearer_token(request)):
-            refused = _plugin_identity(request, token)
+            refused = await _plugin_identity(request, token)
             return refused or await call_next(request)
         # Liveness probe (the local supervisor), media, public share routes and pairing: no identity, no DB, no cookie.
         if path in ("/api/healthz", PLUGIN_PAIR_PATH) or path.startswith(_SKIP_PREFIXES):

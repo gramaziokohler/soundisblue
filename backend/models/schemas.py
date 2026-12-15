@@ -1935,7 +1935,7 @@ class PluginRevisionResponse(BaseModel):
 
 class PluginSessionRequest(BaseModel):
     session_id: PluginSessionId
-    doc_name: PluginText = ""
+    doc_name: Optional[PluginText] = Field(None, description="Rhino document name; null keeps the current one")
 
 
 class PluginSessionResponse(BaseModel):

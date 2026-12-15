@@ -12,6 +12,7 @@ itself, not the Next.js port). Points this document fixes that the plan leaves o
 - 2026-12-15: first version (P6.1).
 - 2026-12-15: § Push a revision: the error order follows the implementation (`missing_blobs` before layer checks);
   the `model.revision` event of a push always has its counts.
+- 2026-12-15: § Live session: `doc_name` may be left out (or null) in a renewal: the name stays as it was.
 
 ## Conventions
 
@@ -121,7 +122,8 @@ One live plugin session per project, kept in Redis (`plugin-session:<project_id>
 
   → `200 {"session_id", "device_name", "doc_name", "started_at", "expires_in_s": 30, "heartbeat_s": 10}`.
   The plugin makes a new `session_id` each time the user starts syncing a document to a project, and calls this route
-  every **10 s** while syncing, also when nothing changed. Each push renews the session too.
+  every **10 s** while syncing, also when nothing changed. Each push renews the session too. `doc_name` may be left
+  out or null in a renewal: the name stays as it was (an empty string sets it to empty).
 - Another device's session is live: `409 session_active` with its `device_name` and `doc_name`. Take-over is left out
   of the prototype. The **same device** with another `session_id` (Rhino restarted) replaces its own older session.
 - **End:** `DELETE /api/plugin/projects/{project_id}/session/{session_id}` → `204` (also when it had already
@@ -285,6 +287,6 @@ Left out of the prototype on purpose:
   owner routes under `/api/plugin/` still need the Access JWT, the bearer routes do not.
 - Take-over of a live session by a second device.
 - Blobs above 32 MiB (an object of more than about 900,000 triangles): a chunked blob upload.
-- Expiry announcements rely on the API process's sweep loop; with several API processes each sweeps, and only one
-  announces (Redis `ZREM` decides).
+- Expiry announcements rely on the API process's sweep loop; with several API processes each sweeps, and an end may
+  be announced twice (harmless).
 - HTTPS: the token travels in clear on `localhost` only.

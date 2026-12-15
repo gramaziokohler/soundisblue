@@ -1814,6 +1814,7 @@ PLUGIN_SESSION_TTL_S = 30                     # a live session ends this long af
 PLUGIN_SESSION_HEARTBEAT_S = 10               # how often the plugin renews it
 PLUGIN_SESSION_KEY_PREFIX = "plugin-session:"  # Redis: project_id -> the live session (JSON)
 PLUGIN_SESSION_DEADLINES_KEY = "plugin-session-deadlines"  # Redis sorted set: project_id -> expiry time
+PLUGIN_SESSION_WATCH_ATTEMPTS = 5            # another call changed the session key between WATCH and EXEC
 PLUGIN_SESSION_SWEEP_S = 5                    # how often the API announces sessions that expired
 PLUGIN_SOURCE_KIND = "plugin"                 # project_revisions.source_kind of a push
 PLUGIN_DEFAULT_UNITS = "m"

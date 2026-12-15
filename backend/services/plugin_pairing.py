@@ -6,7 +6,9 @@ can name and revoke a device without ever seeing a token. ``token_identity`` is 
 """
 
 import hashlib
+import logging
 import secrets
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -27,6 +29,8 @@ from config.constants import (
 from models.schemas import PluginDevice, PluginPairingCodeResponse, PluginPairResponse
 from services.metadata_store import MetadataStore
 from services.plugin_errors import PluginError
+
+logger = logging.getLogger(__name__)
 
 INVALID_CODE = "This code is not valid. Create a new one in the app."
 
@@ -57,7 +61,10 @@ def token_identity(metadata: MetadataStore, token: str) -> Optional[PluginIdenti
         return None
     older = (datetime.now(timezone.utc) - timedelta(seconds=PLUGIN_TOKEN_TOUCH_S)).isoformat()
     if not user["last_used_at"] or user["last_used_at"] < older:
-        metadata.touch_plugin_token(hashed, older)
+        try:
+            metadata.touch_plugin_token(hashed, older)
+        except sqlite3.OperationalError as exc:  # another process holds the write lock: the next call writes it
+            logger.debug("last_used_at of device %s not written: %s", device_id_of(hashed), exc)
     space_id = user["space_id"] or metadata.ensure_space_id(user["user_hash"])
     return PluginIdentity(user["user_hash"], user["email"], space_id, device_id_of(hashed), user["device_name"])
 

@@ -445,3 +445,40 @@ def test_an_expired_session_is_announced_once(env, alice, rhino, synced, publish
 def test_the_live_session_of_another_users_project_is_hidden(bob, rhino, synced):
     project_id, *_ = synced
     bob.call("GET", f"/api/projects/{project_id}/live-session", 404)
+
+
+def test_a_heartbeat_without_a_document_name_keeps_it(alice, rhino, synced, published):
+    project_id, *_ = synced
+    published()
+    assert rhino.json("POST", f"/api/plugin/projects/{project_id}/session",
+                      json={"session_id": rhino.session_id})["doc_name"] == "hall.3dm"
+    assert published() == []
+    assert alice.json("GET", f"/api/projects/{project_id}/live-session")["doc_name"] == "hall.3dm"
+
+
+def test_a_failed_expiry_announcement_is_tried_again(env, rhino, synced, published, monkeypatch):
+    project_id, *_ = synced
+    published()
+    env.redis().delete(PLUGIN_SESSION_KEY_PREFIX + project_id)
+    real_publish = env.sessions._events.publish
+
+    def down(*args):
+        raise ConnectionError("pub/sub down")
+
+    monkeypatch.setattr(env.sessions._events, "publish", down)
+    with pytest.raises(ConnectionError):
+        env.sessions.sweep_expired(now=10**12)
+    monkeypatch.setattr(env.sessions._events, "publish", real_publish)
+    assert env.sessions.sweep_expired(now=10**12) == 1
+    assert published() == [("plugin.session", {"active": False, "device_name": None, "doc_name": None})]
+
+
+def test_a_locked_database_does_not_refuse_a_device(env, rhino, monkeypatch):
+    import sqlite3
+
+    def locked(*args):
+        raise sqlite3.OperationalError("database is locked")
+
+    env.metadata._execute("UPDATE plugin_tokens SET last_used_at = NULL")
+    monkeypatch.setattr(env.metadata, "touch_plugin_token", locked)
+    rhino.json("GET", "/api/plugin/projects")

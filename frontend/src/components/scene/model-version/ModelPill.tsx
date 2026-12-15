@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { findRevision, selectIsUploading, useHasOpenModel, useModelStore } from '@/store';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
-import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { MODEL_VERSION, RHINO_CONNECT, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { ModelVersionMenu } from './ModelVersionMenu';
@@ -118,9 +117,9 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
         )}
         {kind === 'project' && <span className="mv-tag mv-tag--neutral">no model</span>}
         {liveSession && (
-          <Badge variant="success" title={`Live from Rhino${liveSession.device_name ? ` (${liveSession.device_name})` : ''}`}>
+          <span className="mv-tag mv-tag--live">
             {RHINO_CONNECT.LIVE_LABEL}{liveSession.doc_name ? ` · ${liveSession.doc_name}` : ''}
-          </Badge>
+          </span>
         )}
         <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
           <polyline points="18 15 12 9 6 15" />

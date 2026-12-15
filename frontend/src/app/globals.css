@@ -1869,6 +1869,16 @@ canvas {
   color: var(--color-secondary-hover);
   background: var(--color-secondary-lighter);
 }
+/* "Live · <document>" on the model pill while Rhino syncs: shrinks before the project name disappears. */
+.mv-tag--live {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-success-hover);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
 .mv-popover {
   z-index: 230;
   font-size: 12px;

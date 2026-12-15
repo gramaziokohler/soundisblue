@@ -35,7 +35,10 @@ function PairingCodeBlock() {
     setCode(null);
     setCopied(false);
     apiService.createPluginPairingCode().then(
-      (created) => setCode({ code: created.code, expiresAt: Date.now() + created.expires_in_s * 1000 }),
+      (created) => {
+        setNow(Date.now());
+        setCode({ code: created.code, expiresAt: Date.now() + created.expires_in_s * 1000 });
+      },
       () => setError(true),
     );
   }, []);

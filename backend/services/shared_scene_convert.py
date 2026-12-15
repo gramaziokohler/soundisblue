@@ -1,0 +1,424 @@
+"""An old shared scene (Speckle model) as a project of the model store: the model and the scene, without any file
+or database write. ``shared_scene_import.py`` places the result; ``scripts/import_shared_scene.py`` runs it.
+
+The input is the export made while Speckle was still reachable (``scripts/export_shared_scenes.py`` on branch
+``chore/share-export-speckle``), one folder per share:
+
+- ``share.json``: the share row, the scene's version ids and ``loaded_version`` (the version the share view showed);
+- ``objects.jsonl``: one line per Speckle node of that version (``id``, ``applicationId``, ``role`` = container /
+  object / mesh / display_mesh / other, ``layer`` as ``"Root::Layer::Sub"``, ``owner_ids`` of a display mesh);
+- ``geometry/model.npz``: the objects with geometry as the old simulations saw them, in metres, Z up.
+
+**Object ids.** An object keeps its Rhino GUID (``applicationId``), so a later upload of the real .3dm updates it in
+place; one without a GUID gets an id derived from its Speckle id. Old scenes name objects by Speckle id, by GUID, by
+the id of one of their display meshes, and by ``<mesh id>#<n>``: the viewer (``@speckle/viewer`` WorldTree, version
+2.26) names the second node of an id already in its tree ``<id>#<counter>``. A display mesh that two objects show is
+therefore the first owner's node under its bare id and the second owner's as ``#<n>``; owners are listed in the order
+the export walked them, which is the order the viewer added them. (Checked on the one real export: every object of
+such a pair also has its own GUID key, and those agree with this rule in all six simulations where the two differ.)
+"""
+
+import json
+import re
+import uuid
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+import numpy as np
+
+from config.constants import (
+    GUID_PATTERN,
+    MODEL_DEFAULT_LAYER,
+    MODEL_ID_NAMESPACE,
+    MODEL_LAYER_SEPARATOR,
+    MODEL_REVISION_NOT_IN_PROJECT,
+    MODEL_TREE_ROOT_ID_PREFIX,
+    OLD_OBJECT_ID_PATTERN,
+    OLD_SCENES_URL_PREFIX,
+    PROJECT_FILES_URL_PREFIX,
+    PROJECT_NAME_MAX_CHARS,
+    SCENE_OBJECT_ID_DICT_KEYS,
+    SCENE_OBJECT_ID_LIST_KEYS,
+    SHARE_IMPORT_SOURCE_FORMAT,
+)
+from models.schemas import ConvertedModel, ModelLayer, ModelSource
+from services.model_import.converted import convert
+from services.model_import.normalize import ImportOptions, ImportResult
+from services.model_import.stable_ids import layer_id
+
+_SPECKLE_LAYER_SEPARATOR = "::"
+_DUPLICATE_MARK = "#"
+_COLLECTION_TYPE = "Collection"
+_OLD_ID = re.compile(OLD_OBJECT_ID_PATTERN, re.IGNORECASE)
+_GUID = re.compile(GUID_PATTERN)
+_METRES = "m"
+_Z_UP = "z"
+# Scene fields of the old format that the conversion takes out on purpose (the schema drops other unknown ones).
+_OLD_TOP_LEVEL_FIELDS = ("auth_token", "version_id", "model_id")
+_OLD_SIMULATION_FIELD = "simulated_version_id"
+# Kinds of a resolved id, strongest first: when two old keys of a dict land on one object, the stronger one wins.
+_DIRECT_KINDS = ("guid", "object")
+
+
+# ── the export ───────────────────────────────────────────────────────────
+@dataclass
+class ShareExport:
+    share: dict  # share.json
+    lines: list[dict]  # objects.jsonl
+    geometry: dict  # geometry/model.npz, by array name
+
+
+def read_export(folder: Path) -> ShareExport:
+    share = json.loads((folder / "share.json").read_text(encoding="utf-8"))
+    with open(folder / "objects.jsonl", encoding="utf-8") as f:
+        lines = [json.loads(line) for line in f if line.strip()]
+    with np.load(folder / "geometry" / "model.npz") as arrays:
+        geometry = {name: arrays[name] for name in arrays.files}
+    return ShareExport(share, lines, geometry)
+
+
+def derived_object_id(speckle_id: str) -> str:
+    """Id of an object that had no GUID: stable for the same Speckle object, never equal to a GUID of the model."""
+    key = json.dumps(["speckle", speckle_id], separators=(",", ":"))
+    return str(uuid.uuid5(uuid.UUID(MODEL_ID_NAMESPACE), key))
+
+
+# ── ids ──────────────────────────────────────────────────────────────────
+@dataclass
+class Resolved:
+    ids: list[str]
+    kind: str  # guid | object | display_mesh | layer | root | unknown
+
+
+class ObjectIds:
+    """Old object ids → ids of the new manifest (objects, and layers or the root where a tree node is meant)."""
+
+    def __init__(self, lines: list[dict], new_ids: dict[str, str], layer_ids: dict[str, str], root_id: Optional[str]):
+        self._lines = {line["id"]: line for line in lines if line.get("id")}
+        self._new = new_ids  # Speckle id of an object with geometry -> manifest id
+        self._by_guid = {new.lower(): new for new in new_ids.values()}
+        for speckle_id, new in new_ids.items():
+            guid = (self._lines.get(speckle_id, {}).get("applicationId") or "").lower()
+            if guid:
+                self._by_guid.setdefault(guid, new)
+        self._layers = layer_ids  # Speckle id of a layer collection -> layer id
+        self._root = root_id
+
+    def resolve(self, raw: Any, project_id: str, *, nodes: bool = False) -> Resolved:
+        """``nodes``: the id names an explorer row, which may be a layer or the whole model."""
+        if not isinstance(raw, str) or not _OLD_ID.fullmatch(raw):
+            return Resolved([], "unknown")
+        base, mark, _ = raw.partition(_DUPLICATE_MARK)
+        if base in self._new:
+            return Resolved([self._new[base]], "object")
+        if base.lower() in self._by_guid:
+            return Resolved([self._by_guid[base.lower()]], "guid")
+        line = self._lines.get(base) or {}
+        owners = [self._new[o] for o in line.get("owner_ids") or [] if o in self._new]
+        if line.get("role") == "display_mesh" and owners:
+            # Bare id: the first owner's node. "#<n>": a later owner's; with more than two the number cannot tell
+            # which one, so it stands for all of them.
+            return Resolved(owners[1:] if mark and len(owners) > 1 else owners[:1], "display_mesh")
+        if nodes and base == self._root:
+            return Resolved([f"{MODEL_TREE_ROOT_ID_PREFIX}{project_id}"], "root")
+        if nodes and base in self._layers:
+            return Resolved([self._layers[base]], "layer")
+        return Resolved([], "unknown")
+
+
+# ── the model ────────────────────────────────────────────────────────────
+@dataclass
+class ModelReport:
+    n_objects: int = 0
+    n_without_guid: int = 0  # kept an id derived from their Speckle id
+    n_duplicate_guid: int = 0  # a second object with a GUID already taken: derived id too
+    n_skipped: int = 0  # nothing left after removing degenerate triangles
+
+
+@dataclass
+class BuiltModel:
+    model: ConvertedModel
+    blobs: dict[str, bytes]
+    ids: ObjectIds
+    report: ModelReport
+
+
+def _layer_segments(layer: Optional[str], root_name: Optional[str]) -> tuple[str, ...]:
+    """A Speckle layer path without the connector's root collection, which is no Rhino layer."""
+    segments = tuple(s for s in (layer or "").split(_SPECKLE_LAYER_SEPARATOR) if s)
+    if root_name and segments[:1] == (root_name,):
+        segments = segments[1:]
+    return segments or (MODEL_DEFAULT_LAYER,)
+
+
+def _short_type(speckle_type: Optional[str]) -> str:
+    """``Objects.Other.Instance:Objects.Data.DataObject`` → ``DataObject`` (as the old explorer showed it)."""
+    return (speckle_type or "").split(":")[-1].split(".")[-1] or "Object"
+
+
+def build_model(export: ShareExport, name: str) -> BuiltModel:
+    """The project's first revision: one object per exported object with geometry."""
+    geometry = export.geometry
+    if str(geometry["units"]) != _METRES:
+        raise ValueError(f"the export's geometry is in {geometry['units']}, not metres")
+    lines = {line["id"]: line for line in export.lines if line.get("id")}
+    roots = [line for line in export.lines if line.get("role") == "container" and not line.get("parent_id")]
+    root = roots[0] if len(roots) == 1 else None
+    root_name = root.get("name") if root else None
+
+    layers: dict[tuple[str, ...], ModelLayer] = {}
+
+    def layer_for(segments: tuple[str, ...]) -> str:
+        for depth in range(1, len(segments) + 1):
+            path = segments[:depth]
+            if path not in layers:
+                text = MODEL_LAYER_SEPARATOR.join(path)
+                parent = layers[path[:-1]].id if depth > 1 else None
+                layers[path] = ModelLayer(id=layer_id(text), name=path[-1], path=text, parent=parent)
+        return layers[segments].id
+
+    container_layers = {
+        line["id"]: layer_for(_layer_segments(line.get("layer"), root_name))
+        for line in export.lines
+        if line.get("role") == "container" and line is not root and _COLLECTION_TYPE in (line.get("speckle_type") or "")
+    }
+
+    result = ImportResult(units=_METRES, up_axis=_Z_UP)
+    report = ModelReport()
+    new_ids: dict[str, str] = {}
+    vertices, faces = geometry["vertices"], geometry["faces"]
+    for i, speckle_id in enumerate(str(s) for s in geometry["object_ids"]):
+        guid = (str(geometry["object_application_ids"][i]) or lines.get(speckle_id, {}).get("applicationId")
+                or "").strip().lower()
+        if guid and _GUID.fullmatch(guid) and guid not in new_ids.values():
+            new_ids[speckle_id] = guid
+        else:
+            report.n_duplicate_guid += bool(guid and _GUID.fullmatch(guid))
+            report.n_without_guid += not (guid and _GUID.fullmatch(guid))
+            new_ids[speckle_id] = derived_object_id(speckle_id)
+        start, end = (int(v) for v in geometry["object_face_ranges"][i])
+        used, triangles = np.unique(faces[start:end + 1].ravel(), return_inverse=True)
+        before = len(result.objects)
+        result.add(
+            new_ids[speckle_id], str(geometry["object_names"][i]),
+            layer_for(_layer_segments(str(geometry["object_layers"][i]), root_name)),
+            vertices[used], triangles.reshape(-1, 3), _short_type(lines.get(speckle_id, {}).get("speckle_type")))
+        if len(result.objects) == before:
+            del new_ids[speckle_id]  # nothing left of it: references to it are dropped
+    result.layers = list(layers.values())
+    result.to_metres_z_up(ImportOptions(_METRES, _Z_UP))
+    report.n_skipped = result.n_skipped
+    model, blobs = convert(result, name, ImportOptions(_METRES, _Z_UP))
+    model = model.model_copy(update={"source": ModelSource(
+        kind="import", file_name=name, format=SHARE_IMPORT_SOURCE_FORMAT, units=_METRES, scale_to_m=1.0,
+        up_axis=_Z_UP)})
+    report.n_objects = len(model.objects)
+    return BuiltModel(model, blobs, ObjectIds(export.lines, new_ids, container_layers, root["id"] if root else None),
+                      report)
+
+
+def project_name(export: ShareExport) -> str:
+    """The model's name on Speckle; the old scene only knew the model id."""
+    model = export.share.get("model") or {}
+    return (model.get("name") or export.share["share"]["model_id"])[:PROJECT_NAME_MAX_CHARS]
+
+
+# ── the scene ────────────────────────────────────────────────────────────
+@dataclass
+class ConversionReport:
+    rewritten: Counter = field(default_factory=Counter)  # old references turned into new ids, by field
+    dropped: Counter = field(default_factory=Counter)  # references to nothing in the new model, by field
+    conflicts: Counter = field(default_factory=Counter)  # two keys of one dict on one object with other values
+    ambiguous: int = 0  # "<mesh>#<n>" of a mesh shown by more than two objects: given to all but the first
+    not_converted: Counter = field(default_factory=Counter)  # model ids left in fields this conversion does not know
+    urls_rewritten: int = 0
+    texts_emptied: int = 0  # texts naming the old workspace
+    simulations_on_loaded: int = 0  # ran on the version the share showed: simulated on revision 1
+    simulations_outdated: int = 0  # ran on an older version: outdated
+    simulations_unknown: int = 0  # no version recorded: stays unknown
+    removed_fields: list[str] = field(default_factory=list)
+
+
+class _Converter:
+    def __init__(self, ids: ObjectIds, project_id: str, old_prefix: str, new_prefix: str, workspace_id: str):
+        self.ids, self.project_id = ids, project_id
+        self.old_prefix, self.new_prefix, self.workspace_id = old_prefix, new_prefix, workspace_id
+        self.report = ConversionReport()
+
+    def resolve(self, raw: Any, path: str, *, nodes: bool = False) -> Resolved:
+        found = self.ids.resolve(raw, self.project_id, nodes=nodes)
+        if found.kind == "unknown":
+            self.report.dropped[path] += 1
+        else:
+            self.report.rewritten[path] += 1
+            self.report.ambiguous += found.kind == "display_mesh" and _DUPLICATE_MARK in raw and len(found.ids) > 1
+        return found
+
+    def value(self, node: Any, path: str) -> Any:
+        if isinstance(node, dict):
+            return self.mapping(node, path)
+        if isinstance(node, list):
+            return [self.value(item, f"{path}[]") for item in node]
+        if isinstance(node, str):
+            return self.text(node)
+        return node
+
+    def texts(self, node: Any) -> Any:
+        """Only the addresses and workspace ids in ``node``, for the other JSON files of the scene."""
+        if isinstance(node, dict):
+            return {key: self.texts(item) for key, item in node.items()}
+        if isinstance(node, list):
+            return [self.texts(item) for item in node]
+        return self.text(node) if isinstance(node, str) else node
+
+    def text(self, value: str) -> str:
+        if self.old_prefix in value:
+            self.report.urls_rewritten += 1
+            return value.replace(self.old_prefix, self.new_prefix)
+        if self.workspace_id and self.workspace_id in value:
+            self.report.texts_emptied += 1
+            return ""
+        return value
+
+    def mapping(self, node: dict, path: str) -> dict:
+        out = {}
+        for key, item in node.items():
+            child = f"{path}.{key}" if path else key
+            if key in SCENE_OBJECT_ID_DICT_KEYS and isinstance(item, dict):
+                out[key] = self.id_dict(item, f"{child}.<key>")
+            elif key in SCENE_OBJECT_ID_LIST_KEYS and isinstance(item, list):
+                out[key] = _unique(i for raw in item for i in self.resolve(raw, f"{child}[]").ids)
+            elif key in ("node_ids", "entity_node_ids", "entity_node_id"):
+                out[key] = item  # below, with the fields aligned with them
+            else:
+                out[key] = self.value(item, child)
+        if isinstance(out.get("node_ids"), list):
+            self.aligned(out, "node_ids", ("node_names",), f"{path}.node_ids[]" if path else "node_ids[]", nodes=True)
+        if isinstance(out.get("entity_node_ids"), list):
+            self.aligned(out, "entity_node_ids", ("entity_indices", "entity_meta"),
+                         f"{path}.entity_node_ids[]" if path else "entity_node_ids[]")
+        if out.get("entity_node_id") is not None:
+            ids = self.resolve(out["entity_node_id"], f"{path}.entity_node_id" if path else "entity_node_id").ids
+            out["entity_node_id"] = ids[0] if ids else None
+        return out
+
+    def id_dict(self, values: dict, path: str) -> dict:
+        """Keys to new ids. Several old keys can land on one object: its own id or GUID beats a display mesh's."""
+        chosen: dict[str, tuple[int, Any]] = {}
+        for raw, value in values.items():
+            found = self.resolve(raw, path)
+            rank = _DIRECT_KINDS.index(found.kind) if found.kind in _DIRECT_KINDS else len(_DIRECT_KINDS)
+            for new_id in found.ids:
+                if new_id in chosen:
+                    if chosen[new_id][1] != value:
+                        self.report.conflicts[path] += 1
+                    if rank >= chosen[new_id][0]:
+                        continue
+                chosen[new_id] = (rank, value)
+        return {new_id: value for new_id, (_, value) in chosen.items()}
+
+    def aligned(self, node: dict, key: str, others: tuple[str, ...], path: str, *, nodes: bool = False) -> None:
+        """One new id per entry; an entry that resolves to nothing goes, with the entries aligned with it."""
+        raw_ids = node[key]
+        keep, new_ids = [], []
+        for i, raw in enumerate(raw_ids):
+            ids = self.resolve(raw, path, nodes=nodes).ids
+            if ids and ids[0] not in new_ids:
+                keep.append(i)
+                new_ids.append(ids[0])
+        node[key] = new_ids
+        for other in others:
+            values = node.get(other)
+            if isinstance(values, list) and len(values) == len(raw_ids):
+                node[other] = [values[i] for i in keep]
+
+
+def _unique(values: Iterable[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+def _converter(ids: ObjectIds, *, project_id: str, space_id: str, workspace_id: str, model_id: str) -> _Converter:
+    return _Converter(
+        ids, project_id, f"{OLD_SCENES_URL_PREFIX}/{workspace_id}/{model_id}/",
+        f"{PROJECT_FILES_URL_PREFIX}/{space_id}/{project_id}/", workspace_id)
+
+
+def rewrite_addresses(
+    value: Any, *, project_id: str, space_id: str, workspace_id: str, model_id: str
+) -> tuple[Any, ConversionReport]:
+    """A JSON file of the scene other than ``soundscape.json``: addresses of the old scene folder lead to the
+    project's, other texts that name the old workspace are emptied. Object ids are left as they are."""
+    converter = _converter(ObjectIds([], {}, {}, None), project_id=project_id, space_id=space_id,
+                           workspace_id=workspace_id, model_id=model_id)
+    return converter.texts(value), converter.report
+
+
+def convert_scene(
+    scene: dict, ids: ObjectIds, *, project_id: str, space_id: str, name: str, workspace_id: str, model_id: str,
+    loaded_version_id: Optional[str],
+) -> tuple[dict, ConversionReport]:
+    """``soundscape.json`` of the new project, as a dict: validate it with ``SoundscapeData`` before saving."""
+    converter = _converter(ids, project_id=project_id, space_id=space_id, workspace_id=workspace_id,
+                           model_id=model_id)
+    report = converter.report
+    out = {}
+    for key, value in scene.items():
+        if key in _OLD_TOP_LEVEL_FIELDS:
+            report.removed_fields.append(key)
+        elif key not in ("project_id", "model_name"):
+            out[key] = converter.value({key: value}, "")[key]
+    out.update(project_id=project_id, model_name=name, model_revision=1)
+    for simulation in out.get("simulation_configs") or []:
+        if not isinstance(simulation, dict):
+            continue
+        ran_on = simulation.pop(_OLD_SIMULATION_FIELD, None)
+        if f"simulation_configs[].{_OLD_SIMULATION_FIELD}" not in report.removed_fields and ran_on is not None:
+            report.removed_fields.append(f"simulation_configs[].{_OLD_SIMULATION_FIELD}")
+        if ran_on is None:
+            report.simulations_unknown += 1
+        elif ran_on == loaded_version_id:
+            simulation["simulated_revision"] = 1
+            report.simulations_on_loaded += 1
+        else:
+            simulation["simulated_revision"] = MODEL_REVISION_NOT_IN_PROJECT
+            report.simulations_outdated += 1
+    report.not_converted = unconverted_references(out, ids, project_id)
+    return out, report
+
+
+def unconverted_references(scene: Any, ids: ObjectIds, project_id: str, path: str = "") -> Counter:
+    """Old model ids in fields that this conversion does not rewrite, by field: they stay as they were."""
+    found: Counter = Counter()
+    handled = (*SCENE_OBJECT_ID_DICT_KEYS, *SCENE_OBJECT_ID_LIST_KEYS, "node_ids", "entity_node_ids", "entity_node_id")
+    if isinstance(scene, dict):
+        for key, value in scene.items():
+            child = f"{path}.{key}" if path else key
+            if key in handled:
+                continue
+            if ids.resolve(key, project_id, nodes=True).kind != "unknown":
+                found[f"{path}.<key>" if path else "<key>"] += 1
+            found.update(unconverted_references(value, ids, project_id, child))
+    elif isinstance(scene, list):
+        for item in scene:
+            found.update(unconverted_references(item, ids, project_id, f"{path}[]"))
+    elif isinstance(scene, str) and ids.resolve(scene, project_id, nodes=True).kind != "unknown":
+        found[path] += 1
+    return found
+
+
+def dropped_fields(before: Any, after: Any, path: str = "") -> list[str]:
+    """Fields of ``before`` that ``after`` (its form after the schema) does not have, as sorted paths."""
+    paths: set[str] = set()
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key, value in before.items():
+            child = f"{path}.{key}" if path else key
+            if key not in after:
+                paths.add(child)
+            else:
+                paths.update(dropped_fields(value, after[key], child))
+    elif isinstance(before, list) and isinstance(after, list):
+        for old, new in zip(before, after):
+            paths.update(dropped_fields(old, new, f"{path}[]"))
+    return sorted(paths)

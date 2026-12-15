@@ -13,6 +13,8 @@ itself, not the Next.js port). Points this document fixes that the plan leaves o
 - 2026-12-15: § Push a revision: the error order follows the implementation (`missing_blobs` before layer checks);
   the `model.revision` event of a push always has its counts.
 - 2026-12-15: § Live session: `doc_name` may be left out (or null) in a renewal: the name stays as it was.
+- 2026-12-15: notes from P6.3, no change to the API: § Devices (no self-revoke), § Push a revision (warnings in
+  deltas; the plugin meshes what the import skips).
 
 ## Conventions
 
@@ -97,7 +99,9 @@ stops syncing, forgets the token and asks the user to connect again.
 | `GET /api/plugin/devices` | `200 [{"device_id", "device_name", "created_at", "last_used_at"}]`, newest first, revoked ones left out; times ISO 8601 UTC; `last_used_at` is updated at most once a minute *(decided in P6.1)* |
 | `DELETE /api/plugin/devices/{device_id}` | `204`; `404 not_found` for an unknown device or one of another user |
 
-A revoked device's next call gets `401`; its live session ends by expiry within 30 s.
+A revoked device's next call gets `401`; its live session ends by expiry within 30 s. A device cannot revoke its own
+token: the plugin's disconnect command only forgets it locally, and the device stays listed until the user revokes it
+in the app.
 
 ## Projects
 
@@ -226,6 +230,15 @@ by every call that gets past `no_session`.
 The browser's `model.revision` event of a push always carries the counts (`n_added`, `n_changed`, `n_removed`)
 against `base_revision`.
 
+**Warnings in deltas.** The plugin (P6.3) sends `warnings` in full pushes only; a delta sends null and keeps the
+base's. A delta therefore never adds a warning: an object that becomes unmeshable during a session is reported at the
+next full push (a new session or a reconcile).
+
+**Plugin and import differ on what is meshed.** The plugin meshes what the file import skips: Breps and Extrusions
+without a stored render mesh, SubD and single surfaces, with the document's render mesh settings. A later `.3dm`
+upload of the same file can therefore drop those objects (`no_render_mesh`, `not_meshable`), while the objects both
+keep have the same ids and, for the same mesh, the same hash.
+
 ## Sequences
 
 ### First full push (new project, or start of syncing)
@@ -290,3 +303,4 @@ Left out of the prototype on purpose:
 - Expiry announcements rely on the API process's sweep loop; with several API processes each sweeps, and an end may
   be announced twice (harmless).
 - HTTPS: the token travels in clear on `localhost` only.
+- A route for a device to revoke its own token (the plugin's disconnect forgets it locally only).

@@ -11,7 +11,7 @@
 name: pr-checks
 on:
   pull_request:
-    branches: [master, feat/local-models]
+    branches: [master, feat/local-models, feat/rhino-live-sync]
 
 concurrency:
   group: pr-checks-${{ github.ref }}

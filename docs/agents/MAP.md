@@ -159,7 +159,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `entity_grouping.py` — Stateless helpers that collapse 3D-model entities into groups for LLM prompts.
 - `file_operations.py` — File Operations Utilities Centralized file handling operations to eliminate code duplication.
 - `gemini_quota.py` — Classify Gemini API quota errors (429 RESOURCE_EXHAUSTED).
-- `geometry.py` — Helpers that normalize Speckle object ids and map per-object values to mesh faces for simulations.
+- `geometry.py` — Helpers that map per-object values to mesh faces and collect the air seeds of a simulation.
 - `gpu_offload.py` — Move a resident model between GPU and system RAM (stateless helpers; torch imported lazily).
 - `hybrid_crossover.py` — Crossover between a wave-based and a geometric impulse response (the hybrid simulation).
 - `hybrid_wave_fit.py` — Parameters a hybrid card's wave part can run with when the card's own cannot (numpy only).
@@ -859,6 +859,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `mesh-fetcher.ts` — Download function for `MeshCache.load`: a response may stop before the last mesh asked for, so it pages until every hash has arrived.
 - `mesh-format.ts` — Binary formats of the model geometry, as the backend writes them.
 - `mesh-test-encoding.ts` — Test helper: the writer's side of the formats in mesh-format.ts (the backend's job in the app).
+- `model-bounds.ts` — Axis-aligned box of a model in the frame the viewer renders: metres, Z up.
 - `model-diff.ts` — What an in-place update has to do, derived from two manifests (plan §2.9).
 - `model-tree.ts` — Manifest → explorer tree: root → layers (nested by `parent`) → objects.
 - `model-types.ts` — Manifest of a local model, mirroring `ModelManifest` and its parts in `backend/models/schemas.py` (and `ModelDiff` in `backend/services/mod…
@@ -970,7 +971,6 @@ header comment or docstring. Grep this file to find where something lives before
 - `customMaterialStore.ts` — Custom Material Store The current user's library of user-defined acoustic materials (backend `/api/me/materials`, keyed by user identity — …
 - `directivityStore.ts` — Directivity Store Source directivities a sound can be assigned: the built-in presets (analytical Cardioid family + measured loudspeaker / H…
 - `errorsStore.ts` — Errors Store Manages global error/warning/info notifications.
-- `fileUploadStore.ts` — File Upload Store The file picked in the sidebar.
 - `geometryReconciliationUndo.ts` — Undo coherence for geometry reconciliation.
 - `gridListenersStore.ts` — Grid Listeners Store Manages grid listener configurations with zundo temporal support.
 - `homeComposerStore.ts` — homeComposerStore Open state of the centred Home new-scene panel.
@@ -1045,6 +1045,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `acousticsJobRecovery.ts` — Helpers that keep the newest recovered simulation job per card and decide whether a finished result applies.
 - `analysisEntities.ts` — Visibility filtering for 3D-model analysis entities.
 - `api-error.ts` — Error of a backend call that keeps the HTTP status, so callers can tell a refusal from an outage.
+- `assignment-map.ts` — Persisted per-object assignments (material id, scattering) → the Map the material store holds.
 - `authErrors.ts` — Detect whether an error message indicates a missing or invalid API token.
 - `backoff.ts` — Waiting between attempts: exponential delays and a timer that an AbortSignal can end.
 - `bubbleOverflow.ts` — Layout math for Simple-mode bubble columns (Soundscapes / Acoustics / Listeners).
@@ -1099,7 +1100,6 @@ header comment or docstring. Grep this file to find where something lives before
 - `simulationSettingsRows.ts` — Builds the label and value rows that summarize a simulation's engine settings for display.
 - `sound-card-match.ts` — Sound event ↔ sound card matching.
 - `soundscape-serializer.ts` — Soundscape Serializer Converts between runtime types (SoundGenerationConfig, SoundEvent) and the serializable types used for Speckle/local …
-- `speckle-assignment-ids.ts` — speckle-assignment-ids Whole-model id maps between the Object Explorer's geometry ids and the applicationIds persisted assignments are keye…
 - `surfaceGrid.ts` — Pure state transitions of a "points over a surface" listener (grid listeners).
 - `ttsStyle.ts` — TTS delivery-style text helpers (card field `voice_style`).
 - `useNameEditing.ts` — Hook for inline name editing: start on double-click, save on Enter or blur, cancel on Escape.

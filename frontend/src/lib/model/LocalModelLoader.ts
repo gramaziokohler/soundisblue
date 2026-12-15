@@ -21,7 +21,11 @@ import type { MeshData } from '@/lib/model/mesh-format';
 import type { ModelObject } from '@/lib/model/model-types';
 import { MODEL_TREE } from '@/utils/constants';
 
-/** What the viewer needs of an object; `id` becomes its viewer node id and applicationId. */
+/**
+ * What the viewer needs of an object; `id` becomes its viewer node id and applicationId. The app reads only the
+ * id; `applicationId` (the same value) is written because the viewer's converter keys its colour, material and
+ * instance proxies by it. It is the only place the app writes one.
+ */
 type LoadableObject = Pick<ModelObject, 'id' | 'name' | 'mesh'>;
 
 interface TypedChunk {

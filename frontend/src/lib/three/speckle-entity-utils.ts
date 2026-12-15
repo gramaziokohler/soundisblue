@@ -35,12 +35,7 @@ function findObjectInTree(tree: any, id: string): any {
   return null;
 }
 
-/**
- * Find a node by id AND return its ancestor chain (child → … → root).
- * Needed because Speckle model trees often expose geometry as a `displayValue`
- * child `Mesh` that carries NO `applicationId`; the stable `applicationId` (the
- * Rhino GUID) lives on the host `DataObject` one level up.
- */
+/** Find a node by id AND return its ancestor chain (child → … → root), for the entity's layer path. */
 function findObjectWithChain(tree: any, id: string): { node: any; chain: any[] } | null {
   if (!tree) return null;
 
@@ -70,39 +65,6 @@ function findObjectWithChain(tree: any, id: string): { node: any; chain: any[] }
     }
   }
   return null;
-}
-
-/**
- * Resolve the stable identity of a clicked Speckle node.
- *
- * A clicked render node is frequently a `displayValue` mesh whose
- * `applicationId` was stripped during bundle materialization. Walk up the
- * ancestor chain (self first) to the nearest node that carries an
- * `applicationId` — the only id that survives a model republish — and return
- * both it and the current tree id of that node.
- *
- * @returns `{ treeId, applicationId, node }` or `null` when the id is unknown.
- *          `applicationId` is `undefined` when no ancestor carries one.
- */
-function resolveStableEntityId(
-  worldTree: any,
-  clickedId: string,
-): { treeId: string; applicationId?: string; node: any } | null {
-  const found = findObjectWithChain(worldTree, clickedId);
-  if (!found) return null;
-
-  for (const node of found.chain) {
-    const appId: string | undefined =
-      node?.raw?.applicationId || node?.model?.raw?.applicationId || undefined;
-    if (appId) {
-      const treeId: string =
-        node?.model?.id || node?.raw?.id || node?.id || clickedId;
-      return { treeId, applicationId: appId, node };
-    }
-  }
-
-  // No ancestor carries an applicationId — fall back to the clicked node id.
-  return { treeId: clickedId, applicationId: undefined, node: found.node };
 }
 
 function isContainerNode(node: any): boolean {
@@ -150,11 +112,6 @@ export function buildEntityFromObjectId(
 ): SoundEntity | null {
   const objectData = findObjectInTree(worldTree, objectId);
   if (!objectData) return null;
-
-  // Resolve the stable applicationId by walking up to the host DataObject when
-  // the clicked node is a display mesh (see resolveStableEntityId).
-  const stable = resolveStableEntityId(worldTree, objectId);
-  const applicationId = stable?.applicationId;
 
   const objectName = objectData?.model?.name || objectData?.raw?.name || 'Unnamed Object';
   const objectType = objectData?.raw?.speckle_type || 'Speckle Object';
@@ -228,7 +185,6 @@ export function buildEntityFromObjectId(
     bounds: entityBounds,
     nodeId: objectId,
     id: objectId,
-    applicationId,
     layer,
     speckle_type: objectType,
     raw: objectData?.raw,

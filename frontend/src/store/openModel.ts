@@ -1,5 +1,6 @@
 /** What the page has open: a project, and a model in its scene or only the sandbox room. */
 
+import { manifestBounds, type ModelBounds } from '@/lib/model/model-bounds';
 import { useModelStore, type ModelStoreState } from './modelStore';
 
 /**
@@ -18,4 +19,9 @@ export function hasOpenModel(): boolean {
 /** Reactive `hasOpenModel`. */
 export function useHasOpenModel(): boolean {
   return useModelStore(selectProjectHasModel);
+}
+
+/** Bounds of the open model's objects (metres, Z up), the frame the scene renders. Null: no model, or none with a box. */
+export function openModelBounds(): ModelBounds | null {
+  return manifestBounds(useModelStore.getState().manifest);
 }

@@ -553,7 +553,6 @@ export const UI_HELPER_HINT = {
 // when the DAW timeline panel is hidden. Replaced by DAWTimeline when shown.
 // Chrome mirrors the top-center SceneViewModeToolbar so both read as one system.
 
-export const MAX_FACES_FOR_LAYER_AUTO_EXCLUDE = 1000; // Auto-exclude layers with more than this many faces in new simulations
 
 // Right Sidebar (Object Explorer)
 export const UI_RIGHT_SIDEBAR = {

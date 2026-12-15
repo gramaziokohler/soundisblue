@@ -97,7 +97,6 @@ interface SpeckleSceneProps {
 
   // Soundscape data
   soundscapeData: SoundEvent[] | null;
-  scaleForSounds: number;
 
   // Receivers
   receivers: ReceiverData[];
@@ -208,7 +207,6 @@ export function SpeckleScene({
   selectedIRId,
   auralizationConfig,
   soundscapeData,
-  scaleForSounds,
   receivers,
   selectedReceiverId,
   onUpdateReceiverPosition,
@@ -376,7 +374,6 @@ export function SpeckleScene({
     localProjectId,
     audioOrchestrator,
     audioContext,
-    scaleForSounds,
     refreshKey: refreshKey + viewerReloadNonce,
     isBootstrappingModel,
     isDarkModeRef,
@@ -540,7 +537,6 @@ export function SpeckleScene({
     isViewerReady,
     soundscapeData,
     selectedVariants,
-    scaleForSounds,
     auralizationConfig,
   });
 

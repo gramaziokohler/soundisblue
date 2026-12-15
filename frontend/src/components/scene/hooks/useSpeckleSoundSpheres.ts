@@ -13,7 +13,6 @@ interface SoundSpheresProps {
   isViewerReady: boolean;
   soundscapeData: SoundEvent[] | null;
   selectedVariants: Record<number, number>;
-  scaleForSounds: number;
   auralizationConfig?: AuralizationConfig;
 }
 
@@ -70,7 +69,6 @@ export function useSpeckleSoundSpheres({
   isViewerReady,
   soundscapeData,
   selectedVariants,
-  scaleForSounds,
   auralizationConfig,
 }: SoundSpheresProps) {
   const objectSoundLinks = useSpeckleStore((s) => s.objectSoundLinks);
@@ -118,10 +116,9 @@ export function useSpeckleSoundSpheres({
     coordinator.updateSoundSpheres(
       soundscapeData ?? [],
       selectedVariants,
-      scaleForSounds,
       auralizationConfigRef.current,
       cameraFrontPosition,
       entitySurfaceInfo
     );
-  }, [isViewerReady, soundscapeData, selectedVariants, scaleForSounds, objectSoundLinks]);
+  }, [isViewerReady, soundscapeData, selectedVariants, objectSoundLinks]);
 }

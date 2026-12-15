@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "model_id": "p-old",
+  "model_name": "Hall",
+  "model_revision": 2,
+  "created_at": "2026-12-14T10:00:00Z",
+  "global_settings": { "duration": 5, "steps": 50, "negative_prompt": "", "audio_model": "tangoflux" },
+  "sound_configs": [
+    {
+      "index": 0,
+      "config_id": "card-a",
+      "prompt": "Fan hum",
+      "type": "text-to-audio",
+      "duration": 5,
+      "seed_copies": 1,
+      "steps": 50,
+      "entity_index": null,
+      "entity_node_id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "entity_indices": [3],
+      "entity_node_ids": ["a1b2c3d4-0000-4000-8000-000000000001", "3c4d5e6f-0000-4000-8000-000000000002"],
+      "entity_meta": [{ "name": "Wall A", "layer": "Acoustics::Walls" }, { "name": "Glass B", "layer": "Acoustics::Glass" }]
+    }
+  ],
+  "sound_events": [
+    {
+      "id": "s1",
+      "config_id": "card-a",
+      "prompt_index": 0,
+      "display_name": "Fan hum",
+      "audio_filename": "s1.wav",
+      "position": [1, 2, 3],
+      "volume_dbfs": -18,
+      "entity_index": 0
+    }
+  ],
+  "simulation_configs": [
+    {
+      "id": "sim-1",
+      "display_name": "Geometric",
+      "type": "pyroomacoustics",
+      "state": "completed",
+      "settings": { "max_order": 3, "simulation_mode": "mono" },
+      "speckle_material_assignments": {
+        "a1b2c3d4-0000-4000-8000-000000000001": "concrete",
+        "3c4d5e6f-0000-4000-8000-000000000002": "glass"
+      },
+      "speckle_scattering_assignments": { "a1b2c3d4-0000-4000-8000-000000000001": 0.3 },
+      "speckle_geometry_object_ids": ["a1b2c3d4-0000-4000-8000-000000000001", "3c4d5e6f-0000-4000-8000-000000000002"],
+      "speckle_acoustic_selection": {
+        "node_ids": ["layer-acoustics"],
+        "node_names": ["Acoustics"],
+        "geometry_ids": ["a1b2c3d4-0000-4000-8000-000000000001", "3c4d5e6f-0000-4000-8000-000000000002"],
+        "is_whole_model": false,
+        "auto_detected": true
+      },
+      "saved_object_visibility": {
+        "hidden_ids": ["3c4d5e6f-0000-4000-8000-000000000002"],
+        "isolated_ids": [],
+        "excluded_ids": []
+      },
+      "simulated_revision": 2
+    }
+  ],
+  "acoustic_region": {
+    "node_ids": ["layer-acoustics"],
+    "node_names": ["Acoustics"],
+    "geometry_ids": ["a1b2c3d4-0000-4000-8000-000000000001", "3c4d5e6f-0000-4000-8000-000000000002"],
+    "is_whole_model": false,
+    "auto_detected": true
+  }
+}

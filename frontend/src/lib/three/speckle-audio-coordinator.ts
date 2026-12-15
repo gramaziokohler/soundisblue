@@ -326,7 +326,6 @@ export class SpeckleAudioCoordinator {
   public updateSoundSpheres(
     soundscapeData: SoundEvent[] | null,
     selectedVariants: { [key: number]: number },
-    scaleForSounds: number,
     auralizationConfig: AuralizationConfig,
     // bounds?: BoundingBoxBounds | null, // Bounding-box placement removed — camera-based only
     cameraFrontPosition?: THREE.Vector3 | null,
@@ -337,7 +336,6 @@ export class SpeckleAudioCoordinator {
     const newlyPlacedPositions = this.soundSphereManager.updateSoundSpheres(
       soundscapeData,
       selectedVariants,
-      scaleForSounds,
       auralizationConfig,
       // bounds, // Bounding-box placement removed
       cameraFrontPosition,

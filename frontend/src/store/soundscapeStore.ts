@@ -5,7 +5,7 @@
  * generation (backend/ElevenLabs/library/upload), and the resulting
  * soundscape event data.
  *
- * geometryBounds is now read from useFileUploadStore instead of being a prop.
+ * The room's bounds (`geometryBounds` below) are those of the open model: `openModelBounds()`.
  * AbortController is kept as a module-level ref (non-serializable).
  *
  * Undo covers cards, generated events and global settings (see the Undo section).
@@ -62,7 +62,6 @@ import {
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { loadAudioFile, revokeAudioUrl } from '@/lib/audio/utils/audio-upload';
 import { parseTriggerExpression } from '@/lib/audio/utils/trigger-ref';
-import { type GeometryBounds } from '@/utils/positioning';
 import { createSoundEventFromUpload, generatedEventFieldsFromConfig } from '@/utils/event-factory';
 import { cardEventId, configIdsByPromptIndex, newConfigId, remapEventIdToConfig } from '@/utils/config-id';
 import { parseSoundCopyIndex } from '@/lib/audio/utils/variant-sound-id';
@@ -77,7 +76,7 @@ import {
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
 import { notifySectionError } from './errorsStore';
-import { useFileUploadStore } from './fileUploadStore';
+import { openModelBounds } from './openModel';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useCardFlowStore } from './cardFlowStore';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
@@ -1623,7 +1622,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           } = get();
           // Per-invocation model: concurrent scenes may each use a different one.
           const audioModel = options?.audioModel ?? get().audioModel;
-          const { geometryBounds } = useFileUploadStore.getState();
+          const geometryBounds = openModelBounds();
 
           // Identify already-generated config indices
           const alreadyGenerated = new Set<number>();
@@ -2088,7 +2087,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'uploaded',
                     );
                     if (noise_trim) {
@@ -2139,7 +2137,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'library',
                     );
                     if (noise_trim) {
@@ -2184,7 +2181,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       audioUrl,
                       originalIndex,
                       total,
-                      geometryBounds as GeometryBounds | undefined,
                       'catalog',
                     );
                     if (noise_trim) {
@@ -2428,7 +2424,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                         audioUrl,
                         originalIndex,
                         total,
-                        geometryBounds as GeometryBounds | undefined,
                         'elevenlabs',
                       );
                       const elevenLabsEvent: any = {
@@ -2748,7 +2743,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             globalNegativePrompt,
             regeneratingIndices,
           } = state;
-          const { geometryBounds } = useFileUploadStore.getState();
+          const geometryBounds = openModelBounds();
 
           // Prevent duplicate regeneration
           if (regeneratingIndices.includes(targetIndex)) return;
@@ -2811,7 +2806,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 audioUrl,
                 targetIndex,
                 1,
-                geometryBounds as GeometryBounds | undefined,
                 'elevenlabs',
               );
               const newEvent: any = {
@@ -3114,7 +3108,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               };
               const result = await apiService.generateSounds({
                 sounds: [configForGeneration],
-                bounding_box: config.entities?.length ? null : useFileUploadStore.getState().geometryBounds,
+                bounding_box: config.entities?.length ? null : openModelBounds(),
                 apply_denoising: applyNoiseReduction,
                 trim_silence: trimSilence,
                 audio_model: audioModel,

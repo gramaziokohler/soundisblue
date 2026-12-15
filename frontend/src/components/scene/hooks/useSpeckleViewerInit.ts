@@ -36,7 +36,6 @@ interface ViewerInitProps {
   localProjectId: string | null;
   audioOrchestrator: AudioOrchestrator | null;
   audioContext: AudioContext | null;
-  scaleForSounds: number;
   refreshKey: number;
   /** True while the page's project is being read — do not init the sandbox viewer. */
   isBootstrappingModel?: boolean;
@@ -62,7 +61,6 @@ export function useSpeckleViewerInit({
   localProjectId,
   audioOrchestrator,
   audioContext,
-  scaleForSounds,
   refreshKey,
   isBootstrappingModel = false,
   isDarkModeRef,
@@ -316,7 +314,7 @@ export function useSpeckleViewerInit({
             audioOrchestrator,
             audioContext
           );
-          coordinator.initialize(scaleForSounds);
+          coordinator.initialize();
           setCoordinator(coordinator);
 
           const renderer = viewer.getRenderer();

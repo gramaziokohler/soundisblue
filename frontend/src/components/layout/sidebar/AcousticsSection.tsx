@@ -109,8 +109,6 @@ import type {
 } from '@/types/acoustics';
 import type { CardType, CustomMenuItem } from '@/types/card';
 import type {
-  MeshGeometry,
-  EntityData,
   SoundEvent,
   GridListenerData,
 } from '@/types';
@@ -118,15 +116,10 @@ import type {
   ImpulseResponseMetadata,
   AuralizationConfig
 } from '@/types/audio';
-import type {
-  SelectedGeometry,
-  AcousticMaterial
-} from '@/types/materials';
 import type { AudioRenderingMode } from '@/components/audio/AudioRenderingModeSelector';
 
 // Constants
 import {
-  MAX_FACES_FOR_LAYER_AUTO_EXCLUDE,
   IMPULSE_RESPONSE,
   SIMULATION_POSITION_MATCH_THRESHOLD,
   SIMULATION_STATUS_MISS_TOLERANCE,
@@ -153,15 +146,6 @@ interface AcousticsSectionProps {
   // Audio Orchestrator props
   audioRenderingMode?: AudioRenderingMode;
   onAudioRenderingModeChange?: (mode: AudioRenderingMode) => void;
-
-  // Material Assignment props
-  modelEntities?: EntityData[];
-  modelType?: '3dm' | 'obj' | 'ifc' | null;
-  geometryData?: MeshGeometry | null;
-  selectedGeometry?: SelectedGeometry | null;
-  onSelectGeometry?: (selection: SelectedGeometry | null) => void;
-  onHoverGeometry?: (selection: SelectedGeometry | null) => void;
-  onAssignMaterial?: (selection: SelectedGeometry, material: AcousticMaterial | null) => void;
 
   // Simulation props
   soundscapeData?: SoundEvent[] | null;
@@ -284,8 +268,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     auralizationConfig,
     audioRenderingMode = 'anechoic',
     onAudioRenderingModeChange,
-    modelEntities = [],
-    geometryData,
     soundscapeData,
     onIRImported,
     irRefreshTrigger = 0,
@@ -503,32 +485,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
     const mode = type as AcousticSimulationMode;
     onAddSimulationConfig(mode);
-
-    // Check for large layers to exclude
-    if (geometryData && geometryData.face_entity_map && (mode === 'pyroomacoustics' || mode === 'pffdtd' || mode === 'hybrid')) {
-      const layerFaceCounts = new Map<string, number>();
-
-      geometryData.face_entity_map.forEach((entityIndex) => {
-        const entity = modelEntities.find(e => e.index === entityIndex);
-        const layerName = entity?.layer || 'Default';
-        layerFaceCounts.set(layerName, (layerFaceCounts.get(layerName) || 0) + 1);
-      });
-
-      const layersToExclude = new Set<string>();
-      layerFaceCounts.forEach((count, layerName) => {
-        if (count > MAX_FACES_FOR_LAYER_AUTO_EXCLUDE) {
-          layersToExclude.add(layerName);
-        }
-      });
-
-      if (layersToExclude.size > 0 && onUpdateSimulationConfig) {
-        const newIndex = simulationConfigs.length;
-        setTimeout(() => {
-          onUpdateSimulationConfig(newIndex, { excludedLayers: layersToExclude } as any);
-        }, 0);
-      }
-    }
-  }, [onAddSimulationConfig, geometryData, modelEntities, simulationConfigs.length, onUpdateSimulationConfig]);
+  }, [onAddSimulationConfig]);
 
 
   // ==========================================================================
@@ -1326,7 +1283,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       ? ((autoHideConfig as { speckleMaterialAssignments?: Record<string, string> }).speckleMaterialAssignments
         ?? NO_SAVED_ASSIGNMENTS)
       : null,
-    worldTree: localWorldTree,
   });
   // Generated (completed) simulation awaiting a remove confirmation — same
   // inline danger dialog as removing a sound scene.

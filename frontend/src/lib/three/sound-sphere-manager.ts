@@ -130,7 +130,7 @@ export class SoundSphereManager {
   private playingPrompts: Set<number> = new Set();
   private playingPromptLevels: Map<number, number> = new Map();
 
-  // Cached scale for mesh factory (set before calling updateDraggableMeshes)
+  // Scale multiplier for sphere size (mesh factory)
   private scaleForSounds: number = 1.0;
 
   // Camera-based spiral placement tracking
@@ -213,7 +213,6 @@ export class SoundSphereManager {
    *
    * @param soundscapeData - Sound events to visualize
    * @param selectedVariants - Map of prompt index to variant index
-   * @param scaleForSounds - Scale multiplier for sphere size
    * @param auralizationConfig - Auralization configuration
    * @param cameraFrontPosition - Camera-front position for placement (spiral anchor). Sounds without
    *   a saved backend position are placed here. Multiple sounds at the same camera position
@@ -222,14 +221,10 @@ export class SoundSphereManager {
   public updateSoundSpheres(
     soundscapeData: SoundEvent[] | null,
     selectedVariants: { [key: number]: number },
-    scaleForSounds: number,
     _auralizationConfig: AuralizationConfig,
     cameraFrontPosition?: THREE.Vector3 | null,
     entitySurfaceInfo?: EntitySurfaceInfo
   ): Map<string, [number, number, number]> {
-    // Store scale for mesh factory
-    this.scaleForSounds = scaleForSounds;
-
     if (entitySurfaceInfo) this.entitySurfaceInfo = entitySurfaceInfo;
 
     // Handle empty case — clear everything

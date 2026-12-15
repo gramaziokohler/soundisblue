@@ -15,8 +15,7 @@ import { AcousticsSection } from '@/components/layout/sidebar/AcousticsSection';
 import { ListenersSection } from '@/components/layout/sidebar/ListenersSection';
 import type { ReceiverData, GridListenerData, ListenerExpandRequest } from '@/types/receiver';
 import type { ImpulseResponseMetadata, AuralizationConfig } from '@/types/audio';
-import type { SelectedGeometry, AcousticMaterial } from '@/types/materials';
-import type { MeshGeometry, EntityData, SoundEvent } from '@/types';
+import type { SoundEvent } from '@/types';
 import type { SimulationConfig, AcousticSimulationMode } from '@/types/acoustics';
 import type { AudioRenderingMode } from '@/components/audio/AudioRenderingModeSelector';
 import type { UIMode } from '@/types/sceneWorkflow';
@@ -47,13 +46,6 @@ interface RightSidebarProps {
   auralizationConfig: AuralizationConfig;
   audioRenderingMode?: AudioRenderingMode;
   onAudioRenderingModeChange?: (mode: AudioRenderingMode) => void;
-  modelEntities?: EntityData[];
-  modelType?: '3dm' | 'obj' | 'ifc' | null;
-  geometryData?: MeshGeometry | null;
-  selectedGeometry?: SelectedGeometry | null;
-  onSelectGeometry?: (selection: SelectedGeometry | null) => void;
-  onHoverGeometry?: (selection: SelectedGeometry | null) => void;
-  onAssignMaterial?: (selection: SelectedGeometry, material: AcousticMaterial | null) => void;
   soundscapeData?: SoundEvent[] | null;
   onIRImported?: () => void;
   irRefreshTrigger?: number;
@@ -103,13 +95,6 @@ export function RightSidebar({
   auralizationConfig,
   audioRenderingMode,
   onAudioRenderingModeChange,
-  modelEntities,
-  modelType,
-  geometryData,
-  selectedGeometry,
-  onSelectGeometry,
-  onHoverGeometry,
-  onAssignMaterial,
   soundscapeData,
   onIRImported,
   irRefreshTrigger,
@@ -345,13 +330,6 @@ export function RightSidebar({
             auralizationConfig={auralizationConfig}
             audioRenderingMode={audioRenderingMode}
             onAudioRenderingModeChange={onAudioRenderingModeChange}
-            modelEntities={modelEntities}
-            modelType={modelType}
-            geometryData={geometryData}
-            selectedGeometry={selectedGeometry}
-            onSelectGeometry={onSelectGeometry}
-            onHoverGeometry={onHoverGeometry}
-            onAssignMaterial={onAssignMaterial}
             soundscapeData={soundscapeData}
             onIRImported={onIRImported}
             irRefreshTrigger={irRefreshTrigger}

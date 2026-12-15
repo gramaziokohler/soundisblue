@@ -70,7 +70,6 @@ import { Spinner } from '@/components/ui/Spinner';
 import { ModelUploadProgress } from './ModelUploadProgress';
 import { ModelLoadProgress } from './ModelLoadProgress';
 import { phaseProgress } from '@/lib/speckle/model-load-progress';
-import { DesignIntentPrompt } from './DesignIntentPrompt';
 import { ModelDialogs } from '@/components/scene/model-version/ModelDialogs';
 import { ModelNotices } from '@/components/scene/model-version/ModelNotices';
 import { ModelVersionReviewPanel } from '@/components/scene/model-version/ModelVersionReviewPanel';
@@ -1063,15 +1062,7 @@ export function SpeckleScene({
             {isLoading || isBootstrappingModel
               ? <ModelLoadProgress progress={loadProgress ?? phaseProgress('project')} />
               : <ModelUploadProgress />}
-            {/* Research study: design-intent question while the model loads */}
-            <DesignIntentPrompt />
           </div>
-        </div>
-      )}
-      {/* Loading finished before the student answered — keep the question up, no dim backdrop */}
-      {!isModelLoading && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
-          <DesignIntentPrompt />
         </div>
       )}
 

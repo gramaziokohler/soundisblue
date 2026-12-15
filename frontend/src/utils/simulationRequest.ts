@@ -80,7 +80,7 @@ interface BuildArgs {
 }
 
 /** Speckle geometry fields stored on simulation cards (untyped on some configs). */
-export interface SpeckleCardFields {
+interface SpeckleCardFields {
   speckleMaterialAssignments?: Record<string, string>;
   speckleScatteringAssignments?: Record<string, number>;
   speckleLayerName?: string | null;
@@ -88,7 +88,7 @@ export interface SpeckleCardFields {
 }
 
 /** Read the Speckle geometry fields of any simulation card config. */
-export function speckleCardFields(config: object): SpeckleCardFields {
+function speckleCardFields(config: object): SpeckleCardFields {
   return config as SpeckleCardFields;
 }
 

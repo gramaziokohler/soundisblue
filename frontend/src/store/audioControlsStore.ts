@@ -40,7 +40,6 @@ import { computeTimelineOverrun } from '@/components/audio/daw/daw-overrun';
 import { pausePreviewInstance, pauseAllPreviewInstances } from '@/lib/audio/previewRegistry';
 import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
 import { apiService } from '@/services/api';
-import { logStudyEvent } from '@/lib/study/studyLogger';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useSpeckleEngineStore } from './speckleEngineStore';
 import { useUIStore } from './uiStore';
@@ -598,11 +597,6 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           // transfer the preview sound ID if the user was previewing the old variant.
           // individualSoundStates is NOT touched so the timeline keeps playing variant 0.
           const { _generatedSounds, selectedVariants, previewingSoundId } = get();
-          logStudyEvent('gen.variant.select', {
-            prompt_index: promptIdx,
-            variant_index: variantIdx,
-            previous_variant_index: selectedVariants[promptIdx] ?? null,
-          });
 
           const byPrompt: Record<number, any[]> = {};
           _generatedSounds.forEach((s) => {

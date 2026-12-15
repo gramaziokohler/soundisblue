@@ -54,7 +54,6 @@ from config.constants import (
     SIM_SPACES_KEY,
 )
 from services.sim_scheduler import is_sim_queue, pick_space, queue_for, queue_position
-from services.study_server_events import log_job_enqueued
 
 
 class JobNotFoundError(Exception):
@@ -184,8 +183,6 @@ class AsyncJobStore:
         if job_type in GPU_LIKE_JOB_TYPES and session_id:
             pipe.sadd(pending_gpu_key(session_id), job_id)
         await pipe.execute()
-        # Research-study log (no-op unless enabled; total — never raises).
-        log_job_enqueued(job_id, job_type, session_id, payload)
         return job_id
 
     async def get(self, job_id: str) -> JobView:
@@ -443,7 +440,6 @@ class AsyncJobStore:
             "cancel_requested": "0",
         }
         await self.redis.hset(job_key(job_id), mapping=mapping)
-        log_job_enqueued(job_id, job_type, session_id)
         return job_id
 
     async def set_progress(self, job_id: str, value: int, text: str, partial: Optional[Any] = None) -> None:

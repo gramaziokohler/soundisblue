@@ -171,10 +171,7 @@ export {
   getUndoRedoSnapshot,
   setUndoRedoOverride,
   notifyUndoRedoChanged,
-  addUndoStepListener,
-  peekUndoableSnapshots,
 } from './undoRedoRegistry';
-export type { UndoStepNotice } from './undoRedoRegistry';
 
 export {
   useCustomMaterialStore,
@@ -186,4 +183,3 @@ export {
   useDirectivityStore,
 } from './directivityStore';
 
-export { useStudyStore } from './studyStore';

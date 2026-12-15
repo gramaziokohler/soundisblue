@@ -43,7 +43,6 @@ Start here when a request uses one of these words: open the file, find the symbo
 | sound events detection | SED, YAMNet | `backend/services/sed_service.py` | `analyze_audio_file` |
 | library search | BBC sounds | `backend/services/bbc_service.py` | `search_sounds` |
 | API client | backend calls from the frontend | `frontend/src/services/api.ts` | `fetchWithErrorHandling` |
-| study logging | research log, interaction log | `frontend/src/lib/study/studyLogger.ts` | `logStudyEvent` |
 | bug report | report a problem | `backend/services/bug_report_service.py` | `BugReportService` |
 | generation signature | regenerate, settings dirty | `frontend/src/utils/generationSignature.ts` | `captureGenerationSignature` |
 | load-test identity | service token, virtual users | `backend/services/access_service.py` | `extract_loadtest_email` |

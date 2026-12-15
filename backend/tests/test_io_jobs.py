@@ -38,10 +38,15 @@ def store(monkeypatch):
     return api
 
 
-async def _settle() -> None:
-    """Let the task created by start_io_job run to its end."""
-    for _ in range(20):
-        await asyncio.sleep(0)
+_TERMINAL = (JOB_STATUS_COMPLETED, JOB_STATUS_ERROR, JOB_STATUS_CANCELLED)
+
+
+async def _settle(store: AsyncJobStore, job_id: str) -> None:
+    """Wait (at most 2 s) for the task started by start_io_job to end the job."""
+    async def ended() -> None:
+        while (await store.get(job_id)).status not in _TERMINAL:
+            await asyncio.sleep(0.01)
+    await asyncio.wait_for(ended(), timeout=2)
 
 
 def test_returns_at_once_with_a_queued_job(store):
@@ -61,7 +66,7 @@ def test_returns_at_once_with_a_queued_job(store):
         assert view.type == JOB_TYPE_LLM
         await started.wait()
         release.set()
-        await _settle()
+        await _settle(store, job_id)
         assert (await store.get(job_id)).status == JOB_STATUS_COMPLETED
 
     asyncio.run(body())
@@ -74,7 +79,7 @@ def test_success_keeps_the_factory_result(store):
             await store.complete(job_id, {"text": "done", "n": 2})
 
         job_id = await io_jobs.start_io_job(JOB_TYPE_TTS, "space-a", factory)
-        await _settle()
+        await _settle(store, job_id)
         view = await store.get(job_id)
         assert view.status == JOB_STATUS_COMPLETED
         assert view.result == {"text": "done", "n": 2}
@@ -89,7 +94,7 @@ def test_exception_marks_the_job_error_with_the_message(store):
             raise RuntimeError("model unavailable")
 
         job_id = await io_jobs.start_io_job(JOB_TYPE_LLM, "space-a", factory)
-        await _settle()
+        await _settle(store, job_id)
         view = await store.get(job_id)
         assert view.status == JOB_STATUS_ERROR
         assert "model unavailable" in (view.error or "")
@@ -106,7 +111,7 @@ def test_exception_after_cancel_request_marks_the_job_cancelled(store):
             raise RuntimeError("stopped")
 
         job_id = await io_jobs.start_io_job(JOB_TYPE_LLM, "space-a", factory)
-        await _settle()
+        await _settle(store, job_id)
         view = await store.get(job_id)
         assert view.status == JOB_STATUS_CANCELLED
         assert not view.error

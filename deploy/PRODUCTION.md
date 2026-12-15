@@ -173,13 +173,14 @@ The data lives in `backend/data/study/`: `study_log.db`, `audio/` and `moments/`
 
 ## Data backups
 
-`backend/scripts/backup_data.py` snapshots everything needed to rebuild every model from its
-Speckle version: `data/soundscapes/` (soundscape.json, audio, IRs, analysis, results per model),
-`data/directivities/`, `data/bug_reports/`, `data/study/` and `app.db`. Not included: `temp/`
-(loading a soundscape restores its IRs from `ir_files/`), the ML weights in `data/models` and
-`data/tfhub_modules` (downloadable), and the load-test folders `loadtest-*`. The Speckle geometry
-itself stays on Speckle; each snapshot's `models.json` lists the server, project and version
-every soundscape was built on.
+`backend/scripts/backup_data.py` snapshots every user's work: `data/projects/` (per project: the scene,
+audio, IRs, analysis, results, the model's revision manifests and content-addressed mesh blobs, and the
+kept source file), `app.db` (users, projects and their revisions), `data/soundscapes/` (the archive of
+the scenes saved on Speckle models), `data/directivities/`, `data/bug_reports/` and `data/study/`
+(past study data). Not included: `temp/` (loading a scene restores its IRs from `ir_files/`), the ML
+weights in `data/models` and `data/tfhub_modules` (downloadable), and the load-test folders
+`loadtest-*`. Each snapshot's `models.json` lists the projects (space, name, model revision, blob
+count, size) and, for the archive, the Speckle server, project and version each old scene was built on.
 
 **Schedule.** The `SoundIsBlueBackup` task (SYSTEM) runs `soundisblue backup run` every night at
 `BackupTime` (02:00). It snapshots only when one is due:
@@ -187,8 +188,8 @@ every soundscape was built on.
 | Change since the last snapshot | Snapshot? |
 | --- | --- |
 | none | no |
-| any `soundscape.json`, `*_results.json`, directivity `.npz` or `app.db` row (login sessions excepted) | yes, whatever the size |
-| `BackupMinChangeMB` (50 MB) or more of audio / IRs / study data | yes |
+| any `soundscape.json`, `*_results.json`, directivity `.npz`, model revision manifest or `app.db` row (login sessions excepted) | yes, whatever the size |
+| `BackupMinChangeMB` (50 MB) or more of audio / IRs / mesh blobs / source files / study data | yes |
 | smaller bulk changes | not yet: they add up until one of the rules above fires, or until the last snapshot is `BackupMaxAgeDays` (7) old |
 
 Each snapshot is a full tree in `BackupDir\snapshots\<yyyymmdd-hhmmss>\`, but unchanged files are
@@ -203,18 +204,23 @@ read-only: never edit them in place, since every hardlinked snapshot would chang
 logged-on user (SYSTEM cannot see the Drive mount), plus a zip of the small state files per
 snapshot in `history/`. `study/` (participant data) is left out unless
 `BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails) and the Speckle
-tokens stored in `soundscape.json`, so keep the offsite folder private.
+tokens stored in the archived `soundscape.json` files, so keep the offsite folder private.
 
 ```
 soundisblue backup-setup                    # once, elevated: registers the task(s)
 soundisblue backup                          # last run, snapshot count, schedule (also in `soundisblue status`)
 soundisblue backup now                      # snapshot now, whatever the rules say
 soundisblue backup list
-soundisblue backup restore latest --workspace <ws> --model <model>              # copy to BackupDir\restores\
-soundisblue backup restore latest --workspace <ws> --model <model> --in-place   # live folder moved aside first
 soundisblue backup restore <snapshot>       # whole snapshot to a folder; to put it back: soundisblue stop,
                                        # copy over backend\data\, soundisblue start
+soundisblue backup restore latest --project <project_id> [--space <space_id>]  # one project's folder to BackupDir\restores\
+soundisblue backup restore latest --workspace <ws> --model <model>              # one archived scene to BackupDir\restores\
+soundisblue backup restore latest --workspace <ws> --model <model> --in-place   # live folder moved aside first
 ```
+
+A project is its folder plus its rows in `app.db` (`projects`, `project_revisions`), so `--project`
+never restores in place: it copies the folder out for inspection. To put projects back, restore the whole
+snapshot (folder and `app.db` together).
 
 Logs: `BackupDir\backup.log` and `last-run.json`. A failed run is written to `supervisor.log` and the
 Windows event log (source `SoundIsBlueSupervisor`).

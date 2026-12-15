@@ -1754,10 +1754,11 @@ MODEL_VERSION_ENCLOSED_RAY_SHARE = 0.75
 # ============================================================================
 # Server of the models the archived scenes (data/soundscapes) were made on, for a snapshot's models.json.
 SPECKLE_SERVER_URL = "app.speckle.systems"
-# Everything needed to rebuild a model's soundscape from its Speckle version:
-# soundscape.json + audio/ + ir_files/ + analysis/ + results per model, the
-# directivity library, app.db (users, projects, the owners of the archived scenes) and the past study data
-# (data/study/: its logging code is gone, the recorded data stays in every snapshot).
+# Everything a user's work needs: the projects (data/projects/<space>/<project>/: scene, media, results, mesh
+# blobs, revision manifests, the kept source file), the archive of the old scenes on Speckle models
+# (data/soundscapes/), the directivity library, bug report screenshots, app.db (users, projects and their
+# revisions, the owners of the archived scenes) and the past study data (data/study/: its logging code is gone,
+# the recorded data stays in every snapshot, so these three paths are literals, not the removed study constants).
 # Not backed up: temp/ (rebuilt on load from these copies) and data/models,
 # data/tfhub_modules (downloadable ML weights). Snapshots hardlink unchanged
 # files to the previous snapshot, so each one only costs the changed bytes.
@@ -1771,6 +1772,7 @@ BACKUP_SQLITE_SOURCES = (
 # Left out of the DB change check (still copied): rewritten on every visit.
 BACKUP_SQLITE_VOLATILE_TABLES = ("sessions",)
 BACKUP_TREE_SOURCES = (
+    ("projects", Path(PROJECTS_DATA_DIR)),
     ("soundscapes", Path(SOUNDSCAPE_DATA_DIR)),
     ("directivities", Path(DIRECTIVITY_DATA_DIR)),
     ("bug_reports", BUG_REPORTS_DIR),
@@ -1784,6 +1786,8 @@ BACKUP_EXCLUDE_SUFFIXES = (".tmp", ".partial", "-wal", "-shm", "-journal")
 # whatever the size threshold (an edited soundscape.json is a few KB).
 BACKUP_CRITICAL_NAMES = ("soundscape.json", "app.db")
 BACKUP_CRITICAL_SUFFIXES = ("_results.json", ".npz")
+# A file in one of these folders is critical too: a new model revision (its blobs are bulk data).
+BACKUP_CRITICAL_PARENTS = ("revisions",)
 BACKUP_MIN_CHANGE_MB = 50      # bulk (audio, IRs) change that triggers a backup
 BACKUP_MAX_AGE_DAYS = 7        # any change at all is backed up after this long
 BACKUP_KEEP_DAILY = 14         # retention: newest snapshot of each of the last N days

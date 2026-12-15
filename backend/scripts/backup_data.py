@@ -1,13 +1,17 @@
-"""Incremental backups of everything needed to rebuild every model from its Speckle version.
+"""Incremental backups of everything a user's work needs: projects, models, scenes, media.
 
-A Speckle version is immutable, so a model is rebuilt from the Speckle reference in its
-``soundscape.json`` (``project_id`` / ``version_id``) plus the app's own data:
-
-    soundscapes/<workspace>/<model>/   soundscape.json, audio/, ir_files/, analysis/, results
+    projects/<space>/<project>/        soundscape.json, audio/, ir_files/, analysis/, directivities/, results,
+                                       model/ (revisions/<n>.json manifests, meshes/<hh>/<hash>.bin blobs,
+                                       source/latest.<ext>)
+    soundscapes/<workspace>/<model>/   archive of the scenes saved on Speckle models (read by scripts only)
     directivities/                     the per-user directivity library (+ presets)
     bug_reports/                       screenshots (rows live in app.db)
-    study/                             study_log.db, audio/, moments/
-    app.db                             users, projects, share links, materials, ...; whose archived scenes are whose
+    study/                             study_log.db, audio/, moments/ (past study data; its code is gone)
+    app.db                             users, projects and their revisions, share links, materials, ...;
+                                       whose archived scenes are whose
+
+A project needs both its folder and its rows in app.db (``projects``, ``project_revisions``), so a
+project is put back by a whole-snapshot restore; ``restore --project`` only copies its folder out.
 
 ``temp/`` is not backed up: loading a soundscape copies its IRs back from ``ir_files/``.
 Neither are the ML weights (``data/models``, ``data/tfhub_modules``), which are downloadable.
@@ -20,7 +24,7 @@ while the API writes.
 ``run`` decides whether a backup is due (meant for a nightly scheduled task):
   - no snapshot yet                                  -> back up
   - nothing changed                                  -> skip
-  - a soundscape.json / app.db / results / balloon changed (small, but it IS the state)
+  - a soundscape.json / app.db / results / balloon / model revision changed (small, but it IS the state)
                                                      -> back up
   - changed bytes >= --min-change-mb (audio, IRs)    -> back up
   - anything changed and the last snapshot is older than --max-age-days -> back up
@@ -31,6 +35,7 @@ Usage (from backend/, any env: stdlib only):
   python scripts/backup_data.py run [--dest DIR] [--force] [--dry-run]
   python scripts/backup_data.py offsite --to DIR [--include-study]
   python scripts/backup_data.py list | status [--json]
+  python scripts/backup_data.py restore latest --project <project_id> [--space <space_id>] [--to DIR]
   python scripts/backup_data.py restore latest --model <model_id> [--workspace <ws>] [--in-place]
   python scripts/backup_data.py restore <snapshot> [--to DIR]
 """
@@ -222,8 +227,10 @@ def _db_fingerprint(path: Path) -> str:
 
 
 def _is_critical(rel: str) -> bool:
-    name = rel.rsplit("/", 1)[-1]
-    return name in C.BACKUP_CRITICAL_NAMES or name.endswith(C.BACKUP_CRITICAL_SUFFIXES)
+    parts = rel.split("/")
+    name = parts[-1]
+    return (name in C.BACKUP_CRITICAL_NAMES or name.endswith(C.BACKUP_CRITICAL_SUFFIXES)
+            or (len(parts) > 1 and parts[-2] in C.BACKUP_CRITICAL_PARENTS))
 
 
 @dataclass
@@ -262,11 +269,23 @@ def _diff(current: dict[str, Entry], prev_files: dict[str, list]) -> Diff:
 
 # --------------------------------------------------------------------------- snapshot
 
+def _copy_hashed(src: Path, dst: Path) -> str:
+    """copy2 that hashes in the same pass: reopening a just-written file to hash it costs ~8 ms on
+    Windows (antivirus scan on open), which made a 10,000-blob project take minutes."""
+    h = hashlib.sha256()
+    with open(src, "rb") as fin, open(dst, "wb") as fout:
+        for chunk in iter(lambda: fin.read(MB), b""):
+            h.update(chunk)
+            fout.write(chunk)
+    shutil.copystat(src, dst)
+    return h.hexdigest()
+
+
 def _copy_live(e: Entry, dst: Path) -> bool:
     """Copy a live file; retry while it changes under us (soundscape.json is rewritten in place)."""
     for attempt in range(C.BACKUP_JSON_RETRIES):
         try:
-            shutil.copy2(e.src, dst)
+            e.sha256 = _copy_hashed(e.src, dst)
             after = e.src.stat()
         except FileNotFoundError:
             return False
@@ -287,22 +306,50 @@ def _copy_live(e: Entry, dst: Path) -> bool:
     return True
 
 
-def _write_catalog(snapshot: Path) -> list[dict]:
-    """models.json: which Speckle version each archived soundscape was built on (no tokens), and whose it is (the
-    tables of the old workspaces are kept for that)."""
-    owners: dict[str, dict] = {}
+def _db_rows(snapshot: Path, query: str, what: str) -> list[tuple]:
     db = snapshot / "app.db"
-    if db.is_file():
-        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
-        try:
-            for ws_id, ws_name, email in con.execute(
-                "SELECT w.id, w.name, u.email FROM workspaces w LEFT JOIN users u ON u.user_hash = w.owner_hash"
-            ):
-                owners[ws_id] = {"workspace_name": ws_name, "owner_email": email}
-        except sqlite3.Error as exc:
-            log.warning("Could not read workspaces from app.db: %s", exc)
-        finally:
-            con.close()
+    if not db.is_file():
+        return []
+    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    try:
+        return list(con.execute(query))
+    except sqlite3.Error as exc:
+        log.warning("Could not read %s from app.db: %s", what, exc)
+        return []
+    finally:
+        con.close()
+
+
+def _folder_bytes(folder: Path) -> int:
+    return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+
+
+def _project_catalog(snapshot: Path) -> list[dict]:
+    """One entry per project folder, named from its app.db row (a folder without a row is listed too)."""
+    rows = {pid: (name, rev) for pid, name, rev in _db_rows(
+        snapshot, "SELECT project_id, name, model_revision FROM projects", "projects")}
+    projects = []
+    for folder in sorted(p for p in (snapshot / "projects").glob("*/*") if p.is_dir()):
+        name, rev = rows.get(folder.name, (None, None))
+        projects.append({
+            "space_id": folder.parent.name,
+            "project_id": folder.name,
+            "name": name,
+            "model_revision": rev,
+            "mesh_blobs": sum(1 for _ in (folder / "model" / "meshes").glob("*/*.bin")),
+            "bytes": _folder_bytes(folder),
+        })
+    return projects
+
+
+def _write_catalog(snapshot: Path) -> list[dict]:
+    """models.json: the projects (name, revision, size), and which Speckle version each archived soundscape was
+    built on (no tokens) and whose it is (the tables of the old workspaces are kept for that)."""
+    owners = {ws_id: {"workspace_name": ws_name, "owner_email": email} for ws_id, ws_name, email in _db_rows(
+        snapshot,
+        "SELECT w.id, w.name, u.email FROM workspaces w LEFT JOIN users u ON u.user_hash = w.owner_hash",
+        "workspaces",
+    )}
 
     models = []
     for path in sorted((snapshot / "soundscapes").glob("*/*/soundscape.json")):
@@ -313,7 +360,7 @@ def _write_catalog(snapshot: Path) -> list[dict]:
         except (OSError, ValueError) as exc:
             log.warning("Unreadable %s: %s", path, exc)
             continue
-        size = sum(p.stat().st_size for p in path.parent.rglob("*") if p.is_file())
+        size = _folder_bytes(path.parent)
         models.append({
             "workspace_id": ws,
             **owners.get(ws, {}),
@@ -331,7 +378,8 @@ def _write_catalog(snapshot: Path) -> list[dict]:
             "bytes": size,
         })
     with open(snapshot / CATALOG, "w", encoding="utf-8") as f:
-        json.dump({"snapshot": snapshot.name, "models": models}, f, indent=2, ensure_ascii=False)
+        json.dump({"snapshot": snapshot.name, "projects": _project_catalog(snapshot), "models": models},
+                  f, indent=2, ensure_ascii=False)
     return models
 
 
@@ -582,6 +630,20 @@ def _copy_out(src: Path, dst: Path) -> int:
 def cmd_restore(args: argparse.Namespace) -> int:
     snap = _resolve_snapshot(args.dest, args.snapshot)
     stamp = datetime.now().strftime(SNAPSHOT_FMT)
+    if args.project:
+        if args.in_place:
+            raise SystemExit("A project also lives in app.db (its row and revisions), which an in-place copy of "
+                             "its folder would not match. Restore it to a folder (omit --in-place), or restore "
+                             "the whole snapshot: `soundisblue stop`, copy it over backend/data/, `soundisblue start`.")
+        found = [p for p in (snap / "projects").glob(f"{args.space or '*'}/{args.project}") if p.is_dir()]
+        if len(found) != 1:
+            raise SystemExit(f"Project '{args.project}' found in {len(found)} space(s) in snapshot {snap.name}; "
+                             "pass --space.")
+        rel = found[0].relative_to(snap)
+        target = args.to or (args.dest / "restores" / f"{snap.name}-{stamp}" / rel)
+        n = _copy_out(found[0], target)
+        print(f"Copied {n} files from {snap.name} to {target}")
+        return 0
     if args.model or args.workspace:
         base = snap / "soundscapes"
         if args.model:
@@ -617,7 +679,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
     target = args.to or (args.dest / "restores" / f"{snap.name}-{stamp}")
     n = _copy_out(snap, target)
     print(f"Copied {n} files from {snap.name} to {target}")
-    print("Layout matches backend/data/ (soundscapes/, directivities/, bug_reports/, study/, app.db).")
+    print("Layout matches backend/data/ (projects/, soundscapes/, directivities/, bug_reports/, study/, app.db).")
     return 0
 
 
@@ -647,9 +709,11 @@ def main() -> int:
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)
 
-    rs = sub.add_parser("restore", help="restore a snapshot, a workspace or one model")
+    rs = sub.add_parser("restore", help="restore a snapshot, one project, or an archived workspace or model")
     rs.add_argument("snapshot", help="snapshot name (prefix ok) or 'latest'")
-    rs.add_argument("--model", help="model folder under soundscapes/<workspace>/")
+    rs.add_argument("--project", help="project folder under projects/<space>/ (copied out, never in place)")
+    rs.add_argument("--space", help="space id of --project")
+    rs.add_argument("--model", help="archived scene folder under soundscapes/<workspace>/")
     rs.add_argument("--workspace", help="workspace id")
     rs.add_argument("--to", type=Path, help="target folder (default <dest>/restores/...)")
     rs.add_argument("--in-place", action="store_true",

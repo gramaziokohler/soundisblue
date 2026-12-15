@@ -43,7 +43,7 @@ instance (or an enclosing instance) sits on a hidden layer the expanded object i
 starts hidden in the app, as Rhino hides it. Manifest objects therefore also carry `visible` (default true).
 
 **Progress and findings (2026-12-14):** merged into `feat/local-models`: S0.1–S0.3, S1.1–S1.5, S2.1–S2.9, S4.1, S4.2
-(phases 0, 1, 2 and 4 complete at `82a3bc9`; master had no new commits to merge in). Next: S3.1. Findings that change later steps:
+and S3.1–S3.3 (tip `054be3f`; `master` merged in at `2a2e84d`). In progress: S3.4. Findings that change later steps:
 - The in-place update swaps all changed buckets together, not one by one (§2.9 step 4), so a failed bucket leaves the
   old revision on screen. Changed buckets exist twice in graphics memory meanwhile: measure the peak of a full
   re-upload in S5.3.
@@ -81,6 +81,21 @@ starts hidden in the app, as Rhino hides it. Manifest objects therefore also car
   override of `MODEL_STORAGE_LIMIT_BYTES`; try it in S5.3. One `GET /api/storage`: 14 ms with 10 small projects and 19
   jobs, 76 ms with 519 jobs. To decide with the user: cancelling a Home upload after its import started leaves an
   empty project; a cancelled import keeps its files until the 24 h cleanup.
+- Deletions (S3.1–S3.3): `request.state.session_id` is the user's random `space_id`; the cookie only names an
+  anonymous user; a failed identity lookup answers 503. `speckle.mdc` covers the viewer only, `workspaces.mdc` and
+  `bug-reports.mdc` follow the code. Kept: `SPECKLE_SERVER_URL` (backup script), tables `model_shares` and the
+  workspace tables (additive-only schema), `data/study/` in backups.
+- Security: a request-built path goes through `utils/safe_path.file_in` (four routes fixed, hotfixed on `master` as
+  `2c7929a` on 2026-12-15). Open for S5.3: `GET /api/jobs/{id}` and `/cancel` do not check the owner (`JobView`
+  carries the owner's space id: about five lines in `routers/jobs.py`).
+- §6 additions: drain queued simulations before the switch (Redis set is now `sim:spaces`; temp files and job lists
+  under old workspace ids are not found any more); `/soundscapes` is no longer served; production's `.env.local` can
+  drop `SPECKLE_TOKEN`, `SPECKLE_SHARE_TOKEN`, `SPECKLE_PROJECT_NAME` and the eight `STUDY_*` variables (check first
+  that `STUDY_DIR` was the default, or backups miss it); Redis keys `config:speckle_token`, `speckle:legacy_version:*`.
+- Rule suggestions collected for S5.2: `cpu_runner` import pitfall in tests; `corepack pnpm` fails on the dev PC;
+  `run-app` skill and `.claude/devflow.json` health URL → `/api/healthz`, side ports :8100/:3100 with Redis DB 1 for a
+  worktree check; key listeners registered once with the callback in a ref (`ui-conventions.mdc`); request paths
+  through `file_in` (`global.mdc`); AGENTS.md hard rules 1, 3, 6, 8, 10 and the tier table name removed code.
 
 **Verified by reading** is cited as `path:line`. **Assumed** items are listed in §7 with the check that retires them.
 

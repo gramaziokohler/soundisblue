@@ -344,7 +344,7 @@ def _relink(
     if report.blocks.instances:
         blocks = _block_targets(store, report.blocks, export.lines, space_id, project_id, source, object_ids,
                                 manifest.source.scale_to_m)
-    ids = ObjectIds.for_manifest(export.lines, object_ids, {layer.path: layer.id for layer in manifest.layers},
+    ids = ObjectIds.for_manifest(export.lines, {o.id: o.layer for o in manifest.objects}, manifest.layers,
                                  blocks=blocks)
 
     old_scene = json.loads((scene_dir / SOUNDSCAPE_JSON_FILENAME).read_text(encoding="utf-8"))
@@ -554,10 +554,13 @@ def _scan_json(
 def _add_conversion(total: Optional[ConversionReport], part: ConversionReport, kind: str) -> None:
     if total is None:
         return
-    for name in ("rewritten", "dropped", "conflicts"):
-        for field_path, n in getattr(part, name).items():
-            getattr(total, name)[f"{kind}: {field_path}"] += n
+    for name, value in vars(part).items():
+        if isinstance(value, Counter) and name != "not_converted":  # not_converted: counted by the caller
+            for field_path, n in value.items():
+                getattr(total, name)[f"{kind}: {field_path}"] += n
     total.ambiguous += part.ambiguous
+    total.partial_hides += part.partial_hides
+    total.layer_choices += part.layer_choices
 
 
 def _copy(source: Path, dest: Path, rewrite: dict) -> None:
@@ -607,6 +610,15 @@ def describe(report: ShareImportReport) -> str:
         kept, total, approximated, lost, no_geometry = visibility_summary(c)
         lines.append(f"  visibility saves: {kept} of {total} references kept exactly, {approximated} approximated, "
                      f"{lost} lost; {no_geometry} name objects without geometry in the new model")
+        node_paths = set(c.nodes_by_id) | set(c.nodes_by_name)
+        unresolved = sum(n for path, n in c.dropped.items() if path in node_paths or path.endswith("node_ids[]"))
+        lines.append(f"  region layers: node ids resolved by id {sum(c.nodes_by_id.values())}, by name "
+                     f"{sum(c.nodes_by_name.values())}, unresolved {unresolved}")
+        lines += [f"    {choice.where}: {choice.name!r} is {choice.candidates} layers; chose {choice.path} "
+                  f"({choice.objects} of the selection's objects)" for choice in c.layer_choices]
+        if c.kept_old_ids:
+            lines.append(f"  kept under their old id (analysis boxes, objects involved; not in the model): "
+                         f"{sum(c.kept_old_ids.values())}")
     lines += [f"    old ids left {n:5d}  {where}" for where, n in sorted(report.ids_left_in_files.items())]
     if report.files_unreadable:
         lines.append(f"  JSON files that do not parse, copied as they are: {', '.join(report.files_unreadable[:5])}")
@@ -623,12 +635,14 @@ def describe(report: ShareImportReport) -> str:
 
 
 def _field_table(c: ConversionReport) -> list[str]:
-    """Per field: references, resolved, without geometry, block copies (exact, partial), unresolved."""
-    counters = (c.rewritten, c.no_geometry, c.blocks_exact, c.blocks_partial, c.dropped)
+    """Per field: references, resolved, without geometry, block copies (exact, partial), kept under the old id,
+    unresolved (the "dropped" lines above)."""
+    counters = (c.rewritten, c.no_geometry, c.blocks_exact, c.blocks_partial, c.kept_old_ids, c.dropped)
     fields = sorted({path for counter in counters for path, n in counter.items() if n})
-    lines = ["  references by field: all / resolved / no geometry / block copies exact / partial / unresolved"]
+    lines = ["  references by field: all / resolved / no geometry / block copies exact / partial / kept old id / "
+             "unresolved"]
     for path in fields:
         values = [counter[path] for counter in counters]
-        lines.append(f"    {sum(values):6d} {values[0]:6d} {values[1]:5d} {values[2]:6d} {values[3]:6d} {values[4]:6d}  "
-                     f"{path}")
+        lines.append(f"    {sum(values):6d} {values[0]:6d} {values[1]:5d} {values[2]:6d} {values[3]:6d} {values[4]:5d} "
+                     f"{values[5]:6d}  {path}")
     return lines

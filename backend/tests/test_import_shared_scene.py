@@ -251,6 +251,7 @@ def test_scene_ids_are_rewritten_and_unknown_ones_dropped(built):
         "simulation_configs[].saved_object_visibility.excluded_ids[]": 1,
         **NEW_FIELDS_DROPPED,
     }
+    assert report.kept_old_ids == NEW_FIELDS_KEPT
     assert report.conflicts == {"simulation_configs[].speckle_material_assignments.<key>": 1}
     assert report.rewritten["simulation_configs[].speckle_material_assignments.<key>"] == 7
     assert report.not_converted == {"analysis_state.configs[].pickedObject": 1, "iteration_links.*.objectRef": 2}
@@ -258,8 +259,10 @@ def test_scene_ids_are_rewritten_and_unknown_ones_dropped(built):
 
 OBJECT_IDS_PATH = "analysis_state.configs[].analysisResult.architecturalObjects[].object_ids.<key>"
 # One node (layer) id and one unknown id in each list or dict; the link to a layer is no link to an object.
-NEW_FIELDS_DROPPED = {
-    "iteration_links.*.entityNodeId": 2, "iteration_links.*.entityIndex": 1,
+NEW_FIELDS_DROPPED = {"iteration_links.*.entityNodeId": 2, "iteration_links.*.entityIndex": 1}
+# The objects a scenario or an analysis group names keep what does not resolve: a group's box is a coordinate, and
+# an entry the model does not have is what the app meets for a deleted object.
+NEW_FIELDS_KEPT = {
     "sound_configs[].scenario_source.objectsInvolved[]": 2,
     "analysis_state.configs[].foleyResult.scenarios[].sound_events[].objectsInvolved[]": 2,
     OBJECT_IDS_PATH: 2,
@@ -270,16 +273,17 @@ def test_sound_links_and_analysis_object_ids_are_rewritten(built):
     scene, _ = converted(built)
     card = scene["sound_configs"][0]
     assert card["entity_node_ids"] == [GA, GC]
-    # Speckle object id, display mesh id, GUID; the layer, the unknown id and the repeated object go.
-    assert card["scenario_source"]["objectsInvolved"] == [GB, GC, GA]
+    # Speckle object id, display mesh id, GUID; the layer and the unknown id stay as they were, the repeat goes.
+    assert card["scenario_source"]["objectsInvolved"] == [GB, GC, GA, ACOUSTICS, UNKNOWN]
     assert card["scenario_source"]["scenarioId"] == "sc1"
     analysis = scene["analysis_state"]["configs"][0]
     events = analysis["foleyResult"]["scenarios"][0]["sound_events"]
-    assert events[0]["objectsInvolved"] == [derived_object_id(E), GB] and events[0]["soundName"] == "steps"
+    assert events[0]["objectsInvolved"] == [derived_object_id(E), GB, WALLS, UNKNOWN]
+    assert events[0]["soundName"] == "steps"
     # Two keys on one object: the box of both (the app and the generation take the union box of a group), so an
-    # object's key without bounds takes its display mesh's.
+    # object's key without bounds takes its display mesh's. A key that names nothing of the model keeps its box.
     groups = analysis["analysisResult"]["architecturalObjects"]
-    assert groups[0]["object_ids"] == {GA: BOX_MA, GB: BOX_S, GC: BOX_C}
+    assert groups[0]["object_ids"] == {GA: BOX_MA, GB: BOX_S, GC: BOX_C, ACOUSTICS: BOX_S, UNKNOWN: BOX_S}
     assert groups[1]["object_ids"] == {GB: {"min_bounds": [0, 0, 0], "max_bounds": [3, 1, 1]}}
 
     # A link names the object and its position in the card's entities ([GA, GC] now); one that names nothing of
@@ -313,6 +317,21 @@ def test_scene_is_a_current_scene_of_revision_one(built):
     assert set(report.removed_fields) == {"auth_token", "version_id", "model_id",
                                           "simulation_configs[].simulated_version_id"}
     filter_soundscape(data.model_dump())  # the share view can serve it
+
+
+def test_a_node_id_of_another_version_finds_its_layer_by_name(built):
+    old = hx(0x777)  # a layer collection of an older version: not in the export
+    scene = {"acoustic_region": {"node_ids": [old, old, UNKNOWN, hx(0x778)],
+                                 "node_names": ["Walls", "Acoustics::Walls", "Gone", ROOT_NAME],
+                                 "geometry_ids": [A], "is_whole_model": False}}
+    out, report = convert_scene(scene, built.ids, project_id=NEW_PROJECT, space_id=NEW_SPACE, name="Sample_model_1",
+                                workspace_id=WS, model_id=MODEL, loaded_version_id="v2")
+    region = out["acoustic_region"]
+    # By name, by full path (the same layer: kept once), nothing, the old root's name.
+    assert region["node_ids"] == [layer_id("Acoustics/Walls"), f"{MODEL_TREE_ROOT_ID_PREFIX}{NEW_PROJECT}"]
+    assert region["node_names"] == ["Walls", ROOT_NAME]
+    path = "acoustic_region.node_ids[]"
+    assert (report.nodes_by_id[path], report.nodes_by_name[path], report.dropped[path]) == (0, 3, 1)
 
 
 def test_dropped_fields_lists_what_the_schema_does_not_keep():
@@ -424,7 +443,8 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
         "simulation_run1_results.json: geometry_diagnostics.stats.dropped_unassigned_objects[]": 1,
     }
     assert report.files_unreadable == ["analysis/analysis_bad.json"]
-    assert report.conversion.dropped["analysis/analysis_*.json: objects[].object_ids.<key>"] == 1
+    assert report.conversion.dropped["analysis/analysis_*.json: objects[].object_ids.<key>"] == 0
+    assert report.conversion.kept_old_ids["analysis/analysis_*.json: objects[].object_ids.<key>"] == 1
     assert report.conversion.rewritten["analysis/analysis_*.json: objects[].object_ids.<key>"] == 2
     lines = describe(report).splitlines()
     assert "    dropped    2  iteration_links.*.entityNodeId" in lines
@@ -454,7 +474,8 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
     folder = paths.project_dir(alice.space, project_id)
     assert (folder / "grid_heatmaps" / "run1" / "grid_g1_heatmap.json").is_file()
     analysis = json.loads((folder / "analysis" / f"analysis_{ANALYSIS_ID}.json").read_text(encoding="utf-8"))
-    assert analysis["origin"] == "" and analysis["objects"][0]["object_ids"] == {GB: BOX_S, GC: BOX_C}
+    assert analysis["origin"] == ""
+    assert analysis["objects"][0]["object_ids"] == {GB: BOX_S, GC: BOX_C, UNKNOWN: BOX_A}
     assert not (folder / "notes.txt").exists()
     assert world.archive_digest() == before
 

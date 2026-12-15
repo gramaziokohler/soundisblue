@@ -1,6 +1,7 @@
 """services/finished_simulations.py: durable records of finished simulation jobs."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -51,6 +52,22 @@ def test_model_id_falls_back_to_the_project_and_names_are_sanitised(tmp_path, mo
     path = fs.write_record("../evil", "pyroomacoustics", "../ws", _run(), None, {})
     assert path is not None and tmp_path in path.parents
     assert fs.list_records("../ws", PROJECT)[0]["model_id"] == PROJECT
+
+
+def test_a_record_written_before_project_id_is_still_listed(tmp_path, monkeypatch):
+    """Records written before S5.1 name the project ``model_id`` and the client meta ``modelId``."""
+    from models.schemas import FinishedSimulationRecord
+
+    monkeypatch.setattr(fs, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path))
+    (tmp_path / "ws1").mkdir()
+    old = {"job_id": "job-old", "job_type": "pyroomacoustics", "completed": 1.0, "model_id": PROJECT,
+           "simulated_revision": 3, "meta": {"modelId": PROJECT, "configId": "sim_1"}, "result": {}}
+    (tmp_path / "ws1" / f"{PROJECT}_r3_job-old.json").write_text(json.dumps(old), encoding="utf-8")
+
+    (record,) = fs.list_records("ws1", PROJECT)
+    assert record["project_id"] == PROJECT and "model_id" not in record
+    assert FinishedSimulationRecord(**record).project_id == PROJECT
+    assert record["meta"] == {"modelId": PROJECT, "configId": "sim_1"}  # client data: the client reads it
 
 
 def test_records_name_the_revision_their_run_read(tmp_path, monkeypatch):

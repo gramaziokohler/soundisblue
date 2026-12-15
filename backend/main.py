@@ -52,6 +52,12 @@ from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_scene_service import ProjectSceneService
 from services.project_service import ProjectService
+# Rhino plugin API (phase 6, docs/reference/plugin-protocol.md)
+from routers import plugin
+from services.plugin_errors import PluginError
+from services.plugin_pairing import PluginPairing
+from services.plugin_sessions import PluginSessions
+from services.plugin_sync import PluginSync
 from services.share_service import ShareService
 from services.scene_transfer_service import SceneTransferService
 from services.upload_sessions import UploadSessions
@@ -156,6 +162,10 @@ project_archive.init_project_archive_router(ProjectExports(metadata_store, job_s
 storage.init_storage_router(model_store)
 project_scene_service = ProjectSceneService(metadata_store)
 share.init_share_router(ShareService(metadata_store, project_service))
+plugin_sessions = PluginSessions(project_events)
+plugin.init_plugin_router(
+    PluginPairing(metadata_store), plugin_sessions,
+    PluginSync(metadata_store, model_store, project_events, plugin_sessions), project_service)
 project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---
@@ -262,6 +272,7 @@ async def lifespan(app: FastAPI):
     _end_event_streams_on_exit()
     job_store_task = asyncio.create_task(_job_store_loop())
     janitor_task = asyncio.create_task(_temp_janitor_loop())
+    plugin_session_task = asyncio.create_task(plugin_sessions.run_sweeps())  # announces expired live sessions
     # Measured source-directivity presets (Genelec / HATS balloons) are processed
     # once by a CPU worker; the UI shows them as "preparing" until the files exist.
     try:
@@ -276,6 +287,7 @@ async def lifespan(app: FastAPI):
     print("Shutting down...")
     job_store_task.cancel()
     janitor_task.cancel()
+    plugin_session_task.cancel()
     await job_store.close()
 
 
@@ -341,6 +353,8 @@ app.include_router(materials.router)
 app.include_router(directivities.router)
 app.include_router(bug_reports.router)
 app.include_router(projects.router)
+app.include_router(plugin.router)
+app.add_exception_handler(PluginError, plugin.plugin_error_response)
 app.include_router(project_scene.router)
 app.include_router(project_archive.router)
 app.include_router(storage.router)

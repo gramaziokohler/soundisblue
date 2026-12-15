@@ -1,5 +1,9 @@
 """Identity middleware: who the caller is, and which private space is theirs.
 
+  0. Under ``/api/plugin/`` only: ``Authorization: Bearer <device token>`` of a
+     paired Rhino plugin names the token's user (``services/plugin_pairing.py``);
+     an unknown or revoked token is refused with 401. ``/api/plugin/pair`` has
+     no identity. A bearer token on any other path is ignored.
   1. If Cloudflare Access is configured, verify the Access JWT and use its
      verified ``email`` as the identity (no custom login). An allowlisted
      service token + ``X-Loadtest-User`` header maps to a synthetic load-test
@@ -36,6 +40,10 @@ from config.constants import (
 )
 from services.access_service import cf_configured, extract_email, extract_loadtest_email
 from services.metadata_store import metadata_store
+# Rhino plugin device tokens (routers/plugin.py)
+from config.constants import PLUGIN_API_PREFIX, PLUGIN_PAIR_PATH
+from services.plugin_errors import BUSY as PLUGIN_BUSY, UNAUTHORIZED as PLUGIN_UNAUTHORIZED
+from services.plugin_pairing import token_identity
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +72,40 @@ def _identify(email: str, display_name: str | None = None) -> tuple[str, str]:
     return user["user_hash"], user["space_id"] or metadata_store.ensure_space_id(user["user_hash"])
 
 
+def _bearer_token(request) -> str | None:
+    """The device token of a Rhino plugin call; None without ``Authorization: Bearer``."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    return token.strip() or None if scheme.lower() == "bearer" else None
+
+
+def _plugin_identity(request, token: str):
+    """Rhino plugin (``/api/plugin/*`` only): the device token names the user. Refused at once when unknown or
+    revoked; never falls back to another identity. Returns a response to send, or None to go on."""
+    try:
+        identity = token_identity(metadata_store, token)
+    except Exception as exc:  # noqa: BLE001 - as below: nobody is served without a verified identity
+        logger.exception("Plugin token check failed: %s", exc)
+        return JSONResponse({"code": "busy", "detail": PLUGIN_BUSY}, status_code=503)
+    if identity is None:
+        return JSONResponse({"code": "unauthorized", "detail": PLUGIN_UNAUTHORIZED}, status_code=401)
+    request.state.session_id = identity.space_id
+    request.state.user_email = identity.email
+    request.state.user_hash = identity.user_hash
+    request.state.plugin_device = identity
+    return None
+
+
 class SessionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        # Liveness probe (the local supervisor), media and public share routes: no identity, no DB, no cookie.
-        if request.url.path == "/api/healthz" or request.url.path.startswith(_SKIP_PREFIXES):
+        request.state.plugin_device = None
+        path = request.url.path
+        # Rhino plugin: a bearer token counts on /api/plugin/ and nowhere else; `pair` has no identity (the code
+        # is the credential). Plugin calls without a token (the browser's codes and devices) go on below.
+        if path.startswith(PLUGIN_API_PREFIX) and path != PLUGIN_PAIR_PATH and (token := _bearer_token(request)):
+            refused = _plugin_identity(request, token)
+            return refused or await call_next(request)
+        # Liveness probe (the local supervisor), media, public share routes and pairing: no identity, no DB, no cookie.
+        if path in ("/api/healthz", PLUGIN_PAIR_PATH) or path.startswith(_SKIP_PREFIXES):
             request.state.session_id = ""
             request.state.user_email = None
             request.state.user_hash = None

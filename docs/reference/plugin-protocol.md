@@ -10,6 +10,8 @@ itself, not the Next.js port). Points this document fixes that the plan leaves o
 ## Changes
 
 - 2026-12-15: first version (P6.1).
+- 2026-12-15: § Push a revision: the error order follows the implementation (`missing_blobs` before layer checks);
+  the `model.revision` event of a push always has its counts.
 
 ## Conventions
 
@@ -214,8 +216,13 @@ visibility. Every object's `layer` must be in the resulting layer table.
 commits it like a file upload (`source.kind = "plugin"`, `source.file_name` = the session's `doc_name`): the same
 version retention, storage limit and the browser's `model.revision` event. An empty model (no objects) is accepted.
 
-Errors in the order they are checked: `401`, `404`, `422`, `409 no_session`, `409 session_active`, `409 stale_base`,
-`413 model_too_large`, `409 missing_blobs`, `507 needs_space`, `503 busy`. Nothing is committed on any of them.
+Errors, roughly in the order they are checked: `401`, `404`, `422` (request shape), `409 session_active` /
+`409 no_session`, `409 stale_base`, `409 missing_blobs` (upserts whose blob is not stored), `422` (layers),
+`413 model_too_large`, `507 needs_space`, `503 busy`. Nothing is committed on any of them, and the session is renewed
+by every call that gets past `no_session`.
+
+The browser's `model.revision` event of a push always carries the counts (`n_added`, `n_changed`, `n_removed`)
+against `base_revision`.
 
 ## Sequences
 

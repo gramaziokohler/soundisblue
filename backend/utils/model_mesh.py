@@ -68,3 +68,8 @@ def decode(blob: bytes) -> tuple[np.ndarray, np.ndarray]:
         blob, "<u4", n_triangles * 3, _HEADER_BYTES + n_vertices * _VERTEX_BYTES).reshape(-1, 3)
     _check_values(positions, triangles)
     return positions, triangles
+
+
+def bbox_of(positions: np.ndarray) -> list[float]:
+    """``[min x, y, z, max x, y, z]`` of a mesh's vertices, as the manifest stores it; the mesh must have one."""
+    return [*positions.min(axis=0).tolist(), *positions.max(axis=0).tolist()]

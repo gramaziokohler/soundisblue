@@ -79,6 +79,27 @@ describe('a scene saved before one object id', () => {
     expect(written.sound_events[0].entity_index).toBe(0);
   });
 
+  it('reads indices that the old writer derived from digit-leading ids as positions', () => {
+    const scene = oldScene();
+    const ids = [GLASS, '7e8f9a0b-0000-4000-8000-000000000003'];
+    Object.assign(scene.sound_configs[0], { entity_node_ids: ids, entity_indices: [3, 7] });
+    const { restored, written } = restoreAndSave(scene);
+    expect(restored.soundConfigs[0].entities?.map((e) => e.index)).toEqual([0, 1]);
+    expect(written.sound_configs[0].entity_indices).toEqual([0, 1]);
+  });
+
+  it('keeps names and layers with their object when an entity has no object id', () => {
+    const { restored } = restoreAndSave(oldScene());
+    const config = { ...restored.soundConfigs[0] };
+    config.entities = [{ name: 'Foley spot' }, ...(config.entities ?? [])];
+    const written = buildSoundscapeSavePayload(
+      'p-old', 'Hall', [config], [],
+      { duration: 5, steps: 50, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false },
+    ).soundscape_data;
+    expect(written.sound_configs[0].entity_node_ids).toEqual([WALL, GLASS]);
+    expect(written.sound_configs[0].entity_meta?.map((m) => m.name)).toEqual(['Wall A', 'Glass B']);
+  });
+
   it('is stable: a second load and save writes the same scene', () => {
     const first = restoreAndSave(oldScene()).written;
     const second = restoreAndSave(first as SoundscapeData).written;

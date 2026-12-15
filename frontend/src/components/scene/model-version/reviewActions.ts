@@ -13,12 +13,20 @@ import { SIMULATION_PREFLIGHT } from '@/utils/constants';
 /** Half-size (m) of the box framed around a located listener / sound. */
 const LOCATE_HALF_EXTENT_M = 1.5;
 
+/** The ids that are objects of the version on screen: an object id is its viewer node and its assignment key. */
+function loadedObjectIds(ids: string[]): string[] {
+  const objects = useModelStore.getState().manifest?.objects ?? [];
+  const loaded = new Set(objects.map((object) => object.id));
+  return ids.filter((id) => loaded.has(id));
+}
+
 /**
  * Select and frame objects, switch the viewer to Acoustics and open the Object
  * Explorer. When no simulation card has material editing active, expand one so
  * the material columns (and the review panel's dropdowns) become available.
  */
-export function focusObjectsForMaterial(ids: string[]): void {
+export function focusObjectsForMaterial(objectIds: string[]): void {
+  const ids = loadedObjectIds(objectIds);
   if (ids.length === 0) return;
   const { selectionExtension, cameraController } = useSpeckleEngineStore.getState();
   useSpeckleStore.getState().setSelectedObjectIds(ids);
@@ -34,8 +42,9 @@ export function focusObjectsForMaterial(ids: string[]): void {
   }
 }
 
-/** Assign one material to objects of the loaded version (an object id is its viewer node and its assignment key). */
-export function assignMaterialToObjects(ids: string[], materialId: string): void {
+/** Assign one material to the given objects that the loaded version holds. */
+export function assignMaterialToObjects(objectIds: string[], materialId: string): void {
+  const ids = loadedObjectIds(objectIds);
   if (ids.length > 0) useAcousticMaterialStore.getState().assignMaterialToObjects(ids, materialId);
 }
 

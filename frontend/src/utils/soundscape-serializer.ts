@@ -225,11 +225,13 @@ export function getBlobUrlSounds(soundEvents: SoundEvent[]): SoundEvent[] {
 }
 
 /** The objects a card is linked to, by object id, with each entity's index in the card (its position when unset). */
-function linkedEntities(config: SoundGenerationConfig): { objectId: string; index: number }[] | undefined {
+function linkedEntities(
+  config: SoundGenerationConfig,
+): { objectId: string; index: number; name?: string; layer?: string }[] | undefined {
   if (!config.entities?.length) return undefined;
   return config.entities.flatMap((e, i) => {
     const objectId = typeof e.id === 'string' && e.id ? e.id : e.nodeId;
-    return objectId ? [{ objectId, index: typeof e.index === 'number' ? e.index : i }] : [];
+    return objectId ? [{ objectId, index: typeof e.index === 'number' ? e.index : i, name: e.name, layer: e.layer }] : [];
   });
 }
 
@@ -305,9 +307,7 @@ export function buildSoundscapeSavePayload(
       // index in the card, which the card's sound events point at with entity_index.
       entity_indices: linkedEntities(config)?.map((e) => e.index),
       entity_node_ids: linkedEntities(config)?.map((e) => e.objectId),
-      entity_meta: config.entities?.length
-        ? config.entities.map((e: any) => ({ name: e.name, layer: e.layer }))
-        : undefined,
+      entity_meta: linkedEntities(config)?.map((e) => ({ name: e.name, layer: e.layer })),
       seed_copies: config.seed_copies,
       steps: config.steps,
       parent_usage_original_index: (config as any).parentUsageOriginalIndex,
@@ -756,7 +756,10 @@ export function restoreSoundscapeState(
         // misaligned) for any id that starts with a letter, and the link was lost.
         const nodeIds = (saved.entity_node_ids ?? []).filter(Boolean);
         if (nodeIds.length) {
-          const indicesAligned = saved.entity_indices?.length === nodeIds.length;
+          // Saves written before one object id stored parseInt(object id) here; such indices are positions.
+          const savedIndices = saved.entity_indices;
+          const indicesAligned = savedIndices?.length === nodeIds.length
+            && !savedIndices.every((index, i) => index === parseInt(nodeIds[i], 10));
           return nodeIds.map((nodeId: string, i: number) => ({
             id: nodeId,
             nodeId,

@@ -11,12 +11,16 @@ vi.mock('@/components/layout/sidebar/acoustics/openMaterialsExplorer', () => ({ 
 import { openMaterialsExplorer } from '@/components/layout/sidebar/acoustics/openMaterialsExplorer';
 import { useAcousticMaterialStore, useModelStore, useSpeckleStore } from '@/store';
 import { assignMaterialToObjects, focusObjectsForMaterial } from './reviewActions';
+import type { ModelManifest } from '@/types';
+
+/** The version on screen holds a wall and a door. */
+const loaded = { objects: [{ id: 'wall' }, { id: 'door' }] } as unknown as ModelManifest;
 
 const reveal = () => useModelStore.getState().revealSimulation;
 
 beforeEach(() => {
   vi.mocked(openMaterialsExplorer).mockClear();
-  useModelStore.setState({ revealSimulation: null });
+  useModelStore.setState({ revealSimulation: null, manifest: loaded });
   useSpeckleStore.setState({ selectedObjectIds: [] });
 });
 
@@ -36,14 +40,16 @@ describe('review actions', () => {
     expect(reveal()).toBeNull();
   });
 
-  it('does nothing for objects that are no longer in the model', () => {
+  it('does nothing for objects that are not in the version on screen', () => {
     focusObjectsForMaterial([]);
+    focusObjectsForMaterial(['added-in-a-later-version']);
     expect(openMaterialsExplorer).not.toHaveBeenCalled();
     const assign = vi.fn();
     useAcousticMaterialStore.setState({ assignMaterialToObjects: assign });
     assignMaterialToObjects([], 'concrete');
+    assignMaterialToObjects(['added-in-a-later-version'], 'concrete');
     expect(assign).not.toHaveBeenCalled();
-    assignMaterialToObjects(['wall'], 'concrete');
+    assignMaterialToObjects(['wall', 'added-in-a-later-version'], 'concrete');
     expect(assign).toHaveBeenCalledExactlyOnceWith(['wall'], 'concrete');
   });
 });

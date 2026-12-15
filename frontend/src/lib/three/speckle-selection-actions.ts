@@ -7,7 +7,7 @@
  * (same visibility rules as the ObjectExplorer eye / isolate buttons).
  */
 
-import { useSpeckleStore, useAcousticLayerStore, useUIStore } from '@/store';
+import { useSpeckleStore, useAcousticLayerStore, useModelStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { getRootNodesForModel, getGeometryLeafIdsFromNode, getExplorerNodeId } from '@/hooks/useSpeckleTree';
 import { getHierarchyTree } from '@/lib/model/tree-source';
@@ -103,10 +103,8 @@ export function fitSelectionToView(): void {
 
 /** Id of the first selected model object (a Rhino GUID for a .3dm), skipping selected layers. */
 export function getSelectionObjectId(): string | null {
-  const roots = getRootNodes();
-  for (const id of useSpeckleStore.getState().selectedObjectIds) {
-    const node = findTreeNode(roots, id);
-    if (node && !(node.model?.children || node.children)?.length) return id;
-  }
-  return null;
+  const objects = useModelStore.getState().manifest?.objects;
+  if (!objects) return null;
+  const objectIds = new Set(objects.map((object) => object.id));
+  return useSpeckleStore.getState().selectedObjectIds.find((id) => objectIds.has(id)) ?? null;
 }

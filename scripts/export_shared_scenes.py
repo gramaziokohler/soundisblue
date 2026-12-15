@@ -58,7 +58,7 @@ EXPORT_DIRNAME = "share_export"
 PARTIAL_SUFFIX = ".partial"
 
 
-# ── Pure helpers (tested without network) ────────────────────────────────
+# --- Pure helpers (tested without network) ---
 
 def canonical_id(value: str) -> str:
     """Strip the viewer's ``#<n>`` duplicate suffix (as utils.geometry.canonical_object_id)."""
@@ -234,7 +234,7 @@ def viewer_version(versions: list[dict], legacy_apps: Iterable[str], unitless_ap
             "original_source_application": original, "bundle_version_id": (bundle or {}).get("id")}
 
 
-# ── Environment, database, files ─────────────────────────────────────────
+# --- Environment, database, files ---
 
 def load_env(repo: Path) -> None:
     """Load ``.env.local`` (override) then ``.env``, nearest to the checkout first, as main.py."""
@@ -282,7 +282,7 @@ def folder_size(path: Path) -> int:
     return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
 
 
-# ── Speckle ──────────────────────────────────────────────────────────────
+# --- Speckle ---
 
 def _version_dict(v: Any) -> dict:
     created = getattr(v, "created_at", None)
@@ -456,7 +456,7 @@ def export_share(share: dict, scene: dict, client: Any, out_dir: Path, commit: O
     return row
 
 
-# ── CLI ──────────────────────────────────────────────────────────────────
+# --- CLI ---
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

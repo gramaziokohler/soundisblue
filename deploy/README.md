@@ -185,8 +185,6 @@ repo root. Both are gitignored: on a new machine copy the tracked template
 | Variable | Purpose | Required? |
 | -------- | ------- | --------- |
 | `GOOGLE_API_KEY` | Gemini LLM + TTS | yes for LLM agents / speech |
-| `SPECKLE_TOKEN` | Speckle 3D model fetch (get at app.speckle.systems) | yes for 3D scenes |
-| `SPECKLE_PROJECT_NAME` | Default Speckle project (`soundscape-viewer`) | optional |
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Alt LLM providers | optional |
 | `TANGOFLUX_DTYPE` | `bfloat16` halves VRAM (~9-10 GB) vs fp32 (~18-20 GB); leave empty for fp32 | for small GPUs |
 | `FORCE_CPU_MODE` | `true` = run audio on CPU (very slow) | optional |
@@ -210,13 +208,11 @@ Example for a 10-12 GB GPU:
 
 ```dotenv
 GOOGLE_API_KEY=...
-SPECKLE_TOKEN=...
 TANGOFLUX_DTYPE=bfloat16
 ```
 
-> Note: the Speckle token can also be set later from the app (Advanced Settings)
-> — that value is stored in Redis so workers pick it up. An env-file
-> `SPECKLE_TOKEN` always wins over the Redis value.
+> Note: models are stored by the app itself; there is no Speckle account or token any more. A variable such as
+> `SPECKLE_TOKEN` left in an old `.env` is ignored.
 
 ---
 
@@ -323,9 +319,10 @@ pnpm dev
 ```
 
 Open **`http://localhost:3000`**. First time:
-1. In **Advanced Settings** add your **Speckle token** (loads a project) and your
-   **Google API key** if it isn't already in `.env`.
-2. Import/select a Speckle model → the scene loads.
+1. Put your **Google API key** in `.env` if it isn't there already.
+2. On Home, upload a model file (.3dm, .obj, .stl, .glb or .ply). A `cpu` worker converts it
+   (`python -m workers.worker_main --role cpu`), so start one first; the project opens at
+   `/?project=<id>` and the scene loads.
 3. Add Context / Usage / Sounds cards and hit **Generate** — you should see the
    job stream progress (partial sounds appear card-by-card as each clip finishes).
 
@@ -392,11 +389,13 @@ python scripts/loadtest/run.py --base-url http://localhost:8000 --users 3 --dura
   `utils/resampling.py` to write output at `AUDIO_SAMPLE_RATE`).
 - **401 / gated-repo error loading Stable Audio 3** → accept the model license and
   set `HF_TOKEN` in `.env`, or set `HF_HUB_OFFLINE=1` once the weights are cached.
-- **`SPECKLE_TOKEN ... not configured`** → set it in `.env` or Advanced Settings.
+- **A model upload stays "queued"** → no `cpu` worker is running (it converts the file).
+- **`ModuleNotFoundError: rhino3dm` or `trimesh`** → `pip install -r requirements.txt` in the `soundisblue` env
+  (dev PC; on the production host use `soundisblue deps`).
 - **LLM/TTS disabled warning at startup** → `GOOGLE_API_KEY` missing.
 - **Frontend can't reach the API on a LAN IP** → for non-localhost the app uses
   same-origin API paths; serve through the nginx origin or set
   `NEXT_PUBLIC_API_BASE_URL` to point at the backend.
 - **Generated files vanished** → they live in `backend/temp/` which is cleaned by
-  an age-based janitor (24 h, hourly) — not on restart. Saved soundscapes under
-  `backend/data/soundscapes/` are persistent.
+  an age-based janitor (24 h, hourly) — not on restart. Saved projects (scene, model
+  geometry) under `backend/data/projects/` are persistent.

@@ -1,0 +1,88 @@
+---
+description: The app's own model store — mesh blobs, manifests, revisions and versions, import of model files, storage limit, project events, how the browser and simulations read it
+globs: backend/services/model_store.py,backend/services/model_versions.py,backend/services/model_files.py,backend/services/model_content.py,backend/services/model_geometry.py,backend/services/model_use.py,backend/services/model_sweep.py,backend/services/model_import/**,backend/services/model_import_worker.py,backend/services/upload_sessions.py,backend/services/project_events.py,backend/services/paths.py,backend/routers/projects.py,backend/routers/storage.py,backend/routers/model_deps.py,backend/utils/model_mesh.py,frontend/src/lib/model/**,frontend/src/store/modelStore.ts,docs/reference/model-format.md
+---
+
+# Model Geometry: Own Store, Speckle as a Viewer Only
+
+Hard rule 8 in `AGENTS.md` is the summary. The format, the id rules and the namespace are written in
+`docs/reference/model-format.md`: read it before touching an importer, a reader or an id. The decision and its
+alternatives: `docs/decisions/2026-12-local-model-store.md`. How the browser draws a model: `viewer.mdc`.
+
+## What is stored
+
+- Per project, under `data/projects/<space id>/<project_id>/model/` (`services/paths.py`): `revisions/<n>.json`
+  (the manifest of revision n), `meshes/<hh>/<hash>.bin` (immutable `SBM1` blobs, content-addressed: `sha256` of
+  the bytes, first 32 characters) and `source/latest.<ext>` (the last uploaded file, for a re-import with other
+  units or axis).
+- Rows in `app.db` (`projects`, `project_revisions`, `project_shares`): the head (`projects.model_revision`), the
+  version number a user sees, `geometry_deleted`, sizes. Geometry is always metres, Z up.
+
+## Never change without a plan
+
+- The id rules and the namespace `NS` in `docs/reference/model-format.md` (`backend/services/model_import/stable_ids.py`):
+  sounds, materials, receivers, hidden state and saved simulations are linked by object id, so a changed rule gives
+  every object a new id. The id of an object is its only id: no `#n` suffix, no applicationId copy, no remap.
+- The blob layout and the hash rule: a changed hash means a changed object.
+- Every geometry change is one `ModelStore.commit` (blobs, manifest, then one SQLite `BEGIN IMMEDIATE` transaction
+  that checks the head and the storage limit). Never write blobs or manifests another way, and never write to
+  `data/projects/.../model/` from a router.
+
+## Revisions, versions, retention
+
+- A **revision** is the counter behind every commit; a **version** is what the user sees. An upload, a project
+  import or a restore makes one version; consecutive commits with one `session_id` form one.
+- `MODEL_VERSIONS_KEEP` (10) newest versions are kept; the commit that makes the 11th removes the oldest. A removed
+  version's blobs go unless another kept version uses them. A removed version on which a saved simulation ran keeps
+  its small manifest (`geometry_deleted = 1`): results open, "outdated" still works by comparing hashes.
+- A revision named by a queued or running job is not removed (`services/model_use.py: open_model_store` wires the
+  lookups: a queued or running job, a saved card or a finished-run record). If Redis does not answer, commits,
+  deletions and the storage list are refused.
+- The latest version cannot be deleted on its own: delete the project.
+
+## Storage limit
+
+`MODEL_STORAGE_LIMIT_BYTES` (10 GiB) per space, counting every kept blob once per project and the kept source file;
+audio, impulse responses and results are not counted. It is checked at upload start and again inside the commit
+transaction. Over the limit, the import job ends as `needs_space` and keeps its converted result in `temp/uploads/`;
+`GET /api/storage` and `POST /api/storage/free` (`dry_run`: versions share blobs, so sizes do not simply add up) back
+`StorageDialog`, and `complete` is called again without a second upload. Nothing is deleted automatically except by
+the 11th-version rule. Uploads are also refused below `MODEL_DISK_MIN_FREE_GB` free on the data disk.
+
+## Importing a file
+
+- A chunked upload (`POST /api/uploads`, `PUT …/parts/{n}`, `POST …/complete`, parts of at most
+  `MODEL_UPLOAD_PART_BYTES`, under the tunnel's 100 MB request cap) ends in a `model_import` job on
+  `queue:cpu-light` (`services/model_import_worker.py`). A client file name is display text only, never a path
+  (`utils/safe_path.file_in`).
+- One reader per format in `services/model_import/`: `rhino3dm_reader` (.3dm), `obj_stl_reader` (.obj, .stl),
+  `trimesh_reader` (.glb, .ply). A `.3dm` without cached render meshes is refused with the remedy message; Breps,
+  Extrusions and SubD without a mesh are skipped and listed in `warnings`, with no geometric fallback.
+- Limits are constants (`MODEL_MAX_FILE_BYTES`, `MODEL_MAX_TRIANGLES`, `MODEL_MAX_OBJECTS`, block depth); a file over
+  a limit fails the job with the figure.
+- Import tests build tiny files on the fly (`backend/tests/fixtures/models/builders.py`); real files come from
+  `MODEL_SAMPLES_DIRS`.
+
+## Reading it
+
+- The browser: `GET /api/projects/{pid}/model` (manifest, default head), `POST …/model/meshes` (framed binary per
+  hash), `lib/model/mesh-cache.ts`, `model-tree.ts`, `model-diff.ts`. The manifest, not the viewer's WorldTree, is the
+  source of layers and hierarchy (`modelStore.tree`).
+- Simulations: `load_simulation_geometry` (`services/simulation_geometry_loader.py`) over `ModelStore.read_geometry`;
+  see `acoustic-sim.mdc`.
+- Visitors of a share link: the two public routes in `share-view.mdc`.
+
+## Project events
+
+Redis pub/sub channel `project-events:<project_id>` (`services/project_events.py`) relayed as server-sent events by
+`GET /api/projects/{pid}/events` (nginx must not buffer: `X-Accel-Buffering: no`). A stream starts with `model.head`
+(the current head, so a reconnect or refresh converges), then `model.revision` whenever the head moves, and a
+`: ping` comment every `PROJECT_EVENTS_HEARTBEAT_S`. Publishing is best effort and never makes a commit wait longer
+than `PROJECT_EVENTS_CONNECT_TIMEOUT_S`. The browser follows them in `lib/model/follow-model-revisions.ts` and applies a
+new head in place (`viewer.mdc`); while an older version is open, a new head is not applied and the banner offers it.
+
+## Versions in the UI
+
+`components/scene/model-version/*`: the version pill and menu (open, "Make this the latest", delete), the banner with
+"Review changes", and the review panel fed by `POST …/model/impact` (`ModelVersionImpactService`). Opening an older
+version lasts for the session; a refresh returns to the latest.

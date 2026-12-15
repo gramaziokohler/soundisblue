@@ -8,7 +8,9 @@ paths:
   - "frontend/src/lib/three/speckle-share-view-picking.ts"
   - "frontend/next.config.ts"
   - "backend/services/share_service.py"
+  - "backend/services/share_filter.py"
   - "backend/routers/share.py"
+  - "frontend/src/lib/project/open-shared-project.ts"
   - "backend/routers/client_diagnostics.py"
   - "backend/services/client_diagnostics_service.py"
 ---

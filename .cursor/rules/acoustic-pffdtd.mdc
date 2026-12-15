@@ -9,11 +9,11 @@ Vendored PFFDTD (Brian Hamilton, MIT) in `backend/pffdtd_backend/` — local pat
 `soundisblue:` and listed in `VENDORED.md`; validation (A1–A4, B1–B3) in `validation/REPORT.md`.
 
 ```
-POST /api/pffdtd/run-simulation-speckle   (same geometry fields as pyroomacoustics + fmax, ppw, duration, air_absorption)
+POST /api/pffdtd/run-simulation   (same geometry fields as pyroomacoustics + fmax, ppw, duration, air_absorption)
   └─ router: 503 if pffdtd_available() fails → job_store.enqueue("pffdtd") → {job_id, position, total}
   worker: python -m workers.worker_main --role pffdtd (soundisblue) leases queue:pffdtd, 1 slot per GPU
     └─ child services/pffdtd_job.run_pffdtd_simulation():
-       1. load_speckle_simulation_geometry → SimulationMeshService.prepare (merge_coplanar OFF)
+       1. load_simulation_geometry → SimulationMeshService.prepare (merge_coplanar OFF)
        2. SimulationPreflightService.analyze(engine="pffdtd"); any `pffdtd_*` error aborts the run
        3. utils/pffdtd_grid.plan_grid: h = c/(fmax·ppw), shrunk ≤15% so the bbox extents are whole cells
        4. services/pffdtd_scene_export.build_scene → mats_hash (sides: 1 = air/back side, 3 = two-sided)
@@ -191,7 +191,7 @@ Rules:
   - materials lost to thin geometry
   - voxeliser asymmetry
 
-  The payload is workspace-scoped, next to the preflight payloads.
+  The payload is scoped by space id, next to the preflight payloads.
 - **Voxel preview during a run:** right after its (only) voxelisation the pipeline prints
   `SOUNDISBLUE_STAGE voxelised`. `pffdtd_job._run_pipeline` keeps the stages in the progress file's
   `partial`, and `_subprocess_common` publishes it as the job's `partial`. The card polls it

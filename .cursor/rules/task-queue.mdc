@@ -41,8 +41,8 @@ Client polls GET /api/jobs/{id}  (routers/jobs.py reads the Redis hash)
 | -------- | ----------- | ------- | ----- |
 | `sound` (TangoFlux) | `queue:gpu` | `worker_main --role gpu` (1 model per process, loaded on demand) | `GPU_WORKER_SLOTS` (2) |
 | `sa3` (Stable Audio 3) | `queue:sa3` | `worker_main --role sa3` — **must run in the isolated `soundisblue-sa3` env** (resident) | `SA3_WORKER_SLOTS` (1) |
-| card simulations (`pyroomacoustics` speckle/geometry variants) | `simq:<space_id>` (simulation scheduler) | `--role cpu` simulation slots — child process per job | `--slots` (production 2), at most `SIM_MAX_CONCURRENT` (2) on the host |
-| preflight, path views, voxel preview, `sed`, `loop`, directivity | `queue:cpu-light` | `--role cpu` light slots | `CPU_LIGHT_SLOTS` (2) |
+| card simulations (`pyroomacoustics` model/geometry variants) | `simq:<space_id>` (simulation scheduler) | `--role cpu` simulation slots — child process per job | `--slots` (production 2), at most `SIM_MAX_CONCURRENT` (2) on the host |
+| preflight, path views, voxel preview, `sed`, `loop`, directivity, `model_import`, `project_export`, `project_import` | `queue:cpu-light` | `--role cpu` light slots | `CPU_LIGHT_SLOTS` (2) |
 | `pffdtd`, `pffdtd_animation` | `queue:pffdtd` | `--role pffdtd` — child process per job (CUDA engine in the isolated `soundisblue-pffdtd` env) | `PFFDTD_WORKER_SLOTS` (1) |
 | `llm`, `model_analysis`, `tts` | *(none)* | **Inside the API process** as `asyncio.create_task`, semaphore-gated | `LLM_MAX_CONCURRENT` (8), `TTS_MAX_CONCURRENT` (64 jobs, a runaway guard only) |
 
@@ -99,7 +99,7 @@ async def generate_sounds(request: SoundGenerationRequest, req: Request):
    heartbeat is older than `JOB_HEARTBEAT_TIMEOUT_S` (90 s) are re-queued (up to `JOB_MAX_ATTEMPTS`)
    or failed. Jobs still `queued` `JOB_QUEUED_MAX_AGE_S` (24 h) after their last sign of life
    (`max(created, heartbeat)`) are failed with `JOB_QUEUED_EXPIRED_MESSAGE` and leave their queue.
-7. Finished simulations outlive the hash: when a card simulation (`pyroomacoustics` speckle/geometry
+7. Finished simulations outlive the hash: when a card simulation (`pyroomacoustics` model/geometry
    variants, `pffdtd` incl. hybrid) completes, `_subprocess_common.py` writes
    `temp/finished_simulations/<space_id>/<project_id>_r<revision>_<job_id>.json` (`services/finished_simulations.py`: result +
    the client's card meta). `GET /api/finished-simulations?project_id=` lists them; the temp janitor
@@ -200,7 +200,7 @@ through `job_store.enqueue`.
 | SSE agent streams | acquire `LLM_SEMAPHORE` directly; keepalive `: ping` every `SSE_KEEPALIVE_INTERVAL_S` |
 | pyroomacoustics / SED / loop | CPU worker (child process per job) |
 | PFFDTD | PFFDTD worker (child process per job) |
-| BBC search, reprocess, calibrate, sed-extract, Speckle listing | `await run_in_threadpool(...)` in the handler |
+| BBC search, reprocess, calibrate, sed-extract | `await run_in_threadpool(...)` in the handler |
 
 ## Conventions
 
@@ -209,8 +209,13 @@ through `job_store.enqueue`.
 - The old `services/task_queue.py` threadpool system was deleted — do not reintroduce
   `GPU_POOL` / `IO_POOL` / `CPU_POOL` / `unified_queue` / `make_subprocess_runner`.
 - Never block the request thread (see AGENTS.md Hard Rule 2).
-- Workers do not read SQLite, with one exception: the `directivity_import` child
+- Workers do not read SQLite, with two exceptions. The `directivity_import` child
   (`services/directivity_import_worker.py`) inserts the finished `user_directivities` row itself
   (its own `MetadataStore()`, WAL mode, idempotent `init_db`), because the import result must
-  exist even when the client that started it is gone. Keep any new worker-side write to that
-  pattern: one insert at the end, never reads the API process depends on.
+  exist even when the client that started it is gone. The `model_import` child
+  (`services/model_import_worker.py`) opens a `MetadataStore` and a `ModelStore` and calls `ModelStore.commit`
+  itself (`model-geometry.mdc`). Keep any new worker-side write to that pattern: one commit or insert at the end,
+  never reads the API process depends on.
+- A test that needs `workers.cpu_runner` imports it inside the function (see `_child` in
+  `tests/test_model_import_worker.py`): at module level it loads TensorFlow, and pytest then aborts on Linux when a
+  later test file loads torch's compiler.

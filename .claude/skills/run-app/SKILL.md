@@ -16,7 +16,7 @@ Below, `$PY` = `paths.python-backend`, `$PY_SA3` = `paths.python-sa3`, repo = th
 
 ## 0. Already running? Reuse it.
 ```bash
-curl -s -o /dev/null -m 5 -w "backend %{http_code}\n" http://localhost:8000/api/speckle/models
+curl -s -o /dev/null -m 5 -w "backend %{http_code}\n" http://localhost:8000/api/healthz
 curl -s -o /dev/null -m 30 -w "frontend %{http_code}\n" http://localhost:3000
 ```
 200/200 → skip to step 3. Never restart servers the user started just to "verify".
@@ -29,7 +29,10 @@ curl -s -o /dev/null -m 30 -w "frontend %{http_code}\n" http://localhost:3000
 cd <repo>/backend  && "$PY" -m uvicorn main:app --port 8000 --log-config log_config.json
 cd <repo>/frontend && ./node_modules/.bin/next dev --turbopack --port 3000
 ```
-Workers only when the task needs jobs (generation, simulation):
+A worktree check beside the user's running app (settings read in the code, not tried by every agent): backend
+`--port 8100` with `REDIS_URL=redis://127.0.0.1:6379/1` and `FRONTEND_ORIGIN=http://localhost:3100`, frontend
+`--port 3100` with `NEXT_PUBLIC_API_BASE_URL=http://localhost:8100`, and workers started with the same `REDIS_URL`.
+Workers only when the task needs jobs (generation, simulation, and model import: a `cpu` worker converts an upload):
 ```bash
 cd <repo>/backend && "$PY" -m workers.worker_main --role cpu --slots 4 --worker-id cpu-1
 cd <repo>/backend && "$PY" -m workers.worker_main --role gpu --slots 1 --worker-id gpu-1
@@ -42,9 +45,10 @@ Killing a worker prints `OSError: handle is closed` from multiprocessing: harmle
 ## 3. Look at it
 - Built-in browser pane (`mcp__Claude_Browser__*`): navigate, then prefer `get_page_text` / `read_page` over
   screenshots; screenshots at `scale: 0.5` unless a pixel detail matters. Viewport for comparisons 1280×800.
-- **Test model** (only when a check needs a real scene — not by default): `http://localhost:3000/?model_id=d6aae1de14`
-  (Speckle project `b1dcc731a1`, saved soundscape with simulations, grid heatmaps and IRs under
-  `backend/data/soundscapes/<workspace>/d6aae1de14/`). It needs the dev workspace cookie of this machine.
+- **Test project** (only when a check needs a real scene — not by default): there is no fixed one. Upload a
+  .3dm, .obj, .stl, .glb or .ply on Home (a `cpu` worker must run); the project opens as
+  `http://localhost:3000/?project=<project_id>`. Projects are per user (`.cursor/rules/identity.mdc`): a browser with
+  another identity or a fresh anonymous cookie does not see the projects of the dev user.
 - Judge UI against `.cursor/rules/ui-conventions.mdc` (and `daw-timeline.mdc` for the timeline); report
   PASS/FAIL per point with what was seen. For "clicked X, nothing changed" bugs use `debug-ui-visual-bug`.
 - Production (`https://soundisblue.com`) sits behind Cloudflare Access: an agent cannot open it without the user

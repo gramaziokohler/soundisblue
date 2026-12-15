@@ -20,8 +20,11 @@ already running, reuse them: never restart them to "verify" an edit.
 ## Backend layers
 
 Order is strict: **routers → services → utils**.
-- **Routers** validate input (schemas from `models/schemas.py`), read the session/workspace id, dispatch to a
+- **Routers** validate input (schemas from `models/schemas.py`), read the session id (the user's space id), dispatch to a
   service, return. No business logic.
+- **A path built from anything a request sent** (file name, id, share id, hash) goes through
+  `utils/safe_path.file_in(folder, name)`, which returns `None` for a name that is not one plain file name inside
+  that folder; answer 404 or 400 on `None`. Never `folder / name` with a client value (four routes had to be fixed).
 - **Services** own business logic, ML calls and external APIs. **Utils** are stateless helpers: no service or
   FastAPI imports.
 - **Dependency injection:** services are created in `main.py` and handed to routers through
@@ -30,7 +33,7 @@ Order is strict: **routers → services → utils**.
 - Every literal (number, path, timeout, model parameter) lives in `config/constants.py`; every request/response
   type in `models/schemas.py`.
 - Request handlers write files only under `backend/temp/` (transient; the janitor deletes them after 24 h),
-  scoped by workspace id, e.g. `temp/static/sounds/generated/<session_id>/`, `temp/simulations/<job_id>.json`,
+  scoped by space id, e.g. `temp/static/sounds/generated/<session_id>/`, `temp/simulations/<job_id>.json`,
   `temp/uploads/`. Anything a user must find again later belongs under `backend/data/`.
 
 ## Frontend

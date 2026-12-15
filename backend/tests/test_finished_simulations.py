@@ -70,6 +70,13 @@ def test_a_record_written_before_project_id_is_still_listed(tmp_path, monkeypatc
     assert record["meta"] == {"modelId": PROJECT, "configId": "sim_1"}  # client data: the client reads it
 
 
+def test_an_inline_geometry_run_submitted_before_project_id_is_still_listed(tmp_path, monkeypatch):
+    """Its payload names no project: only the client meta does, as ``modelId`` before S5.1."""
+    monkeypatch.setattr(fs, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path))
+    fs.write_record("job-g", "pyroomacoustics", "ws1", {"variant": "pyroomacoustics_geometry"}, {"modelId": PROJECT}, {})
+    assert [r["job_id"] for r in fs.list_records("ws1", PROJECT)] == ["job-g"]
+
+
 def test_records_name_the_revision_their_run_read(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path))
     assert fs.simulated_revisions(PROJECT) == set()  # no folder yet

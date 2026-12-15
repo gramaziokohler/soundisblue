@@ -79,6 +79,13 @@ def _space_dir(session_id: str) -> Path:
     return Path(TEMP_FINISHED_SIMULATIONS_DIR) / _safe_name(session_id)
 
 
+def _meta_project_id(meta: Optional[dict]) -> Optional[str]:
+    """Project named by a client's job meta. Read compat, the backend's only one for job meta: a job published
+    before the rename names it ``modelId`` (an inline-geometry run has no other project id)."""
+    meta = meta or {}
+    return meta.get("projectId") or meta.get("modelId")
+
+
 def write_record(
     job_id: str,
     job_type: str,
@@ -91,7 +98,7 @@ def write_record(
     if not session_id or not is_simulation_job(job_type, payload):
         return None
     model = simulated_model(payload)
-    project_id = (meta or {}).get("projectId") or (model.project_id if model else None)
+    project_id = _meta_project_id(meta) or (model.project_id if model else None)
     record = {
         "job_id": job_id,
         "job_type": job_type,

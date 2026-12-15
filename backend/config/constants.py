@@ -1742,10 +1742,16 @@ OLD_OBJECT_ID_PATTERN = (
     r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#\d+)?")
 GUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # Scene fields that name model objects: lists of ids, and dicts keyed by id (export_shared_scenes.py names the same).
+# "objectsInvolved": a scenario's or foley event's objects; "object_ids": an analysis group's objects, a dict keyed
+# by id with their bounds (a list in older analyses). The same fields in analysis/*.json of the scene.
 SCENE_OBJECT_ID_LIST_KEYS = (
     "geometry_ids", "selectedObjectIds", "speckle_geometry_object_ids", "hidden_ids", "isolated_ids", "excluded_ids",
-    "allObjectIds", "all_object_ids")
-SCENE_OBJECT_ID_DICT_KEYS = ("speckle_material_assignments", "speckle_scattering_assignments")
+    "allObjectIds", "all_object_ids", "objectsInvolved", "object_ids")
+SCENE_OBJECT_ID_DICT_KEYS = ("speckle_material_assignments", "speckle_scattering_assignments", "object_ids")
+# A DAW iteration link's object (iteration_links.<sound id>-<iteration>), and the link's fields that belong to it:
+# without its object the link keeps only its variant (frontend store/geometryReconciliationUndo.ts).
+SCENE_OBJECT_ID_LINK_KEY = "entityNodeId"
+SCENE_OBJECT_ID_LINK_FIELDS = ("entityNodeId", "entityPosition", "entityIndex")
 
 # ============================================================================
 # SQLite metadata store (users, projects, share links, per-user libraries)

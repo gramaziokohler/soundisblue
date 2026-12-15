@@ -27,7 +27,7 @@ from services.shared_scene_convert import (
     derived_object_id,
     dropped_fields,
 )
-from services.shared_scene_import import import_shared_scene
+from services.shared_scene_import import describe, import_shared_scene
 from tests.test_share_routes import Env, Owner
 
 
@@ -44,6 +44,8 @@ MA, MS, ME = hx(0xD1), hx(0xD5), hx(0xDE)  # display meshes; MS is shown by B an
 GA, GB, GC = (f"{n:08x}-0000-4000-8000-00000000000{n}" for n in (1, 2, 3))
 UNKNOWN = hx(0x999)
 ROOT_NAME = "Received model"
+BOX_A, BOX_MA, BOX_S, BOX_C = ({"min_bounds": [n, 0, 0], "max_bounds": [n + 1, 1, 1]} for n in (0, 1, 2, 3))
+ANALYSIS_ID = "3f2b1c4d-0000-4000-8000-000000000abc"
 
 
 def lines() -> list[dict]:
@@ -120,14 +122,37 @@ def old_scene() -> dict:
         "analysis_state": {"configs": [{
             "type": "text", "scene_id": "s1", "textInput": "a hall",
             "imageUrl": f"/soundscapes/{WS}/{MODEL}/audio/img.png", "debug": f"saved by {WS}", "pickedObject": A,
+            # Each list: a Speckle object id, a display mesh id, a GUID, a node (layer) id and an unknown id.
+            "foleyResult": {"scenarios": [{"sound_events": [
+                {"soundName": "steps", "objectsInvolved": [E, ME, GB.upper(), WALLS, UNKNOWN]}]}]},
+            # As the old analyses wrote them: an object's own key without bounds, its display mesh's with.
+            "analysisResult": {"architecturalObjects": [
+                {"name": "Seats", "object_ids": {
+                    A: {}, MA: BOX_MA, MS: BOX_S, f"{MS}#1": BOX_C, GC.upper(): {}, ACOUSTICS: BOX_S, UNKNOWN: BOX_S}},
+                {"name": "Seat", "object_ids": {B: BOX_A, MS: BOX_S}},
+            ]},
         }]},
         "sound_configs": [{
             "index": 0, "config_id": "c0", "prompt": "hum", "parent_usage_original_index": 0, "entity_node_id": GA,
             "entity_node_ids": [GA, UNKNOWN, f"{MS}#1"], "entity_indices": [0, 1, 2],
             "entity_meta": [{"name": "Wall"}, {"name": "Gone"}, {"name": "Seat copy"}],
+            "scenario_source": {"scenarioId": "sc1", "objectsInvolved": [B, f"{MS}#1", GA.upper(), ACOUSTICS, UNKNOWN,
+                                                                         MA]},
         }],
         "sound_events": [{"id": "e0", "config_id": "c0", "prompt_index": 0, "audio_filename": "a0.wav",
                           "position": [0, 0, 0], "entity_node_id": MA}],
+        # Keyed "<sound id>-<iteration>"; entityIndex is the position in the card's linked entities.
+        "iteration_links": {
+            "e0-0": {"variantIndex": 1, "entityNodeId": A, "entityPosition": [1, 2, 3], "entityIndex": 0,
+                     "objectRef": MA},
+            "e0-1": {"entityNodeId": f"{MS}#1", "entityPosition": [4, 5, 6], "entityIndex": 2, "objectRef": B},
+            "e0-2": {"entityNodeId": GA.upper(), "entityIndex": 0},
+            "e0-3": {"variantIndex": 2, "entityNodeId": ACOUSTICS, "entityPosition": [0, 0, 0], "entityIndex": 1},
+            "e0-4": {"entityNodeId": UNKNOWN, "entityPosition": [0, 0, 0], "entityIndex": 1},
+            "e0-5": {"variantIndex": 0, "entityIndex": 2, "entityPosition": [4, 5, 6]},
+            "e0-6": {"variantIndex": 1},
+            "e0-7": {"entityIndex": 1, "entityPosition": [0, 0, 0]},  # the card's entity 1 is unknown: dropped
+        },
         "receivers": [{"id": "r1", "name": "L1", "position": [0, 0, 1]}],
         "grid_listeners": [{"id": "g1", "name": "G", "xSpacing": 1, "ySpacing": 1, "zOffset": 1,
                             "selectedObjectIds": [MA]}],
@@ -224,10 +249,51 @@ def test_scene_ids_are_rewritten_and_unknown_ones_dropped(built):
         "sound_configs[].entity_node_ids[]": 1,
         "simulation_configs[].speckle_material_assignments.<key>": 1,
         "simulation_configs[].saved_object_visibility.excluded_ids[]": 1,
+        **NEW_FIELDS_DROPPED,
     }
     assert report.conflicts == {"simulation_configs[].speckle_material_assignments.<key>": 1}
     assert report.rewritten["simulation_configs[].speckle_material_assignments.<key>"] == 7
-    assert report.not_converted == {"analysis_state.configs[].pickedObject": 1}
+    assert report.not_converted == {"analysis_state.configs[].pickedObject": 1, "iteration_links.*.objectRef": 2}
+
+
+OBJECT_IDS_PATH = "analysis_state.configs[].analysisResult.architecturalObjects[].object_ids.<key>"
+# One node (layer) id and one unknown id in each list or dict; the link to a layer is no link to an object.
+NEW_FIELDS_DROPPED = {
+    "iteration_links.*.entityNodeId": 2, "iteration_links.*.entityIndex": 1,
+    "sound_configs[].scenario_source.objectsInvolved[]": 2,
+    "analysis_state.configs[].foleyResult.scenarios[].sound_events[].objectsInvolved[]": 2,
+    OBJECT_IDS_PATH: 2,
+}
+
+
+def test_sound_links_and_analysis_object_ids_are_rewritten(built):
+    scene, _ = converted(built)
+    card = scene["sound_configs"][0]
+    assert card["entity_node_ids"] == [GA, GC]
+    # Speckle object id, display mesh id, GUID; the layer, the unknown id and the repeated object go.
+    assert card["scenario_source"]["objectsInvolved"] == [GB, GC, GA]
+    assert card["scenario_source"]["scenarioId"] == "sc1"
+    analysis = scene["analysis_state"]["configs"][0]
+    events = analysis["foleyResult"]["scenarios"][0]["sound_events"]
+    assert events[0]["objectsInvolved"] == [derived_object_id(E), GB] and events[0]["soundName"] == "steps"
+    # Two keys on one object: the box of both (the app and the generation take the union box of a group), so an
+    # object's key without bounds takes its display mesh's.
+    groups = analysis["analysisResult"]["architecturalObjects"]
+    assert groups[0]["object_ids"] == {GA: BOX_MA, GB: BOX_S, GC: BOX_C}
+    assert groups[1]["object_ids"] == {GB: {"min_bounds": [0, 0, 0], "max_bounds": [3, 1, 1]}}
+
+    # A link names the object and its position in the card's entities ([GA, GC] now); one that names nothing of
+    # the model is no link any more (its variant stays), and one left with nothing goes.
+    assert scene["iteration_links"] == {
+        "e0-0": {"variantIndex": 1, "entityNodeId": GA, "entityPosition": [1, 2, 3], "entityIndex": 0,
+                 "objectRef": MA},
+        "e0-1": {"entityNodeId": GC, "entityPosition": [4, 5, 6], "entityIndex": 1, "objectRef": B},
+        "e0-2": {"entityNodeId": GA, "entityIndex": 0},
+        "e0-3": {"variantIndex": 2},
+        "e0-5": {"variantIndex": 0, "entityIndex": 1, "entityPosition": [4, 5, 6]},
+        "e0-6": {"variantIndex": 1},
+    }
+    SoundscapeData.model_validate(scene)
 
 
 def test_scene_is_a_current_scene_of_revision_one(built):
@@ -271,9 +337,15 @@ class World:
         self.scene_dir = tmp_path / "soundscapes" / WS / MODEL
         files = {
             "soundscape.json": json.dumps(old_scene()), "audio/a0.wav": "RIFF-a0", "audio/img.png": "PNG",
-            "ir_files/ir1.wav": "RIFF-ir1", "analysis/analysis_x.json": json.dumps({"origin": f"/x/{WS}/y"}),
-            "simulation_run1_results.json": json.dumps({"results": [{"receiver_id": "r1", "t30": 1.2}]}),
-            "pffdtd_run2_results.json": json.dumps({"results": [], "dropped": [MA, UNKNOWN]}),
+            "ir_files/ir1.wav": "RIFF-ir1",
+            f"analysis/analysis_{ANALYSIS_ID}.json": json.dumps({"origin": f"/x/{WS}/y", "objects": [
+                {"name": "Seats", "object_ids": {MS: BOX_S, f"{MS}#1": BOX_C, UNKNOWN: BOX_A}}]}),
+            "simulation_run1_results.json": json.dumps({
+                "results": [{"receiver_id": "r1", "t30": 1.2, "scattering_per_object": {A: 0.1, MA: 0.1}}],
+                "geometry_diagnostics": {"stats": {"dropped_unassigned_objects": [E]}}}),
+            # Copied as they are: an id field that the scene's conversion knows is counted here all the same.
+            "pffdtd_run2_results.json": json.dumps({"results": [], "dropped": [MA, UNKNOWN],
+                                                    "geometry_diagnostics": {"issues": [{"object_ids": [A]}]}}),
             "analysis/analysis_bad.json": "{",
             "grid_heatmaps/run1/grid_g1_heatmap.json": "{}", "notes.txt": "not part of a scene",
         }
@@ -345,8 +417,20 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
     assert report.urls == (f"/share/{SHARE}", f"/?project={project_id}")
     assert (report.n_objects, report.n_without_guid) == (4, 1)
     assert report.files_copied == 8 and report.files_skipped == ["notes.txt"] and report.bytes_copied > 0
-    assert report.ids_left_in_files == {"pffdtd_run2_results.json: dropped[]": 1}
+    assert report.ids_left_in_files == {
+        "pffdtd_run2_results.json: dropped[]": 1,
+        "pffdtd_run2_results.json: geometry_diagnostics.issues[].object_ids[]": 1,
+        "simulation_run1_results.json: results[].scattering_per_object.<key>": 2,
+        "simulation_run1_results.json: geometry_diagnostics.stats.dropped_unassigned_objects[]": 1,
+    }
     assert report.files_unreadable == ["analysis/analysis_bad.json"]
+    assert report.conversion.dropped["analysis/analysis_*.json: objects[].object_ids.<key>"] == 1
+    assert report.conversion.rewritten["analysis/analysis_*.json: objects[].object_ids.<key>"] == 2
+    lines = describe(report).splitlines()
+    assert "    dropped    2  iteration_links.*.entityNodeId" in lines
+    assert ("    left as is  2  iteration_links.*.objectRef (model ids in a field this script does not know)"
+            in lines)
+    assert not any("e0-" in line for line in lines)
 
     assert [p["project_id"] for p in env.metadata.list_projects(alice.space)] == [project_id]
     alice.call("GET", project_id)
@@ -361,7 +445,7 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
     env.meshes(SHARE, sorted({o["mesh"] for o in manifest["objects"]}))
     assert env.get(SHARE, "/audio/a0.wav").content == b"RIFF-a0"
     assert env.get(SHARE, "/ir/ir1.wav").content == b"RIFF-ir1"
-    assert env.get(SHARE, "/results/run1").json()["results"] == [{"receiver_id": "r1", "t30": 1.2}]
+    assert env.get(SHARE, "/results/run1").json()["results"][0]["t30"] == 1.2
     env.get(SHARE, "/results/run2", 404)  # not shared
 
     scene = ProjectSceneService(env.metadata).read(alice.space, project_id)
@@ -369,7 +453,8 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
     assert set(scene.simulation_configs[0].speckle_material_assignments) <= manifest_ids
     folder = paths.project_dir(alice.space, project_id)
     assert (folder / "grid_heatmaps" / "run1" / "grid_g1_heatmap.json").is_file()
-    assert WS not in (folder / "analysis" / "analysis_x.json").read_text(encoding="utf-8")
+    analysis = json.loads((folder / "analysis" / f"analysis_{ANALYSIS_ID}.json").read_text(encoding="utf-8"))
+    assert analysis["origin"] == "" and analysis["objects"][0]["object_ids"] == {GB: BOX_S, GC: BOX_C}
     assert not (folder / "notes.txt").exists()
     assert world.archive_digest() == before
 

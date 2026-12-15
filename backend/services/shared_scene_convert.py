@@ -40,6 +40,8 @@ from config.constants import (
     PROJECT_FILES_URL_PREFIX,
     PROJECT_NAME_MAX_CHARS,
     SCENE_OBJECT_ID_DICT_KEYS,
+    SCENE_OBJECT_ID_LINK_FIELDS,
+    SCENE_OBJECT_ID_LINK_KEY,
     SCENE_OBJECT_ID_LIST_KEYS,
     SHARE_IMPORT_SOURCE_FORMAT,
 )
@@ -60,6 +62,22 @@ _OLD_TOP_LEVEL_FIELDS = ("auth_token", "version_id", "model_id")
 _OLD_SIMULATION_FIELD = "simulated_version_id"
 # Kinds of a resolved id, strongest first: when two old keys of a dict land on one object, the stronger one wins.
 _DIRECT_KINDS = ("guid", "object")
+# Scene dicts keyed "<sound id>" or "<sound id>-<iteration>" (models/schemas.py SoundscapeData): their keys are
+# written "*" in the reported paths, so a field is one line however many sounds have it.
+_KEYED_BY_SOUND = ("iteration_links", "iteration_trims", "iteration_variations", "sound_variation_modes",
+                   "excluded_iterations", "exclusion_reasons")
+_ANY_KEY = "*"
+_ITERATION_LINKS = "iteration_links"
+_LINK_INDEX = "entityIndex"  # position in the card's linked entities (frontend refreshIterationEntityPositions)
+_ITERATION_MARK = "-"  # "<sound id>-<iteration>"
+# An analysis group's objects, {object id: {min_bounds, max_bounds}}: the app (sceneEdit/sceneCards.ts) and the
+# generation (routers/generation.py) take the union box of a group's values. Old analyses gave an object's own key
+# no bounds ({}) and its display mesh's key the mesh's box.
+_GROUP_OBJECT_IDS = "object_ids"
+_BOX_CORNERS = (("min_bounds", min), ("max_bounds", max))
+# Fields whose ids this conversion rewrites; the scan for ids left skips them in a converted file.
+_HANDLED_KEYS = (*SCENE_OBJECT_ID_DICT_KEYS, *SCENE_OBJECT_ID_LIST_KEYS, "node_ids", "entity_node_ids",
+                 "entity_node_id", SCENE_OBJECT_ID_LINK_KEY)
 
 
 # ── the export ───────────────────────────────────────────────────────────
@@ -285,12 +303,14 @@ class _Converter:
     def mapping(self, node: dict, path: str) -> dict:
         out = {}
         for key, item in node.items():
-            child = f"{path}.{key}" if path else key
+            child = _child(path, key)
             if key in SCENE_OBJECT_ID_DICT_KEYS and isinstance(item, dict):
-                out[key] = self.id_dict(item, f"{child}.<key>")
+                out[key] = self.id_dict(item, f"{child}.<key>", boxes=key == _GROUP_OBJECT_IDS)
             elif key in SCENE_OBJECT_ID_LIST_KEYS and isinstance(item, list):
                 out[key] = _unique(i for raw in item for i in self.resolve(raw, f"{child}[]").ids)
-            elif key in ("node_ids", "entity_node_ids", "entity_node_id"):
+            elif key in _KEYED_BY_SOUND and isinstance(item, dict):
+                out[key] = {name: self.value(value, _child(child, _ANY_KEY)) for name, value in item.items()}
+            elif key in ("node_ids", "entity_node_ids", "entity_node_id", SCENE_OBJECT_ID_LINK_KEY):
                 out[key] = item  # below, with the fields aligned with them
             else:
                 out[key] = self.value(item, child)
@@ -302,15 +322,59 @@ class _Converter:
         if out.get("entity_node_id") is not None:
             ids = self.resolve(out["entity_node_id"], f"{path}.entity_node_id" if path else "entity_node_id").ids
             out["entity_node_id"] = ids[0] if ids else None
+        if out.get(SCENE_OBJECT_ID_LINK_KEY):
+            # An object, as for entity_node_id: the app links a sound to objects only (reconcile-entity-links.ts).
+            ids = self.resolve(out[SCENE_OBJECT_ID_LINK_KEY], _child(path, SCENE_OBJECT_ID_LINK_KEY)).ids
+            if ids:
+                out[SCENE_OBJECT_ID_LINK_KEY] = ids[0]
+            else:
+                _unlink(out)
         return out
 
-    def id_dict(self, values: dict, path: str) -> dict:
-        """Keys to new ids. Several old keys can land on one object: its own id or GUID beats a display mesh's."""
+    def links(self, before: dict, after: dict) -> None:
+        """Iteration links of the converted scene ``after``: ``entityIndex`` is a position in its card's linked
+        entities, which lost those that name nothing of the model. A link left with nothing goes."""
+        links, old_links = after.get(_ITERATION_LINKS), before.get(_ITERATION_LINKS)
+        if not isinstance(links, dict) or not isinstance(old_links, dict):
+            return
+        cards = after.get("sound_configs") or []
+        old_cards = before.get("sound_configs") or []
+        card_of = {}
+        for event in after.get("sound_events") or []:
+            if isinstance(event, dict):
+                card_of.setdefault(event.get("id"), _card_of(event, cards))
+        for key in list(links):
+            link = links[key]
+            card = card_of.get(key.rpartition(_ITERATION_MARK)[0] or key)
+            if isinstance(link, dict) and isinstance(link.get(_LINK_INDEX), int) and card is not None:
+                self.link_index(link, _entity_ids(old_cards, card), _entity_ids(cards, card))
+            if link == {} and old_links.get(key):
+                del links[key]
+
+    def link_index(self, link: dict, old_ids: Any, new_ids: Any) -> None:
+        if not isinstance(old_ids, list) or not isinstance(new_ids, list):
+            return  # an older card without entity_node_ids: as it was
+        target = link.get(SCENE_OBJECT_ID_LINK_KEY)
+        if not target and 0 <= link[_LINK_INDEX] < len(old_ids):
+            found = self.ids.resolve(old_ids[link[_LINK_INDEX]], self.project_id).ids
+            target = found[0] if found else None
+        if target in new_ids:
+            link[_LINK_INDEX] = new_ids.index(target)
+        elif not link.get(SCENE_OBJECT_ID_LINK_KEY):  # linked by position to an entity that went
+            self.report.dropped[f"{_ITERATION_LINKS}.{_ANY_KEY}.{_LINK_INDEX}"] += 1
+            _unlink(link)
+
+    def id_dict(self, values: dict, path: str, *, boxes: bool = False) -> dict:
+        """Keys to new ids. Several old keys can land on one object: its own id or GUID beats a display mesh's.
+        ``boxes``: the values are bounds of an analysis group's objects, merged into the box of both instead."""
         chosen: dict[str, tuple[int, Any]] = {}
         for raw, value in values.items():
             found = self.resolve(raw, path)
             rank = _DIRECT_KINDS.index(found.kind) if found.kind in _DIRECT_KINDS else len(_DIRECT_KINDS)
             for new_id in found.ids:
+                if new_id in chosen and boxes:
+                    chosen[new_id] = (min(rank, chosen[new_id][0]), _union_box(chosen[new_id][1], value))
+                    continue
                 if new_id in chosen:
                     if chosen[new_id][1] != value:
                         self.report.conflicts[path] += 1
@@ -339,6 +403,45 @@ def _unique(values: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def _union_box(a: Any, b: Any) -> Any:
+    """Two values of an analysis group's object: the box of both, so that the group's union box stays the same."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return a or b
+    out = {**b, **a}
+    for corner, pick in _BOX_CORNERS:
+        points = [p for p in (a.get(corner), b.get(corner)) if isinstance(p, list) and p]
+        if points:
+            out[corner] = [pick(p[axis] for p in points) for axis in range(min(len(p) for p in points))]
+    return out
+
+
+def _child(path: str, key: str) -> str:
+    return f"{path}.{key}" if path else key
+
+
+def _unlink(link: dict) -> None:
+    """A link without its object: what the app keeps of one whose object was deleted (its variant)."""
+    for key in SCENE_OBJECT_ID_LINK_FIELDS:
+        link.pop(key, None)
+
+
+def _card_of(event: dict, cards: list) -> Optional[int]:
+    """The card of a sound event as the app finds it (``prompt_index``); a speech line's index is no card
+    position (card * factor + line), so its ``config_id`` names the card."""
+    index = event.get("prompt_index")
+    if isinstance(index, int) and 0 <= index < len(cards):
+        return index
+    config_id = event.get("config_id")
+    found = [i for i, card in enumerate(cards) if config_id and isinstance(card, dict)
+             and card.get("config_id") == config_id]
+    return found[0] if found else None
+
+
+def _entity_ids(cards: list, card: int) -> Any:
+    found = cards[card] if card < len(cards) else None
+    return found.get("entity_node_ids") if isinstance(found, dict) else None
+
+
 def _converter(ids: ObjectIds, *, project_id: str, space_id: str, workspace_id: str, model_id: str) -> _Converter:
     return _Converter(
         ids, project_id, f"{OLD_SCENES_URL_PREFIX}/{workspace_id}/{model_id}/",
@@ -353,6 +456,18 @@ def rewrite_addresses(
     converter = _converter(ObjectIds([], {}, {}, None), project_id=project_id, space_id=space_id,
                            workspace_id=workspace_id, model_id=model_id)
     return converter.texts(value), converter.report
+
+
+def convert_file(
+    value: Any, ids: ObjectIds, *, project_id: str, space_id: str, workspace_id: str, model_id: str
+) -> tuple[Any, ConversionReport]:
+    """A JSON file of the scene's ``analysis/`` folder (model analyses, scenarios, foley): object ids as in
+    ``soundscape.json``, and the addresses as in the other files. The generation reads its groups' object ids."""
+    converter = _converter(ids, project_id=project_id, space_id=space_id, workspace_id=workspace_id,
+                           model_id=model_id)
+    out = converter.value(value, "")
+    converter.report.not_converted = unconverted_references(out, ids, project_id)
+    return out, converter.report
 
 
 def convert_scene(
@@ -370,6 +485,7 @@ def convert_scene(
         elif key not in ("project_id", "model_name"):
             out[key] = converter.value({key: value}, "")[key]
     out.update(project_id=project_id, model_name=name, model_revision=1)
+    converter.links(scene, out)
     for simulation in out.get("simulation_configs") or []:
         if not isinstance(simulation, dict):
             continue
@@ -388,21 +504,25 @@ def convert_scene(
     return out, report
 
 
-def unconverted_references(scene: Any, ids: ObjectIds, project_id: str, path: str = "") -> Counter:
-    """Old model ids in fields that this conversion does not rewrite, by field: they stay as they were."""
+def unconverted_references(
+    scene: Any, ids: ObjectIds, project_id: str, path: str = "", *, converted: bool = True
+) -> Counter:
+    """Old model ids left in ``scene``, by field. ``converted``: it went through this conversion, so the fields it
+    rewrites hold new ids and are skipped; a file copied as it is has all of its ids counted."""
     found: Counter = Counter()
-    handled = (*SCENE_OBJECT_ID_DICT_KEYS, *SCENE_OBJECT_ID_LIST_KEYS, "node_ids", "entity_node_ids", "entity_node_id")
+    handled = _HANDLED_KEYS if converted else ()
     if isinstance(scene, dict):
+        keyed = path.rpartition(".")[2] in _KEYED_BY_SOUND
         for key, value in scene.items():
-            child = f"{path}.{key}" if path else key
             if key in handled:
                 continue
             if ids.resolve(key, project_id, nodes=True).kind != "unknown":
-                found[f"{path}.<key>" if path else "<key>"] += 1
-            found.update(unconverted_references(value, ids, project_id, child))
+                found[_child(path, "<key>")] += 1
+            found.update(unconverted_references(value, ids, project_id, _child(path, _ANY_KEY if keyed else key),
+                                                converted=converted))
     elif isinstance(scene, list):
         for item in scene:
-            found.update(unconverted_references(item, ids, project_id, f"{path}[]"))
+            found.update(unconverted_references(item, ids, project_id, f"{path}[]", converted=converted))
     elif isinstance(scene, str) and ids.resolve(scene, project_id, nodes=True).kind != "unknown":
         found[path] += 1
     return found

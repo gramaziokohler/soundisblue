@@ -6,6 +6,7 @@ Speckle was reachable). Reads <data-dir>/app.db (old tables model_shares, worksp
 <data-dir>/soundscapes/<workspace>/<model>/ and the export, never changing them; writes the project under
 <data-dir>/projects/<space>/<project>/ and its rows into <data-dir>/app.db. A link that opens a project already is
 skipped, so running it again changes nothing. Logic and the rules: backend/services/shared_scene_import.py.
+The summary groups fields by pattern: "iteration_links.*.entityNodeId" counts that field over every sound.
 
 Run from the repo root with the backend interpreter:
     python scripts/import_shared_scene.py --all [--dry-run]

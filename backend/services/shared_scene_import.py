@@ -5,8 +5,9 @@ Per share (a live row of the old ``model_shares`` table, exported to ``<export d
 
 1. The project goes to the private space of the user who made the link (``created_by``), else of the owner of its old
    workspace; when neither is a user, the share stops and the caller names a space.
-2. ``shared_scene_convert`` builds model revision 1 from the export and converts ``soundscape.json``; the result must
-   load as ``SoundscapeData`` and pass the share filter before anything is written.
+2. ``shared_scene_convert`` builds model revision 1 from the export and converts ``soundscape.json`` and the JSON
+   files of ``analysis/``; the scene must load as ``SoundscapeData`` and pass the share filter before anything is
+   written. Other JSON files (results) are copied with their addresses rewritten and their object ids as they are.
 3. Everything is written to a folder beside ``data/projects`` (same disk), then, in one database transaction, the folder
    is renamed into place, the project row, the model commit and the link with the OLD share id are added. A failure
    rolls the rows back and removes the folder: no half project remains.
@@ -37,12 +38,14 @@ from services import paths
 from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.project_archive import dump_json, is_json, is_safe_path, is_scene_file
+from services.project_scene_files import ANALYSIS_SUBDIR
 from services.share_filter import filter_soundscape
 from services.shared_scene_convert import (
     ConversionReport,
     ModelReport,
     ObjectIds,
     build_model,
+    convert_file,
     convert_scene,
     dropped_fields,
     project_name,
@@ -82,7 +85,8 @@ class ShareImportReport:
     files_copied: int = 0
     bytes_copied: int = 0
     files_skipped: list[str] = field(default_factory=list)  # files of the old folder that belong to no scene
-    # Old model ids in the other JSON files (results, analyses), by file kind and field: copied as they are
+    # Old model ids left in the other JSON files (results; fields of analyses this script does not know), by file
+    # kind and field. Results keep them: nothing a user sees reads their object ids (scattering_per_object, etc.).
     ids_left_in_files: Counter = field(default_factory=Counter)
     files_unreadable: list[str] = field(default_factory=list)  # JSON files that do not parse: copied as they are
 
@@ -193,7 +197,9 @@ def _import(
     filter_soundscape(saved)
     files, report.files_skipped = _scene_files(scene_dir)
     report.files_copied, report.bytes_copied = len(files), sum(path.stat().st_size for _, path in files)
-    _scan_json(report, files, built.ids, project_id)
+    rewrite = {"project_id": project_id, "space_id": space_id, "workspace_id": old.workspace_id,
+               "model_id": old.model_id}
+    converted = _scan_json(report, files, built.ids, rewrite)
     if dry_run:
         report.status = "dry_run"
         return
@@ -204,10 +210,12 @@ def _import(
     moved = False
     try:
         staging.mkdir(parents=True)
-        rewrite = {"project_id": project_id, "space_id": space_id, "workspace_id": old.workspace_id,
-                   "model_id": old.model_id}
         for name_in_folder, source in files:
-            _copy(source, staging / name_in_folder, rewrite)
+            if name_in_folder in converted:
+                (staging / name_in_folder).parent.mkdir(parents=True, exist_ok=True)
+                (staging / name_in_folder).write_bytes(dump_json(converted[name_in_folder]))
+            else:
+                _copy(source, staging / name_in_folder, rewrite)
         (staging / SOUNDSCAPE_JSON_FILENAME).write_bytes(dump_json(saved))
         for mesh_hash, blob in built.blobs.items():
             path = staging / paths.model_mesh_path(space_id, project_id, mesh_hash).relative_to(target)
@@ -276,8 +284,12 @@ def _scene_files(folder: Path) -> tuple[list[tuple[str, Path]], list[str]]:
     return files, skipped
 
 
-def _scan_json(report: ShareImportReport, files: list[tuple[str, Path]], ids: ObjectIds, project_id: str) -> None:
-    """Count the old model ids that stay in the scene's other JSON files (by file kind and field)."""
+def _scan_json(
+    report: ShareImportReport, files: list[tuple[str, Path]], ids: ObjectIds, rewrite: dict
+) -> dict[str, object]:
+    """The scene's other JSON files: those of ``analysis/`` converted like the scene (returned by name, counted into
+    ``report.conversion`` by file kind), and the old model ids that stay in any of them (by file kind and field)."""
+    converted: dict[str, object] = {}
     for name, path in files:
         if not is_json(name):
             continue
@@ -287,8 +299,24 @@ def _scan_json(report: ShareImportReport, files: list[tuple[str, Path]], ids: Ob
             report.files_unreadable.append(name)
             continue
         kind = _ID_IN_FILE_NAME.sub("*", name)
-        for field_path, n in unconverted_references(value, ids, project_id).items():
+        if name.startswith(f"{ANALYSIS_SUBDIR}/"):
+            converted[name], conversion = convert_file(value, ids, **rewrite)
+            _add_conversion(report.conversion, conversion, kind)
+            left = conversion.not_converted
+        else:
+            left = unconverted_references(value, ids, rewrite["project_id"], converted=False)
+        for field_path, n in left.items():
             report.ids_left_in_files[f"{kind}: {field_path}"] += n
+    return converted
+
+
+def _add_conversion(total: Optional[ConversionReport], part: ConversionReport, kind: str) -> None:
+    if total is None:
+        return
+    for name in ("rewritten", "dropped", "conflicts"):
+        for field_path, n in getattr(part, name).items():
+            getattr(total, name)[f"{kind}: {field_path}"] += n
+    total.ambiguous += part.ambiguous
 
 
 def _copy(source: Path, dest: Path, rewrite: dict) -> None:

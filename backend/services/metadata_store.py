@@ -795,6 +795,19 @@ class MetadataStore:
                 share = self.get_project_share(project_id)
             return share or {}
 
+    def find_project_share(self, share_id: str) -> Optional[dict]:
+        """A link by its id, also a revoked one."""
+        rows = self._query("SELECT * FROM project_shares WHERE share_id = ?", (share_id,))
+        return dict(rows[0]) if rows else None
+
+    def add_project_share(self, share_id: str, project_id: str, created_at: str) -> None:
+        """Give a new project a link whose id exists already: an old shared scene keeps its link
+        (services/shared_scene_import.py). Inside the transaction() that creates the project."""
+        self._execute_in_transaction(
+            "INSERT INTO project_shares (share_id, project_id, created_at) VALUES (?, ?, ?)",
+            (share_id, project_id, created_at),
+        )
+
     def revoke_project_share(self, project_id: str) -> None:
         self._execute(
             "UPDATE project_shares SET revoked_at = ? WHERE project_id = ? AND revoked_at IS NULL",

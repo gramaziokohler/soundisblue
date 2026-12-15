@@ -164,7 +164,7 @@ describe('settings', () => {
   it('takes the ambisonic order from the responses when the settings lack it', () => {
     const response = {
       source_id: 'S1', receiver_id: 'R1', file: 'irs/a.wav', channels: 16, sample_rate: 48000,
-      format: 'ambisonics' as const, ambisonic_order: 3, channel_order: 'acn', normalization: 'sn3d',
+      format: 'ambisonic' as const, ambisonic_order: 3, channel_order: 'acn', normalization: 'sn3d', gain_to_raw: 0.1,
     };
     expect(importedCardSettings(bundle({ responses: [response] }))).toMatchObject({ simulation_mode: 'hoa', ambisonic_order: 3 });
   });
@@ -204,6 +204,14 @@ describe('listeners, sound cards and the card', () => {
     expect(fields.simulationResults).toContain('2 impulse responses');
     expect(fields.simulationResults).toContain('T30 0.50 s');
     expect(fields.completedAt).toBe(42);
+  });
+
+  it('keeps the default settings of a scene exported without a simulation', () => {
+    const scene = bundle({ method: null, settings: {}, responses: [] });
+    expect(importedCardSettings(scene)).toBeNull();
+    const { fields } = importedCardFields(result(scene, []), { materials: {}, scattering: {} }, '', 1);
+    expect(fields.state).toBe('before-simulation');
+    expect('settings' in fields).toBe(false);
   });
 
   it('leaves the card ready to run when the bundle has no responses', () => {

@@ -1,6 +1,7 @@
 """A small simulation bundle of the compas_acoustics exchange format v1, written by hand
 (docs/plans/2026-12-15-simulation-exchange.md, "The bundle format"): one source, a listener with a mono response and
-one with a first-order ambisonic (ACN, SN3D) response, float32 WAVs and CA's IR sidecars.
+one with a first-order ambisonic (ACN, SN3D) response, peak-normalized float32 WAVs (``gain_to_raw`` brings them back
+to the simulated level, as CA's ``exchange.export_simulation`` writes them) and CA's IR sidecars.
 
 ``bundle_manifest()`` is ``simulation.json``; ``write_bundle`` writes it with its WAVs as a .zip, the way the upload
 arrives, and takes changes to make broken bundles.
@@ -17,7 +18,9 @@ import numpy as np
 import soundfile as sf
 
 FS = 48_000
-FACTOR = 0.25  # sidecar normalization.factor: the raw response is the WAV times this
+SECONDS = 0.6
+SAMPLES = int(SECONDS * FS)
+FACTOR = 0.25  # gain_to_raw (and the sidecar's normalization.factor): the raw response is the WAV times this
 
 
 def bundle_manifest() -> dict:
@@ -25,14 +28,16 @@ def bundle_manifest() -> dict:
         "format": "compas_acoustics.simulation", "version": 1,
         "generator": {"name": "compas_acoustics", "version": "2.1.0"}, "name": "Hall test", "created": "2026-12-15T10:00:00+00:00",
         "length_unit": "m", "up_axis": "z",
-        "method": "ambisonics", "settings": {"image_source_order": 2, "n_rays": 5000, "sh_order": 1, "seed": 7},
+        "method": "ambisonics",
+        "settings": {"method": "ambisonics", "scale": "package", "speed_of_sound": 343.0, "image_source_order": 2,
+                     "n_rays": 5000, "sh_order": 1, "seed": 7},
         "sampling_rate": FS,
         "frequency_bands": [125, 250, 500, 1000, 2000, 4000, 8000],
         "materials": [
             {"name": "Concrete", "absorption": [0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04],
-             "scattering": [0.1] * 7, "transmission": []},
+             "scattering": [0.1] * 7, "transmission": [], "category": "masonry", "description": "Smooth"},
             {"name": "Wood panel", "absorption": [0.28, 0.22, 0.17, 0.09, 0.1, 0.11, 0.11],
-             "scattering": [], "transmission": []},
+             "scattering": [], "transmission": [], "category": None, "description": ""},
         ],
         "objects": [
             {"id": "wall", "name": "Wall", "group": "Walls", "role": "boundary", "material": "Concrete",
@@ -40,21 +45,25 @@ def bundle_manifest() -> dict:
             {"id": "panel", "name": "Panel", "group": None, "role": "boundary", "material": "Wood panel",
              "external_id": None},
         ],
-        "sources": [{"id": "S1", "name": "Speaker", "position": [1.0, 2.0, 1.5]}],
+        "sources": [{"id": "S1", "name": "Speaker", "position": [1.0, 2.0, 1.5], "direction": [1.0, 0.0, 0.0]}],
         "receivers": [
-            {"id": "R1", "name": "Seat 1", "position": [4.0, 2.0, 1.2]},
-            {"id": "R2", "name": "Seat 2", "position": [6.0, 3.0, 1.2]},
+            {"id": "R1", "name": "Seat 1", "position": [4.0, 2.0, 1.2], "direction": [-1.0, 0.0, 0.0],
+             "up": [0.0, 0.0, 1.0]},
+            {"id": "R2", "name": "Seat 2", "position": [6.0, 3.0, 1.2], "direction": [-1.0, 0.0, 0.0],
+             "up": [0.0, 0.0, 1.0]},
         ],
         "responses": [
-            {"source_id": "S1", "receiver_id": "R1", "file": "irs/S1__R1.wav", "channels": 1, "sample_rate": FS,
-             "format": "mono", "ambisonic_order": None, "channel_order": None, "normalization": None},
-            {"source_id": "S1", "receiver_id": "R2", "file": "irs/S1__R2.wav", "channels": 4, "sample_rate": FS,
-             "format": "ambisonics", "ambisonic_order": 1, "channel_order": "acn", "normalization": "sn3d"},
+            {"name": "Speaker - Seat 1", "source_id": "S1", "receiver_id": "R1", "file": "irs/S1__R1.wav",
+             "channels": 1, "sample_rate": FS, "samples": SAMPLES, "format": "mono", "ambisonic_order": None,
+             "channel_order": None, "normalization": None, "gain_to_raw": FACTOR},
+            {"name": "Speaker - Seat 2", "source_id": "S1", "receiver_id": "R2", "file": "irs/S1__R2.wav",
+             "channels": 4, "sample_rate": FS, "samples": SAMPLES, "format": "ambisonic", "ambisonic_order": 1,
+             "channel_order": "acn", "normalization": "sn3d", "gain_to_raw": FACTOR},
         ],
     })
 
 
-def response(channels: int, seconds: float = 0.6, seed: int = 0) -> np.ndarray:
+def response(channels: int, seconds: float = SECONDS, seed: int = 0) -> np.ndarray:
     """A peak-normalized room response: a direct sound at 10 ms and an exponential decay (T60 about 0.5 s)."""
     rng = np.random.default_rng(seed)
     n = int(seconds * FS)

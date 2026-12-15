@@ -38,10 +38,12 @@ interface SimulationBundleResponse {
   file: string;
   channels: number;
   sample_rate: number;
-  format: 'mono' | 'binaural' | 'ambisonics';
+  format: 'mono' | 'binaural' | 'ambisonic';
   ambisonic_order: number | null;
   channel_order: string | null;
   normalization: string | null;
+  /** The WAV is peak-normalized: its samples times this are the simulated level (applied by the import). */
+  gain_to_raw: number | null;
 }
 
 export interface SimulationBundle {
@@ -52,7 +54,9 @@ export interface SimulationBundle {
   created: string;
   length_unit: string;
   up_axis: string;
-  method: 'mono' | 'ambisonics' | 'binaural';
+  /** Null when the scene was exported without a simulation (`responses` empty, `settings` empty). */
+  method: 'mono' | 'ambisonics' | 'binaural' | null;
+  /** The responses' generation metadata (names the method and the level scale). */
   settings: Record<string, unknown>;
   sampling_rate: number;
   frequency_bands: number[];

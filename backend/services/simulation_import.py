@@ -5,8 +5,10 @@ The bundle (docs/plans/2026-12-15-simulation-exchange.md, "The bundle format") a
 Only ``simulation.json`` and the files its responses name are read; every entry must be a plain, safe path, and the
 sizes are capped before anything is unpacked. The entries may also sit in one folder (a zipped bundle folder).
 
-Each response is checked against the manifest (channels, rate), brought to the level of the app's own runs (the
-sidecar's normalization factor, then ``CA_TO_APP_LEVEL_SCALE`` for a response on compas_acoustics' package scale),
+Each response is checked against the manifest (channels, rate), brought to the level of the app's own runs, which a
+run's WAV holds in its samples (no separate level field): the peak-normalized WAV times the response's ``gain_to_raw``
+(else the sidecar's normalization factor, never both), then ``CA_TO_APP_LEVEL_SCALE`` for a response on
+compas_acoustics' package scale (``scale`` of the sidecar's generation metadata, else of the manifest's ``settings``),
 converted from N3D to SN3D, measured untrimmed (``pair_metrics``), trimmed like a run's IRs and written as a float WAV
 into the project's IR folder under a generated name. Positions come out in metres, Z up: the frame of the model store
 and of every position in the scene.
@@ -288,18 +290,29 @@ def _read_sidecar(bundle: _Bundle, wav_name: str) -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
-def _at_app_level(data: np.ndarray, sidecar: Optional[dict]) -> tuple[np.ndarray, Optional[dict]]:
-    """The response at the level of the app's runs, and the generation metadata ``pair_metrics`` may use (only for
-    a response on compas_acoustics' package scale, the scale that metadata describes)."""
-    if sidecar is None:
-        return data, None
-    normalization = sidecar.get("normalization")
+def _gain_to_raw(response: SimulationBundleResponse, sidecar: Optional[dict]) -> Optional[float]:
+    """Factor from the WAV to the simulated level: the manifest's, else the sidecar's; None when neither says."""
+    if response.gain_to_raw is not None:
+        return float(response.gain_to_raw)
+    normalization = sidecar.get("normalization") if sidecar else None
     if isinstance(normalization, dict) and normalization.get("wav_normalized"):
         factor = normalization.get("factor")
         if isinstance(factor, (int, float)) and math.isfinite(factor) and factor > 0:
-            data = data * float(factor)
-    generation = sidecar.get("generation")
-    if isinstance(generation, dict) and generation.get("scale") == SIMULATION_BUNDLE_CA_PACKAGE_SCALE:
+            return float(factor)
+    return None
+
+
+def _at_app_level(
+    data: np.ndarray, gain: Optional[float], sidecar: Optional[dict], settings: dict,
+) -> tuple[np.ndarray, Optional[dict]]:
+    """The response at the level of the app's runs, and the generation metadata ``pair_metrics`` may use (only for
+    a response on compas_acoustics' package scale, the scale that metadata describes)."""
+    if gain is not None:
+        data = data * gain
+    generation = sidecar.get("generation") if sidecar else None
+    if not isinstance(generation, dict):
+        generation = settings  # the manifest's settings are the responses' generation metadata
+    if gain is not None and generation.get("scale") == SIMULATION_BUNDLE_CA_PACKAGE_SCALE:
         return data * CA_TO_APP_LEVEL_SCALE, generation
     return data, None
 
@@ -385,8 +398,9 @@ def _import_responses(
         for k, (response, name, target) in enumerate(zip(manifest.responses, names, targets)):
             progress(10 + 85 * k // max(1, len(names)), f"Importing response {k + 1} of {len(names)}...")
             sidecar = _read_sidecar(bundle, name)
-            without_level += sidecar is None
-            data, generation = _at_app_level(_read_wav(bundle, name, response), sidecar)
+            gain = _gain_to_raw(response, sidecar)
+            without_level += gain is None
+            data, generation = _at_app_level(_read_wav(bundle, name, response), gain, sidecar, manifest.settings)
             data = _as_sn3d(data, response)
             label = f"{response.source_id}->{response.receiver_id}"
             metrics = pair_metrics(data, generation, label, fs=response.sample_rate) or {}
@@ -415,6 +429,6 @@ def _import_responses(
     warnings = []
     if without_level:
         warnings.append(
-            f"{without_level} of {len(names)} responses came without their level (no {_SIDECAR} file beside the WAV): "
-            "they are used as they are, so their levels may not match each other.")
+            f"{without_level} of {len(names)} responses came without their level (no gain_to_raw, no {_SIDECAR} file "
+            "beside the WAV): they are used as they are, so their levels may not match each other.")
     return pairs, warnings

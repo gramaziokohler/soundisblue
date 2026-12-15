@@ -193,10 +193,12 @@ Once the format section above is fixed, Part 1 and Part 2 are independent:
   the identity. The job converts any `length_unit` / `up_axis` of the bundle to metres, Z up
   (`services/simulation_import.py` `_in_metres`, the model import's Y-up rule), and the browser uses positions as
   they come.
-- **Level:** each WAV is brought to the level of the app's own runs: times the sidecar's `normalization.factor`
-  (when `wav_normalized`), then `CA_TO_APP_LEVEL_SCALE` when `generation.scale` is `package`; metrics then use the
-  sidecar's `generation` like a run (`pair_metrics(..., fs=)`). Without a sidecar the WAV is taken as it is and the
-  result carries a warning. N3D is converted to SN3D; only ACN order is read. IRs are trimmed like a run's.
+- **Level:** the app has no IR level field: a run's WAV holds its level in its samples (raw x `CA_TO_APP_LEVEL_SCALE`,
+  float32). The import does the same: WAV x `gain_to_raw` (else the sidecar's `normalization.factor`, never both),
+  then x `CA_TO_APP_LEVEL_SCALE` when `scale` is `package` (sidecar `generation`, else the manifest's `settings`);
+  metrics use that generation like a run (`pair_metrics(..., fs=)`). With neither factor the WAV is taken as it is
+  and the result carries a warning. Level differences between pairs survive. N3D is converted to SN3D; only ACN
+  order is read. IRs are trimmed like a run's.
 - **No ratio test against zip bombs:** a silent response (a pair with no sound path) compresses better than any bomb.
   No entry is unpacked beyond its announced size, and all entries together stay below
   `SIMULATION_BUNDLE_MAX_UNPACKED_BYTES`.
@@ -208,3 +210,7 @@ Once the format section above is fixed, Part 1 and Part 2 are independent:
   first 8 characters of the upload id); a source that already has a sound within 0.5 m gets no new sound card.
   Applying the same result twice (live, then job recovery) changes nothing.
 - **Glossary row "simulation import"**: waiting for the user's OK (AGENTS.md).
+- **Scene-only export** (`method` null, `settings` {}, `responses` []): imported as a card that is not completed
+  ("before-simulation") with the default settings of a new card, plus listeners, sound cards and materials.
+- Read from `simulation.json` beyond the base fields: `responses[].gain_to_raw`. Other extra fields (`samples`,
+  `name`, `direction`, `up`, `category`, `description`) are ignored.

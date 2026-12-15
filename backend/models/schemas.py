@@ -1793,20 +1793,25 @@ class SimulationBundlePoint(BaseModel):
 
 
 class SimulationBundleResponse(BaseModel):
+    """``format`` is compas_acoustics' ``ImpulseResponse.format``. The WAV is peak-normalized: its samples times
+    ``gain_to_raw`` are the response at the level it was simulated (absent in bundles of other writers)."""
     source_id: BundleId
     receiver_id: BundleId
     file: BundleId
     channels: int = Field(..., ge=1)
     sample_rate: int = Field(..., ge=1)
-    format: Literal["mono", "binaural", "ambisonics"]
+    format: Literal["mono", "binaural", "ambisonic"]
     ambisonic_order: Optional[int] = Field(None, ge=0)  # null for mono and binaural responses
     channel_order: Optional[BundleText] = None
     normalization: Optional[BundleText] = None
+    gain_to_raw: Optional[FiniteFloat] = Field(None, gt=0)
 
 
 class SimulationBundle(BaseModel):
-    """``simulation.json`` of a bundle. ``responses`` may be empty: the settings were exported, nothing simulated.
-    In an import job's result the positions are in metres, Z up (``length_unit`` "m", ``up_axis`` "z")."""
+    """``simulation.json`` of a bundle. ``responses`` may be empty: the scene was exported without a simulation, and
+    then ``method`` is null and ``settings`` empty. ``settings`` is the responses' generation metadata (it names the
+    method and the level ``scale``). In an import job's result the positions are in metres, Z up (``length_unit``
+    "m", ``up_axis`` "z")."""
     format: Literal[SIMULATION_BUNDLE_FORMAT]
     version: int
     generator: SimulationBundleGenerator = Field(default_factory=SimulationBundleGenerator)
@@ -1814,7 +1819,7 @@ class SimulationBundle(BaseModel):
     created: BundleText = ""
     length_unit: ImportUnits = "m"
     up_axis: ImportUpAxis = "z"
-    method: Literal["mono", "ambisonics", "binaural"]
+    method: Optional[Literal["mono", "ambisonics", "binaural"]] = None
     settings: dict[str, Any] = Field(default_factory=dict)
     sampling_rate: int = Field(..., ge=1)
     frequency_bands: BundleBands = Field(default_factory=list)

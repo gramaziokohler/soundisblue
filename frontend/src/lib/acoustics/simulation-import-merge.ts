@@ -76,9 +76,11 @@ function ambisonicOrder(bundle: SimulationBundle): number {
 /**
  * Card settings of an imported simulation (compas_acoustics engine), used when the card is run again in the app;
  * keys the bundle does not carry keep their defaults. A binaural export runs as an ambisonic card: the app renders
- * binaural from ambisonics.
+ * binaural from ambisonics. Null for a scene exported without a simulation (no method): the card keeps the defaults
+ * of a new card.
  */
-export function importedCardSettings(bundle: SimulationBundle): CardSettings {
+export function importedCardSettings(bundle: SimulationBundle): CardSettings | null {
+  if (bundle.method === null) return null;
   const s = bundle.settings;
   const seed = readNumber(s, 'seed');
   const base = {
@@ -310,7 +312,8 @@ function toIRMetadata(ir: SoundscapeIRMetadata): ImpulseResponseMetadata {
 
 export interface ImportedCardFields {
   display_name: string;
-  settings: CardSettings;
+  /** Absent: the new card's defaults stay. */
+  settings?: CardSettings;
   speckleMaterialAssignments: Record<string, string>;
   speckleScatteringAssignments: Record<string, number>;
   state: 'completed' | 'before-simulation';
@@ -371,9 +374,10 @@ export function importedCardFields(
   now: number,
 ): { fields: ImportedCardFields; warnings: string[] } {
   const { bundle } = result;
+  const settings = importedCardSettings(bundle);
   const common = {
     display_name: bundle.name || result.file_name.replace(/\.zip$/i, ''),
-    settings: importedCardSettings(bundle),
+    ...(settings ? { settings } : {}),
     speckleMaterialAssignments: assignments.materials,
     speckleScatteringAssignments: assignments.scattering,
     isRunning: false as const,

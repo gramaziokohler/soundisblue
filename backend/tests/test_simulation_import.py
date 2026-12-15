@@ -171,13 +171,53 @@ def test_n3d_is_stored_as_sn3d(env):
     assert np.allclose(stored[:n, 1:], original[:n, 1:] / math.sqrt(3), atol=1e-5)
 
 
-def test_without_sidecars_the_wavs_are_taken_as_they_are(env):
+def test_without_level_the_wavs_are_taken_as_they_are(env):
+    """No gain_to_raw (a bundle of another writer) and no sidecar: the level is unknown."""
+    manifest = bundle_manifest()
+    for item in manifest["responses"]:
+        del item["gain_to_raw"]
     project_id = env.project()
-    result = env.run(env.upload(project_id, bundle_entries(sidecars=False)))
+    result = env.run(env.upload(project_id, bundle_entries(manifest, sidecars=False)))
     assert len(result.irs) == 2 and len(result.warnings) == 1 and "level" in result.warnings[0]
     mono = next(p.ir for p in result.irs if p.receiver_id == "R1")
     stored, _ = sf.read(str(env.ir_files(project_id)[mono.filename]))
     assert np.max(np.abs(stored)) == pytest.approx(1.0, rel=1e-5)
+
+
+def test_gain_to_raw_gives_the_level_without_sidecars(env):
+    """The level comes from simulation.json: the sidecars are not needed, and their factor is never applied twice."""
+    manifest = bundle_manifest()
+    manifest["responses"][1]["gain_to_raw"] = FACTOR / 4  # the second pair was simulated 12 dB quieter
+    for sidecars in (False, True):
+        project_id = env.project()
+        result = env.run(env.upload(project_id, bundle_entries(manifest, sidecars=sidecars)))
+        assert result.warnings == []
+        peaks = {}
+        for pair in result.irs:
+            stored, _ = sf.read(str(env.ir_files(project_id)[pair.ir.filename]), always_2d=True)
+            peaks[pair.receiver_id] = np.max(np.abs(stored))
+            assert pair.ir.acoustic_parameters["t30"] == pytest.approx(0.5, rel=0.3)
+        assert peaks["R1"] == pytest.approx(FACTOR * CA_TO_APP_LEVEL_SCALE, rel=1e-5)
+        assert peaks["R2"] == pytest.approx(FACTOR / 4 * CA_TO_APP_LEVEL_SCALE, rel=1e-4)
+
+
+def test_a_level_that_is_not_on_the_package_scale(env):
+    """A bundle whose run was not at compas_acoustics' package scale: the raw level is kept as it is."""
+    manifest = bundle_manifest()
+    manifest["settings"].pop("scale")
+    project_id = env.project()
+    result = env.run(env.upload(project_id, bundle_entries(manifest, sidecars=False)))
+    mono = next(p.ir for p in result.irs if p.receiver_id == "R1")
+    stored, _ = sf.read(str(env.ir_files(project_id)[mono.filename]))
+    assert np.max(np.abs(stored)) == pytest.approx(FACTOR, rel=1e-5)
+
+
+def test_a_scene_exported_without_responses(env):
+    """CA writes method null and settings {} when nothing was simulated."""
+    manifest = bundle_manifest()
+    manifest.update(method=None, settings={}, responses=[])
+    result = env.run(env.upload(env.project(), bundle_entries(manifest)))
+    assert result.irs == [] and result.bundle.method is None and len(result.bundle.sources) == 1
 
 
 def test_unknown_fields_are_ignored(env):
@@ -264,6 +304,8 @@ def test_another_channel_order(env):
     ({"version": 2}, "version 2"),
     ({"format": "something.else"}, "not a simulation"),
     ({"responses": "x"}, "simulation.json"),
+    ({"responses": [{**bundle_manifest()["responses"][0], "gain_to_raw": 0}]}, "gain_to_raw"),
+    ({"responses": [{**bundle_manifest()["responses"][0], "format": "ambisonics"}]}, "format"),
     ({"length_unit": "furlong"}, "simulation.json"),
 ])
 def test_the_manifest_is_checked(env, change, match):

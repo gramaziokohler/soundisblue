@@ -1189,6 +1189,18 @@ export const MODEL_LOAD_PHASE_LABELS = {
 
 
 // Model pill + version menu (bottom bar), version switching and update impact.
+// Rhino plugin, browser side ("Connect Rhino" in the model menu, the live badge on the model pill)
+export const RHINO_CONNECT = {
+  MENU_LABEL: 'Connect Rhino…',
+  MENU_HINT: 'Pair Rhino 8 for live sync of this model',
+  INSTRUCTION: 'In Rhino, run SoundIsBlueConnect and enter this code.',
+  /** The code is shown as two groups of this many characters; Rhino accepts it with or without the space. */
+  CODE_GROUP: 4,
+  /** Countdown refresh of the code's remaining time. */
+  TICK_MS: 1_000,
+  LIVE_LABEL: 'Live',
+} as const;
+
 export const MODEL_VERSION = {
   /** Hover delay before the model pill shows its info card. */
   HOVER_CARD_DELAY_MS: 400,

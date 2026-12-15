@@ -5,8 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { findRevision, selectIsUploading, useHasOpenModel, useModelStore } from '@/store';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
+import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
-import { MODEL_VERSION, SCENE_BOTTOM_BAR } from '@/utils/constants';
+import { MODEL_VERSION, RHINO_CONNECT, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import { ModelVersionMenu } from './ModelVersionMenu';
 
 const ICON = SCENE_BOTTOM_BAR.ICON_SIZE;
@@ -57,6 +58,7 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
   const headRevision = useModelStore((s) => s.headRevision);
   const fileName = useModelStore((s) => s.manifest?.source.file_name ?? null);
   const isUploadingVersion = useModelStore(selectIsUploading);
+  const liveSession = useModelStore((s) => (s.pluginSession?.active ? s.pluginSession : null));
 
   const pillRef = useRef<HTMLButtonElement>(null);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -115,6 +117,11 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
           </span>
         )}
         {kind === 'project' && <span className="mv-tag mv-tag--neutral">no model</span>}
+        {liveSession && (
+          <Badge variant="success" title={`Live from Rhino${liveSession.device_name ? ` (${liveSession.device_name})` : ''}`}>
+            {RHINO_CONNECT.LIVE_LABEL}{liveSession.doc_name ? ` · ${liveSession.doc_name}` : ''}
+          </Badge>
+        )}
         <svg width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
           <polyline points="18 15 12 9 6 15" />
         </svg>
@@ -127,6 +134,12 @@ export function ModelPill({ onOpenModelBrowser, onUploadNewVersion, onSendScenes
           style={{ right: hoverAnchorRight, width: MODEL_VERSION.HOVER_CARD_WIDTH_PX, padding: '9px 11px', pointerEvents: 'none' }}
         >
           <p className="font-medium" style={{ wordBreak: 'break-all' }}>{name}</p>
+          {liveSession && (
+            <p className="mv-muted mt-1">
+              Live from Rhino: {liveSession.doc_name ?? 'untitled'}
+              {liveSession.device_name && ` on ${liveSession.device_name}`}. Changes made there appear here as you work.
+            </p>
+          )}
           {kind === 'model' ? (
             <>
               {fileName && fileName !== name && <p className="mv-muted mt-1">Model: {fileName}</p>}

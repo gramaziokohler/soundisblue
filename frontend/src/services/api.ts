@@ -9,7 +9,7 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
-import type { LiveSessionInfo, PluginDevice, PluginPairingCode } from '@/types/plugin';
+import type { LiveSessionInfo, PluginDevice, PluginPairingCode } from '@/types';
 import type { ModelImportJob,
   ModelImportResult,
   ProjectExportResult,

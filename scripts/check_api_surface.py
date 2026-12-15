@@ -56,10 +56,6 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/plugin/projects/{project_id}/model/blobs/missing": "Rhino plugin, rhino-plugin/",
     "/api/plugin/projects/{project_id}/model/blobs": "Rhino plugin, rhino-plugin/",
     "/api/plugin/projects/{project_id}/model/revisions": "Rhino plugin, rhino-plugin/",
-    "/api/plugin/pairing-codes": "P6.2 browser UI",
-    "/api/plugin/devices": "P6.2 browser UI",
-    "/api/plugin/devices/{device_id}": "P6.2 browser UI",
-    "/api/projects/{project_id}/live-session": "P6.2 browser UI",
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
 }

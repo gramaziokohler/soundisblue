@@ -16,7 +16,7 @@ import type {
 import { ApiError } from '@/utils/api-error';
 
 /** Dialogs about the project's model; `storage` is the one about the user's model storage (`StorageDialog`). */
-type ModelDialog = 'storage' | 'importOptions' | 'warnings';
+type ModelDialog = 'storage' | 'importOptions' | 'warnings' | 'connectRhino';
 
 export interface ModelUpload {
   phase: 'uploading' | 'importing' | 'needs_space' | 'committed' | 'error';

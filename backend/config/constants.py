@@ -1701,6 +1701,25 @@ SIMULATION_RESULTS_FILE_SUFFIX = "_results.json"
 # saving a soundscape copies whichever exists for a card's run into the model folder.
 SIMULATION_RESULTS_FILE_PREFIXES = tuple(dict.fromkeys(SHARE_RESULTS_FILE_PREFIXES.values()))
 
+# Old shared scenes moved to projects under their old link (scripts/import_shared_scene.py,
+# services/shared_scene_import.py). The export of each share is <data>/share_export/<share_id>/.
+SHARE_EXPORT_DIRNAME = "share_export"
+SHARE_IMPORT_STAGING_DIRNAME = "share_import.partial"  # beside data/projects: same disk, so a folder rename moves it
+SHARE_IMPORT_SOURCE_FORMAT = "speckle"  # ModelSource.format of a model converted from the old Speckle model
+OLD_SCENES_URL_PREFIX = "/soundscapes"  # mount of data/soundscapes/<workspace>/<model>/ in the old app
+# Id of the explorer's root node, frontend MODEL_TREE.ROOT_ID_PREFIX + project id (lib/model/model-tree.ts)
+MODEL_TREE_ROOT_ID_PREFIX = "model:"
+# An object id as the old scenes stored it: a Speckle hash or a GUID, with the viewer's "#<n>" for a second node
+# of the same id. Speckle ids are 32 hex characters.
+OLD_OBJECT_ID_PATTERN = (
+    r"(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#\d+)?")
+GUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+# Scene fields that name model objects: lists of ids, and dicts keyed by id (export_shared_scenes.py names the same).
+SCENE_OBJECT_ID_LIST_KEYS = (
+    "geometry_ids", "selectedObjectIds", "speckle_geometry_object_ids", "hidden_ids", "isolated_ids", "excluded_ids",
+    "allObjectIds", "all_object_ids")
+SCENE_OBJECT_ID_DICT_KEYS = ("speckle_material_assignments", "speckle_scattering_assignments")
+
 # ============================================================================
 # SQLite metadata store (users, projects, share links, per-user libraries)
 # ============================================================================

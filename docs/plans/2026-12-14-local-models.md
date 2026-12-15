@@ -520,6 +520,22 @@ results show without a re-run.
 - **Fit with phase 1:** ids are Rhino GUIDs and the block-instance rule is shared, so a project started from a .3dm
   continues under the plugin with the same ids; metres and Z-up are fixed in the blob format.
 
+**Prototype cut (user, 2026-12-15):** the user needs a working prototype of local import plus live sync, shown on the
+dev PC (Rhino 8 and the app on one machine, `localhost`). Phase 6 therefore runs before S5.3 and S5.5, on the branch
+`feat/rhino-live-sync`, cut from `feat/local-models` and merging it in whenever it moves; `feat/local-models` stays
+the branch that goes to `master` without the plugin. Verified on the dev PC: Rhino 8 and .NET SDK 9.0.300 installed.
+
+| Step | Content | Depends on |
+| --- | --- | --- |
+| P6.1 | Backend `/api/plugin/*`: pairing code, device token (`plugin_tokens`), bearer auth for that prefix only, the model routes of the protocol above, delta push → `ModelStore.commit`, live-session heartbeat | — |
+| P6.2 | Browser: "Connect Rhino" dialog with the code, device list and revoke, "Live from Rhino" notice, ask before an upload while a session is live | P6.1 |
+| P6.3 | `rhino-plugin/` (C#, net7.0, Rhino 8): connect command, change tracking, meshing, SBM1 hashing identical to the import, push on idle, 409 reconcile | protocol of P6.1 |
+| P6.4 | End to end on the dev PC: edit in Rhino, see it in the browser; 50 consecutive updates with the graphics memory peak (moved here from S5.3) | P6.2, P6.3 |
+
+Left out of the prototype, required before production: Yak package and `rhino-plugin.yml`, the Cloudflare Access
+bypass for `api/plugin`, pairing rate limits, take-over of a live session by a second Rhino. S5.1 (rename) still runs
+on `feat/local-models` after S3.4; plugin code uses `project_id` from the start. S5.2 and S5.4 may run beside it.
+
 ## 6. Production switch
 
 | # | Action | Who |

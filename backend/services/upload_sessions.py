@@ -35,13 +35,16 @@ from config.constants import (
     PROJECT_ARCHIVE_MAX_BYTES,
     PROJECT_NAME_MAX_CHARS,
     PROJECTS_DATA_DIR,
+    TEMP_JANITOR_MAX_AGE_H,
+    UPLOADS_OPEN_PER_SPACE_MAX,
+    UPLOADS_OPEN_PER_SPACE_MAX_BYTES,
 )
 from models.schemas import ModelReimportResponse, UploadCompleteResponse, UploadStartRequest, UploadStatusResponse
 from services.job_store import AsyncJobStore, JobNotFoundError
 from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.model_versions import ProjectNotFoundError
-from services.paths import upload_dir, upload_model_path, upload_project_path
+from services.paths import space_uploads_dir, upload_dir, upload_model_path, upload_project_path
 from services.project_service import set_import_options
 from utils.atomic_json import replace_file, write_json
 
@@ -90,6 +93,10 @@ class UploadConflictError(UploadError):
 
 class DiskFullError(UploadError):
     """The server's disk is nearly full, whoever filled it."""
+
+
+class OpenUploadsLimitError(UploadError):
+    """The space has too many unfinished uploads, or too many bytes announced in them."""
 
 
 @dataclass
@@ -163,6 +170,24 @@ def check_disk(needed_bytes: int = 0) -> None:
         raise DiskFullError("The server's disk is nearly full, so it stores no new files now. Tell the administrator.")
 
 
+def _check_open_uploads(space_id: str, size: int) -> None:
+    """OpenUploadsLimitError when the space has the most unfinished uploads it may have, or ``size`` more bytes would
+    take their announced sizes past the cap. Counted from ``meta.json`` of each upload folder: a completed import has
+    removed its folder, and one that is being discarded has lost its ``meta.json`` first."""
+    count, announced = 0, 0
+    for meta in space_uploads_dir(space_id).glob(f"*/{_META}"):
+        try:
+            announced += json.loads(meta.read_text(encoding="utf-8"))["size"]
+        except FileNotFoundError:  # discarded meanwhile
+            continue
+        count += 1
+    if count >= UPLOADS_OPEN_PER_SPACE_MAX or announced + size > UPLOADS_OPEN_PER_SPACE_MAX_BYTES:
+        raise OpenUploadsLimitError(
+            f"You have {count} unfinished uploads ({announced / _GB:,.1f} GB), so the server takes no new one now. "
+            f"Cancel the uploads you no longer need, or wait: unfinished uploads expire after "
+            f"{TEMP_JANITOR_MAX_AGE_H} h.")
+
+
 def _display_name(file_name: str) -> str:
     """The client's file name without folders and without characters that cannot be shown."""
     return "".join(c for c in re.split(r"[\\/]", file_name)[-1] if c.isprintable()).strip()
@@ -185,6 +210,7 @@ class UploadSessions:
         if request.size > max_bytes:
             raise UploadTooLargeError(
                 f"The file has {request.size / 1024**2:,.0f} MB; the limit is {max_bytes / 1024**2:,.0f} MB.")
+        _check_open_uploads(space_id, request.size)
         self._check_project(space_id, request.project_id)
         self._store.check_not_full(space_id)
         check_disk()

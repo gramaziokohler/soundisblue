@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+import threading
 
 import pytest
 from fastapi import FastAPI, Request
@@ -193,6 +194,98 @@ def test_a_request_is_refused_when_the_identity_cannot_be_resolved(env, monkeypa
     response = env.browser("../../somewhere").get("/who")
     assert response.status_code == 503
     assert "session_id" not in response.text
+
+
+# ── the database stays off the hot path ──────────────────────────────────
+def count_lookups(env, monkeypatch, fail_first=0) -> list[int]:
+    """Count the store's user lookups (the thread each ran in); the first ``fail_first`` find the database locked."""
+    real = env.metadata.get_or_create_user
+    threads: list[int] = []
+
+    def lookup(*args):
+        threads.append(threading.get_ident())
+        if len(threads) <= fail_first:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args)
+
+    monkeypatch.setattr(env.metadata, "get_or_create_user", lookup)
+    return threads
+
+
+def test_a_known_user_costs_no_store_call(env, monkeypatch):
+    env.cloudflare()
+    lookups = count_lookups(env, monkeypatch)
+    first = env.who("alice@example.com")
+    assert [env.who("alice@example.com") for _ in range(3)] == [first] * 3
+    assert len(lookups) == 1
+    anonymous = env.browser("token-1")
+    assert anonymous.get("/who").json() == anonymous.get("/who").json()
+    assert len(lookups) == 2
+
+
+def test_the_first_lookup_runs_off_the_event_loop(env, monkeypatch):
+    @env.app.get("/loop-thread")
+    async def loop_thread() -> int:
+        return threading.get_ident()
+
+    lookups = count_lookups(env, monkeypatch)
+    loop = env.browser("token-1").get("/loop-thread").json()
+    assert len(lookups) == 1 and lookups[0] != loop
+
+
+def test_a_known_user_is_served_while_another_thread_holds_the_database(env):
+    browser = env.browser("token-1")
+    first = browser.get("/who").json()
+    holding, release = threading.Event(), threading.Event()
+
+    def slow_writer():
+        with env.metadata.transaction():
+            holding.set()
+            release.wait()
+
+    writer = threading.Thread(target=slow_writer, daemon=True)
+    writer.start()
+    assert holding.wait(timeout=5)
+    answers = []
+    request = threading.Thread(target=lambda: answers.append(browser.get("/who").json()), daemon=True)
+    try:
+        request.start()
+        request.join(timeout=5)
+        assert answers == [first]
+    finally:
+        release.set()
+        writer.join()
+        request.join()
+
+
+def test_a_failed_lookup_is_not_remembered(env, monkeypatch):
+    lookups = count_lookups(env, monkeypatch, fail_first=1)
+    browser = env.browser("token-1")
+    assert browser.get("/who").status_code == 503
+    me = browser.get("/who").json()
+    assert me["session_id"] == env.metadata.ensure_space_id(me["user_hash"])
+    assert len(lookups) == 2
+
+
+def test_only_the_latest_users_are_remembered(env, monkeypatch):
+    monkeypatch.setattr(session, "IDENTITY_CACHE_MAX_USERS", 2)
+    lookups = count_lookups(env, monkeypatch)
+    for cookie in ("a", "b", "c", "c", "b"):
+        env.browser(cookie).get("/who")
+    assert len(lookups) == 3
+    env.browser("a").get("/who")  # the oldest made way for "c"
+    assert len(lookups) == 4
+
+
+def test_another_store_remembers_nothing_of_the_last_one(env, tmp_path, monkeypatch):
+    """Ids are facts of one database: a store on another file must look them up again."""
+    browser = env.browser("token-1")
+    browser.get("/who")
+    env.path = tmp_path / "other.db"
+    env.start()
+    lookups = count_lookups(env, monkeypatch)
+    me = browser.get("/who").json()
+    assert len(lookups) == 1 and me["session_id"] == env.metadata.ensure_space_id(me["user_hash"])
 
 
 # ── what reads it ────────────────────────────────────────────────────────

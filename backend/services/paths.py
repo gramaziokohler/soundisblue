@@ -83,13 +83,14 @@ def model_source_path(space_id: str, project_id: str, extension: str) -> Path:
     return model_dir(space_id, project_id) / "source" / f"latest{extension}"
 
 
+def space_uploads_dir(space_id: str) -> Path:
+    """The uploads of one space, ``temp/uploads/<space_id>/``."""
+    return Path(TEMP_UPLOADS_DIR) / _checked(space_id, SPACE_ID_PATTERN, "space id")
+
+
 def upload_dir(space_id: str, upload_id: str) -> Path:
     """Working folder of one upload, ``temp/uploads/<space_id>/<upload_id>/`` (the janitor removes it after 24 h)."""
-    return (
-        Path(TEMP_UPLOADS_DIR)
-        / _checked(space_id, SPACE_ID_PATTERN, "space id")
-        / _checked(upload_id, UPLOAD_ID_PATTERN, "upload id")
-    )
+    return space_uploads_dir(space_id) / _checked(upload_id, UPLOAD_ID_PATTERN, "upload id")
 
 
 def upload_model_path(space_id: str, upload_id: str, file_name: str) -> Path:

@@ -15,11 +15,8 @@ class ObjectStats:
     key: str
     name: str
     layer: Optional[str]
-    app_id: Optional[str]
     layer_keys: frozenset = frozenset()  # every name that selects the object by layer: its layer and those above
     content: Hashable = None  # equal in two versions = identical geometry
-    raw_ids: set = field(default_factory=set)
-    aliases: set = field(default_factory=set)
     face_indices: Sequence[int] = field(default_factory=list)
     area: Optional[float] = 0.0  # None: not measured
     centroid: np.ndarray = field(default_factory=lambda: np.zeros(3))
@@ -55,8 +52,8 @@ def stats_from_manifest(
         if not o.n_triangles:
             continue
         obj = ObjectStats(
-            key=o.id, name=o.name, layer=layers[o.layer].path, app_id=o.id, layer_keys=layer_keys[o.layer],
-            content=o.mesh, raw_ids={o.id}, aliases={o.id}, area=None,
+            key=o.id, name=o.name, layer=layers[o.layer].path, layer_keys=layer_keys[o.layer],
+            content=o.mesh, area=None,
             bbox_min=np.array(o.bbox[:3]), bbox_max=np.array(o.bbox[3:]),
         )
         if geometry is not None:

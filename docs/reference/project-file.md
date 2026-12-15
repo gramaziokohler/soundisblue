@@ -41,6 +41,11 @@ export replaces the space id by `@@sib-space@@` and the project id by `@@sib-pro
 ids, the space id only in fields whose name ends with `url`, so that no file can put it into a visible name. A new field
 that stores a file URL must be named accordingly. `auth_token` of `soundscape.json` is emptied. The manifest keeps the old project id, which opens nothing.
 
+`soundscape.json` names the project `project_id`. Files exported before 2026-12-15 name it `model_id`; they stay
+`format: 1` and import unchanged, because the scene schema reads `model_id` as `project_id`
+(`SoundscapeData._project_id_from_model_id` in `backend/models/schemas.py`). The scene is written with `project_id`
+at its next save.
+
 ## Import
 
 The import always makes a new project: save revision 1, model revision 1 (version 1) with `source_kind: import` and the

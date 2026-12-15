@@ -20,7 +20,7 @@ import type { SoundEvent } from '@/types';
 import {
   canIsolateSelection,
   fitSelectionToView,
-  getSelectionApplicationId,
+  getSelectionObjectId,
   getSelectionLeafIds,
   hideSelection,
   isSelectionIsolated,
@@ -99,7 +99,7 @@ export function SceneContextMenu({
     if (hit.kind === 'speckle') {
       const leafIds = getSelectionLeafIds(hit.objectIds);
       const isolated = isSelectionIsolated(leafIds);
-      const applicationId = getSelectionApplicationId();
+      const objectId = getSelectionObjectId();
       return [
         {
           kind: 'action', key: 'hide', label: 'Hide', icon: EyeOff,
@@ -124,9 +124,9 @@ export function SceneContextMenu({
         },
         { kind: 'action', key: 'fit', label: 'Fit to view', icon: Focus, onSelect: fitSelectionToView },
         {
-          kind: 'action', key: 'copy', label: 'Copy application ID', icon: Copy,
-          disabled: !applicationId,
-          onSelect: () => { if (applicationId) copyToClipboard(applicationId); },
+          kind: 'action', key: 'copy', label: 'Copy object ID', icon: Copy,
+          disabled: !objectId,
+          onSelect: () => { if (objectId) copyToClipboard(objectId); },
         },
         SEPARATOR,
         CLEAR_ITEM,

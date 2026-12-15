@@ -17,10 +17,9 @@
 
 'use client';
 
-import { useEffect, useRef, useState, useMemo } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSpeckleSurfaceMaterials } from '@/hooks/useSpeckleSurfaceMaterials';
-import { buildAssignmentIdMaps, expandSavedAssignments } from '@/utils/speckle-assignment-ids';
-import { useHierarchyTree } from '@/lib/model/tree-source';
+import { toAssignmentMap } from '@/utils/assignment-map';
 import { useSpeckleStore } from '@/store';
 import { useAcousticMaterialStore } from '@/store';
 import type { AcousticMaterial } from '@/types/materials';
@@ -74,7 +73,6 @@ export function SpeckleSurfaceMaterialsSection({
   useEffect(() => {
     if (propWorldTree) setWorldTree(propWorldTree);
   }, [propWorldTree]);
-  const tree = useHierarchyTree(worldTree);
 
   // Material color registration (merged with diverse/linked colors)
   const { registerMaterialColors, clearMaterialColors } = useSpeckleStore.getState();
@@ -95,17 +93,6 @@ export function SpeckleSurfaceMaterialsSection({
   const loadAssignments       = useAcousticMaterialStore((s) => s.loadAssignments);
   const materialAssignments   = useAcousticMaterialStore((s) => s.materialAssignments);
   const scatteringAssignments = useAcousticMaterialStore((s) => s.scatteringAssignments);
-
-  // Whole-model id maps (raw.id <-> applicationId), built once per tree.
-  // `appIdToGeometryIds` is plural because a carrier and its display meshes share an
-  // applicationId (see utils/speckle-assignment-ids).
-  // Shared across cards per tree + version (one walk). Deps stay [tree]:
-  // the map identity drives this section's effects, so it must only change when
-  // the tree object does (as before).
-  const { geometryIdToAppId, appIdToGeometryIds } = useMemo(
-    () => buildAssignmentIdMaps(tree, useSpeckleStore.getState().worldTreeVersion),
-    [tree],
-  );
 
   // ── Activate the store (whole-tree workflow) ──
   // Only the active (expanded) card may activate the shared store. An inactive
@@ -134,7 +121,7 @@ export function SpeckleSurfaceMaterialsSection({
   }, []);
 
   // Load persisted assignments on mount (or re-mount after StrictMode cleanup).
-  // Persisted keys are applicationId — remap to current raw IDs immediately.
+  // Persisted keys are the model's object ids, the same ids the store and the viewer use.
   const initializedRef = useRef(false);
   const skipNextNotifyRef = useRef(true);
   useEffect(() => {
@@ -143,8 +130,8 @@ export function SpeckleSurfaceMaterialsSection({
     initializedRef.current = true;
     skipNextNotifyRef.current = true;
 
-    const initMaterial = expandSavedAssignments(initialAssignments, geometryIdToAppId, appIdToGeometryIds);
-    const initScattering = expandSavedAssignments(initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds);
+    const initMaterial = toAssignmentMap(initialAssignments);
+    const initScattering = toAssignmentMap(initialScatteringAssignments);
     loadAssignments(initMaterial, initScattering);
     useAcousticMaterialStore.temporal.getState().clear();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,80 +148,13 @@ export function SpeckleSurfaceMaterialsSection({
     if (!initialAssignments || Object.keys(initialAssignments).length === 0) return;
     if (useAcousticMaterialStore.getState().materialAssignments.size > 0) return;
 
-    const initMaterial = expandSavedAssignments(initialAssignments, geometryIdToAppId, appIdToGeometryIds);
-    const initScattering = expandSavedAssignments(initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds);
+    const initMaterial = toAssignmentMap(initialAssignments);
+    const initScattering = toAssignmentMap(initialScatteringAssignments);
 
     skipNextNotifyRef.current = true;
     loadAssignments(initMaterial, initScattering);
     useAcousticMaterialStore.temporal.getState().clear();
-  }, [isActive, initialAssignments, initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds, loadAssignments]);
-  // ── Re-expand once the whole-model id maps become available ──
-  // On mount the worldTree (and thus `appIdToGeometryIds`) may still be empty, so the
-  // effects above kept the persisted applicationId keys verbatim. When the maps
-  // arrive, expand every key to the full set of geometry ids sharing that appId — the
-  // carrier AND its display meshes — so the Object Explorer's mesh rows resolve
-  // the same material the viewer already colors.
-  const hasRemappedRef = useRef(false);
-  useEffect(() => {
-    if (!isActive) return;
-    if (hasRemappedRef.current) return;
-    if (appIdToGeometryIds.size === 0) return;
-    if (materialAssignments.size === 0) return;
-
-    const currentRawIds = new Set(geometryIdToAppId.keys());
-    let needsExpansion = false;
-    materialAssignments.forEach((_, key) => {
-      if (!currentRawIds.has(key)) needsExpansion = true;
-    });
-
-    if (!needsExpansion) { hasRemappedRef.current = true; return; }
-    hasRemappedRef.current = true;
-
-    const expandedMaterial = expandSavedAssignments(
-      Object.fromEntries(materialAssignments),
-      geometryIdToAppId,
-      appIdToGeometryIds,
-    );
-    const expandedScattering = expandSavedAssignments(
-      Object.fromEntries(scatteringAssignments),
-      geometryIdToAppId,
-      appIdToGeometryIds,
-    );
-
-    // If every saved ID was stale (no matches), keep the originals to avoid
-    // a false "materialsChanged" reset that loses completed results.
-    if (expandedMaterial.size === 0 && materialAssignments.size > 0) return;
-
-    skipNextNotifyRef.current = true;
-    loadAssignments(expandedMaterial, expandedScattering);
-    useAcousticMaterialStore.temporal.getState().clear();
-  }, [isActive, appIdToGeometryIds, geometryIdToAppId, materialAssignments, scatteringAssignments, loadAssignments]);
-
-  // ── Another model version loaded in place ──
-  // The viewer rebuilt its tree: objects that changed have new raw hashes, so the
-  // live store (keyed by raw ids of the previous version) misses them. Re-derive
-  // it from the card's persisted applicationId-keyed assignments. A load, not an
-  // edit — and the material history is dropped like on every load, since its
-  // snapshots are keyed by hashes that no longer exist.
-  const prevAppIdMapRef = useRef(appIdToGeometryIds);
-  useEffect(() => {
-    const prev = prevAppIdMapRef.current;
-    prevAppIdMapRef.current = appIdToGeometryIds;
-    if (!isActive || prev === appIdToGeometryIds || prev.size === 0 || appIdToGeometryIds.size === 0) return;
-    if (!initialAssignments || Object.keys(initialAssignments).length === 0) return;
-
-    const currentRawIds = new Set(geometryIdToAppId.keys());
-    const stale = Array.from(useAcousticMaterialStore.getState().materialAssignments.keys())
-      .some((key) => !currentRawIds.has(key));
-    if (!stale) return;
-
-    const nextMaterial = expandSavedAssignments(initialAssignments, geometryIdToAppId, appIdToGeometryIds);
-    const nextScattering = expandSavedAssignments(initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds);
-    skipNextNotifyRef.current = true;
-    loadAssignments(nextMaterial, nextScattering);
-    useAcousticMaterialStore.temporal.getState().clear();
-  }, [isActive, appIdToGeometryIds, geometryIdToAppId, initialAssignments, initialScatteringAssignments, loadAssignments]);
-
+  }, [isActive, initialAssignments, initialScatteringAssignments, loadAssignments]);
   // ── Reload the shared store when this card becomes the active one, or when
   // its persisted assignments change while it is already active ──
   // The mount / late-hydration effects only run once. If this section instance is
@@ -253,8 +173,8 @@ export function SpeckleSurfaceMaterialsSection({
     if (!becameActive && !initialChanged) return;
     if (!initialAssignments || Object.keys(initialAssignments).length === 0) return;
 
-    const nextMaterial = expandSavedAssignments(initialAssignments, geometryIdToAppId, appIdToGeometryIds);
-    const nextScattering = expandSavedAssignments(initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds);
+    const nextMaterial = toAssignmentMap(initialAssignments);
+    const nextScattering = toAssignmentMap(initialScatteringAssignments);
 
     // Skip the parent echoing our own notify back as a new-but-equal object.
     const current = useAcousticMaterialStore.getState();
@@ -267,7 +187,7 @@ export function SpeckleSurfaceMaterialsSection({
     skipNextNotifyRef.current = true;
     loadAssignments(nextMaterial, nextScattering);
     useAcousticMaterialStore.temporal.getState().clear();
-  }, [isActive, initialAssignments, initialScatteringAssignments, geometryIdToAppId, appIdToGeometryIds, loadAssignments]);
+  }, [isActive, initialAssignments, initialScatteringAssignments, loadAssignments]);
 
   /**
    * Color visualization: update when material assignments change or filteringEnabled toggles.
@@ -304,8 +224,7 @@ export function SpeckleSurfaceMaterialsSection({
 
   /**
    * Notify parent when assignments or selected layer change.
-   * Backend payload: object_materials keyed by applicationId (persistence),
-   * geometry_object_ids as raw IDs (backend filters by obj.id).
+   * Backend payload: object_materials and geometry_object_ids, both keyed by the model's object ids.
    */
   const onMaterialAssignmentsChangeRef = useRef(onMaterialAssignmentsChange);
   useEffect(() => { onMaterialAssignmentsChangeRef.current = onMaterialAssignmentsChange; }, [onMaterialAssignmentsChange]);
@@ -320,26 +239,16 @@ export function SpeckleSurfaceMaterialsSection({
       return;
     }
 
-    const assignmentsObject: Record<string, string> = {};
-    materialAssignments.forEach((materialId, objectId) => {
-      const appId = geometryIdToAppId.get(objectId) || objectId;
-      assignmentsObject[appId] = materialId;
-    });
-
-    const scatteringObject: Record<string, number> = {};
-    scatteringAssignments.forEach((value, objectId) => {
-      const appId = geometryIdToAppId.get(objectId) || objectId;
-      scatteringObject[appId] = value;
-    });
+    const assignmentsObject: Record<string, string> = Object.fromEntries(materialAssignments);
+    const scatteringObject: Record<string, number> = Object.fromEntries(scatteringAssignments);
 
     const selectedLayer = layerOptions.find(layer => layer.id === selectedLayerId);
     const layerName = selectedLayer?.name || null;
 
-    // Raw IDs for the backend (matched by obj.id)
     const geometryObjectIds = Array.from(materialAssignments.keys());
 
     onMaterialAssignmentsChangeRef.current(assignmentsObject, layerName, geometryObjectIds, scatteringObject);
-  }, [isActive, materialAssignments, scatteringAssignments, selectedLayerId, layerOptions, geometryIdToAppId]);
+  }, [isActive, materialAssignments, scatteringAssignments, selectedLayerId, layerOptions]);
 
   /**
    * Clear material colors when the owning component unmounts.

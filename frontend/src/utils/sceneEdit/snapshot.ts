@@ -39,7 +39,7 @@ export function cardLevelDb(config: SoundGenerationConfig, trackId: string | nul
 
 function anchorRefs(config: SoundGenerationConfig, groups: ObjectGroup[]): string[] {
   const ids = new Set(
-    (config.entities ?? []).flatMap((e) => [e.id, e.applicationId, e.nodeId]).filter((v): v is string => !!v),
+    (config.entities ?? []).flatMap((e) => [e.id, e.nodeId]).filter((v): v is string => !!v),
   );
   if (ids.size === 0) return [];
   return groups.flatMap((g, i) => (g.ids.some((id) => ids.has(id)) ? [`O${i + 1}`] : []));

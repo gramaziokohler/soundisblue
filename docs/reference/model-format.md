@@ -80,6 +80,10 @@ object and breaks nothing: the id decides what an object is, the hash only wheth
 
 ## Ids
 
+An object's manifest id is its only id: the viewer node, the Object Explorer row, the saved scene (material and
+scattering keys, sound links, hidden objects, simulation regions) and the simulation request all use it unchanged, with
+no suffix, case folding or second id.
+
 Every derived id is `uuid5(NS, key)` with
 
 ```

@@ -47,8 +47,6 @@ export interface ModelRevisionObjectImpact {
   key: string;
   name: string;
   layer: string | null;
-  application_id: string | null;
-  raw_ids: string[];
   status: ModelVersionObjectStatus;
   in_region: boolean;
   /** Null for a rename or a layer move, for added and removed objects, and when nothing was measured. */

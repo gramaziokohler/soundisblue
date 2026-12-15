@@ -748,7 +748,7 @@ def test_storage_counts_the_saved_simulations_of_each_version(env, alice):
     revisions = (1, 1, 2, None, -1)  # -1: an imported run whose version is not in the project
     configs = [{"id": f"s{i}", "display_name": "Run", "type": "pyroomacoustics", "simulated_revision": r}
                for i, r in enumerate(revisions)]
-    scene.write_text(json.dumps({"model_id": project_id, "simulation_configs": configs}), encoding="utf-8")
+    scene.write_text(json.dumps({"project_id": project_id, "simulation_configs": configs}), encoding="utf-8")
     assert counts(project_id) == {1: 2, 2: 1}
     scene.write_text("{", encoding="utf-8")
     assert counts(project_id) == {1: None, 2: None} and counts(empty) == {1: 0}

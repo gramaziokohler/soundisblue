@@ -30,7 +30,7 @@ def _ir(filename):
 def source_data() -> dict:
     """Context 0, shared scene 1, private scene 2; two listeners, two sims."""
     return {
-        "model_id": "m1",
+        "project_id": "m1",
         "auth_token": "FULL-ACCESS",  # an old scene made on a Speckle model
         "analysis_state": {
             "active_tab": 0,

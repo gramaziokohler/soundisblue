@@ -584,7 +584,7 @@ class MetadataStore:
         user_email: Optional[str] = None,
         space_id: Optional[str] = None,
         page_url: Optional[str] = None,
-        model_id: Optional[str] = None,
+        project_id: Optional[str] = None,
         user_agent: Optional[str] = None,
         app_version: Optional[str] = None,
         screenshot_path: Optional[str] = None,
@@ -597,7 +597,7 @@ class MetadataStore:
             "description, page_url, model_id, user_agent, app_version, context, screenshot_path) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (report_id, _now(), user_hash, user_email, space_id, category, description,
-             page_url, model_id, user_agent, app_version, json.dumps(context), screenshot_path),
+             page_url, project_id, user_agent, app_version, json.dumps(context), screenshot_path),
         )
         return dict(self._query("SELECT * FROM bug_reports WHERE id = ?", (report_id,))[0])
 

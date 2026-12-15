@@ -10,7 +10,7 @@ import { getMaterialColorByAbsorption } from '@/utils/utils';
 import { MODEL_VERSION } from '@/utils/constants';
 import { assignedMaterialId, describeObjectChange, formatArea, formatRelativeChange, layerLabel, regionChanges } from '@/utils/modelVersionImpact';
 import type { ModelRevisionImpactReport, ModelRevisionObjectImpact, ModelVersionObjectStatus } from '@/types';
-import { assignMaterialToObjects, focusObjectsForMaterial, geometryIdsFor } from './reviewActions';
+import { assignMaterialToObjects, focusObjectsForMaterial } from './reviewActions';
 
 /** One impact row: icon, text (clickable when `onClick`), actions. */
 export function ReviewRow({
@@ -106,12 +106,12 @@ type ReviewMaterials = ReturnType<typeof useReviewMaterials>;
 
 /** Material control: dropdown while a card's materials are editable, else "Assign" (activates editing). */
 function MaterialControl({
-  rawIds,
+  objectIds,
   materialId,
   placeholder,
   materials,
 }: {
-  rawIds: string[];
+  objectIds: string[];
   materialId: string | null;
   placeholder: string;
   materials: ReviewMaterials;
@@ -121,7 +121,7 @@ function MaterialControl({
       <span style={{ width: MODEL_VERSION.REVIEW_MATERIAL_SELECT_WIDTH_PX, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
         <MaterialSelect
           value={materialId ?? ''}
-          onChange={(id) => assignMaterialToObjects(rawIds, id)}
+          onChange={(id) => assignMaterialToObjects(objectIds, id)}
           materials={materials.options}
           materialColors={materials.colors}
           placeholder={placeholder}
@@ -137,7 +137,7 @@ function MaterialControl({
       <button
         type="button"
         className="mv-btn"
-        onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(rawIds); }}
+        onClick={(e) => { e.stopPropagation(); focusObjectsForMaterial(objectIds); }}
       >
         Assign
       </button>
@@ -171,7 +171,7 @@ function RegionObjectRow({ row, materials }: { row: RegionRow; materials: Review
         <span style={{ color: 'var(--color-error)', fontSize: 11, whiteSpace: 'nowrap' }}>no material</span>
       )}
       {!removed && (materials.editable || !materialId) && (
-        <MaterialControl rawIds={obj.raw_ids} materialId={materialId} placeholder="no material" materials={materials} />
+        <MaterialControl objectIds={[obj.key]} materialId={materialId} placeholder="no material" materials={materials} />
       )}
     </div>
   );
@@ -184,7 +184,7 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
   const missing = assignable.filter((r) => !r.materialId);
   // Assign the surfaces still missing a material; when none, set the whole group.
   const targets = missing.length > 0 ? missing : assignable;
-  const targetIds = targets.flatMap((r) => r.obj.raw_ids);
+  const targetIds = targets.map((r) => r.obj.key);
   const common = new Set(targets.map((r) => r.materialId));
   const commonId = common.size === 1 ? [...common][0] : null;
   const counts = (['changed', 'added', 'removed'] as const)
@@ -215,7 +215,7 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
         </OptionalHoverTip>
         {targetIds.length > 0 && (
           <MaterialControl
-            rawIds={targetIds}
+            objectIds={targetIds}
             materialId={missing.length > 0 ? null : commonId}
             placeholder={missing.length > 0 ? `Assign ${missing.length}` : '(mixed)'}
             materials={materials}
@@ -235,17 +235,12 @@ function RegionGroup({ label, title, rows, materials }: { label: string; title?:
 export function RegionChangesSection({ report }: { report: ModelRevisionImpactReport }) {
   const materials = useReviewMaterials();
   const changes = useMemo(() => regionChanges(report), [report]);
-  // Geometry leaf ids are what live assignments are keyed by (resolved once per report).
-  const leafIds = useMemo(
-    () => new Map(changes.map((o) => [o.key, o.status === 'removed' ? [] : geometryIdsFor(o.raw_ids)])),
-    [changes],
-  );
   const rows = useMemo<RegionRow[]>(
     () => changes.map((obj) => ({
       obj,
-      materialId: obj.status === 'removed' ? null : assignedMaterialId(obj, materials.assignments, leafIds.get(obj.key)),
+      materialId: obj.status === 'removed' ? null : assignedMaterialId(obj, materials.assignments),
     })),
-    [changes, leafIds, materials.assignments],
+    [changes, materials.assignments],
   );
 
   const groups = useMemo(() => {

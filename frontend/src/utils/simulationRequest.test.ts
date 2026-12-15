@@ -169,7 +169,7 @@ describe('what a finished run leaves on its card', () => {
     await (type === 'hybrid'
       ? runHybridSimulation({ ...deps, config: config as HybridSimulationConfig, room: null })
       : runPffdtdSimulation({ ...deps, config: config as PffdtdSimulationConfig }));
-    expect(published).toHaveBeenCalledWith('j', expect.objectContaining({ modelRevision: 3, modelId: PROJECT }));
+    expect(published).toHaveBeenCalledWith('j', expect.objectContaining({ modelRevision: 3, projectId: PROJECT }));
 
     useModelStore.setState({ loadedRevision: 8, viewedRevision: null }); // another version is on screen by then
     await vi.advanceTimersByTimeAsync(PFFDTD.STATUS_POLL_INTERVAL_MS);

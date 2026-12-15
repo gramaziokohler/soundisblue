@@ -36,6 +36,12 @@ path. Scene cards carry a stable `scene_id` (`utils/scene-id.ts`), which share l
 Never key share data by `usageIndex`. The public share view (`/share/<id>`) never saves, rehydrates
 the domain only from `GET /api/public/share/{id}`, and skips job recovery and preferences.
 
+Every object id in `soundscape.json` (material and scattering keys, `entity_node_ids`, hidden / isolated ids,
+simulation regions) is the model's manifest object id, saved and restored unchanged: no applicationId copy, no `#n`
+suffix, no remap on load. A sound link is `entity_node_ids` plus, aligned with it, `entity_indices` (each entity's
+index in the card, which sound events' `entity_index` points at). `entity_index` / `entity_node_id` are read from
+older saves only (`utils/soundscape-serializer.ids.test.ts` holds a scene in the shape written before).
+
 `savedObjectVisibility` (Object Explorer hide / isolate / exclude saved on a scene or simulation card) is
 domain state too: `saved_object_visibility` in `analysis_state.configs[]` (free dict, no schema change)
 and in `SoundscapeSimulationConfig` (needs the Pydantic field or the backend drops it). The live hidden
@@ -193,11 +199,11 @@ const storage: PersistStorage<State> = {
 - Job recording is wired in `soundscapeStore.ts` and `textGenerationStore.ts` where
   module-level `_currentGenerationId` / `_currentTtsGenerationId` are set
 - Records live in `localStorage` (`soundisblue-inflight-jobs`), unioned with `GET /api/jobs` (all jobs of
-  the user). `recordInflightJob` also publishes the meta + `modelId` to the backend job hash, so
+  the user). `recordInflightJob` also publishes the meta + `projectId` to the backend job hash, so
   **another tab or device of the same user** reattaches the job: sound/tts cards are marked
   generating (`markRecoveredGenerationCards`), partial clips stream in, sims show progress, and
   scene bubbles derive a running step from the card state (`deriveObservedSceneStep`). Jobs whose
-  `meta.modelId` is another model are skipped.
+  project (`jobProjectId`: `meta.projectId`, or `meta.modelId` as written before S5.1) is another one are skipped.
 - Recovery waits for `domainReady` (page `domainRestored`, set when the URL bootstrap finished
   restoring) — recovering before the restore lets `restoreSoundscape` overwrite the merged result.
 - Records live `JOB_RECOVERY_MAX_AGE_MS` (24 h) — simulations run for over an hour. A tracked

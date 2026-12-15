@@ -7,19 +7,17 @@
 import * as THREE from 'three';
 import { useAcousticMaterialStore, useModelStore, useSpeckleStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { getSelectionLeafIds } from '@/lib/three/speckle-selection-actions';
 import { openMaterialsExplorer } from '@/components/layout/sidebar/acoustics/openMaterialsExplorer';
 import { SIMULATION_PREFLIGHT } from '@/utils/constants';
 
 /** Half-size (m) of the box framed around a located listener / sound. */
 const LOCATE_HALF_EXTENT_M = 1.5;
 
-/**
- * Geometry leaf ids of objects of the loaded version — what material assignments
- * are keyed by (a BIM object's display meshes, a 3dm mesh itself).
- */
-export function geometryIdsFor(rawIds: string[]): string[] {
-  return rawIds.length > 0 ? getSelectionLeafIds(rawIds) : [];
+/** The ids that are objects of the version on screen: an object id is its viewer node and its assignment key. */
+function loadedObjectIds(ids: string[]): string[] {
+  const objects = useModelStore.getState().manifest?.objects ?? [];
+  const loaded = new Set(objects.map((object) => object.id));
+  return ids.filter((id) => loaded.has(id));
 }
 
 /**
@@ -27,8 +25,8 @@ export function geometryIdsFor(rawIds: string[]): string[] {
  * Explorer. When no simulation card has material editing active, expand one so
  * the material columns (and the review panel's dropdowns) become available.
  */
-export function focusObjectsForMaterial(rawIds: string[]): void {
-  const ids = geometryIdsFor(rawIds);
+export function focusObjectsForMaterial(objectIds: string[]): void {
+  const ids = loadedObjectIds(objectIds);
   if (ids.length === 0) return;
   const { selectionExtension, cameraController } = useSpeckleEngineStore.getState();
   useSpeckleStore.getState().setSelectedObjectIds(ids);
@@ -44,9 +42,9 @@ export function focusObjectsForMaterial(rawIds: string[]): void {
   }
 }
 
-/** Assign one material to objects of the loaded version (all their geometry leaves). */
-export function assignMaterialToObjects(rawIds: string[], materialId: string): void {
-  const ids = geometryIdsFor(rawIds);
+/** Assign one material to the given objects that the loaded version holds. */
+export function assignMaterialToObjects(objectIds: string[], materialId: string): void {
+  const ids = loadedObjectIds(objectIds);
   if (ids.length > 0) useAcousticMaterialStore.getState().assignMaterialToObjects(ids, materialId);
 }
 

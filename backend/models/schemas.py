@@ -121,14 +121,14 @@ class FinishedSimulationRecord(BaseModel):
     job_id: str
     job_type: str                 # "pyroomacoustics" | "pffdtd"
     completed: float              # epoch seconds
-    model_id: Optional[str] = None
+    project_id: Optional[str] = None
     simulated_revision: Optional[int] = None  # model revision the run read
     meta: Optional[dict] = None   # the submitting client's card mapping
     result: Optional[object] = None
 
 
 class JobClientMetaRequest(BaseModel):
-    """Client card mapping (model id, config ids, …) attached to a job so that
+    """Client card mapping (project id, config ids, …) attached to a job so that
     any of the user's browsers can reattach it to the right cards."""
     meta: dict
 
@@ -257,8 +257,6 @@ class ModelRevisionObjectImpact(BaseModel):
     key: str
     name: str
     layer: Optional[str] = None
-    application_id: Optional[str] = None
-    raw_ids: list[str]
     status: str  # "changed" | "added" | "removed" | "below_tolerance"
     in_region: bool
     change: Optional[ModelVersionObjectChange] = None
@@ -406,7 +404,7 @@ class SoundscapeSoundConfig(BaseModel):
     dbfs: Optional[float] = None
     interval_seconds: Optional[float] = None
     entity_index: Optional[int] = None
-    entity_node_id: Optional[str] = None  # Full Speckle object hash ID
+    entity_node_id: Optional[str] = None  # read from older saves only; an object id
     seed_copies: int = 1
     steps: int = 25
     parent_usage_original_index: Optional[int] = None
@@ -416,8 +414,7 @@ class SoundscapeSoundConfig(BaseModel):
     # Multi-entity support (new format)
     entity_indices: Optional[list[int]] = None
     entity_node_ids: Optional[list[str]] = None
-    # Per-entity display metadata (parallel to entity_indices) — fallback identity
-    # when an applicationId no longer resolves after a model republish.
+    # Linked objects by the model's object id, aligned with entity_indices; per-entity name and layer for display.
     entity_meta: Optional[list[dict]] = None
     # Sound category from foley/scenario analysis (e.g. "background", "sound_event", "speech")
     category: Optional[str] = None
@@ -461,7 +458,7 @@ class SoundscapeSoundEvent(BaseModel):
     current_interval_seconds: Optional[float] = None
     is_uploaded: bool = False
     entity_index: Optional[int] = None
-    entity_node_id: Optional[str] = None  # Full Speckle object hash ID
+    entity_node_id: Optional[str] = None  # read from older saves only; an object id
     # Per-track timeline scheduling, persisted so the timeline restores the same
     # mode/positions instead of falling back to interval mode.
     scheduling_mode: Optional[str] = None  # "interval" | "timestamps"
@@ -763,7 +760,7 @@ class SoundscapeData(BaseModel):
     """Full soundscape data package"""
     version: str = "1.0"
     # Project id and name; the server sets both when a project's scene is saved
-    model_id: str
+    project_id: str
     model_name: str = ""
     # Model revision that was open at the save; None for a project without a model
     model_revision: Optional[int] = None
@@ -810,6 +807,16 @@ class SoundscapeData(BaseModel):
     # Public share selection {sceneIds, simulationIds, listenerIds, links[]}
     # (frontend types/share.ts ShareConfig). Read by services/share_filter.py.
     share_config: Optional[dict] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _project_id_from_model_id(cls, data: Any) -> Any:
+        """Read compat, the only one for this format: scenes and .sibproj files written before the rename name
+        the project ``model_id``. A Speckle-era file also holds the Speckle project as ``project_id``, so
+        ``model_id`` wins. Files on disk are not migrated; the next save writes ``project_id``."""
+        if isinstance(data, dict) and "model_id" in data:
+            data = {**{k: v for k, v in data.items() if k != "model_id"}, "project_id": data["model_id"]}
+        return data
 
 
 class SceneSaveRequest(BaseModel):

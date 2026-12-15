@@ -3,8 +3,9 @@
 /** Hook returning the bounding box of the acoustic region, falling back to the whole model bounds. */
 
 import { useMemo } from 'react';
-import { useAcousticLayerStore, useFileUploadStore } from '@/store';
+import { useAcousticLayerStore, useModelStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
+import { manifestBounds } from '@/lib/model/model-bounds';
 import { computeSpeckleObjectsBounds } from '@/lib/three/speckle-object-bounds';
 
 export interface AcousticRegionBounds {
@@ -14,13 +15,13 @@ export interface AcousticRegionBounds {
 
 /**
  * Bounding box of the acoustic region (the geometry the simulation actually runs on). Falls back
- * to the whole model — Speckle World box, then the legacy vertex-upload `geometryBounds` — when
+ * to the whole model — viewer World box, then the manifest's object boxes — when
  * no region is resolved yet or the region is the whole model. `isAcousticLayer` tells which.
  */
 export function useAcousticRegionBounds(): { bounds: AcousticRegionBounds | null; isAcousticLayer: boolean } {
   const viewer = useSpeckleEngineStore((s) => s.viewer);
   const resonanceRoomBoxes = useSpeckleEngineStore((s) => s.resonanceRoomBoxes);
-  const geometryBounds = useFileUploadStore((s) => s.geometryBounds);
+  const manifest = useModelStore((s) => s.manifest);
   const acousticGeometryIds = useAcousticLayerStore((s) => s.selectedAcousticGeometryIds);
   const isWholeModel = useAcousticLayerStore((s) => s.isWholeModel);
   const acousticBounds = useMemo(
@@ -30,6 +31,6 @@ export function useAcousticRegionBounds(): { bounds: AcousticRegionBounds | null
   // World box is read every render (cheap) since it fills asynchronously after load.
   const bounds =
     acousticBounds ??
-    ((viewer && resonanceRoomBoxes?.calculateBoundsFromSpeckleBatches(viewer)) || geometryBounds);
+    ((viewer && resonanceRoomBoxes?.calculateBoundsFromSpeckleBatches(viewer)) || manifestBounds(manifest));
   return { bounds: bounds ?? null, isAcousticLayer: !!acousticBounds };
 }

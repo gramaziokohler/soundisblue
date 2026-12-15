@@ -40,11 +40,3 @@ export function useHierarchyTree<T>(worldTree: T): T | ModelTreeSource {
   const root = useModelStore(selectModelTree);
   return root ? toTreeSource(root) : worldTree;
 }
-
-/**
- * The ids to hand to the viewer for explorer rows. In a local model only objects are viewer
- * nodes, so a layer or the root becomes its objects; a Speckle tree takes row ids as they are.
- */
-export function toViewerIds(ids: string[], leafIdsOf: (ids: string[]) => string[]): string[] {
-  return useModelStore.getState().manifest ? leafIdsOf(ids) : ids;
-}

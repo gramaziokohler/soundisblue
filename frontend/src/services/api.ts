@@ -1927,14 +1927,14 @@ export const apiService = {
   },
 
   /**
-   * Finished simulation jobs of a model, newest first
+   * Finished simulation jobs of a project, newest first
    * (GET /api/finished-simulations). Kept past the job hash's 1 h TTL, so a
    * result is applied even when no tab was polling when it finished. Never throws.
    */
-  async getFinishedSimulations(modelId: string): Promise<FinishedSimulation[]> {
+  async getFinishedSimulations(projectId: string): Promise<FinishedSimulation[]> {
     try {
       const response = await fetchWithErrorHandling(
-        `${API_BASE_URL}/api/finished-simulations?model_id=${encodeURIComponent(modelId)}`,
+        `${API_BASE_URL}/api/finished-simulations?project_id=${encodeURIComponent(projectId)}`,
         undefined,
         'Finished simulations'
       );

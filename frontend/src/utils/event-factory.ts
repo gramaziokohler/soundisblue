@@ -19,7 +19,6 @@ import { cardEventId } from "@/utils/config-id";
  * @param url - Audio file URL (blob or HTTP)
  * @param originalIndex - Original index in the config array
  * @param totalSounds - Total number of sounds being generated (all modes combined)
- * @param geometryBounds - Optional geometry bounds for positioning
  * @param idPrefix - ID prefix ('uploaded' or 'library')
  * @returns Complete SoundEvent object
  */
@@ -28,7 +27,6 @@ export function createSoundEventFromUpload(
   url: string,
   originalIndex: number,
   _totalSounds: number,
-  _geometryBounds?: any, // Kept for API compatibility; no longer used for positioning
   idPrefix: string = 'uploaded'
 ): SoundEvent {
   // Position priority:

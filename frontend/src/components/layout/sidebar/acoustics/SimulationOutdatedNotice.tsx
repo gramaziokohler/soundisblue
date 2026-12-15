@@ -7,7 +7,6 @@ import { useCanEdit } from '@/hooks/useCanEdit';
 import { useSimulationModelState } from '@/hooks/useVersionImpact';
 import { assignedMaterialId, formatRelativeChange, regionChanges } from '@/utils/modelVersionImpact';
 import type { SimulationConfig } from '@/types/acoustics';
-import { geometryIdsFor } from '@/components/scene/model-version/reviewActions';
 
 interface SimulationOutdatedNoticeProps {
   config: SimulationConfig;
@@ -63,7 +62,7 @@ export function SimulationOutdatedNotice({ config, onRerun }: SimulationOutdated
 
   const changes = regionChanges(report);
   const unassigned = changes
-    .filter((o) => o.status === 'added' && !assignedMaterialId(o, materialAssignments, geometryIdsFor(o.raw_ids)))
+    .filter((o) => o.status === 'added' && !assignedMaterialId(o, materialAssignments))
     .length;
   const { before, after } = report.region;
   const details = [

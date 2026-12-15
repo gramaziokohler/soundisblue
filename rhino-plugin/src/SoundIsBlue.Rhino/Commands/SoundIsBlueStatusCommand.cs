@@ -33,6 +33,7 @@ namespace SoundIsBlue.Plugin.Commands
                 _ => "off",
             };
             Say($"live sync {state}; {engine.PushCount} updates sent, app version {engine.State.HeadRevision?.ToString() ?? "none yet"}, {engine.State.Pushed.Count} objects.");
+            if (engine.LastReconcile != null) Say($"last full send: {engine.LastReconcile.Describe()}.");
             if (engine.Status == SyncStatus.Paused && engine.PauseReason != null) RhinoApp.WriteLine(engine.PauseReason);
             return Result.Success;
         }

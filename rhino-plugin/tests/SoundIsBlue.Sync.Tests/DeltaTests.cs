@@ -20,13 +20,13 @@ namespace SoundIsBlue.Sync.Tests
         private static SyncState Pushed(params BuiltItem[] items)
         {
             var state = new SyncState();
-            var full = RevisionDelta.Full(null, items, Layers, "m", "d", new List<SyncWarning>());
+            var full = RevisionDelta.Full(null, "s", items, Layers, "m", new List<SyncWarning>());
             RevisionDelta.Apply(state, full, 1);
             return state;
         }
 
         private static PlannedPush Delta(SyncState state, params BuiltItem[] items) =>
-            RevisionDelta.Incremental(state, items, Layers, "m", "d", new List<SyncWarning>());
+            RevisionDelta.Incremental(state, "s", items, Layers, "m");
 
         [Fact]
         public void AddedObjectIsAnUpsertWithItsBlob()
@@ -92,12 +92,31 @@ namespace SoundIsBlue.Sync.Tests
         }
 
         [Fact]
+        public void LayersAreSentOnlyWhenTheTableChanged()
+        {
+            var a = Guid.NewGuid();
+            var state = Pushed(Item(a, Part(a, 0)));
+            Assert.Null(Delta(state, Item(a, Part(a, 3))).Request.Layers);
+            var renamed = new List<SyncLayer> { new("l1", "Walls 2", "Walls 2", null, true) };
+            var push = RevisionDelta.Incremental(state, "s", new[] { Item(a, Part(a, 0)) }, renamed, "m");
+            Assert.Equal(renamed, push.Request.Layers);
+            Assert.True(push.Request.HasChanges);
+        }
+
+        [Fact]
+        public void TheFirstDeltaOfAnEmptyProjectHasBaseZero()
+        {
+            var a = Guid.NewGuid();
+            Assert.Equal(0, Delta(new SyncState(), Item(a, Part(a, 0))).Request.BaseRevision);
+        }
+
+        [Fact]
         public void FullPushListsEveryObjectAndApplyReplacesTheState()
         {
             var a = Guid.NewGuid();
             var b = Guid.NewGuid();
             var state = Pushed(Item(a, Part(a, 0)));
-            var full = RevisionDelta.Full(7, new[] { Item(b, Part(b, 1)) }, Layers, "m", "d", new List<SyncWarning>());
+            var full = RevisionDelta.Full(7, "s", new[] { Item(b, Part(b, 1)) }, Layers, "m", new List<SyncWarning>());
             Assert.True(full.Request.Full);
             Assert.Equal(7, full.Request.BaseRevision);
             RevisionDelta.Apply(state, full, 8);

@@ -56,12 +56,11 @@ namespace SoundIsBlue.Sync.Api
         public Task<RevisionResponse> PushRevisionAsync(string projectId, RevisionRequest request, CancellationToken ct = default) =>
             Send<RevisionResponse>(HttpMethod.Post, PluginRoutes.Revisions(projectId), JsonContent.Create(request, options: Json), ct);
 
-        public async Task SessionAsync(string projectId, bool active, string docName, CancellationToken ct = default)
-        {
-            var method = active ? HttpMethod.Post : HttpMethod.Delete;
-            var body = active ? JsonContent.Create(new { doc_name = docName }) : null;
-            await Send<JsonElement?>(method, PluginRoutes.Session(projectId), body, ct);
-        }
+        public async Task StartSessionAsync(string projectId, string sessionId, string docName, CancellationToken ct = default) =>
+            await Send<JsonElement?>(HttpMethod.Post, PluginRoutes.Session(projectId), JsonContent.Create(new SessionRequest(sessionId, docName)), ct);
+
+        public async Task EndSessionAsync(string projectId, string sessionId, CancellationToken ct = default) =>
+            await Send<JsonElement?>(HttpMethod.Delete, PluginRoutes.Session(projectId, sessionId), null, ct);
 
         private async Task<T> Send<T>(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
         {
@@ -88,41 +87,36 @@ namespace SoundIsBlue.Sync.Api
             }
         }
 
-        /// <summary>FastAPI errors are <c>{"detail": "…"}</c> or <c>{"detail": {"code": "…", …}}</c>; a 409 names the
-        /// head as <c>revision</c>, at the top or inside <c>detail</c>.</summary>
+        /// <summary>plugin-protocol.md § Errors: <c>{"code", "detail", …}</c>; FastAPI's own 422 has a list as
+        /// <c>detail</c> and no code.</summary>
         internal static ApiException ErrorFrom(HttpStatusCode status, string body)
         {
             string? code = null;
             string message = $"HTTP {(int)status}";
             int? revision = null;
+            var hashes = new List<string>();
             try
             {
                 using var doc = JsonDocument.Parse(body);
-                Read(doc.RootElement, ref code, ref message, ref revision);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("detail", out var detail))
-                    Read(detail, ref code, ref message, ref revision);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String) code = c.GetString();
+                    if (root.TryGetProperty("detail", out var d))
+                    {
+                        if (d.ValueKind == JsonValueKind.String) message = d.GetString() ?? message;
+                        else if (d.ValueKind == JsonValueKind.Array) message = $"the request was not valid ({d.GetArrayLength()} errors, HTTP {(int)status})";
+                    }
+                    if (root.TryGetProperty("revision", out var r) && r.ValueKind == JsonValueKind.Number) revision = r.GetInt32();
+                    if (root.TryGetProperty("hashes", out var h) && h.ValueKind == JsonValueKind.Array)
+                        foreach (var e in h.EnumerateArray()) if (e.ValueKind == JsonValueKind.String) hashes.Add(e.GetString()!);
+                }
             }
             catch (JsonException)
             {
                 if (!string.IsNullOrWhiteSpace(body)) message = body.Length > 200 ? body[..200] : body;
             }
-            return new ApiException((int)status, code, message, revision);
-        }
-
-        private static void Read(JsonElement e, ref string? code, ref string message, ref int? revision)
-        {
-            if (e.ValueKind == JsonValueKind.String)
-            {
-                string s = e.GetString() ?? "";
-                message = s;
-                if (s is ErrorCodes.SessionActive or ErrorCodes.NeedsSpace) code = s;
-                return;
-            }
-            if (e.ValueKind != JsonValueKind.Object) return;
-            if (e.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String) code = c.GetString();
-            if (e.TryGetProperty("error", out var er) && er.ValueKind == JsonValueKind.String) code ??= er.GetString();
-            if (e.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String) message = m.GetString() ?? message;
-            if (e.TryGetProperty("revision", out var r) && r.ValueKind == JsonValueKind.Number) revision = r.GetInt32();
+            return new ApiException((int)status, code, message) { HeadRevision = revision, Hashes = hashes };
         }
 
         public void Dispose()

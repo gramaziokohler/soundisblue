@@ -55,6 +55,7 @@ namespace SoundIsBlue.Plugin.Commands
                 }
                 new DocumentLink(project.Id, project.Name).Write(doc);
                 Say($"this document is linked to \"{project.Name}\" (saved with the file). Next: SoundIsBlueSync.");
+                Say($"open the project in the browser: {PluginRoutes.OpenInApp(project.Id)}");
                 return Result.Success;
             }
             catch (Exception e) when (e is ApiException or NetworkException)

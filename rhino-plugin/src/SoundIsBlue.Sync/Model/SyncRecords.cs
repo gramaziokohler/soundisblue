@@ -12,16 +12,17 @@ namespace SoundIsBlue.Sync.Model
         [property: JsonPropertyName("parent")] string? Parent,
         [property: JsonPropertyName("visible")] bool Visible);
 
-    /// <summary>One object of the manifest (ModelObject in backend/models/schemas.py).</summary>
+    /// <summary>One object of the manifest (ModelObject in backend/models/schemas.py). The push sends no counts and
+    /// no bounding box: the server reads them from the blob (PluginObject); the plugin keeps them for its own use.</summary>
     public sealed class SyncObject : IEquatable<SyncObject>
     {
         [JsonPropertyName("id")] public string Id { get; init; } = "";
         [JsonPropertyName("name")] public string Name { get; init; } = "";
         [JsonPropertyName("layer")] public string Layer { get; init; } = "";
         [JsonPropertyName("mesh")] public string Mesh { get; init; } = "";
-        [JsonPropertyName("n_vertices")] public int NVertices { get; init; }
-        [JsonPropertyName("n_triangles")] public int NTriangles { get; init; }
-        [JsonPropertyName("bbox")] public double[] Bbox { get; init; } = new double[6];
+        [JsonIgnore] public int NVertices { get; init; }
+        [JsonIgnore] public int NTriangles { get; init; }
+        [JsonIgnore] public double[] Bbox { get; init; } = new double[6];
         [JsonPropertyName("source_type")] public string SourceType { get; init; } = "";
         [JsonPropertyName("visible")] public bool Visible { get; init; } = true;
 

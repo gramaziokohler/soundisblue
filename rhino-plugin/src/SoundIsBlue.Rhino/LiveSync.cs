@@ -27,6 +27,8 @@ namespace SoundIsBlue.Plugin
             Link = link;
             _api = new PluginApi(connection.Server, connection.Token);
             Engine = new SyncEngine(_api, new RhinoDocumentSource(DocumentSerial), link.ProjectId, new CommandLineLog());
+            // plugin-protocol.md § 3: a refused token is forgotten; the user connects again.
+            Engine.Unauthorized += () => RhinoApp.InvokeOnUiThread(new Action(() => SoundIsBluePlugin.Instance.Tokens.Clear()));
             _timer = new Timer(_ => PostTick(), null, Timeout.Infinite, Timeout.Infinite);
         }
 
@@ -63,7 +65,7 @@ namespace SoundIsBlue.Plugin
             RhinoDoc.DocumentPropertiesChanged -= OnProperties;
             RhinoApp.Idle -= OnIdle;
             _timer.Dispose();
-            Engine.Stop();
+            _ = Engine.Stop();  // ends the live session on the server; it expires there anyway after 30 s
         }
 
         private bool Mine(RhinoDoc? doc) => doc != null && doc.RuntimeSerialNumber == DocumentSerial;

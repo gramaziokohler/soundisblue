@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using SoundIsBlue.Sync.Api;
 using SoundIsBlue.Sync.Model;
@@ -16,19 +15,22 @@ namespace SoundIsBlue.Sync.Sync
     public sealed class SyncOptions
     {
         public TimeSpan Debounce { get; init; } = TimeSpan.FromMilliseconds(500);
-        public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(10);
+        public TimeSpan Heartbeat { get; init; } = PluginRoutes.Heartbeat;
         public TimeSpan FirstRetry { get; init; } = TimeSpan.FromSeconds(1);
         public TimeSpan MaxRetry { get; init; } = TimeSpan.FromSeconds(30);
         public int UploadBatchMaxBytes { get; init; } = PluginRoutes.UploadBatchMaxBytes;
     }
 
     /// <summary>
-    /// The live sync of one document with one project. Document events call <c>Mark*</c>; Rhino's Idle event calls
-    /// <see cref="Tick"/> on the UI thread. A cycle reads the document there (<see cref="IDocumentSource"/>), then
-    /// meshes, hashes, uploads and pushes on a worker thread; only one cycle runs at a time.
+    /// The live sync of one document with one project (docs/reference/plugin-protocol.md § Sequences). Document
+    /// events call <c>Mark*</c>; Rhino's Idle event calls <see cref="Tick"/> on the UI thread. A cycle reads the
+    /// document there (<see cref="IDocumentSource"/>), then meshes, hashes, uploads and pushes on a worker thread;
+    /// one cycle at a time, so pushes are strictly one after the other.
     /// </summary>
     public sealed class SyncEngine
     {
+        private const string Prefix = "Sound is blue: ";
+
         private readonly IPluginApi _api;
         private readonly IDocumentSource _source;
         private readonly IClock _clock;
@@ -43,7 +45,10 @@ namespace SoundIsBlue.Sync.Sync
         private DateTime _retryAt = DateTime.MinValue;
         private DateTime _lastHeartbeat = DateTime.MinValue;
         private bool _needsFull;
+        private bool _sessionOpen;
         private bool _saidOffline;
+        private int _staleInRow;
+        private int _busyInRow;
         private string _docName = "";
 
         public SyncEngine(IPluginApi api, IDocumentSource source, string projectId, ISyncLog log,
@@ -60,6 +65,8 @@ namespace SoundIsBlue.Sync.Sync
         }
 
         public string ProjectId { get; }
+        /// <summary>New for each start of syncing: the server's version key (plugin-protocol.md § Live session).</summary>
+        public string SessionId { get; private set; } = "";
         public SyncStatus Status { get; private set; } = SyncStatus.Stopped;
         public string? PauseReason { get; private set; }
         public SyncState State { get; } = new();
@@ -68,14 +75,20 @@ namespace SoundIsBlue.Sync.Sync
         public ReconcileReport? LastReconcile { get; private set; }
         public bool IsBusy { get { lock (_lock) return _cycle != null && !_cycle.IsCompleted; } }
 
+        /// <summary>The server no longer knows the device token: the plugin forgets it.</summary>
+        public event Action? Unauthorized;
+
         /// <summary>Begins with a full reconcile from the live document.</summary>
         public void Start(string docName)
         {
             _docName = docName;
+            SessionId = Guid.NewGuid().ToString("N");
             State.Reset();
             _backoff.Reset();
             _needsFull = true;
+            _sessionOpen = false;
             _saidOffline = false;
+            _staleInRow = _busyInRow = 0;
             PauseReason = null;
             _retryAt = DateTime.MinValue;
             _lastHeartbeat = _clock.UtcNow;  // the first cycle opens the session
@@ -84,13 +97,14 @@ namespace SoundIsBlue.Sync.Sync
             _debounce.Fire();
         }
 
-        public void Stop()
+        /// <summary>Ends the live session on the server; returns that call (the tests await it).</summary>
+        public Task Stop()
         {
-            if (Status == SyncStatus.Stopped) return;
+            if (Status == SyncStatus.Stopped) return Task.CompletedTask;
             Status = SyncStatus.Stopped;
             _debounce.Clear();
             _dirty.Take();
-            _ = EndSessionAsync();
+            return EndSessionAsync();
         }
 
         public void MarkDirty(Guid objectId) => Touch(() => _dirty.Add(objectId));
@@ -104,17 +118,17 @@ namespace SoundIsBlue.Sync.Sync
             _debounce.Touch(_clock.UtcNow);
         }
 
-        /// <summary>UI thread. Starts a cycle when one is due; returns it (the tests await it), else null.</summary>
+        /// <summary>UI thread. Starts a cycle when one is due and returns it (the tests await it), else null.</summary>
         public Task? Tick()
         {
             var now = _clock.UtcNow;
-            if (Status is SyncStatus.Stopped or SyncStatus.Paused || IsBusy) return null;
-            if (now - _lastHeartbeat >= _options.Heartbeat && (_heartbeat == null || _heartbeat.IsCompleted) && !_needsFull)
+            if (Status is SyncStatus.Stopped or SyncStatus.Paused) return null;
+            if (_sessionOpen && now - _lastHeartbeat >= _options.Heartbeat && (_heartbeat == null || _heartbeat.IsCompleted))
             {
                 _lastHeartbeat = now;
                 _heartbeat = Task.Run(HeartbeatAsync);
             }
-            if (now < _retryAt) return null;
+            if (IsBusy || now < _retryAt) return null;
             if (!_debounce.IsDue(now) || _dirty.IsEmpty) return null;
 
             _debounce.Clear();
@@ -128,13 +142,13 @@ namespace SoundIsBlue.Sync.Sync
             catch (Exception e)
             {
                 _dirty.Restore(work);
-                Pause($"Sound is blue: could not read the document ({e.Message}). Sync paused.");
+                Pause($"could not read the document ({e.Message}). Sync paused.");
                 return null;
             }
             if (snapshot.Units == null)
             {
                 _dirty.Restore(work);
-                Pause("Sound is blue: the document has no length unit the app knows. Set one in File > Properties > Units, then run SoundIsBlueSync.");
+                Pause("the document has no length unit the app knows. Set one in File > Properties > Units, then run SoundIsBlueSync.");
                 return null;
             }
             var cycle = Task.Run(() => RunCycleAsync(snapshot, work, full));
@@ -146,7 +160,7 @@ namespace SoundIsBlue.Sync.Sync
         {
             try
             {
-                if (full) await StartSessionAsync().ConfigureAwait(false);
+                if (!_sessionOpen) await OpenSessionAsync().ConfigureAwait(false);
                 var (items, warnings) = Build(snapshot);
                 PlannedPush push;
                 HashSet<string> serverHas;
@@ -154,81 +168,130 @@ namespace SoundIsBlue.Sync.Sync
                 if (full)
                 {
                     var head = await _api.GetHeadAsync(ProjectId).ConfigureAwait(false);
-                    push = RevisionDelta.Full(head.Revision, items, snapshot.Layers, snapshot.Units, snapshot.DocumentName, warnings);
-                    serverHas = new HashSet<string>(head.Objects?.Values ?? Enumerable.Empty<string>());
-                    report = ReconcileReport.Compare(push.Request.Upserts, head.Objects ?? new Dictionary<string, string>());
+                    var headObjects = head.Objects ?? new Dictionary<string, string>();
+                    push = RevisionDelta.Full(head.Revision, SessionId, items, snapshot.Layers, snapshot.Units, warnings);
+                    serverHas = new HashSet<string>(headObjects.Values);
+                    report = ReconcileReport.Compare(push.Request.Upserts, headObjects);
                 }
                 else
                 {
-                    push = RevisionDelta.Incremental(State, items, snapshot.Layers, snapshot.Units, snapshot.DocumentName, warnings);
+                    push = RevisionDelta.Incremental(State, SessionId, items, snapshot.Layers, snapshot.Units);
                     serverHas = new HashSet<string>(State.Pushed.Values.Select(o => o.Mesh));
-                    if (!push.Request.HasChanges && !work.Layers)
+                    if (!push.Request.HasChanges)
                     {
                         Recovered();
                         return;
                     }
                 }
+                push = WithoutOversizeBlobs(push);
                 await UploadMissingAsync(push, serverHas).ConfigureAwait(false);
-                var result = await _api.PushRevisionAsync(ProjectId, push.Request).ConfigureAwait(false);
+                var result = await PushWithRepairsAsync(push).ConfigureAwait(false);
                 RevisionDelta.Apply(State, push, result.Revision);
                 _needsFull = false;
+                _staleInRow = _busyInRow = 0;
                 PushCount++;
                 Recovered();
-                if (report != null) LastReconcile = report;
-                _log.Message(report != null
-                    ? $"Sound is blue: sent the whole document (version {result.Revision}): {report.Describe()}."
-                    : $"Sound is blue: sent {push.Request.Upserts.Count} changed, {push.Request.Deletes.Count} removed (version {result.Revision}).");
-            }
-            catch (ApiException e) when (e.IsStaleBase)
-            {
-                _dirty.Restore(work);
-                _dirty.All();
-                bool again = _needsFull;
-                _needsFull = true;
-                if (again) ScheduleRetry();  // a full push was refused too: do not loop at full speed
-                else _debounce.Fire();
-                _log.Message("Sound is blue: the model changed in the app. Sending the whole document from Rhino.");
-            }
-            catch (ApiException e) when (e.IsSessionActive)
-            {
-                _dirty.Restore(work);
-                _needsFull = true;
-                Pause("Sound is blue: another Rhino is live on this project. Stop sync there, then run SoundIsBlueSync again.");
-            }
-            catch (ApiException e) when (e.IsNeedsSpace)
-            {
-                _dirty.Restore(work);
-                _needsFull = true;
-                Pause("Sound is blue: your storage is full. Free space in the app (it shows the storage dialog), then run SoundIsBlueSync.");
-            }
-            catch (ApiException e) when (e.IsUnauthorized)
-            {
-                _dirty.Restore(work);
-                _needsFull = true;
-                Pause("Sound is blue: the app no longer accepts this Rhino. Run SoundIsBlueConnect with a new code.");
+                if (report != null)
+                {
+                    LastReconcile = report;
+                    Say($"sent the whole document (version {result.Revision}): {report.Describe()}.");
+                }
+                else
+                {
+                    Say($"sent {push.Request.Upserts.Count} changed, {push.Request.Deletes.Count} removed (version {result.Revision}).");
+                }
             }
             catch (ApiException e)
             {
                 _dirty.Restore(work);
-                _needsFull = true;
-                Pause($"Sound is blue: the app refused the update ({e.Status}: {e.Message}). Sync paused; run SoundIsBlueSync to try again.");
+                Refused(e);
             }
             catch (NetworkException e)
             {
                 _dirty.Restore(work);
                 if (full) _needsFull = true;
-                ScheduleRetry();
+                ScheduleRetry(_backoff.Next());
                 if (!_saidOffline)
                 {
                     _saidOffline = true;
-                    _log.Message($"Sound is blue: {e.Message}. Your changes are kept; retrying.");
+                    Say($"{e.Message}. Your changes are kept; retrying.");
                 }
             }
             catch (Exception e)
             {
                 _dirty.Restore(work);
                 _needsFull = true;
-                Pause($"Sound is blue: sync stopped by an error ({e.GetType().Name}: {e.Message}). Run SoundIsBlueSync to try again.");
+                Pause($"sync stopped by an error ({e.GetType().Name}: {e.Message}). Run SoundIsBlueSync to try again.");
+            }
+        }
+
+        /// <summary>What a refusal means for the next cycle (plugin-protocol.md § 409 handling, § Errors).</summary>
+        private void Refused(ApiException e)
+        {
+            if (e.IsStaleBase)
+            {
+                // Someone uploaded or restored in the browser: Rhino wins while connected.
+                _staleInRow++;
+                if (_staleInRow > PluginRoutes.StaleBaseRetries)
+                {
+                    Pause("the model keeps changing in the app. Sync paused; run SoundIsBlueSync to send the whole document again.");
+                    return;
+                }
+                _needsFull = true;
+                _dirty.All();
+                _debounce.Fire();
+                Say("the model changed in the app. Sending the whole document from Rhino.");
+            }
+            else if (e.IsBusy)
+            {
+                _busyInRow++;
+                if (_busyInRow > PluginRoutes.BusyRetries) Pause($"{e.Message} Sync paused; run SoundIsBlueSync to try again.");
+                else ScheduleRetry(PluginRoutes.BusyRetryDelay);
+            }
+            else if (e.IsSessionActive)
+            {
+                _needsFull = true;
+                Pause($"{e.Message} Stop sync in that Rhino, then run SoundIsBlueSync again.");
+            }
+            else if (e.IsNeedsSpace)
+            {
+                _needsFull = true;
+                Pause("Your model storage is full. Delete old versions or projects in the app, then sync again (SoundIsBlueSync).");
+            }
+            else if (e.IsUnauthorized)
+            {
+                Pause("this Rhino is no longer connected. Run SoundIsBlueConnect with a new code from the app.");
+                Unauthorized?.Invoke();
+            }
+            else
+            {
+                // 413 model_too_large, 422 invalid_model, a validation error (a bug in the plugin): stop and say why.
+                _needsFull = true;
+                Pause($"the app refused the update ({e.Status} {e.Code ?? "error"}: {e.Message}). Sync paused.");
+            }
+        }
+
+        /// <summary>The push, after uploading blobs the server lost (<c>missing_blobs</c>) or reopening an expired
+        /// session (<c>no_session</c>); each repair is tried once.</summary>
+        private async Task<RevisionResponse> PushWithRepairsAsync(PlannedPush push)
+        {
+            bool blobsRepaired = false, sessionRepaired = false;
+            while (true)
+            {
+                try
+                {
+                    return await _api.PushRevisionAsync(ProjectId, push.Request).ConfigureAwait(false);
+                }
+                catch (ApiException e) when (e.IsMissingBlobs && !blobsRepaired && e.Hashes.All(push.Blobs.ContainsKey))
+                {
+                    blobsRepaired = true;
+                    await UploadAsync(e.Hashes.Distinct().Select(h => new KeyValuePair<string, byte[]>(h, push.Blobs[h]))).ConfigureAwait(false);
+                }
+                catch (ApiException e) when (e.IsNoSession && !sessionRepaired)
+                {
+                    sessionRepaired = true;
+                    await OpenSessionAsync().ConfigureAwait(false);
+                }
             }
         }
 
@@ -252,53 +315,73 @@ namespace SoundIsBlue.Sync.Sync
             return (items, warnings);
         }
 
+        /// <summary>A blob above the batch limit cannot be sent: its object is left out, and the user told.</summary>
+        private PlannedPush WithoutOversizeBlobs(PlannedPush push)
+        {
+            var tooLarge = push.Request.Upserts
+                .Where(o => BlobBatches.FrameSize(push.Blobs[o.Mesh]) > _options.UploadBatchMaxBytes).ToList();
+            if (tooLarge.Count == 0) return push;
+            foreach (var o in tooLarge)
+                Say($"object {(o.Name.Length > 0 ? $"\"{o.Name}\" " : "")}{o.Id} has {o.NTriangles:N0} triangles, too many to send; it is left out.");
+            return RevisionDelta.Without(push, tooLarge.Select(o => o.Id).ToHashSet());
+        }
+
         private async Task UploadMissingAsync(PlannedPush push, HashSet<string> serverHas)
         {
-            var candidates = push.Blobs.Keys.Where(h => !serverHas.Contains(h)).ToList();
-            if (candidates.Count == 0) return;
+            var needed = push.Request.Upserts.Select(o => o.Mesh).Distinct().Where(h => !serverHas.Contains(h)).ToList();
+            if (needed.Count == 0) return;
             var missing = new List<string>();
-            for (int i = 0; i < candidates.Count; i += PluginRoutes.MissingBatchMaxHashes)
+            for (int i = 0; i < needed.Count; i += PluginRoutes.MissingBatchMaxHashes)
             {
-                var chunk = candidates.Skip(i).Take(PluginRoutes.MissingBatchMaxHashes).ToList();
+                var chunk = needed.GetRange(i, Math.Min(PluginRoutes.MissingBatchMaxHashes, needed.Count - i));
                 missing.AddRange(await _api.MissingBlobsAsync(ProjectId, chunk).ConfigureAwait(false));
             }
-            var blobs = missing.Distinct().Where(push.Blobs.ContainsKey).Select(h => new KeyValuePair<string, byte[]>(h, push.Blobs[h]));
+            await UploadAsync(missing.Distinct().Where(push.Blobs.ContainsKey)
+                .Select(h => new KeyValuePair<string, byte[]>(h, push.Blobs[h]))).ConfigureAwait(false);
+        }
+
+        private async Task UploadAsync(IEnumerable<KeyValuePair<string, byte[]>> blobs)
+        {
             foreach (var batch in BlobBatches.Split(blobs, _options.UploadBatchMaxBytes))
                 await _api.UploadBlobsAsync(ProjectId, BlobBatches.Encode(batch)).ConfigureAwait(false);
         }
 
-        private Task StartSessionAsync()
+        private async Task OpenSessionAsync()
         {
             _lastHeartbeat = _clock.UtcNow;
-            return _api.SessionAsync(ProjectId, true, _docName);
+            await _api.StartSessionAsync(ProjectId, SessionId, _docName).ConfigureAwait(false);
+            _sessionOpen = true;
         }
 
+        /// <summary>Every 10 s while syncing, also when nothing changed.</summary>
         private async Task HeartbeatAsync()
         {
             try
             {
-                await _api.SessionAsync(ProjectId, true, _docName).ConfigureAwait(false);
+                await _api.StartSessionAsync(ProjectId, SessionId, _docName).ConfigureAwait(false);
             }
-            catch (ApiException e) when (e.IsSessionActive)
+            catch (ApiException e) when (e.IsSessionActive || e.IsUnauthorized)
             {
-                Pause("Sound is blue: another Rhino is live on this project. Stop sync there, then run SoundIsBlueSync again.");
+                if (Status != SyncStatus.Stopped) Refused(e);
             }
             catch (Exception)
             {
-                // A missed heartbeat is reported by the next push.
+                // A missed heartbeat shows in the next push (no_session reopens the session).
             }
         }
 
         private async Task EndSessionAsync()
         {
-            try { await _api.SessionAsync(ProjectId, false, _docName).ConfigureAwait(false); }
-            catch (Exception) { /* the session expires on the server without heartbeats */ }
+            if (!_sessionOpen) return;
+            _sessionOpen = false;
+            try { await _api.EndSessionAsync(ProjectId, SessionId).ConfigureAwait(false); }
+            catch (Exception) { /* the session expires on the server 30 s after the last renewal */ }
         }
 
-        private void ScheduleRetry()
+        private void ScheduleRetry(TimeSpan delay)
         {
             Status = SyncStatus.Retrying;
-            _retryAt = _clock.UtcNow + _backoff.Next();
+            _retryAt = _clock.UtcNow + delay;
             _debounce.Fire();
         }
 
@@ -310,15 +393,17 @@ namespace SoundIsBlue.Sync.Sync
             if (_saidOffline)
             {
                 _saidOffline = false;
-                _log.Message("Sound is blue: connected again; your changes are sent.");
+                Say("connected again; your changes are sent.");
             }
         }
 
         private void Pause(string reason)
         {
             Status = SyncStatus.Paused;
-            PauseReason = reason;
-            _log.Message(reason);
+            PauseReason = Prefix + reason;
+            _log.Message(PauseReason);
         }
+
+        private void Say(string text) => _log.Message(Prefix + text);
     }
 }

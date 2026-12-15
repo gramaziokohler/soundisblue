@@ -30,7 +30,8 @@ namespace SoundIsBlue.Plugin.Commands
             try
             {
                 using var api = new PluginApi(server, null);
-                var pair = Call(() => api.PairAsync(code.Replace(" ", "").ToUpperInvariant(), $"Rhino on {Environment.MachineName}"));
+                // The server normalises the code (case, spaces, hyphens).
+                var pair = Call(() => api.PairAsync(code, $"Rhino 8 on {Environment.MachineName}"));
                 SoundIsBluePlugin.Instance.StopLive();
                 SoundIsBluePlugin.Instance.Tokens.Save(new Connection(server.TrimEnd('/'), pair.Token));
                 Say($"connected to {server}. Next: SoundIsBlueLink to choose the project for this document.");
@@ -38,8 +39,8 @@ namespace SoundIsBlue.Plugin.Commands
             }
             catch (Exception e) when (e is ApiException or NetworkException)
             {
-                Say(e is ApiException { Status: 400 or 404 or 410 } a
-                    ? $"the code was not accepted ({a.Message}). Codes are single-use and last 10 minutes: make a new one in the app."
+                Say(e is ApiException { Code: ErrorCodes.InvalidCode } a
+                    ? $"{a.Message} Codes are single-use and last 10 minutes."
                     : Describe(e));
                 return Result.Failure;
             }

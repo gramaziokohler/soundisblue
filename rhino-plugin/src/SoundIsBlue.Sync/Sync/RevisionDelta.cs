@@ -16,6 +16,8 @@ namespace SoundIsBlue.Sync.Sync
         /// <summary>Blobs of the upserts, by hash.</summary>
         public Dictionary<string, byte[]> Blobs { get; init; } = new();
         public Dictionary<Guid, HashSet<string>> EmittedBy { get; init; } = new();
+        /// <summary>The layer table the head has once this push is taken.</summary>
+        public IReadOnlyList<SyncLayer> AllLayers { get; init; } = new List<SyncLayer>();
     }
 
     /// <summary>Builds revision requests: the delta against what was pushed, or a full reconcile.</summary>
@@ -23,9 +25,9 @@ namespace SoundIsBlue.Sync.Sync
     {
         /// <summary>Upserts for new or changed objects (mesh, name, layer, visibility); deletes for ids a changed
         /// document object no longer gives.</summary>
+        /// <param name="layers">the whole layer table; sent only when it differs from the one last pushed</param>
         public static PlannedPush Incremental(
-            SyncState state, IReadOnlyList<BuiltItem> items, IReadOnlyList<SyncLayer> layers,
-            string? units, string docName, IReadOnlyList<SyncWarning> warnings)
+            SyncState state, string sessionId, IReadOnlyList<BuiltItem> items, IReadOnlyList<SyncLayer> layers, string? units)
         {
             var emitted = state.EmittedBy.ToDictionary(kv => kv.Key, kv => new HashSet<string>(kv.Value));
             var upserts = new Dictionary<string, SyncObject>();
@@ -51,15 +53,16 @@ namespace SoundIsBlue.Sync.Sync
             {
                 Request = new RevisionRequest
                 {
-                    BaseRevision = state.HeadRevision,
-                    Layers = layers,
+                    SessionId = sessionId,
+                    BaseRevision = state.HeadRevision ?? 0,
+                    Layers = SameLayers(state.Layers, layers) ? null : layers,
                     Upserts = upserts.Values.ToList(),
                     Deletes = deletes,
                     Full = false,
                     Units = units,
-                    DocName = docName,
-                    Warnings = warnings,
+                    Warnings = null,
                 },
+                AllLayers = layers,
                 Blobs = blobs,
                 EmittedBy = emitted,
             };
@@ -67,8 +70,8 @@ namespace SoundIsBlue.Sync.Sync
 
         /// <summary>Every object of the document; the server replaces the head's objects with these.</summary>
         public static PlannedPush Full(
-            int? headRevision, IReadOnlyList<BuiltItem> items, IReadOnlyList<SyncLayer> layers,
-            string? units, string docName, IReadOnlyList<SyncWarning> warnings)
+            int? headRevision, string sessionId, IReadOnlyList<BuiltItem> items, IReadOnlyList<SyncLayer> layers,
+            string? units, IReadOnlyList<SyncWarning> warnings)
         {
             var objects = new Dictionary<string, SyncObject>();
             var blobs = new Dictionary<string, byte[]>();
@@ -87,15 +90,16 @@ namespace SoundIsBlue.Sync.Sync
             {
                 Request = new RevisionRequest
                 {
-                    BaseRevision = headRevision,
+                    SessionId = sessionId,
+                    BaseRevision = headRevision ?? 0,
                     Layers = layers,
                     Upserts = objects.Values.ToList(),
                     Deletes = new List<string>(),
                     Full = true,
                     Units = units,
-                    DocName = docName,
                     Warnings = warnings,
                 },
+                AllLayers = layers,
                 Blobs = blobs,
                 EmittedBy = emitted,
             };
@@ -110,6 +114,27 @@ namespace SoundIsBlue.Sync.Sync
             foreach (var obj in push.Request.Upserts) state.Pushed[obj.Id] = obj;
             state.EmittedBy.Clear();
             foreach (var (source, ids) in push.EmittedBy) state.EmittedBy[source] = ids;
+            state.Layers = push.AllLayers;
         }
+
+        /// <summary>A copy of the push without the given objects (their blob is too large to send).</summary>
+        public static PlannedPush Without(PlannedPush push, ISet<string> objectIds)
+        {
+            var request = push.Request;
+            return new PlannedPush
+            {
+                Request = new RevisionRequest
+                {
+                    SessionId = request.SessionId, BaseRevision = request.BaseRevision, Full = request.Full,
+                    Units = request.Units, Layers = request.Layers, Deletes = request.Deletes, Warnings = request.Warnings,
+                    Upserts = request.Upserts.Where(o => !objectIds.Contains(o.Id)).ToList(),
+                },
+                Blobs = push.Blobs,
+                EmittedBy = push.EmittedBy.ToDictionary(kv => kv.Key, kv => new HashSet<string>(kv.Value.Where(id => !objectIds.Contains(id)))),
+                AllLayers = push.AllLayers,
+            };
+        }
+
+        private static bool SameLayers(IReadOnlyList<SyncLayer>? a, IReadOnlyList<SyncLayer> b) => a != null && a.SequenceEqual(b);
     }
 }

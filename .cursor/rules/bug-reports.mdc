@@ -1,0 +1,24 @@
+---
+description: In-app bug reports and the browser crash / emergency log (client diagnostics): storage and privacy invariants
+globs: backend/routers/bug_reports.py,backend/services/bug_report_service.py,backend/routers/client_diagnostics.py,backend/services/client_diagnostics_service.py,backend/utils/image_data_url.py,frontend/src/components/scene/BugReportButton.tsx,frontend/src/components/ui/BugReportPanel.tsx,frontend/src/hooks/useBugReport.ts,frontend/src/lib/diagnostics/**
+---
+
+# Bug Reports and Client Diagnostics
+
+## In-app bug reports
+
+`POST /api/bug-reports` stores the report in the `bug_reports` table of `app.db` and the optional screenshot
+under `backend/data/bug_reports/<id>/`. **There is deliberately no listing endpoint**: read reports on the
+server with `python scripts/list_bug_reports.py [-n N] [--status open] [--full]` from `backend/`. The identity
+comes from `request.state` unless the reporter chose "anonymous".
+
+## Client diagnostics
+
+`POST /api/public/client-diagnostics` (write-only, also called by the share view) appends crash, emergency-guard
+and WebGL-context-loss events to `backend/data/logs/client_diagnostics.jsonl` (rotated to `.1`). Read them with
+`python scripts/list_client_diagnostics.py [--kind crash]` from the repo root.
+
+## Past research-study data
+
+The study logging code was removed (local-models plan S3.3). `backend/data/study/` still holds recorded
+participant data: never delete, move or read it; backups keep snapshotting it.

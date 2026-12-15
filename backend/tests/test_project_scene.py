@@ -17,7 +17,7 @@ import middleware.session as session
 from middleware.static_files import ProjectMediaFiles
 from config import constants
 from routers import project_scene, sed_extract
-from services import grid_heatmap_store, paths, project_scene_files as files
+from services import grid_heatmap_store, paths, project_scene_files as files, simulation_owners
 from services import directivity_service
 from services.metadata_store import MetadataStore, user_hash_for_email
 from services.project_scene_service import ProjectSceneService
@@ -50,6 +50,7 @@ class Env:
         monkeypatch.setattr(grid_heatmap_store, "GRID_HEATMAP_DIR", str(root / "grids"))
         monkeypatch.setattr(grid_heatmap_store, "TEMP_SIMULATIONS_DIR", str(self.results))
         monkeypatch.setattr(directivity_service, "DIRECTIVITY_DATA_DIR", str(root / "directivities"))
+        monkeypatch.setattr(simulation_owners, "SIMULATION_OWNERS_DIR", str(root / "owners"))
 
         self.metadata = MetadataStore(str(root / "app.db"))
         self.metadata.init_db()
@@ -270,6 +271,8 @@ def test_a_save_copies_the_media_the_scene_needs(env):
     library = env.root / "directivities" / user.user_hash
     library.mkdir(parents=True)
     (library / "dir_x.npz").write_bytes(b"balloon")
+    for run in ("run-a", "run-b", "run-gone"):
+        simulation_owners.claim(run, user.space_id)
     scene = scene_of(simulation_configs=[
         {"id": "s1", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": "run-a"},
         {"id": "s2", "display_name": "Run", "type": "pffdtd", "current_simulation_id": "run-b"},
@@ -306,6 +309,43 @@ def test_a_load_puts_the_files_the_session_works_with_back_into_temp(env):
 
     user.load(pid)
     assert ir.read_bytes() == b"IR" and analysis.is_file()
+
+
+def test_a_save_copies_only_the_runs_of_the_callers_space(env):
+    """A scene naming another space's run copies none of its files, and loading it makes nobody its owner."""
+    victim, thief = env.user("victim"), env.client
+    simulation_owners.claim("run-v", victim.space_id)
+    (env.results / "simulation_run-v_results.json").write_text("{}", encoding="utf-8")
+    (env.root / "grids" / "run-v").mkdir(parents=True)
+    (env.root / "grids" / "run-v" / "grid_g.npz").write_bytes(b"grid")
+    pid = thief.project()
+    scene = scene_of(simulation_configs=[
+        {"id": "s1", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": "run-v"}])
+
+    assert thief.save(pid, scene).status_code == 200
+    thief.load(pid)
+    kept = {p.relative_to(thief.folder(pid)).as_posix() for p in thief.folder(pid).rglob("*") if p.is_file()}
+    assert kept == {"soundscape.json"}
+    assert not simulation_owners.owns("run-v", thief.space_id)
+
+
+def test_a_load_makes_the_space_owner_of_the_runs_its_project_holds(env):
+    """After the janitor pruned the owners, loading the project gives its saved runs back to the space."""
+    import shutil
+
+    user = env.client
+    pid = user.project()
+    simulation_owners.claim("run-a", user.space_id)
+    (env.results / "simulation_run-a_results.json").write_text("{}", encoding="utf-8")
+    scene = scene_of(simulation_configs=[
+        {"id": "s1", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": "run-a"},
+        {"id": "s2", "display_name": "Run", "type": "pyroomacoustics", "current_simulation_id": "run-unsaved"}])
+    user.save(pid, scene)
+    shutil.rmtree(env.root / "owners")  # the janitor
+
+    user.load(pid)
+    assert simulation_owners.owns("run-a", user.space_id)
+    assert not simulation_owners.owns("run-unsaved", user.space_id)
 
 
 def test_a_sound_missing_from_the_project_is_recovered_or_reported(env):
@@ -361,6 +401,44 @@ def test_an_oversized_sound_is_refused_with_a_clear_message(env, monkeypatch):
     assert small.status_code == 200
 
 
+def test_an_oversized_image_is_cut_off_while_it_streams_in(env, monkeypatch):
+    """The image route reads its body through ``capped_form``, like the sound route, with a clear message."""
+    caps = []
+    real = project_scene.capped_form
+
+    def spy(request, max_bytes, too_large):
+        caps.append(max_bytes)
+        return real(request, max_bytes, too_large)
+
+    monkeypatch.setattr(project_scene, "capped_form", spy)
+    monkeypatch.setattr(project_scene, "SCENE_IMAGE_MAX_BYTES", 1024)
+    user = env.client
+    pid = user.project()
+    response = user.http.post(
+        f"/api/projects/{pid}/scene/image", files={"image": ("p.png", b"x" * 4096, "image/png")})
+    assert response.status_code == 413 and "MB" in response.json()["detail"]
+    assert caps == [1024]
+    assert not (user.folder(pid) / "audio").exists()
+    small = user.http.post(f"/api/projects/{pid}/scene/image", files={"image": ("p.png", b"x", "image/png")})
+    assert small.status_code == 200
+    assert user.http.post(f"/api/projects/{pid}/scene/image", data={"image": "text"}).status_code == 422
+
+
+def test_media_uploads_keep_the_servers_disk_reserve(env, monkeypatch):
+    """Like model uploads: below the free-disk reserve nothing is stored, 507 with a plain message."""
+    from services import upload_sessions
+
+    monkeypatch.setattr(upload_sessions, "free_disk_bytes", lambda: 0)
+    user = env.client
+    pid = user.project()
+    audio = user.http.post(f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files={"audio": ("a.wav", b"x")})
+    image = user.http.post(f"/api/projects/{pid}/scene/image", files={"image": ("p.png", b"x", "image/png")})
+    for response in (audio, image):
+        assert response.status_code == 507
+        assert "disk is nearly full" in response.json()["detail"]
+    assert not (user.folder(pid) / "audio").exists()
+
+
 def test_a_sound_upload_stops_reading_once_past_the_cap(env, monkeypatch):
     """A body without a length, or with a false one, is cut off while it streams in, never held whole."""
     import asyncio
@@ -404,6 +482,7 @@ def test_stats_count_what_is_in_the_folder(env):
     pid = user.project()
     assert user.http.get(f"/api/projects/{pid}/stats").json()["found"] is False
     (env.results / "pffdtd_b_results.json").write_text("{}", encoding="utf-8")
+    simulation_owners.claim("b", user.space_id)
     user.save(
         pid,
         scene_of(

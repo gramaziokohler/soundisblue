@@ -22,12 +22,15 @@ from config.constants import (
     PROJECT_IR_SUBDIR,
     SCENE_REPLACE_RETRIES,
     SCENE_IMAGE_FILENAME_PREFIX,
+    SIMULATION_RESULTS_FILE_PREFIXES,
+    SIMULATION_RESULTS_FILE_SUFFIX,
     SOUNDSCAPE_JSON_FILENAME,
 )
 from models.schemas import ProjectStats, SceneLoadResponse, SceneSaveRequest, SceneSaveResponse, SoundscapeData
 from services import project_scene_files as files
+from services import simulation_owners
 from services.directivity_service import copy_library_files_to_project
-from services.grid_heatmap_store import drop_other_grids, restore_grids, save_grids, saved_bytes
+from services.grid_heatmap_store import drop_other_grids, restore_grids, save_grids, saved_bytes, saved_root
 from services.metadata_store import MetadataStore
 from services.model_versions import ModelStoreBusyError, ProjectNotFoundError
 from services.paths import project_dir
@@ -91,6 +94,7 @@ class ProjectSceneService:
                 restore_grids(folder)
             except OSError as e:
                 logger.warning("Could not restore the grid heatmaps of project %s: %s", project_id, e)
+            _claim_saved_runs(space_id, folder, scene)
         media = f"{PROJECT_FILES_URL_PREFIX}/{space_id}/{project_id}"
         return SceneLoadResponse(
             soundscape_data=scene,
@@ -150,10 +154,12 @@ class ProjectSceneService:
         folder = project_dir(space_id, project_id)
         audio = files.copy_audio(folder, request.audio_urls, space_id)
         irs = files.copy_irs(folder, request.ir_urls, space_id)
-        files.copy_results(folder, _simulation_ids(request.soundscape_data))
+        # Only runs of this space: a scene may name any id, and the files of another space's run are not the caller's.
+        runs = [s for s in _simulation_ids(request.soundscape_data) if s and simulation_owners.owns(s, space_id)]
+        files.copy_results(folder, runs)
         files.copy_analyses(folder, request.analysis_ids, request.scenario_ids)
         try:
-            save_grids(folder, _simulation_ids(request.soundscape_data))
+            save_grids(folder, runs)
             copy_library_files_to_project(user_hash, folder / DIRECTIVITY_SOUNDSCAPE_SUBDIR, request.directivity_ids)
         except OSError as e:
             logger.warning("Could not copy the grids or directivities of project %s: %s", project_id, e)
@@ -214,6 +220,20 @@ class ProjectSceneService:
 
 def _simulation_ids(scene: SoundscapeData) -> list[Optional[str]]:
     return [config.current_simulation_id for config in scene.simulation_configs]
+
+
+def _claim_saved_runs(space_id: str, folder: Path, scene: SoundscapeData) -> None:
+    """Make the space an owner again of the runs whose files the project holds (a save copied them, so they were
+    the space's), once the temp records of their owners have been pruned (``services/simulation_owners.py``)."""
+    saved = {path.name for path in files.results_files(folder)}
+    grids = saved_root(folder)
+    for simulation_id in filter(None, _simulation_ids(scene)):
+        names = (f"{prefix}{simulation_id}{SIMULATION_RESULTS_FILE_SUFFIX}" for prefix in SIMULATION_RESULTS_FILE_PREFIXES)
+        if any(name in saved for name in names) or (grids / simulation_id).is_dir():
+            try:
+                simulation_owners.claim(simulation_id, space_id)
+            except ValueError:  # an id no run has
+                continue
 
 
 def _files(folder: Path) -> list[Path]:

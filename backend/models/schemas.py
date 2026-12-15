@@ -17,6 +17,10 @@ from config.constants import MESH_HASH_PATTERN
 from config.constants import MODEL_FILE_NAME_MAX_CHARS
 from config.constants import MODEL_MANIFEST_FORMAT
 from config.constants import MODEL_MAX_OBJECTS
+from config.constants import MODEL_REQUEST_MAX_POINTS
+from config.constants import MODEL_REQUEST_MAX_REGION_IDS
+from config.constants import MODEL_REQUEST_MAX_REGION_LAYERS
+from config.constants import STORAGE_REQUEST_MAX_ITEMS
 from config.constants import MODEL_REVISION_MAX
 from config.constants import MODEL_UNITS_TO_M
 from config.constants import MODEL_UP_AXES
@@ -216,8 +220,8 @@ class ModelVersionTolerance(BaseModel):
 class ModelVersionRegion(BaseModel):
     """Acoustic region: whole model, or object ids (any alias) plus layer names."""
     whole_model: bool = False
-    ids: list[str] = []
-    layers: list[str] = []
+    ids: list[str] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_REGION_IDS)
+    layers: list[str] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_REGION_LAYERS)
 
 
 class ModelVersionPlacementPoint(BaseModel):
@@ -249,7 +253,7 @@ class ModelRevisionImpactRequest(BaseModel):
     to_revision: int = Field(..., ge=1, le=MODEL_REVISION_MAX)
     tolerance: ModelVersionTolerance
     region: Optional[ModelVersionRegion] = Field(None, description="Null: the whole model")
-    points: list[ModelVersionPlacementPoint] = []
+    points: list[ModelVersionPlacementPoint] = Field(default_factory=list, max_length=MODEL_REQUEST_MAX_POINTS)
 
 
 class ModelRevisionObjectImpact(BaseModel):
@@ -1825,8 +1829,9 @@ class StorageVersionRef(BaseModel):
 class StorageFreeRequest(BaseModel):
     """What to delete, all or nothing. ``dry_run`` only returns the bytes this would free: versions share meshes, so
     the figures of single versions do not add up."""
-    versions: list[StorageVersionRef] = Field(default_factory=list)
-    project_ids: list[Annotated[str, Field(pattern=PROJECT_ID_PATTERN)]] = Field(default_factory=list)
+    versions: list[StorageVersionRef] = Field(default_factory=list, max_length=STORAGE_REQUEST_MAX_ITEMS)
+    project_ids: list[Annotated[str, Field(pattern=PROJECT_ID_PATTERN)]] = Field(
+        default_factory=list, max_length=STORAGE_REQUEST_MAX_ITEMS)
     dry_run: bool = False
 
     @model_validator(mode="after")
@@ -1838,3 +1843,18 @@ class StorageFreeRequest(BaseModel):
 
 class StorageFreeResponse(BaseModel):
     freed_bytes: int
+
+
+class TokenUpdateRequest(BaseModel):
+    """``POST /api/tokens``: a key to set; an empty string removes it, null leaves it as it is."""
+    google_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+
+
+class TokenStatusResponse(BaseModel):
+    """Which server keys are set (never their values), and whether the caller may change them."""
+    google_api_key_set: bool
+    openai_api_key_set: bool
+    anthropic_api_key_set: bool
+    can_edit: bool

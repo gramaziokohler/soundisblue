@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import importlib.util
 import traceback
-import uuid
 from typing import Optional
 
 from config.constants import (
@@ -59,7 +58,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from models.schemas import JobEnqueueResponse
 from routers.pffdtd import RIR_OUTPUT_DIR, TEMP_DIR, _check_directional_runs, _check_range, _parse_geometry_fields
 from routers.pyroomacoustics import normalize_tail, validate_engine_settings, validate_ray_energy_threshold, validate_tail_settings
-from routers.simulation_deps import SimulationModel
+from routers.simulation_deps import SimulationModel, new_simulation_id
 from services.job_store import job_store
 from services.pffdtd_job import pffdtd_available
 from services.pyroomacoustics_service import PyroomacousticsService
@@ -158,8 +157,8 @@ async def run_simulation(
     tail = normalize_tail(tail)
     excluded_edge_rows = parse_excluded_edges(excluded_edges)
 
-    simulation_id = str(uuid.uuid4())
     session_id = getattr(getattr(req, "state", None), "session_id", None)
+    simulation_id = new_simulation_id(session_id)
     pairs_data, object_materials_dict, object_ids_filter = _parse_geometry_fields(
         req, model, source_receiver_pairs, object_materials, geometry_object_ids, custom_materials,
     )

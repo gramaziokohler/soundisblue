@@ -3,12 +3,14 @@
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from routers import library_search, pffdtd, pyroomacoustics, sed_analysis
+from services import simulation_owners
 
 SECRET = b"every user's space id"
+SPACE = "space1"  # the caller's space, owner of run1 (tests/test_simulation_owner_routes.py checks other spaces)
 # What follows the prefix a route asks for. Each would name a file outside the folder on Windows, some on Linux too.
 ESCAPES = ["/../../secret.db", "\\..\\..\\secret.db", "..\\..\\..\\secret.db", "/../..\\secret.db", "C:\\secret.db", "a:b.wav"]
 ABSOLUTE = ["/etc/passwd", "C:\\secret.db", "C:secret.db", "\\\\host\\share\\secret.db", "../../secret.db", "..", "."]
@@ -26,6 +28,8 @@ def folders(tmp_path, monkeypatch):
         monkeypatch.setattr(module, "RIR_OUTPUT_DIR", irs)
         monkeypatch.setattr(module, "TEMP_DIR", results)
     monkeypatch.setattr(pffdtd, "FIELD_DIR", results)
+    monkeypatch.setattr(simulation_owners, "SIMULATION_OWNERS_DIR", str(tmp_path / "temp" / "owners"))
+    simulation_owners.claim("run1", SPACE)
     for prefix in ("sim_", "pffdtd_"):
         (irs / f"{prefix}run1_src_a b_rcv.wav").write_bytes(b"IR")
     (results / "simulation_run1_results.json").write_text("{}")
@@ -36,6 +40,12 @@ def folders(tmp_path, monkeypatch):
 @pytest.fixture
 def client(folders):
     app = FastAPI()
+
+    @app.middleware("http")
+    async def space(request: Request, call_next):  # stands in for middleware/session.py
+        request.state.session_id = SPACE
+        return await call_next(request)
+
     for module in (pyroomacoustics, pffdtd, library_search, sed_analysis):
         app.include_router(module.router)
     return TestClient(app)

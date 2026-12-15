@@ -202,12 +202,15 @@ function TokenInput({
   onChange,
   isSet,
   placeholder,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   isSet: boolean;
   placeholder?: string;
+  /** Read-only: the caller may not change this key (server keys, non-administrator). */
+  disabled?: boolean;
 }) {
   const [show, setShow] = useState(false);
 
@@ -224,8 +227,9 @@ function TokenInput({
         value={value}
         onChange={handleChange}
         aria-label={label}
+        disabled={disabled}
         placeholder={isSet ? "Already set — leave blank to keep" : (placeholder ?? "Paste token here")}
-        className={`w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors ${value ? "pr-7" : ""} ${isSet ? "placeholder:text-[9px] placeholder:text-blue-text" : "placeholder:text-secondary-hover"}`}
+        className={`w-full px-2 py-1 text-xs rounded bg-secondary-lighter text-foreground border border-secondary-light focus:outline-none focus:border-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${value ? "pr-7" : ""} ${isSet ? "placeholder:text-[9px] placeholder:text-blue-text" : "placeholder:text-secondary-hover"}`}
         style={{ borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
       />
         {value && (
@@ -410,7 +414,7 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
       if (openaiKey) update.openai_api_key = openaiKey;
       if (anthropicKey) update.anthropic_api_key = anthropicKey;
 
-      if (Object.keys(update).length > 0) {
+      if (status?.can_edit && Object.keys(update).length > 0) {
         setStatus(await apiService.updateTokens(update));
       }
 
@@ -445,19 +449,24 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const googleSet = status?.google_api_key_set ?? false;
   const openaiSet = status?.openai_api_key_set ?? false;
   const anthropicSet = status?.anthropic_api_key_set ?? false;
+  // The server keys serve every user: only an administrator may change them (the ElevenLabs key is this browser's).
+  const canEditServerKeys = status?.can_edit ?? false;
 
   return (
     <div className="flex flex-col gap-2">
+      {!canEditServerKeys && (
+        <p className="text-[10px] text-secondary-hover">Only an administrator can change the server&apos;s API keys.</p>
+      )}
       <TokenGroup title="Google AI" href="https://aistudio.google.com/app/apikey" icon={Brain} isSet={googleSet} searchQuery={searchQuery} searchTerms={["google", "token", "api key"]}>
-        <TokenInput label="GOOGLE_API_KEY" value={googleKey} onChange={setGoogleKey} isSet={googleSet} />
+        <TokenInput label="GOOGLE_API_KEY" value={googleKey} onChange={setGoogleKey} isSet={googleSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="OpenAI" href="https://platform.openai.com/api-keys" icon={Brain} isSet={openaiSet} searchQuery={searchQuery} searchTerms={["openai", "token", "api key"]}>
-        <TokenInput label="OPENAI_API_KEY" value={openaiKey} onChange={setOpenaiKey} isSet={openaiSet} />
+        <TokenInput label="OPENAI_API_KEY" value={openaiKey} onChange={setOpenaiKey} isSet={openaiSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="Anthropic" href="https://console.anthropic.com/settings/keys" icon={Brain} isSet={anthropicSet} searchQuery={searchQuery} searchTerms={["anthropic", "token", "api key"]}>
-        <TokenInput label="ANTHROPIC_API_KEY" value={anthropicKey} onChange={setAnthropicKey} isSet={anthropicSet} />
+        <TokenInput label="ANTHROPIC_API_KEY" value={anthropicKey} onChange={setAnthropicKey} isSet={anthropicSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
       <TokenGroup title="ElevenLabs" href="https://elevenlabs.io/app/settings/api-keys" icon={AudioLines} isSet={elevenlabsSet} searchQuery={searchQuery} searchTerms={["elevenlabs", "token", "api key"]}>

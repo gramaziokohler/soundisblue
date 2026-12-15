@@ -6,7 +6,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <!-- DPAPI and Rhino are Windows-only in this prototype -->
-    <NoWarn>$(NoWarn);CA1416;NU1701</NoWarn>
+    <!-- DPAPI and Rhino are Windows-only in this prototype; net7.0 is end-of-life but is what Rhino 8 runs -->
+    <NoWarn>$(NoWarn);CA1416;NU1701;NETSDK1138</NoWarn>
   </PropertyGroup>
 </Project>

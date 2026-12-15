@@ -21,10 +21,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from config.constants import MODEL_UNITS_TO_M  # noqa: E402
-from services.model_import.normalize import clean_mesh, compose, is_mirrored, transform_points  # noqa: E402
-from services.model_import.stable_ids import block_member_id  # noqa: E402
-from utils.model_mesh import encode, mesh_hash  # noqa: E402
+from config.constants import MODEL_UNITS_TO_M  # imports after the path above
+from services.model_import.normalize import clean_mesh, compose, is_mirrored, transform_points
+from services.model_import.stable_ids import block_member_id
+from utils.model_mesh import encode, mesh_hash
 
 OUT = Path(__file__).resolve().parent / "fixtures" / "meshes.json"
 

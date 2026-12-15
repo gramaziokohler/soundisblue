@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Plays the plugin against a running backend without Rhino: the core library only (rhino-plugin/README.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net7.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <RootNamespace>SoundIsBlue.LiveCheck</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SoundIsBlue.Sync\SoundIsBlue.Sync.csproj" />
+  </ItemGroup>
+</Project>

@@ -48,7 +48,7 @@ def _event(eid, cid, pi, audio):
 def source_data() -> dict:
     """Context card 0 with 3 scenes (1 scenario, 2 text, 3 text) and one loose sound."""
     return {
-        "model_id": "model-a", "model_name": "Office", "auth_token": "SECRET-A",
+        "project_id": "model-a", "model_name": "Office", "auth_token": "SECRET-A",
         "analysis_state": {
             "active_tab": 0,
             "configs": [
@@ -86,7 +86,7 @@ def source_data() -> dict:
 def target_data() -> dict:
     """B's project: one text scene with one sound."""
     return {
-        "model_id": "model-b", "model_name": "Lobby", "auth_token": "SECRET-B",
+        "project_id": "model-b", "model_name": "Lobby", "auth_token": "SECRET-B",
         "analysis_state": {"active_tab": 0, "configs": [{"type": "text", "textInput": "Hum", "sound_config_indices": [0]}],
                            "card_flow": {"contextAdvanced": [], "usageAdvanced": [0], "contextToUsageMap": {}, "usageToSoundMap": {"0": [0]}}},
         "sound_configs": [_sound(0, "cid-b0", 0, entity=False)],
@@ -182,7 +182,7 @@ def test_same_model_keeps_links_and_positions():
 
 
 def test_into_empty_home_project():
-    home = {"model_id": "home-sketch", "model_name": "Sketch"}
+    home = {"project_id": "home-sketch", "model_name": "Sketch"}
     merged = merge_package(home, extract_package(source_data(), scene_numbers=[0]))
     assert merged["analysis_state"]["configs"][1]["parentContextOriginalIndex"] == 0
     assert [sc["parent_usage_original_index"] for sc in merged["sound_configs"]] == [1, 1]

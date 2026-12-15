@@ -243,8 +243,10 @@ export interface JobRecord {
      *  index for tts) → owning card's `config_id`, so recovery re-keys results
      *  onto the same config-keyed ids the live path assigns. */
     configIdByPromptIndex?: Record<number, string>;
-    /** Model the job was submitted for — lets another tab or device (and other
-     *  models of the same user) ignore jobs that belong elsewhere. */
+    /** Project the job was submitted for — lets another tab or device (and other
+     *  projects of the same user) ignore jobs that belong elsewhere. Read it with `jobProjectId`. */
+    projectId?: string;
+    /** The same, as entries and job hashes written before the rename name it. Read only by `jobProjectId`. */
     modelId?: string;
   };
 }

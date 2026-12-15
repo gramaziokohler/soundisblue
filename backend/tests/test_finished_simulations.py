@@ -20,11 +20,11 @@ def _run(revision=3, project=PROJECT, variant=MODEL_SIMULATION_VARIANT):
 
 def test_records_simulation_jobs_and_lists_them_per_model_newest_first(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path))
-    meta = {"modelId": "m1", "configId": "sim_1"}
+    meta = {"projectId": "m1", "configId": "sim_1"}
     fs.write_record("job-a", "pyroomacoustics", "ws1", _run(), meta, {"simulation_id": "a"})
     monkeypatch.setattr(fs.time, "time", lambda: 9e9)
-    fs.write_record("job-b", "pffdtd", "ws1", {"variant": "hybrid"}, {"modelId": "m1"}, {"simulation_id": "b"})
-    fs.write_record("job-c", "pffdtd", "ws1", {}, {"modelId": "m2"}, {"simulation_id": "c"})
+    fs.write_record("job-b", "pffdtd", "ws1", {"variant": "hybrid"}, {"projectId": "m1"}, {"simulation_id": "b"})
+    fs.write_record("job-c", "pffdtd", "ws1", {}, {"projectId": "m2"}, {"simulation_id": "c"})
 
     records = fs.list_records("ws1", "m1")
     assert [r["job_id"] for r in records] == ["job-b", "job-a"]
@@ -42,16 +42,16 @@ def test_skips_jobs_that_are_not_card_simulations(tmp_path, monkeypatch):
         ("pffdtd_animation", {}),
         ("sed", {"variant": "sed"}),
     ):
-        assert fs.write_record("j", job_type, "ws1", payload, {"modelId": "m1"}, {}) is None
-    assert fs.write_record("j", "pyroomacoustics", "", _run(), {"modelId": "m1"}, {}) is None
+        assert fs.write_record("j", job_type, "ws1", payload, {"projectId": "m1"}, {}) is None
+    assert fs.write_record("j", "pyroomacoustics", "", _run(), {"projectId": "m1"}, {}) is None
     assert fs.list_records("ws1", "m1") == []
 
 
-def test_model_id_falls_back_to_the_project_and_names_are_sanitised(tmp_path, monkeypatch):
+def test_project_id_falls_back_to_the_payload_and_names_are_sanitised(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "TEMP_FINISHED_SIMULATIONS_DIR", str(tmp_path))
     path = fs.write_record("../evil", "pyroomacoustics", "../ws", _run(), None, {})
     assert path is not None and tmp_path in path.parents
-    assert fs.list_records("../ws", PROJECT)[0]["model_id"] == PROJECT
+    assert fs.list_records("../ws", PROJECT)[0]["project_id"] == PROJECT
 
 
 def test_a_record_written_before_project_id_is_still_listed(tmp_path, monkeypatch):
@@ -76,7 +76,7 @@ def test_records_name_the_revision_their_run_read(tmp_path, monkeypatch):
     fs.write_record("job_1", "pyroomacoustics", "ws1", _run(2), None, {})
     fs.write_record("job_2", "pffdtd", "ws2", _run(12, variant="hybrid"), None, {})
     fs.write_record("job_3", "pffdtd", "ws1", _run(5, project="f" * 16, variant=None), None, {})
-    fs.write_record("job_4", "pyroomacoustics", "ws1", {"variant": "pyroomacoustics_geometry"}, {"modelId": PROJECT}, {})
+    fs.write_record("job_4", "pyroomacoustics", "ws1", {"variant": "pyroomacoustics_geometry"}, {"projectId": PROJECT}, {})
     assert fs.simulated_revisions(PROJECT) == {2, 12}
     assert fs.simulated_revisions("*") == set()
     assert {r["job_id"]: r["simulated_revision"] for r in fs.list_records("ws1", PROJECT)} == {"job_1": 2, "job_4": None}

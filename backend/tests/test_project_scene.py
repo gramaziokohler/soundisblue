@@ -100,7 +100,7 @@ class User:
 
 
 def scene_of(**fields) -> dict:
-    return {"model_id": "ignored", **fields}
+    return {"project_id": "ignored", **fields}
 
 
 def event(**fields) -> dict:
@@ -132,7 +132,7 @@ def test_a_scene_comes_back_as_it_was_saved(env):
     loaded = user.load(pid).json()
     data = loaded["soundscape_data"]
     assert loaded["save_revision"] == 1 and loaded["missing_audio_filenames"] == []
-    assert data["model_id"] == pid and data["model_name"] == "Hall"
+    assert data["project_id"] == pid and data["model_name"] == "Hall"
     assert data["model_revision"] == 3 and data["simulation_configs"][0]["simulated_revision"] == 2
     assert data["sound_configs"][0]["entity_node_ids"] == ["object-1"]
     assert data["sound_events"][0]["position"] == [1.0, 2.0, 3.0]
@@ -184,7 +184,7 @@ def test_an_unreadable_scene_is_an_error_and_not_an_empty_project(env):
     """Answering "nothing saved" would let the next autosave write an empty scene over the damaged file."""
     pid = env.client.project()
     env.client.save(pid)
-    (env.client.folder(pid) / "soundscape.json").write_text('{"model_id": ', encoding="utf-8")
+    (env.client.folder(pid) / "soundscape.json").write_text('{"project_id": ', encoding="utf-8")
     answer = env.client.load(pid)
     assert answer.status_code == 500 and "could not be read" in answer.json()["detail"]
 
@@ -512,7 +512,7 @@ def test_sent_scenes_are_added_to_the_target(env):
     merged = user.load(target).json()
     assert merged["save_revision"] == 2  # an open tab of the target gets the 409 on its next save
     data = merged["soundscape_data"]
-    assert data["model_id"] == target and data["model_name"] == "Lobby"
+    assert data["project_id"] == target and data["model_name"] == "Lobby"
     assert data["analysis_state"]["configs"][2]["display_name"] == "Morning"
     new_events = data["sound_events"][1:]
     assert all(e["position"] == [0.0, 0.0, 0.0] for e in new_events)

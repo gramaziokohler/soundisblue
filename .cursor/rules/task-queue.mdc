@@ -102,7 +102,7 @@ async def generate_sounds(request: SoundGenerationRequest, req: Request):
 7. Finished simulations outlive the hash: when a card simulation (`pyroomacoustics` speckle/geometry
    variants, `pffdtd` incl. hybrid) completes, `_subprocess_common.py` writes
    `temp/finished_simulations/<space_id>/<project_id>_r<revision>_<job_id>.json` (`services/finished_simulations.py`: result +
-   the client's card meta). `GET /api/finished-simulations?model_id=` lists them; the temp janitor
+   the client's card meta). `GET /api/finished-simulations?project_id=` lists them; the temp janitor
    prunes them with the IR files (24 h). The frontend applies them (`reconcileFinishedSimulations`).
 
 Processes per simulation job: `PYROOMACOUSTICS_MAX_PROCESSES` defaults to `os.cpu_count() //
@@ -180,7 +180,7 @@ through `job_store.enqueue`.
 2. Client polls `GET /api/jobs/{id}` → `JobStatusResponse`:
    `{job_id, type, status, progress, status_text, queue_position, queue_total, partial, result, error, client_meta, created}`.
 3. **Client meta.** `recordInflightJob` publishes the job's card mapping
-   (`JobRecord.meta` + `modelId`) to `POST /api/jobs/{id}/meta` → `client_meta` field of the
+   (`JobRecord.meta` + `projectId`) to `POST /api/jobs/{id}/meta` → `client_meta` field of the
    `job:{id}` hash (the job's own user only, ≤ `JOB_CLIENT_META_MAX_BYTES`). `GET /api/jobs` returns it,
    so another tab or device of the user (or the same one after clearing storage) reattaches the job to the
    right cards. Never put routing/authorization data in it — it is client-supplied.

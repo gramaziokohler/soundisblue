@@ -199,11 +199,11 @@ const storage: PersistStorage<State> = {
 - Job recording is wired in `soundscapeStore.ts` and `textGenerationStore.ts` where
   module-level `_currentGenerationId` / `_currentTtsGenerationId` are set
 - Records live in `localStorage` (`soundisblue-inflight-jobs`), unioned with `GET /api/jobs` (all jobs of
-  the user). `recordInflightJob` also publishes the meta + `modelId` to the backend job hash, so
+  the user). `recordInflightJob` also publishes the meta + `projectId` to the backend job hash, so
   **another tab or device of the same user** reattaches the job: sound/tts cards are marked
   generating (`markRecoveredGenerationCards`), partial clips stream in, sims show progress, and
   scene bubbles derive a running step from the card state (`deriveObservedSceneStep`). Jobs whose
-  `meta.modelId` is another model are skipped.
+  project (`jobProjectId`: `meta.projectId`, or `meta.modelId` as written before S5.1) is another one are skipped.
 - Recovery waits for `domainReady` (page `domainRestored`, set when the URL bootstrap finished
   restoring) — recovering before the restore lets `restoreSoundscape` overwrite the merged result.
 - Records live `JOB_RECOVERY_MAX_AGE_MS` (24 h) — simulations run for over an hour. A tracked

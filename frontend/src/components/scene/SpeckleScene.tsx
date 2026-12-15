@@ -1010,7 +1010,7 @@ export function SpeckleScene({
   // Render
   // ============================================================================
   // Combined loading state: viewer init, parent upload/conversion, the instant
-  // post-selection feedback, or a ?model_id= URL bootstrap in progress. Keeps the
+  // post-selection feedback, or a ?project= URL bootstrap in progress. Keeps the
   // spinner up for the whole select→upload→load chain.
   const isModelLoading = isLoading || isUploadingFirstModel || isBootstrappingModel;
 

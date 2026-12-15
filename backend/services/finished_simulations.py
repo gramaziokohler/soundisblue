@@ -7,13 +7,13 @@ client's bookkeeping, the result is otherwise lost although its IR files are on
 disk. The worker therefore writes one JSON record per finished simulation job:
 
     temp/finished_simulations/<space_id>/<project_id>_r<revision>_<job_id>.json
-    {"job_id", "job_type", "completed", "model_id", "simulated_revision", "meta", "result"}
+    {"job_id", "job_type", "completed", "project_id", "simulated_revision", "meta", "result"}
 
 The name carries the model revision the run read (plain ``<job_id>.json`` for a run on inline geometry), so
 ``simulated_revisions`` answers without opening the files, whose results can be megabytes.
 
-``meta`` is the card mapping the submitting client attached to the job (model id,
-card ``configId``, model revision). The client lists the records of its model
+``meta`` is the card mapping the submitting client attached to the job (project id,
+card ``configId``, model revision). The client lists the records of its project
 (``GET /api/finished-simulations``) and applies those its cards have not got yet
 (``reconcileFinishedSimulations`` in ``frontend/src/hooks/useJobRecovery.ts``).
 The records sit in temp/ and are pruned by the temp janitor together with the
@@ -91,12 +91,12 @@ def write_record(
     if not session_id or not is_simulation_job(job_type, payload):
         return None
     model = simulated_model(payload)
-    model_id = (meta or {}).get("modelId") or (model.project_id if model else None)
+    project_id = (meta or {}).get("projectId") or (model.project_id if model else None)
     record = {
         "job_id": job_id,
         "job_type": job_type,
         "completed": time.time(),
-        "model_id": model_id,
+        "project_id": project_id,
         "simulated_revision": model.revision if model else None,
         "meta": meta or None,
         "result": result,
@@ -108,22 +108,33 @@ def write_record(
     return path
 
 
-def list_records(session_id: str, model_id: str) -> list[dict]:
+def list_records(session_id: str, project_id: str) -> list[dict]:
     """Records of one project of the space, newest first. Unreadable files are skipped."""
     folder = _space_dir(session_id)
-    if not session_id or not model_id or not folder.is_dir():
+    if not session_id or not project_id or not folder.is_dir():
         return []
     records = []
     for path in folder.glob("*.json"):
-        try:
-            with open(path, encoding="utf-8") as f:
-                record = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if isinstance(record, dict) and record.get("model_id") == model_id:
+        record = _read_record(path)
+        if record is not None and record.get("project_id") == project_id:
             records.append(record)
     records.sort(key=lambda r: float(r.get("completed") or 0.0), reverse=True)
     return records
+
+
+def _read_record(path: Path) -> Optional[dict]:
+    """A record file; None when unreadable. Read compat, the only one for this format: records written before the
+    rename name the project ``model_id``. Their ``meta`` is the client's and stays as written."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    if "model_id" in record:
+        record = {**{k: v for k, v in record.items() if k != "model_id"}, "project_id": record["model_id"]}
+    return record
 
 
 def simulated_revisions(project_id: str) -> set[int]:

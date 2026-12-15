@@ -64,6 +64,8 @@ namespace SoundIsBlue.Sync.Sync
         public string? PauseReason { get; private set; }
         public SyncState State { get; } = new();
         public int PushCount { get; private set; }
+        /// <summary>How the last full reconcile compared with the app's head (mesh parity with a file upload).</summary>
+        public ReconcileReport? LastReconcile { get; private set; }
         public bool IsBusy { get { lock (_lock) return _cycle != null && !_cycle.IsCompleted; } }
 
         /// <summary>Begins with a full reconcile from the live document.</summary>
@@ -148,11 +150,13 @@ namespace SoundIsBlue.Sync.Sync
                 var (items, warnings) = Build(snapshot);
                 PlannedPush push;
                 HashSet<string> serverHas;
+                ReconcileReport? report = null;
                 if (full)
                 {
                     var head = await _api.GetHeadAsync(ProjectId).ConfigureAwait(false);
                     push = RevisionDelta.Full(head.Revision, items, snapshot.Layers, snapshot.Units, snapshot.DocumentName, warnings);
                     serverHas = new HashSet<string>(head.Objects?.Values ?? Enumerable.Empty<string>());
+                    report = ReconcileReport.Compare(push.Request.Upserts, head.Objects ?? new Dictionary<string, string>());
                 }
                 else
                 {
@@ -170,8 +174,9 @@ namespace SoundIsBlue.Sync.Sync
                 _needsFull = false;
                 PushCount++;
                 Recovered();
-                _log.Message(full
-                    ? $"Sound is blue: sent the whole document, {push.Request.Upserts.Count} objects (version {result.Revision})."
+                if (report != null) LastReconcile = report;
+                _log.Message(report != null
+                    ? $"Sound is blue: sent the whole document (version {result.Revision}): {report.Describe()}."
                     : $"Sound is blue: sent {push.Request.Upserts.Count} changed, {push.Request.Deletes.Count} removed (version {result.Revision}).");
             }
             catch (ApiException e) when (e.IsStaleBase)

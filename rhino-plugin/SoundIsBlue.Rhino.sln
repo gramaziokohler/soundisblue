@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoundIsBlue.Sync", "src\Sou
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoundIsBlue.Sync.Tests", "tests\SoundIsBlue.Sync.Tests\SoundIsBlue.Sync.Tests.csproj", "{501ECDC7-4E0B-408B-A353-57B13E67E996}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SoundIsBlue.Rhino", "src\SoundIsBlue.Rhino\SoundIsBlue.Rhino.csproj", "{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -43,6 +45,18 @@ Global
 		{501ECDC7-4E0B-408B-A353-57B13E67E996}.Release|x64.Build.0 = Release|Any CPU
 		{501ECDC7-4E0B-408B-A353-57B13E67E996}.Release|x86.ActiveCfg = Release|Any CPU
 		{501ECDC7-4E0B-408B-A353-57B13E67E996}.Release|x86.Build.0 = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|x64.Build.0 = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Debug|x86.Build.0 = Debug|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|x64.ActiveCfg = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|x64.Build.0 = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|x86.ActiveCfg = Release|Any CPU
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -50,5 +64,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{CABFD077-A934-4AF5-A4BA-0A89C21AAEDC} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{501ECDC7-4E0B-408B-A353-57B13E67E996} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{08CDF4CD-3568-4185-840C-F81EBDBCC9A5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

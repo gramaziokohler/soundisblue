@@ -103,6 +103,21 @@ namespace SoundIsBlue.Sync.Tests
             Assert.Equal(2, _server.Head.Count);
             Assert.Equal(3, _engine.State.HeadRevision);
             Assert.Contains(_log.Lines, l => l.Contains("changed in the app"));
+            Assert.Equal(new ReconcileReport(2, 0, 0, 2, 0), _engine.LastReconcile);
+        }
+
+        [Fact]
+        public async Task TheReconcileCountsMeshesTheAppAlreadyHas()
+        {
+            await StartedWith(3);
+            var moved = _doc.Objects.Keys.First();
+            _doc.Set(moved, 77);
+            _doc.Add(40);
+            _engine.Stop();
+            _engine.Start("hall.3dm");  // a new session: full reconcile against the head
+            Assert.True(await TickAfter(0));
+            Assert.Equal(new ReconcileReport(4, 2, 1, 1, 0), _engine.LastReconcile);
+            Assert.Contains(_log.Lines, l => l.Contains("2 unchanged in the app, 1 with a different mesh, 1 new"));
         }
 
         [Fact]

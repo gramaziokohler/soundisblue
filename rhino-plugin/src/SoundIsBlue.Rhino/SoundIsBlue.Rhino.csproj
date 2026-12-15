@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Rhino 8 plugin: commands, document events and meshing. Everything else is in SoundIsBlue.Sync. -->
+  <PropertyGroup>
+    <TargetFramework>net7.0</TargetFramework>
+    <AssemblyName>SoundIsBlue</AssemblyName>
+    <RootNamespace>SoundIsBlue.Plugin</RootNamespace>
+    <TargetExt>.rhp</TargetExt>
+    <Version>0.1.0</Version>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Rhino starts the plugin; nothing in it is meant to be referenced -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- From NuGet, not the installed DLL: the build does not depend on where Rhino is installed, and the first Rhino 8
+         release is the floor so any Rhino 8 loads the plugin. Rhino provides RhinoCommon at run time. -->
+    <PackageReference Include="RhinoCommon" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SoundIsBlue.Sync\SoundIsBlue.Sync.csproj" />
+  </ItemGroup>
+</Project>

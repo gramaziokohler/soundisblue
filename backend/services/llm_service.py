@@ -66,7 +66,6 @@ from config.constants import (
     LLM_PROVIDER_GOOGLE,
     LLM_PROVIDER_OPENAI,
     LLM_PROVIDER_ANTHROPIC,
-    TTS_CHARACTER_NAMES,
     TTS_INLINE_VOCAL_TAGS,
     MODEL_ANALYSIS_MAX_INPUT_TOKENS,
     MODEL_ANALYSIS_CHARS_PER_TOKEN,
@@ -80,10 +79,9 @@ from config.constants import (
     SCENE_LIVELINESS_LEVELS,
     DEFAULT_SCENE_LIVELINESS,
     SCENARIO_DEFAULT_DURATION_S,
-    CROWD_CATALOG_PREFERENCES,
-    CROWD_CATALOG_MAX_NAMES,
 )
 from utils.spatial import clamp_position, room_extents_text
+from utils.speech_characters import characters_by_gender, normalize_speech_characters
 from utils.speech_style import clean_style, speech_dbfs_band, style_level_guidance
 from utils.recurrence import (
     expand_recurrence,
@@ -2166,26 +2164,18 @@ For the duration estimation (in seconds with 0.1 precision):
         )
 
     @staticmethod
-    def _foley_crowd_rules(crowd_catalog: list[str] | None) -> str:
-        """Rule 15 of the foley prompt: pick the crowd-voices sound for this scene.
+    def _foley_crowd_rules() -> str:
+        """Rule 15 of the foley prompt: the crowd-voices prompt for this scene.
 
-        The frontend adds it as a background card only when more people are present
-        than speak (utils/crowdBed.ts); a catalogue recording is preferred over a
-        generated one, so the agent picks from the catalogue's crowd names first.
+        The frontend adds it as a generated background card only when more people are
+        present than speak (utils/crowdBed.ts).
         """
-        names = [n for n in (crowd_catalog or []) if isinstance(n, str) and n.strip()][:CROWD_CATALOG_MAX_NAMES]
-        prefs = CROWD_CATALOG_PREFERENCES
-        listing = ", ".join(f'"{n}"' for n in names) if names else "(none available)"
         return (
             "15. CROWD VOICES: Never add people talking, chatter, murmur or walla as a sound entry. Instead "
             "fill \"crowd\" with the indistinct voices of the people present who are not part of a "
-            "conversation; code adds it only when such people exist. Pick \"catalogName\" from this "
-            f"recorded crowd list, using its exact spelling: {listing}. Prefer \"{prefs['lively']}\" for "
-            f"lively indoor scenes, \"{prefs['quiet']}\" for calmer ones and \"{prefs['outdoor']}\" for "
-            "people outdoors; the other names are very specific (battles, cheering, moaning) and only fit "
-            "when the scenario is exactly that. Only when nothing in the list fits, set \"catalogName\" to "
-            "\"\" and write \"prompt\" as a 4 to 12 word Text-to-Audio prompt of indistinct voices with "
-            "no clear words (e.g. \"distant hushed voices in a library reading room\").\n"
+            "conversation; code adds it only when such people exist. Write \"prompt\" as a 4 to 12 word "
+            "Text-to-Audio prompt of indistinct voices with no clear words that fits this space and its "
+            "people (e.g. \"distant hushed voices in a library reading room\").\n"
         )
 
     @staticmethod
@@ -2234,7 +2224,6 @@ For the duration estimation (in seconds with 0.1 precision):
         sound_detail: str = DEFAULT_FOLEY_SOUND_DETAIL,
         room_extents: str | None = None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
-        crowd_catalog: list[str] | None = None,
         audio_model: str | None = None,
     ) -> tuple[str, str]:
         """Build system and user prompts for the foley artist agent.
@@ -2326,7 +2315,7 @@ For the duration estimation (in seconds with 0.1 precision):
             "gets 4 to 5. Background beds always get 1. Never exceed 5. (For an entry with a "
             '"recurrence" the copy count is recomputed by code.)\n'
             f"{self._foley_inference_rules(liveliness)}"
-            f"{self._foley_crowd_rules(crowd_catalog)}"
+            f"{self._foley_crowd_rules()}"
             f"{self._foley_detail_rules(sound_detail)}"
             f"{self._spatial_placement_rules(room_extents)}"
             'Output Format — respond ONLY with a JSON object {"sounds": [...], "crowd": {...}}, where each '
@@ -2350,8 +2339,7 @@ For the duration estimation (in seconds with 0.1 precision):
             '    "position": [x, y, z or empty list []]\n'
             "  }\n"
             "]\n"
-            'and "crowd" is {"catalogName": "exact name from the crowd list, or \\"\\"", "prompt": '
-            '"Text-to-Audio prompt, only when catalogName is \\"\\""} (rule 15).\n\n'
+            'and "crowd" is {"prompt": "Text-to-Audio prompt of the indistinct voices"} (rule 15).\n\n'
             f"Scenarios:\n{scenarios_json}\n\n"
             f"Architectural space information:\n{furniture_json}"
         )
@@ -2592,7 +2580,6 @@ For the duration estimation (in seconds with 0.1 precision):
         llm_model: str = DEFAULT_LLM_MODEL,
         on_progress=None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
-        crowd_catalog: list[str] | None = None,
         audio_model: str | None = None,
     ) -> dict:
         """Async version of foley_artist — awaits _call_llm directly.
@@ -2612,7 +2599,6 @@ For the duration estimation (in seconds with 0.1 precision):
             scenarios_json, furniture_json, sound_detail,
             room_extents=self._room_extents(furniture_list),
             liveliness=liveliness,
-            crowd_catalog=crowd_catalog,
             audio_model=audio_model,
         )
 
@@ -2635,7 +2621,6 @@ For the duration estimation (in seconds with 0.1 precision):
         llm_model: str = DEFAULT_LLM_MODEL,
         on_progress=None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
-        crowd_catalog: list[str] | None = None,
         audio_model: str | None = None,
     ):
         """Async generator yielding foley sound events one by one.
@@ -2656,7 +2641,6 @@ For the duration estimation (in seconds with 0.1 precision):
                 llm_model=llm_model,
                 on_progress=on_progress,
                 liveliness=liveliness,
-                crowd_catalog=crowd_catalog,
                 audio_model=audio_model,
             )
         except LLMCancelled:
@@ -2708,7 +2692,7 @@ For the duration estimation (in seconds with 0.1 precision):
         ``scenarios`` (the parsed list) supplies the people count and scene length
         for the SOCIAL SCENES density targets; ``liveliness`` scales them.
         """
-        allowed_characters = ", ".join(TTS_CHARACTER_NAMES)
+        allowed_characters = characters_by_gender()
         social_rules = self._speech_social_rules(scenarios or [], liveliness)
         system_prompt = (
             "You are an expert dialogue writer and narrative director. "
@@ -2749,9 +2733,11 @@ For the duration estimation (in seconds with 0.1 precision):
             "outside the requested JSON structure.\n"
             "7. Do not add spoken lines when not directly implied by the scenario script — except in a "
             "social scene (rule 11), where people who are together and talking keep talking.\n"
-            "8. Character names MUST be chosen EXCLUSIVELY from this allowed voice list "
-            f"(pick the names that best fit each person, one distinct name per distinct person, "
-            f"and reuse the same name for the same person throughout): {allowed_characters}.\n"
+            "8. Character names MUST be chosen EXCLUSIVELY from this allowed voice list, even when the "
+            "scenario gives the person another name; each name sets the voice, so a woman gets a name from "
+            "the female voices and a man one from the male voices (one distinct name per distinct person, "
+            f"and the same name for the same person throughout): {allowed_characters}. Set 'gender' to the "
+            "person's gender, \"female\" or \"male\".\n"
             "9. Spatial position: for each character, estimate a plausible [x, y, z] position "
             "where the character is standing or sitting when they speak, following the SPATIAL PLACEMENT "
             "rules below. Use the object bounding boxes and room extents as reference. Use one position per "
@@ -2774,6 +2760,7 @@ For the duration estimation (in seconds with 0.1 precision):
             'e.g. Clara_1, Marcus_1 (one entry per character speech block)",\n'
             '    "timestamps": ["MM:SS", ...],\n'
             '    "character": "string — one of the allowed voice names listed above",\n'
+            '    "gender": "female | male — the person\'s gender, matching the voice of the chosen name",\n'
             '    "script": "string (dialogue lines separated chronologically by semicolons)",\n'
             '    "position": [x, y, z],\n'
             '    "style": "string — delivery style of the block, or \\"\\" for ordinary talk"\n'
@@ -2788,6 +2775,7 @@ For the duration estimation (in seconds with 0.1 precision):
             '    "id": "Clara_1",\n'
             '    "timestamps": ["00:21", "00:45", "00:54"],\n'
             '    "character": "Clara",\n'
+            '    "gender": "female",\n'
             '    "script": "Morning Marcus, <cough> good to see you!; If you look closely at July, '
             'that is exactly where our third quarter drops began to manifest.; <laugh> Ok bye then!",\n'
             '    "position": [1.2, 0.8, 1.55],\n'
@@ -2871,6 +2859,7 @@ For the duration estimation (in seconds with 0.1 precision):
         if not isinstance(result, dict):
             result = result.model_dump() if hasattr(result, "model_dump") else dict(result)
         self._clamp_entry_positions(result.get("speeches"), furniture_list)
+        normalize_speech_characters(result.get("speeches"))
         for entry in result.get("speeches") or []:
             if isinstance(entry, dict):
                 entry["style"] = clean_style(entry.get("style"))

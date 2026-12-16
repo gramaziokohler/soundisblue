@@ -183,13 +183,10 @@ export interface FoleySoundEvent {
   copyCount?: number;
   /** Set for an ongoing activity: its occurrences are spread and chained by code. */
   recurrence?: FoleyRecurrence | null;
-  /** Play a catalogue recording instead of generating (crowd bed). */
-  catalogSound?: import('./index').CatalogSoundSelection;
 }
 
-/** Foley agent's crowd-voices pick (catalogue name, or a Text-to-Audio prompt). */
-export interface FoleyCrowdChoice {
-  catalogName: string;
+/** Foley agent's crowd voices: a Text-to-Audio prompt (always generated). */
+interface FoleyCrowdChoice {
   prompt: string;
 }
 
@@ -375,12 +372,10 @@ export interface TextPromptResult {
     timestamps?: string[];
     /** Sound category from foley analysis (e.g. "background", "sound_event", "speech") */
     category?: string;
-    /** Background bed with a location (window, wall, vent…): its card starts with Global off. */
+    /** Background bed with a location (window, wall, vent…), from the foley agent. */
     spatial?: boolean;
     /** Short one-shot (LLM label): the card gets `one_shot`. */
     one_shot?: boolean;
-    /** Catalogue recording to play instead of generating (crowd bed): the card becomes a catalog card. */
-    catalogSound?: import('./index').CatalogSoundSelection;
     /** Orchestration metadata from the full pipeline (foley+speech → orchestrate) */
     orchestrateMeta?: {
       orchestrateId: string;

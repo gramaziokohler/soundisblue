@@ -76,7 +76,7 @@ for the full contract. The parts the audio engine owns:
 
 `IAudioMode.setSourceGlobal(id, bool)` renders a source as a global bed — no direction, no distance
 attenuation, still through the room. Driven per card by `config.global_playback` (background cards
-only, default on — the "Global" switch beside the card's Background badge) via `useSpeckleAudioSync`,
+only, default on, but cards made from a scenario start off — the "Global" switch beside the card's Background badge) via `useSpeckleAudioSync`,
 which also hides those spheres (`SoundSphereManager.setHiddenSounds`). Helpers in `utils/global-source.ts`.
 
 - Anechoic: `applyOmniToEncoder()` (W only) instead of `encoder.setDirection()`;

@@ -3,6 +3,8 @@
 ``rhino3dm`` cannot mesh: an object whose file has no mesh for it is skipped and listed in the warnings.
 """
 
+from collections import defaultdict
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
@@ -35,6 +37,36 @@ def read_3dm(path: str) -> ImportResult:
     if model is None:
         raise ModelImportError("The file is not a readable Rhino .3dm file.")
     return _Reader(model).read()
+
+
+@dataclass
+class BlockMembers:
+    """The block definition members of a file, and where the import puts them."""
+    boxes: dict[str, tuple[float, ...]]  # member GUID -> (min x, y, z, max x, y, z), the definition's own coordinates
+    copies: dict[str, list[str]]  # member GUID -> sorted ids of its copies in the import, one per placement
+
+
+def read_block_members(path: str) -> BlockMembers:
+    """Read the file as ``read_3dm`` does and list, for each definition member, the objects it became (a member of a
+    nested block: one per placement of the outermost instance). File units, as Rhino stores them."""
+    model = rhino3dm.File3dm.Read(path)
+    if model is None:
+        raise ModelImportError("The file is not a readable Rhino .3dm file.")
+    reader = _Reader(model)
+    imported = {obj.id for obj in reader.read().objects}
+    copies: dict[str, list[str]] = defaultdict(list)
+    for object_id, member in reader.members.items():
+        if object_id in imported:  # an object left without triangles is no copy
+            copies[member].append(object_id)
+    boxes = {}
+    for obj in model.Objects:
+        if obj.Attributes.IsInstanceDefinitionObject and not isinstance(
+                obj.Geometry, rhino3dm.InstanceReferenceGeometry):
+            box = obj.Geometry.GetBoundingBox(True)
+            if box.IsValid:
+                boxes[str(obj.Attributes.ObjectId).lower()] = (
+                    box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z)
+    return BlockMembers(boxes, {member: sorted(ids) for member, ids in copies.items()})
 
 
 def _cached_meshes(geometry) -> tuple[list, int]:
@@ -102,6 +134,7 @@ class _Reader:
         self._table = {str(obj.Attributes.ObjectId): obj for obj in model.Objects}
         self._member_meshes: dict[str, tuple] = {}  # a block is often placed hundreds of times
         self._members_visited = 0
+        self.members: dict[str, str] = {}  # id of an expanded block member -> its member GUID
         unit = str(model.Settings.ModelUnitSystem).rsplit(".", 1)[-1]
         self._result = ImportResult(units=MODEL_RHINO_UNITS.get(unit, unit), layers=list(self._layers.values()))
 
@@ -151,6 +184,8 @@ class _Reader:
             positions = transform_points(transform, positions)
             if is_mirrored(transform):
                 triangles = triangles[:, ::-1]
+        if len(path) > 1:
+            self.members[_object_id(path)] = path[-1].lower()
         self._result.add(_object_id(path), attributes.Name or "", self._layer(obj)[0], positions, triangles,
                          type(geometry).__name__, visible)
 

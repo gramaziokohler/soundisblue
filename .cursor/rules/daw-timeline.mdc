@@ -189,8 +189,11 @@ Readers:
 
 ## Export Formats
 
-`frontend/src/lib/audio/SoundscapeExporter.ts` handles all export formats (mono / binaural / FOA /
-TOA), exposed via the export dropdown in `DAWBarControls.tsx`.
+`frontend/src/lib/audio/SoundscapeExporter.ts` handles all export formats (mono / binaural /
+ambisonic / dry tracks), exposed via the export dropdown in `DAWBarControls.tsx`. "Ambisonics" is one
+entry: `mixExportOrder()` (`lib/audio/utils/mix-export-order.ts`) picks the order, the active IR's
+order in IR mode (a mono IR disables it) and 3rd order in Anechoic / Resonance; the menu
+(`useMixExportOrder`) and the exporter both use it.
 
 ## Adding New DAW Features
 

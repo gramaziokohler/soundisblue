@@ -24,7 +24,7 @@ interface SceneTimelineProps {
   onDownload?: (format: import('@/lib/audio/SoundscapeExporter').ExportFormat) => Promise<void>;
   onClose: () => void;
   isAnyPlaying?: boolean;
-  originalIRChannelCount?: number;
+  mixExportOrder?: import('@/lib/audio/utils/mix-export-order').MixExportOrder;
   playbackSchedulerRef?: React.RefObject<PlaybackSchedulerService | null>;
   /** DAW "Open sound card": reveal the card in its sound scene. */
   onRevealSoundCard?: (configIndex: number) => void;
@@ -38,7 +38,7 @@ export function SceneTimeline({
   onDownload,
   onClose,
   isAnyPlaying,
-  originalIRChannelCount,
+  mixExportOrder,
   playbackSchedulerRef,
   onRevealSoundCard,
 }: SceneTimelineProps) {
@@ -110,7 +110,7 @@ export function SceneTimeline({
       onSeek={onSeek}
       onDownload={onDownload}
       onClose={onClose}
-      originalIRChannelCount={originalIRChannelCount}
+      mixExportOrder={mixExportOrder}
       leftOffset={insets.left}
       rightOffset={insets.right}
       bottomOffset={SCENE_BOTTOM_BAR.HEIGHT}

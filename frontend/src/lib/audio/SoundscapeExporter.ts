@@ -7,8 +7,8 @@
  * Supported export formats:
  * - mono:     1-channel (W channel from ambisonic mix) with single-channel limiter
  * - binaural: 2-channel HRTF binaural with linked-stereo limiter
- * - foa:      4-channel 1st order raw ambisonics (no limiter)
- * - toa:      16-channel 3rd order raw ambisonics (no limiter)
+ * - ambisonic: raw ACN/SN3D ambisonics (no limiter) at the active simulation's
+ *             IR order, 3rd order in Anechoic / Resonance (mixExportOrder)
  * - stems:    one dry 16-bit mono FLAC per track (zip), full timeline, no distance
  *
  * Supported audio modes:
@@ -38,6 +38,7 @@ import { computeMuteSolo } from './utils/mute-solo';
 import { applyOmniToEncoder, toOmniFilter } from './utils/global-source';
 import { groupDryStems, resolveClipEntityPosition, type StemEntityRef } from './utils/stem-groups';
 import { zipFiles } from './utils/zip-files';
+import { mixExportOrder, MIX_EXPORT_ORDER_LABEL } from './utils/mix-export-order';
 import { AUDIO_CONTROL, DRY_STEM_EXPORT, GLOBAL_SOURCE } from '@/utils/constants';
 import { dbfsToLinear } from '@/utils/utils';
 import { assignSourceRooms, isolateResonanceDirectPath } from './utils/resonance-rooms';
@@ -47,7 +48,7 @@ import type { ResonanceExportRoom } from '@/types/audio';
 // Public Types
 // ============================================================================
 
-type MixExportFormat = 'mono' | 'binaural' | 'foa' | 'toa';
+type MixExportFormat = 'mono' | 'binaural' | 'ambisonic';
 
 /** `stems` is the dry per-track zip, not a render of the spatial mix. */
 export type ExportFormat = MixExportFormat | 'stems';
@@ -156,12 +157,18 @@ interface FormatDescriptor {
   rawAmbisonic: boolean;
 }
 
-function getFormatDescriptor(format: MixExportFormat): FormatDescriptor {
+function getFormatDescriptor(format: MixExportFormat, config: SoundscapeExportConfig): FormatDescriptor {
   switch (format) {
     case 'mono':     return { channels: 1, order: 1, label: 'mono',     usePostLimiter: true,  rawAmbisonic: false };
     case 'binaural': return { channels: 2, order: 3, label: 'binaural', usePostLimiter: true,  rawAmbisonic: false };
-    case 'foa':      return { channels: 4, order: 1, label: 'foa',      usePostLimiter: false, rawAmbisonic: true  };
-    case 'toa':      return { channels: 16, order: 3, label: 'toa',     usePostLimiter: false, rawAmbisonic: true  };
+    case 'ambisonic': {
+      const order = mixExportOrder(config.mode, config.originalIRChannelCount ?? 0);
+      if (order === 0) throw new Error('The active simulation is mono: there is no ambisonic field to export');
+      return {
+        channels: (order + 1) ** 2, order, label: MIX_EXPORT_ORDER_LABEL[order].short,
+        usePostLimiter: false, rawAmbisonic: true,
+      };
+    }
   }
 }
 
@@ -399,7 +406,7 @@ export async function exportSoundscapeToWav(
 
   onProgress?.(0.05);
 
-  const fmt = getFormatDescriptor(config.exportFormat);
+  const fmt = getFormatDescriptor(config.exportFormat, config);
   const durationSecsVal = durationMs / 1000;
   const { sampleRate, mode } = config;
   const totalSamples = Math.ceil(durationSecsVal * sampleRate);

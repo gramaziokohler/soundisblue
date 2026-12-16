@@ -56,7 +56,7 @@ import { usePlaceholderRoom, getSandboxFramingBounds, getSandboxStageBounds, fit
 import { useSpeckleHomeAutoRotate } from '@/components/scene/hooks/useSpeckleHomeAutoRotate';
 import { useSceneShortcutTargets } from '@/components/scene/hooks/useSceneShortcutTargets';
 import { useAcousticLayerIsolation } from '@/hooks/useAcousticLayerIsolation';
-import { useIRChannelCount } from '@/components/scene/hooks/useIRChannelCount';
+import { useMixExportOrder } from '@/components/scene/hooks/useMixExportOrder';
 // Phase 5 JSX sub-components
 import { SceneViewModeToolbar } from '@/components/scene/SceneViewModeToolbar';
 import { SceneBottomBar } from '@/components/scene/SceneBottomBar';
@@ -817,7 +817,7 @@ export function SpeckleScene({
   });
 
   // IR channel count for the export menu's max ambisonic order.
-  const irChannelCount = useIRChannelCount(audioOrchestrator, selectedIRId, auralizationConfig, audioRenderingMode);
+  const mixExportOrder = useMixExportOrder(audioOrchestrator, selectedIRId, auralizationConfig, audioRenderingMode);
 
   // Natural end-of-timeline: Transport stops itself (back at 0) and invokes this callback.
   // The share view is a player: it loops the timeline instead of stopping.
@@ -1087,7 +1087,7 @@ export function SpeckleScene({
           onDownload={handleDownloadTimeline}
           onClose={handleCloseTimeline}
           isAnyPlaying={playbackState.isPlaying}
-          originalIRChannelCount={irChannelCount}
+          mixExportOrder={mixExportOrder}
           playbackSchedulerRef={playbackSchedulerRef}
           onRevealSoundCard={onRevealSoundInScene}
         />

@@ -585,7 +585,7 @@ def test_diff(env):
         env.store.commit(SPACE, env.project, **{**content(), "objects": objects, "blobs": blobs})
     diff = env.store.diff(SPACE, env.project, 1, 2)
     assert (diff.added, diff.removed, diff.changed) == (["new"], ["gone"], ["mesh", "layer"])
-    assert (diff.renamed, diff.relayered) == (["name"], ["layer"])
+    assert (diff.renamed, diff.relayered, diff.restyled) == (["name"], ["layer"], [])
 
 # ── render materials ─────────────────────────────────────────────────────
 
@@ -631,6 +631,23 @@ def test_too_many_materials_are_refused(env, monkeypatch):
 def test_a_malformed_material_is_refused(change):
     with pytest.raises(ValidationError):
         ModelMaterial(**{**GLASS.model_dump(), **change})
+
+
+def test_diff_reports_a_changed_look_as_restyled_only(env):
+    """Same rule as `diffManifests` in frontend/src/lib/model/model-diff.ts: the values count, not ids or names."""
+    blob = make_blob(1)
+    tinted = GLASS.model_copy(update={"id": "m-tinted", "color": "#112233"})
+    renamed = GLASS.model_copy(update={"id": "m-copy", "name": "Glass copy"})
+    looks = {  # object id -> (material before, material after)
+        "same": ("m-glass", "m-glass"), "new-id-same-values": ("m-glass", "m-copy"), "value": ("m-glass", "m-tinted"),
+        "unset": ("m-glass", None), "set": (None, "m-glass"), "none": (None, None)}
+    for side, materials in ((0, [GLASS]), (1, [GLASS, tinted, renamed])):
+        objects = [make_object(o, blob, material=pair[side]) for o, pair in looks.items()]
+        env.store.commit(SPACE, env.project, **{**content(), "objects": objects, "blobs": {mesh_hash(blob): blob},
+                                                "materials": materials})
+    diff = env.store.diff(SPACE, env.project, 1, 2)
+    assert diff.restyled == ["value", "unset", "set"]
+    assert diff.added == diff.removed == diff.changed == diff.renamed == diff.relayered == []
 
 
 def test_manifests_with_and_without_materials_load_both_ways():

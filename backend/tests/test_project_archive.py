@@ -26,7 +26,7 @@ from config.constants import (
     PROJECT_ARCHIVE_MAX_BYTES,
     QUEUE_CPU_LIGHT,
 )
-from models.schemas import ModelLayer, ModelObject, ModelSource
+from models.schemas import ModelLayer, ModelMaterial, ModelObject, ModelSource
 from routers import project_archive as archive_routes, projects
 from services import paths, project_archive, project_archive_reader, upload_sessions
 from services import project_archive_worker as worker
@@ -47,6 +47,8 @@ from workers._subprocess_common import run_subprocess_job
 
 SPACE, OTHER = "a" * 32, "b" * 32
 GB = 1024**3
+GLASS = ModelMaterial(id="m-glass", name="Glas", color="#aaccdd", opacity=0.35, roughness=0.1, metalness=0.0,
+                      emissive="#000000")
 SQUARE = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype=float)
 TRIANGLES = np.array([[0, 1, 2], [0, 2, 3]])
 
@@ -96,11 +98,12 @@ class Env:
             ModelObject(id=f"o{i}", name=f"Wand {i}", layer="l", mesh=mesh_hash(blob), n_vertices=4, n_triangles=2,
                         bbox=[offset, 0, i % 2, offset + 1, 1, i % 2], source_type="Mesh", visible=i != 1)
             for i, blob in enumerate([*blobs, blobs[0]])]
+        objects[0] = objects[0].model_copy(update={"material": "m-glass"})
         source_file = self.root / "hall.obj"
         source_file.write_text("# source", encoding="utf-8")
         self.store.commit(
             space_id, project_id, objects=objects, blobs={mesh_hash(b): b for b in blobs}, source_file=source_file,
-            layers=[ModelLayer(id="l", name="Wände", path="Wände", visible=False)], n_skipped=3,
+            layers=[ModelLayer(id="l", name="Wände", path="Wände", visible=False)], n_skipped=3, materials=[GLASS],
             source=ModelSource(kind="upload", file_name="hall.obj", format="obj", units="cm", scale_to_m=0.01,
                                up_axis="y"))
 
@@ -191,6 +194,7 @@ def test_round_trip(env):
 
     old, new = env.store.read_manifest(SPACE, source_id), env.store.read_manifest(OTHER, new_id)
     assert (new.layers, new.objects, new.stats) == (old.layers, old.objects, old.stats)
+    assert new.materials == old.materials == [GLASS] and new.objects[0].material == "m-glass"
     assert (new.revision, new.parent_revision, new.project_id) == (1, None, new_id)
     assert new.source == old.source.model_copy(update={"kind": "import"})
     project = env.metadata.get_project(OTHER, new_id)

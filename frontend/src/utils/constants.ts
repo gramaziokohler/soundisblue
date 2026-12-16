@@ -2937,6 +2937,18 @@ export const SIMPLE_MODE = {
   /** Max screenshots model analysis accepts (backend keeps the first 3). */
   MAX_ANALYSIS_SCREENSHOTS: 3,
   IMAGE_ACCEPT: 'image/png,image/jpeg,image/webp',
+  /** Composer single source mode: recordings placed as sound sources, no generation. */
+  COMPOSER_MODE_LABELS: { scene: 'AI scene', source: 'Single source' },
+  SOURCE_AUDIO_ACCEPT: ['audio/*', ...AUDIO_FILE_EXTENSIONS].join(','),
+  SOURCE_IMPORT_LABEL: 'Yours',
+  /** Pressing a sound chip this long plays it instead of toggling it (ms). */
+  SOURCE_HOLD_TO_LISTEN_MS: 250,
+  /** Sources go on a circle around the model centre: this fraction of the smaller side, at most SPREAD_MAX_M. */
+  SOURCE_SPREAD_RATIO: 0.25,
+  SOURCE_SPREAD_MAX_M: 3,
+  SOURCE_TITLE_SEPARATOR: ' + ',
+  SOURCE_SCENE_ERROR: 'Could not add the sound sources',
+  SOURCE_LIBRARY_ERROR: 'Could not load the anechoic recordings',
   TITLE_MAX_CHARS: 32,
   /** Scene bubble right-click menu. */
   SCENE_MENU_TITLE: 'Sound scene',

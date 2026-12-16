@@ -36,6 +36,7 @@ import {
 } from '@/utils/constants';
 import { isModEnter } from '@/lib/shortcuts/keyboard-utils';
 import { blobToDataUrl } from '@/utils/dataUrl';
+import { isAudioFile } from '@/lib/audio/utils/audio-upload';
 import { formatSceneDuration, MS_PER_SECOND } from '@/utils/sceneWorkflow';
 
 const DURATION_OPTIONS_S = SIMPLE_MODE.DURATION_OPTIONS_MS.map((ms) => ms / MS_PER_SECOND);
@@ -49,6 +50,8 @@ const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).inclu
 export interface ScenePromptComposerProps {
   onSubmit: (prompt: string, options: SceneWorkflowOptions) => void;
   onClose: () => void;
+  /** Audio files dropped on the composer (they become sound sources); without it audio drops are ignored. */
+  onAudioFiles?: (files: File[]) => void;
 }
 
 /**
@@ -70,7 +73,7 @@ export interface ScenePromptComposerProps {
  * <ScenePromptComposer onSubmit={startScene} onClose={close} />
  * ```
  */
-export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerProps) {
+export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePromptComposerProps) {
   const hasModel = useHasOpenModel();
   // Empty speechLanguage = keep the app-wide TTS language (English by default).
   const appSpeechLanguage = useAudioControlsStore((s) => s.ttsLanguage);
@@ -173,7 +176,14 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    const file = Array.from(e.dataTransfer.files).find(isImageFile);
+    const files = Array.from(e.dataTransfer.files);
+    // Recordings dropped here become sound sources (single source mode).
+    const audioFiles = files.filter(isAudioFile);
+    if (audioFiles.length > 0 && onAudioFiles) {
+      onAudioFiles(audioFiles);
+      return;
+    }
+    const file = files.find(isImageFile);
     if (file) void attachImage(file);
   };
 

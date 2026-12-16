@@ -43,6 +43,19 @@ export function materialsById(manifest: ModelManifest): ReadonlyMap<string, Mode
   return new Map(manifest.materials.map((material) => [material.id, material]));
 }
 
+/**
+ * Ids of `materialObjectIds` that no colour group paints and that are shown: in the Acoustics view these get the
+ * viewer's grey, so an object without an acoustic material does not show its imported render material.
+ */
+export function neutralSurfaceIds(
+  materialObjectIds: readonly string[],
+  colorGroups: readonly { objectIds: readonly string[] }[],
+  isShown: (id: string) => boolean,
+): string[] {
+  const colored = new Set(colorGroups.flatMap((group) => group.objectIds));
+  return materialObjectIds.filter((id) => !colored.has(id) && isShown(id));
+}
+
 /** The material an object references; null without a reference or for one missing from the table. */
 export function resolveMaterial(
   object: Pick<ModelObject, 'material'>,

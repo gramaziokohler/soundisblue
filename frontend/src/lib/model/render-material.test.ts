@@ -3,6 +3,7 @@ import { testManifest, testMaterial, testObject } from '@/lib/model/manifest-tes
 import {
   hexToColorNumber,
   materialsById,
+  neutralSurfaceIds,
   resolveMaterial,
   toSpeckleRenderMaterial,
 } from '@/lib/model/render-material';
@@ -41,5 +42,19 @@ describe('resolveMaterial', () => {
   it('gives null without a reference, or for one missing from the table', () => {
     expect(resolveMaterial(testObject('a'), table)).toBeNull();
     expect(resolveMaterial(testObject('a', { material: 'gone' }), table)).toBeNull();
+  });
+});
+
+describe('neutralSurfaceIds', () => {
+  const shown = (id: string) => id !== 'hidden';
+
+  it('keeps the shown objects with a render material that no colour group paints', () => {
+    const groups = [{ objectIds: ['assigned'] }, { objectIds: ['hovered'] }];
+    expect(neutralSurfaceIds(['assigned', 'glass', 'hidden', 'hovered', 'wood'], groups, shown))
+      .toEqual(['glass', 'wood']);
+  });
+
+  it('gives nothing when no object has a render material', () => {
+    expect(neutralSurfaceIds([], [{ objectIds: ['a'] }], shown)).toEqual([]);
   });
 });

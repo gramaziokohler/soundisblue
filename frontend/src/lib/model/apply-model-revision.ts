@@ -18,7 +18,7 @@ import type { ModelDiff, ModelManifest, ModelMaterial, ModelObject } from '@/lib
 import { PendingSubtrees } from '@/lib/model/pending-subtrees';
 import { materialsById, resolveMaterial } from '@/lib/model/render-material';
 import { startHiddenIds } from '@/lib/model/start-hidden';
-import { setAllModelGeometryIds, useModelStore, useSpeckleStore } from '@/store';
+import { setAllModelGeometryIds, setRenderMaterialObjectIds, useModelStore, useSpeckleStore } from '@/store';
 
 /** What one viewer shows of a local model. */
 export interface ModelView {
@@ -108,13 +108,19 @@ export async function loadFirstRevision(
   return true;
 }
 
+/** Hand the viewer store the revision's object ids, and those with an imported render material. */
+function publishObjectIds(manifest: ModelManifest): void {
+  setAllModelGeometryIds(manifest.objects.map((object) => object.id));
+  setRenderMaterialObjectIds(manifest.objects.filter((object) => object.material !== null).map((object) => object.id));
+}
+
 /**
  * Tell the stores about the first revision. Call it after `speckleStore.setViewer`, which clears the
  * visibility of the previous model, and before `incrementWorldTreeVersion`.
  */
 export function publishFirstRevision(manifest: ModelManifest): void {
   useModelStore.getState().commitRevision(manifest);
-  setAllModelGeometryIds(manifest.objects.map((object) => object.id));
+  publishObjectIds(manifest);
   const speckle = useSpeckleStore.getState();
   speckle.reconcileModelObjects(new Set(), startHiddenIds(manifest, null));
   speckle.applyVisibility();
@@ -215,7 +221,7 @@ export async function applyModelRevision(view: ModelView, next: ModelManifest): 
   view.cache.retain(next.objects);
 
   useModelStore.getState().commitRevision(next);
-  setAllModelGeometryIds(next.objects.map((object) => object.id));
+  publishObjectIds(next);
   const startHidden = startHiddenIds(next, current);
   useSpeckleStore.getState().reconcileModelObjects(removed, startHidden);
   if (buckets.length > 0) finishSwap(viewer, highlighted);

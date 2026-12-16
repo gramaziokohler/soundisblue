@@ -1400,6 +1400,7 @@ MODEL_MAX_MATERIALS = 1_000
 MODEL_MATERIAL_MIN_OPACITY = 0.1  # a fully transparent object could not be seen or picked
 MODEL_MATERIAL_DECIMALS = 3  # opacity, roughness, metalness are rounded so that equal materials compare equal
 MODEL_MATERIAL_COLOR_PATTERN = r"^#[0-9a-f]{6}$"
+MODEL_MATERIAL_CHANNEL_MAX = 255  # one colour channel of #rrggbb
 
 # Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
 # a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one

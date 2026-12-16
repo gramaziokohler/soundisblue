@@ -172,8 +172,8 @@ Problem / Solution / Validation.
    `scripts/sync_claude_rules.py`. Check: `scripts/check_doc_paths.py`, `scripts/gen_code_map.py --check`.
    Parallel: yes, with step 6.
 8. [ ] **Measure.** Upload the test model and one file with many materials. Note batch count and frame time in
-   Default + Rendered against master. If draw calls grow too much, lower `MODEL_MAX_MATERIALS` and keep the most
-   used materials (warning code `materials_limited`). Parallel: no.
+   Default + Rendered against master. If draw calls grow too much, lower `MODEL_MAX_MATERIALS`. Past the cap the import keeps the
+   materials in order of first use (warning code `materials_limited`). Parallel: no.
 9. [ ] **Publish gates.** Full backend suite (`"$PY" -m pytest -q`), full vitest, tsc, knip, vulture, API surface,
    doc checks, `/code-review`. Parallel: no.
 10. [ ] **Live check (user).** Upload a `.3dm` with a layer material, an object material, a block whose members

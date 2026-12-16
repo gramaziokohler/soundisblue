@@ -13,6 +13,7 @@ import rhino3dm
 
 from config.constants import (
     MODEL_LAYER_SEPARATOR,
+    MODEL_MATERIAL_CHANNEL_MAX,
     MODEL_MATERIAL_DECIMALS,
     MODEL_MATERIAL_MIN_OPACITY,
     MODEL_MAX_BLOCK_DEPTH,
@@ -148,11 +149,11 @@ def _model_material(material) -> ModelMaterial:
 
 def _bytes(color) -> tuple[int, ...]:
     """A Color4f (float channels 0..1) as 0..255 channels; a channel that is not finite (damaged file) is 0."""
-    return tuple(round(c * 255) if math.isfinite(c) else 0 for c in (color.R, color.G, color.B))
+    return tuple(round(c * MODEL_MATERIAL_CHANNEL_MAX) if math.isfinite(c) else 0 for c in (color.R, color.G, color.B))
 
 
 def _hex(channels) -> str:
-    return "#" + "".join(f"{min(max(int(channel), 0), 255):02x}" for channel in channels)
+    return "#" + "".join(f"{min(max(int(channel), 0), MODEL_MATERIAL_CHANNEL_MAX):02x}" for channel in channels)
 
 
 def _fraction(value: float, low: float = 0.0, *, default: float) -> float:

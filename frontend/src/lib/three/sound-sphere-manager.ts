@@ -5,7 +5,8 @@ import { triangulate } from "@/utils/utils";
 import { API_BASE_URL, SOUND_SPHERE, DARK_MODE, OBJECT_LABEL, OCCLUSION_GHOST } from "@/utils/constants";
 import { attachOcclusionGhost } from "@/lib/three/occlusion-ghost";
 import { getCssColorHex, trimDisplayName } from '@/utils/utils';
-import { createLabelSprite, disposeLabelSprite, updateLabelSprite, computeLabelWorldHeight } from "@/lib/three/label-sprite-factory";
+import { disposeLabelSprite, computeLabelWorldHeight } from "@/lib/three/label-sprite-factory";
+import { createSoundLabelSprite, setSoundLabelScale, updateSoundLabelSprite } from "@/lib/three/sound-label-sprite";
 import { updateDraggableMeshes, disposeMeshes } from "@/lib/three/draggable-mesh-manager";
 import { calculateCameraFrontSpiralPositions } from "@/lib/three/spiral-placement";
 import { SPIRAL_PLACEMENT } from "@/utils/constants";
@@ -17,6 +18,13 @@ import { resolveSoundAudioUrl } from "@/lib/audio/utils/resolve-sound-url";
 import { orderVariants } from "@/lib/audio/utils/variant-sound-id";
 import { syncDirectionIndicator } from "@/lib/three/sound-direction-indicator";
 import { SceneReloadTracker, type SceneReloadProgress } from "@/lib/three/scene-reload-tracker";
+import {
+  buildSurfaceMarkerVisuals,
+  setSurfaceMarkerDarkMode,
+  setSurfaceMarkerMuted,
+  setSurfaceMarkerTint,
+} from "@/lib/three/surface-sound-marker";
+import { orientSurfaceMarker, pointOnBoxFace } from "@/lib/three/surface-marker-placement";
 
 /**
  * Data shape expected by updateDraggableMeshes for sound spheres.
@@ -158,6 +166,8 @@ export class SoundSphereManager {
 
   // Surface markers for large entity-linked sounds (no sphere), keyed by prompt index
   private markerGroups: Map<number, THREE.Group> = new Map();
+  /** Prompts shown highlighted (set by useSpeckleSoundHighlight); applied to new labels and markers too. */
+  private highlightedPrompts: Set<number> = new Set();
   // Surface info supplied by React — decides which prompts get a marker.
   private entitySurfaceInfo: EntitySurfaceInfo = {
     largePrompts: new Set<number>(),
@@ -1125,10 +1135,10 @@ export class SoundSphereManager {
     if (existing) {
       // Redraw the existing canvas/texture in place — no sprite recreation, so
       // the label never flashes at the default (huge) scale for a frame.
-      updateLabelSprite(existing, text);
+      updateSoundLabelSprite(existing, text);
       return;
     }
-    const sprite = createLabelSprite(text);
+    const sprite = createSoundLabelSprite(text, { highlighted: this.isSoundHighlighted(id) });
     sprite.position.copy(position);
     sprite.visible = this.isLabelShown(id);
     this.soundSpheresGroup.add(sprite);
@@ -1247,7 +1257,7 @@ export class SoundSphereManager {
     if (existing) {
       // Redraw the existing canvas/texture in place — no sprite recreation, so
       // the label never flashes at the default (huge) scale for a frame.
-      updateLabelSprite(existing, text);
+      updateSoundLabelSprite(existing, text, { stackSlot: slotIdx });
       existing.userData.entitySlot = slotIdx;
       existing.userData.entityGroupSize = groupSize;
       this.applyMarkerLabelUserData(existing, soundEvent);
@@ -1255,7 +1265,10 @@ export class SoundSphereManager {
     }
 
     const pos = this.spherePositions.get(soundEvent.id) ?? soundEvent.position as [number, number, number];
-    const sprite = createLabelSprite(text);
+    const sprite = createSoundLabelSprite(text, {
+      stackSlot: slotIdx,
+      highlighted: this.isSoundHighlighted(soundEvent.id),
+    });
     sprite.position.set(pos[0], pos[1], pos[2]);
     sprite.userData.entitySlot = slotIdx;
     sprite.userData.entityGroupSize = groupSize;
@@ -1283,19 +1296,12 @@ export class SoundSphereManager {
     };
   }
 
-  /** A deterministic random point inside a box (80% of each half-extent). */
+  /** A deterministic random point on the box's largest face (a floor's top, a wall's face). */
   private randomPointInBox(
     box: THREE.Box3,
     seed: string,
   ): [number, number, number] {
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const rnd = this.seededRandom(seed);
-    return [
-      center.x + (rnd() - 0.5) * size.x * 0.8,
-      center.y + (rnd() - 0.5) * size.y * 0.8,
-      center.z + (rnd() - 0.5) * size.z * 0.8,
-    ];
+    return pointOnBoxFace(box, this.seededRandom(seed));
   }
 
   /**
@@ -1329,13 +1335,15 @@ export class SoundSphereManager {
   }
 
   private createMarkerGroup(soundEvent: SoundEvent): THREE.Group {
-    // Large linked sounds show NO fixed UI (ring/pin/head) — only their point
-    // light. The marker is an invisible position proxy; the gumball is summoned
-    // by clicking the sound's label sprite (see applyMarkerLabelUserData).
+    // Large linked sounds show a dome glued to the surface with a local tinted
+    // patch (no sphere, no whole-object tint). Clicking the dome or the sound's
+    // label selects the group, which summons the surface gumball.
     const group = new THREE.Group();
     group.name = `SoundMarker_${soundEvent.id}`;
-    group.visible = false;
     group.layers.enableAll();
+    buildSurfaceMarkerVisuals(group, this.darkModeEnabled);
+    const promptIdx = (soundEvent as { prompt_index?: number | null }).prompt_index ?? 0;
+    if (this.highlightedPrompts.has(promptIdx)) setSurfaceMarkerTint(group, '--color-warning');
     return group;
   }
 
@@ -1372,6 +1380,8 @@ export class SoundSphereManager {
       this.markerGroups.set(promptIdx, group);
     }
     group.position.set(position[0], position[1], position[2]);
+    orientSurfaceMarker(group, this.entitySurfaceInfo.boxByPrompt.get(promptIdx));
+    group.visible = this.isSphereShown(soundEvent.id);
     group.userData.customObjectType = 'sound';
     group.userData.isSurfaceMarker = true;
     group.userData.soundEvent = soundEvent;
@@ -1456,6 +1466,11 @@ export class SoundSphereManager {
    */
   public updateScreenSpaceScale(camera: THREE.PerspectiveCamera): void {
     const baseRadius = SOUND_SPHERE.RADIUS_MULTIPLIER * this.scaleForSounds;
+    // Camera axes, computed once: a chip's leader starts at the upper-right edge
+    // of its sphere / the top of its dome, as seen from the camera.
+    const cameraUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const cameraRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const edgeDir = cameraUp.clone().add(cameraRight).normalize();
 
     this.soundMeshes.forEach(mesh => {
       const distance = camera.position.distanceTo(mesh.position);
@@ -1480,58 +1495,52 @@ export class SoundSphereManager {
       // Position and scale the corresponding label sprite (use same clamped ratio)
       const label = soundId ? this.labelSprites.get(soundId) : null;
       if (label) {
-        const clampRatio = scale / rawScale;
-        const zOffset = distance * SOUND_SPHERE.SCREEN_SPACE_SIZE * OBJECT_LABEL.Z_OFFSET_FACTOR * clampRatio;
-        label.position.set(mesh.position.x, mesh.position.y, mesh.position.z + zOffset);
-        const h = computeLabelWorldHeight(camera, distance, clampRatio);
-        label.scale.set(h * (label.userData.aspectRatio as number || 3), h, 1);
+        // The chip's leader starts on the sphere's rim, so the label sits on the sound.
+        const meshRadius = (mesh.userData.baseRadius as number | undefined) ?? baseRadius;
+        label.position.copy(mesh.position).addScaledVector(edgeDir, meshRadius * mesh.scale.x);
+        const h = computeLabelWorldHeight(camera, distance, scale / rawScale);
+        setSoundLabelScale(label, h);
       }
     });
 
-    // Update entity-linked label sprites (no mesh — use stored position + group offset)
-    // Camera up vector is computed once and reused to stack co-located labels
-    // vertically in screen space regardless of camera orientation.
-    const cameraUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    // Surface markers keep a constant apparent size at any zoom (scaled before the
+    // labels below, which read the dome's size).
+    this.markerGroups.forEach((group) => {
+      const distance = camera.position.distanceTo(group.position);
+      if (distance < 0.01) return;
+      const rawScale = (distance * DARK_MODE.MARKER_SCREEN_SPACE_SIZE) / DARK_MODE.MARKER_DOME_RADIUS;
+      const scale = Math.max(DARK_MODE.MARKER_MIN_SCALE, Math.min(DARK_MODE.MARKER_MAX_SCALE, rawScale));
+      group.scale.setScalar(scale);
+    });
 
+    // Entity-linked labels (no sphere). A large object's label is anchored to the
+    // top of its dome, read from the marker group itself so it follows every drag
+    // frame; a small object's label to the sound's stored position. Labels that
+    // share an anchor are stacked by their leader length (baked into the chip).
+    const tmpAnchor = new THREE.Vector3();
     for (const [soundId, label] of this.entityLabelSprites) {
-      const pos = this.spherePositions.get(soundId);
-      if (!pos) continue;
+      const marker = label.userData.markerTarget as THREE.Object3D | undefined;
+      let anchorLift = 0;
+      if (marker) {
+        tmpAnchor.copy(marker.position);
+        anchorLift = DARK_MODE.MARKER_DOME_RADIUS * marker.scale.x;
+      } else {
+        const pos = this.spherePositions.get(soundId);
+        if (!pos) continue;
+        tmpAnchor.set(pos[0], pos[1], pos[2]);
+      }
 
-      const worldPos = new THREE.Vector3(pos[0], pos[1], pos[2]);
-      const distance = camera.position.distanceTo(worldPos);
+      const distance = camera.position.distanceTo(tmpAnchor);
       if (distance < 0.01) continue;
 
       // Mirror the same MIN/MAX clamp used for sphere meshes so entity labels
       // maintain the same minimum apparent size when zoomed in close.
       const rawScale = (distance * SOUND_SPHERE.SCREEN_SPACE_SIZE) / baseRadius;
       const clampedScale = Math.max(SOUND_SPHERE.MIN_SCALE, Math.min(SOUND_SPHERE.MAX_SCALE, rawScale));
-      const clampRatio = clampedScale / rawScale;
 
-      const h = computeLabelWorldHeight(camera, distance, clampRatio);
-      const labelWidth = h * (label.userData.aspectRatio as number || 3);
-
-      // Vertical offset so grouped labels stack above the anchor without overlapping.
-      // slot i of n: centered so the group as a whole is over the anchor.
-      const slot: number = label.userData.entitySlot ?? 0;
-      const groupSize: number = label.userData.entityGroupSize ?? 1;
-      const spacing = h * 1.2; // 20% gap between adjacent labels
-      const groupOffset = (slot - (groupSize - 1) / 2) * spacing;
-
-      const zOffset = distance * SOUND_SPHERE.SCREEN_SPACE_SIZE * OBJECT_LABEL.Z_OFFSET_FACTOR * clampRatio;
-      const labelPos = worldPos.clone().addScaledVector(cameraUp, groupOffset);
-      labelPos.z += zOffset;
-      label.position.copy(labelPos);
-      label.scale.set(labelWidth, h, 1);
+      label.position.copy(tmpAnchor).addScaledVector(cameraUp, anchorLift);
+      setSoundLabelScale(label, computeLabelWorldHeight(camera, distance, clampedScale / rawScale));
     }
-
-    // Surface markers keep a constant apparent size at any zoom.
-    this.markerGroups.forEach((group) => {
-      const distance = camera.position.distanceTo(group.position);
-      if (distance < 0.01) return;
-      const rawScale = (distance * DARK_MODE.MARKER_SCREEN_SPACE_SIZE) / DARK_MODE.MARKER_RING_RADIUS;
-      const scale = Math.max(DARK_MODE.MARKER_MIN_SCALE, Math.min(DARK_MODE.MARKER_MAX_SCALE, rawScale));
-      group.scale.setScalar(scale);
-    });
 
     // Bound the number of rendered sound lights. Three compiles every visible
     // light into every standard material's shader; beyond a modest count the
@@ -1637,6 +1646,8 @@ export class SoundSphereManager {
       // Add point light as child (follows mesh during drag)
       this.addPointLightToMesh(mesh);
     });
+    this.markerGroups.forEach(group => setSurfaceMarkerDarkMode(group, true));
+    this.applySilencedState();
   }
 
   /**
@@ -1666,6 +1677,8 @@ export class SoundSphereManager {
       material.opacity = isPending ? SOUND_SPHERE.PENDING_OPACITY : SOUND_SPHERE.BASE_OPACITY;
       material.needsUpdate = true;
     });
+    this.markerGroups.forEach(group => setSurfaceMarkerDarkMode(group, false));
+    this.applySilencedState();
   }
 
   /** Add a point light as a child of a sound sphere mesh */
@@ -1951,6 +1964,9 @@ export class SoundSphereManager {
 
   private applySilencedState(): void {
     this.soundMeshes.forEach((mesh) => this.applyMeshMuted(mesh, this.isMeshSilenced(mesh)));
+    this.markerGroups.forEach((group) => {
+      setSurfaceMarkerMuted(group, this.isMeshSilenced(group), this.darkModeEnabled);
+    });
     this.darkModePointLights.forEach((light, soundId) => {
       light.userData.muted = this.isLightSilenced(light, soundId);
     });
@@ -2095,6 +2111,35 @@ export class SoundSphereManager {
     this.soundMeshes.forEach(m => {
       m.visible = this.isSphereShown((m.userData.soundEvent?.id as string) ?? '');
     });
+    this.markerGroups.forEach(g => {
+      g.visible = this.isSphereShown((g.userData.soundEvent?.id as string) ?? '');
+    });
+  }
+
+  /**
+   * Highlight look for the given prompts (focused / expanded / hovered card):
+   * their surface dome and patch turn to the warning colour, and every label
+   * chip of those prompts (sphere or linked) takes the highlighted style.
+   * Sphere meshes are tinted by useSpeckleSoundHighlight.
+   */
+  public setHighlightedPrompts(promptIndices: ReadonlySet<number>): void {
+    this.highlightedPrompts = new Set(promptIndices);
+    this.markerGroups.forEach((group, promptIdx) => {
+      setSurfaceMarkerTint(group, promptIndices.has(promptIdx) ? '--color-warning' : '--color-primary');
+    });
+    const highlightLabel = (sprite: THREE.Sprite, soundId: string) => {
+      updateSoundLabelSprite(sprite, sprite.userData.labelText as string, {
+        highlighted: this.isSoundHighlighted(soundId),
+      });
+    };
+    this.labelSprites.forEach(highlightLabel);
+    this.entityLabelSprites.forEach(highlightLabel);
+  }
+
+  /** Whether a sound (or an iteration label copy of it) belongs to a highlighted prompt. */
+  private isSoundHighlighted(soundId: string): boolean {
+    const promptIdx = this.lightPromptIndex.get(soundId) ?? this.soundPromptIndex.get(soundId);
+    return promptIdx !== undefined && this.highlightedPrompts.has(promptIdx);
   }
 
   /**

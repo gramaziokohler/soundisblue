@@ -119,16 +119,22 @@ export const DARK_MODE = {
   // Large linked objects (surface point sources)
   // ---------------------------------------------------------------------------
   /** Linked objects whose AABB max dimension exceeds this (metres) are treated
-   *  as surface point sources: no sphere, marker + light, surface gumball. */
+   *  as surface point sources: a dome glued to the surface instead of a sphere,
+   *  a local patch instead of a whole-object tint, light, surface gumball. */
   LARGE_ENTITY_THRESHOLD_M: 1.0,
-  /** Marker ring reticle (flat disc on the surface) and vertical pin. */
-  MARKER_RING_RADIUS: 0.35,
-  MARKER_RING_INNER_RADIUS: 0.22,
-  MARKER_PIN_HEIGHT: 0.45,
-  MARKER_OPACITY: 0.9,
+  /** Surface marker dome (half sphere along the surface normal), unscaled radius. */
+  MARKER_DOME_RADIUS: 0.35,
+  /** Tinted patch on the surface around the dome, as a multiple of the dome radius. */
+  MARKER_PATCH_RADIUS_FACTOR: 4,
+  /** Patch opacity at its centre; it fades to 0 at its rim. */
+  MARKER_PATCH_OPACITY: 0.35,
+  /** Invisible pick target around the dome, as a multiple of the dome radius. */
+  MARKER_HIT_RADIUS_FACTOR: 1.8,
+  /** Resolution (px) of the patch's radial fade texture. */
+  MARKER_PATCH_TEXTURE_SIZE: 128,
   MARKER_RENDER_ORDER: 1000,
-  /** Marker world radius = distance * SCREEN_SPACE_SIZE (constant apparent size). */
-  MARKER_SCREEN_SPACE_SIZE: 0.045,
+  /** Marker world radius = distance * SCREEN_SPACE_SIZE (same apparent size as a sphere). */
+  MARKER_SCREEN_SPACE_SIZE: 0.03,
   MARKER_MIN_SCALE: 0.15,
   MARKER_MAX_SCALE: 12,
 } as const;
@@ -2069,6 +2075,27 @@ export const OBJECT_LABEL = {
   /** Debounce (ms) before a label sprite is updated after its text changes, so
    *  rapid typing in a sound prompt doesn't re-render label canvases per keystroke. */
   LABEL_UPDATE_DEBOUNCE_MS: 500,
+} as const;
+
+/** Sound label chip (spheres and linked sounds): a leader line from the sound up to a
+ *  chip with a speaker disc and the name. Logical canvas px; the chip height is
+ *  OBJECT_LABEL.FONT_SIZE + 2 · OBJECT_LABEL.PADDING_V. */
+export const SOUND_LABEL = {
+  /** Vertical rise of the leader from the anchor to the chip's middle (slot 0). */
+  LEADER_RISE: 26,
+  /** Horizontal run of the leader's diagonal, then of its flat end. */
+  LEADER_DIAGONAL_RUN: 14,
+  LEADER_FLAT_RUN: 8,
+  LEADER_WIDTH: 2,
+  CHIP_BORDER_WIDTH: 1.5,
+  /** Inset of the speaker disc from the chip's edge, and gap to the text. */
+  ICON_INSET: 4,
+  ICON_TEXT_GAP: 6,
+  /** Extra rise per stacked label sharing one anchor, as a gap between chips. */
+  STACK_GAP: 4,
+  /** Canvas margin so the chip border is never clipped. */
+  MARGIN: 2,
+  FONT_WEIGHT: 500,
 } as const;
 
 // Receiver positioning (for direct creation like sound spheres)

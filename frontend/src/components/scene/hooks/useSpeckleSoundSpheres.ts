@@ -112,6 +112,12 @@ export function useSpeckleSoundSpheres({
     }
 
     const entitySurfaceInfo = buildEntitySurfaceInfo(viewer, objectSoundLinks);
+    // Large linked objects show the sound as a surface dome: no whole-object tint.
+    useSpeckleStore.getState().setSurfaceSourceObjectIds(
+      Array.from(entitySurfaceInfo.largePrompts).flatMap(
+        (promptIdx) => entitySurfaceInfo.objectIdsByPrompt.get(promptIdx) ?? [],
+      ),
+    );
 
     coordinator.updateSoundSpheres(
       soundscapeData ?? [],

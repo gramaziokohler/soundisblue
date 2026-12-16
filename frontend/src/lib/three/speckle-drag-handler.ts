@@ -371,6 +371,8 @@ export class SpeckleDragHandler {
       // Lift slightly off the surface so the marker ring does not z-fight it.
       object.position.copy(point).addScaledVector(normal, 0.01);
       object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      // The dome now follows the real surface normal: keep it over box-based guesses.
+      object.userData.surfaceSnapped = true;
       if (moveAnchor) {
         this.dummyAnchor.position.copy(object.position);
         this.lastGizmoPosition.copy(this.dummyAnchor.position);

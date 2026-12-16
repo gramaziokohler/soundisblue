@@ -125,12 +125,7 @@ export function createLabelSprite(
   const showBackground = options?.showBackground ?? true;
   const textColor = options?.textColor ?? '#ffffff';
   const canvas = document.createElement('canvas');
-
-  // Render at device pixel ratio so the texture stays crisp at any scale,
-  // multiplied by an extra factor so it survives being scaled up when zoomed
-  // in close. Cap DPR at 3 to avoid absurdly large textures on very high-DPI screens.
-  const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 2) : 2, 3);
-  const renderScale = dpr * OBJECT_LABEL.RENDER_SCALE;
+  const renderScale = labelRenderScale();
 
   const { width: logicalW, height: logicalH } = renderLabelCanvas(
     canvas,
@@ -140,6 +135,33 @@ export function createLabelSprite(
     textColor,
   );
 
+  const sprite = spriteFromLabelCanvas(canvas, renderScale);
+  // Aspect ratio is computed from logical dimensions so the world-space scale
+  // calculation in updateScreenSpaceScale() remains correct.
+  sprite.userData.aspectRatio = logicalW / logicalH;
+  sprite.userData.labelText = text;
+  sprite.userData.showBackground = showBackground;
+  sprite.userData.textColor = textColor;
+
+  return sprite;
+}
+
+/**
+ * Canvas resolution multiplier for label textures: device pixel ratio (capped
+ * at 3, to avoid absurdly large textures on very high-DPI screens) times
+ * OBJECT_LABEL.RENDER_SCALE, so labels stay crisp when zoomed in close.
+ */
+export function labelRenderScale(): number {
+  const dpr = Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 2) : 2, 3);
+  return dpr * OBJECT_LABEL.RENDER_SCALE;
+}
+
+/**
+ * Wrap a drawn label canvas in a sprite: texture, always-on-top material,
+ * render order, layers 0 and 4 (OVERLAY), `userData.isLabel` and
+ * `userData.renderScale`. Shared by every label kind (plain and sound chip).
+ */
+export function spriteFromLabelCanvas(canvas: HTMLCanvasElement, renderScale: number): THREE.Sprite {
   const texture = new THREE.CanvasTexture(canvas);
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -155,15 +177,8 @@ export function createLabelSprite(
   sprite.renderOrder = OBJECT_LABEL.RENDER_ORDER;
   sprite.layers.enable(0);
   sprite.layers.enable(4); // OVERLAY layer for custom objects
-  // Aspect ratio is computed from logical dimensions so the world-space scale
-  // calculation in updateScreenSpaceScale() remains correct.
-  sprite.userData.aspectRatio = logicalW / logicalH;
-  sprite.userData.labelText = text;
   sprite.userData.isLabel = true;
   sprite.userData.renderScale = renderScale;
-  sprite.userData.showBackground = showBackground;
-  sprite.userData.textColor = textColor;
-
   return sprite;
 }
 
@@ -183,9 +198,7 @@ export function updateLabelSprite(sprite: THREE.Sprite, text: string): void {
   const canvas = map.image as HTMLCanvasElement;
   if (!canvas) return;
 
-  const renderScale =
-    (sprite.userData.renderScale as number) ??
-    Math.min(typeof window !== 'undefined' ? (window.devicePixelRatio || 2) : 2, 3) * OBJECT_LABEL.RENDER_SCALE;
+  const renderScale = (sprite.userData.renderScale as number) ?? labelRenderScale();
 
   const showBackground = (sprite.userData.showBackground as boolean) ?? true;
   const textColor = (sprite.userData.textColor as string) ?? '#ffffff';
@@ -198,19 +211,25 @@ export function updateLabelSprite(sprite: THREE.Sprite, text: string): void {
     textColor,
   );
 
-  // Replace the old GPU texture with a fresh one created from the updated
-  // canvas. Setting only map.needsUpdate = true is subject to render-timing
-  // issues in on-demand renderers (Speckle viewer). A new texture object
-  // forces a fresh GPU upload on the next render regardless of timing.
-  map.dispose();
+  replaceLabelTexture(material, canvas);
+
+  sprite.userData.aspectRatio = logicalW / logicalH;
+  sprite.userData.labelText = text;
+}
+
+/**
+ * Replace a label's GPU texture with a fresh one created from its redrawn
+ * canvas. Setting only map.needsUpdate = true is subject to render-timing
+ * issues in on-demand renderers (Speckle viewer). A new texture object
+ * forces a fresh GPU upload on the next render regardless of timing.
+ */
+export function replaceLabelTexture(material: THREE.SpriteMaterial, canvas: HTMLCanvasElement): void {
+  material.map?.dispose();
   const newTexture = new THREE.CanvasTexture(canvas);
   newTexture.minFilter = THREE.LinearFilter;
   newTexture.magFilter = THREE.LinearFilter;
   material.map = newTexture;
   material.needsUpdate = true;
-
-  sprite.userData.aspectRatio = logicalW / logicalH;
-  sprite.userData.labelText = text;
 }
 
 /** Dispose a label sprite's GPU resources. */

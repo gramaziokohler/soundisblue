@@ -20,9 +20,9 @@ The operational scripts live **outside this repo**, in `C:\soundisblue\`. Their 
 | PFFDTD engine | `backend/pffdtd_backend/c_cuda/bin/*.exe`, built for `PffdtdCudaArch` = `sm_75` (RTX 2080 Ti) with `nvcc` from the `soundisblue-cuda` conda env (`cuda-nvcc` 13.3, the driver's max CUDA). There is no system CUDA toolkit, so no installer can touch the display driver. VS 2026 Build Tools provide `cl.exe`. |
 | Services | `SoundIsBlueApi`, `SoundIsBlueWorkerGpu`, `SoundIsBlueWorkerCpu`, `SoundIsBlueWorkerSa3`, `SoundIsBlueWorkerPffdtd`, `SoundIsBlueFrontend` (`next start`), `SoundIsBlueNginx` (:80), `SoundIsBlueCloudflared`, `Memurai` |
 | Supervisor | Scheduled task `SoundIsBlueSupervisor` (SYSTEM, at boot) → `soundisblue-supervisor.ps1` |
-| Request path | Cloudflare Access → tunnel → nginx :80 → `/api/*` FastAPI :8000, `/` Next :3000 |
+| Request path | Cloudflare (Access on the whole site until the accounts switch, afterwards only on `/admin` and `/api/admin`) → tunnel → nginx :80 → `/api/*` FastAPI :8000, `/` Next :3000 |
 | Logs | `C:\soundisblue\logs\`: `supervisor.log`, `<Service>.out.log` / `.err.log`, `frontend-build.log`, `pip-install.log`, `pyroomacoustics-build.log`, `pffdtd-build.log`, `pffdtd-setup.log`, `health-state.json`, `*.stamp` / `*.failed` |
-| App config | repo-root `.env.local` only (`CF_ACCESS_*`, API keys); untracked, so a pull never touches it. `.env.example` is the tracked template without values; production has no `.env` |
+| App config | repo-root `.env.local` only (`CF_ACCESS_*`, `AUTH_MODE`, `CLERK_*`, API keys); untracked, so a pull never touches it. `.env.example` is the tracked template without values; production has no `.env` |
 
 ## How a deploy happens
 
@@ -81,10 +81,13 @@ overwriting them). If a build fails, the old files are put back. A failure is re
   (2.18's Windows files belong to `tensorflow_intel`, which pip would otherwise leave behind).
   To fall back to the legacy engine, set `ACOUSTICS_ENGINE=pyroomacoustics` in `.env.local` and restart
   `api` and `cpu`.
-- **Administrators:** `ADMIN_EMAILS` in `.env.local` (comma-separated Cloudflare Access emails,
-  case-insensitive) names who may change the server's Google / OpenAI / Anthropic keys from Settings.
+- **Administrators:** `ADMIN_EMAILS` in `.env.local` (comma-separated, case-insensitive) names who may change the
+  server's Google / OpenAI / Anthropic / ElevenLabs keys from Settings and who may open `/admin`. In `cloudflare`
+  mode the emails are Cloudflare Access emails. In `clerk` mode they are verified account emails, and while Access
+  is configured the request also needs a valid Access login (§ Accounts (Clerk)).
   Unset or empty: nobody can from the app (403; edit the keys in `.env.local` and restart `api`).
-  After changing it, `soundisblue restart api`.
+  A key typed in Settings lasts until the API restarts; only `.env.local` keeps it.
+  After changing `ADMIN_EMAILS`, `soundisblue restart api`.
 - **PFFDTD:** provisioned with `soundisblue pffdtd-setup` (CUDA compiler env, `soundisblue-pffdtd` env,
   engine, worker service; idempotent). To force an engine rebuild, run `soundisblue pffdtd-build`. For a
   different GPU, change `PffdtdCudaArch` in `config.psd1`; the next cycle rebuilds.
@@ -152,16 +155,277 @@ To enable it:
      Any `frontend/public` file the player loads must live under `assets/`, so this one
      bypass keeps covering it. `/favicon.ico` stays behind Access; a share viewer just gets no
      tab icon.
+   - `docs` (the documentation pages, public since the accounts work; while Access guards the
+     site they need this bypass too).
 
    Path applications take precedence over the root one, so everything else stays behind Access.
    Do **not** bypass `/project-files` or `/static`: the share page never uses them, and
-   their addresses hold private ids. (The old `/soundscapes` mount is no longer served.)
+   their addresses hold private ids, and both now serve a file only to the space it belongs to.
+   (The old `/soundscapes` mount is no longer served.)
 2. Embedding: `SHARE_FRAME_ANCESTORS` (frontend env, default `*`) sets
    `Content-Security-Policy: frame-ancestors` on `/share/*`. Make sure nginx does not add
    `X-Frame-Options` on that path.
 
 Share viewers hear sources omnidirectionally, because directivity balloons are behind the
 authenticated API.
+
+The share page offers "Make your own" (a link to sign-up) and "Report". A report is
+`POST /api/public/share/<id>/report`: no login, at most 5 per address and 200 in all per hour, nothing about the
+visitor stored. An administrator handles reports in `/admin` (§ Accounts (Clerk)). Once Access leaves the rest of the
+site (same section), these bypass applications are no longer needed.
+
+## Accounts (Clerk)
+
+Anyone can sign up and use a free plan. Login is Clerk; sessions, plans and limits are in our API. Why:
+[`docs/decisions/2026-12-public-accounts.md`](../docs/decisions/2026-12-public-accounts.md). Plan:
+[`docs/plans/2026-12-16-public-accounts.md`](../docs/plans/2026-12-16-public-accounts.md).
+
+**Merging the accounts branch into `master` does not open the site.** The API keeps the Cloudflare Access login until
+`AUTH_MODE=clerk` is set in `.env.local` and the API is restarted. Until then every account is a member and no limit
+applies. What does change at the merge: `/` is a landing page and the app is at `/app` (old `/?project=…` links
+redirect), media files answer only to their owner, and the ElevenLabs key is read on the server (below).
+
+| `AUTH_MODE` | Who names the user | Chosen when |
+| --- | --- | --- |
+| `cloudflare` | The Access JWT. Without a valid one the request is an anonymous member unless `CF_ACCESS_REQUIRE=true` (then 401). | Unset, and `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` are set |
+| `clerk` | Our cookie `soundisblue_auth`, made from a Clerk login. No cookie: 401, never an anonymous user. | `AUTH_MODE=clerk` |
+| `dev` | The dev bypass or an anonymous cookie. The API refuses to start in this mode while Access is configured. | Unset, and no Access settings |
+
+### Environment variables
+
+Put every value in `.env.local` (untracked), never in `.env`, in git or in a chat. Only names are listed here.
+
+| Variable | What it is | Where to find it |
+| --- | --- | --- |
+| `AUTH_MODE` | `cloudflare`, `clerk` or `dev` (table above). Any other value: the API does not start. | You choose |
+| `CLERK_PUBLISHABLE_KEY` | The `pk_…` key. Public by design: the browser reads it at run time from `GET /api/public/auth-config`, so switching modes needs no frontend rebuild. | Clerk dashboard, API keys page, production instance |
+| `CLERK_SECRET_KEY` | The `sk_…` key. The API uses it to ask Clerk for a login's session and user and to delete a user. Secret. | Same page |
+| `CLERK_ISSUER` | The instance's Frontend API URL: `https://…`, no path. It must equal the `iss` of Clerk's tokens exactly. | Same page (Frontend API URL). In production it is a `clerk.` host of your domain |
+| `CLERK_AUTHORIZED_PARTIES` | The exact origins of the site, comma separated, such as the address people type (`https://` + host, no path, no trailing slash). A token must name one of them, and so must the `Origin` of every request that changes something. A second host name that reaches the site (such as `www.`) must be listed too. | Not from Clerk: you decide |
+| `CLERK_WEBHOOK_SECRET` | The `whsec_…` signing secret of the webhook endpoint. | Clerk dashboard, Webhooks, the endpoint, Signing secret |
+| `ADMIN_EMAILS` | Comma-separated emails of administrators (case-insensitive). In clerk mode it is the verified email of the account. | You decide |
+| `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Keep both set in clerk mode: with both set, an administrator also needs a valid Access login (below). | Zero Trust, Access, the application of `/admin`, Audience tag |
+| `ELEVENLABS_API_KEY` | Replaces `NEXT_PUBLIC_ELEVENLABS_API_KEY`, which is no longer read: a `NEXT_PUBLIC_` variable is built into the page, so every visitor could read it. Treat a key that was ever in it as exposed and rotate it at ElevenLabs. The server now makes the sound effects (`POST /api/elevenlabs/sound-effects`, members only). | ElevenLabs account |
+| `NEXT_PUBLIC_DEMO_SHARE_ID` | Optional. A share id the landing page shows as a demo. Read when the frontend is built: after a change run `soundisblue build`, then `soundisblue restart frontend`. | Share link of the demo project (`/share/<id>`) |
+| `COOKIE_SECURE` | Leave unset (true): the login cookie is `Secure`, so it works over HTTPS and on `localhost` only. | |
+
+The API checks these at start. In clerk mode a missing or malformed Clerk setting stops it and the message names the
+setting (never its value); see [Startup errors and refusals](#startup-errors-and-refusals).
+
+Limits of the free plan (defaults from `backend/config/constants.py`). A change needs `soundisblue restart api`; the
+last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, because the workers read it.
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `FREE_GENERATIONS` | 3 | Scene generations per free account, in total (an administrator can add more per user) |
+| `FREE_GENERATIONS_PER_DAY_ALL` | 100 | Free generations per UTC day, all free accounts together |
+| `FREE_STARTS_PER_DAY` | 10 | Generation starts per free account per day; a refunded start counts |
+| `FREE_STEP_RUNS` | 3 | Runs of foley, of speech and of orchestrate, each, per generation |
+| `FREE_CLIPS_PER_GENERATION`, `FREE_SPEECH_LINES_PER_GENERATION` | 60, 60 | Sound clips and speech lines per generation |
+| `FREE_STEP_STARTS_PER_DAY` | 60 | Starts of those three steps per free account per day; never given back |
+| `FREE_AUDIO_TOOLS_PER_DAY` | 200 | Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together |
+| `FREE_PROJECTS_MAX` | 20 | Projects per free account |
+| `FREE_PROMPT_MAX_CHARS`, `FREE_TTS_LINE_MAX_CHARS`, `FREE_AGENT_INPUT_MAX_CHARS` | 2000, 1000, 500000 | Text sent to the models |
+| `FREE_REFERENCE_IMAGES_MAX` | 3 | Reference images per request |
+| `FREE_CLIP_MAX_DURATION_S`, `FREE_SEED_COPIES_MAX`, `FREE_REFERENCE_IMAGE_MAX_BYTES` | the general maxima | Clip length, copies per prompt, image size |
+| `FREE_QUEUE_MAX_WAIT_S` | 900 | After this wait a free GPU job goes before the members' queue (once between two members' jobs) |
+
+Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
+chat, custom voices, single prompts outside a scene, sound-library search or ElevenLabs; they run the default
+models. The table that decides it is `backend/config/access_policy.py`.
+
+### Preparation, in this order
+
+1. **Create the Clerk application.** Work in the development instance first (its keys start `pk_test_` and
+   `sk_test_`); create the production instance when the flow works. The dashboard names in this section come from
+   Clerk's documentation as known when this was written; they were not checked against the live dashboard.
+2. **Sign-in methods:** Google and email code. Require a verified email: the API refuses a login whose primary email
+   Clerk has not verified (403 `email_unverified`). The production instance needs your own Google OAuth client (Google
+   Cloud console, APIs & Services, Credentials, OAuth client ID of type web application, with the redirect URI Clerk
+   shows); paste its id and secret into Clerk.
+3. **DNS.** Clerk's production instance lists CNAME records for its frontend API, its account pages and its email.
+   Add each in Cloudflare DNS as **DNS only** (grey cloud, not proxied). Copy the names from Clerk's page.
+4. **Webhook.** In Clerk, Webhooks, add an endpoint `https://soundisblue.com/api/webhooks/clerk` and subscribe to
+   exactly the events the code handles: `user.updated`, `user.deleted`, `session.revoked`, `session.ended`,
+   `session.removed`. Any other event is acknowledged with 204 and ignored. Copy the signing secret into
+   `CLERK_WEBHOOK_SECRET`. The endpoint answers 404 until clerk mode is on, and Access must let it through (next step).
+5. **Cloudflare Access.** See the next subsection.
+6. **Terms and privacy.** `/terms` and `/privacy` are drafts. Search `frontend/src/app/terms/page.tsx` and
+   `frontend/src/app/privacy/page.tsx` for `placeholder`, fill in the operator's name, a contact address, the minimum age,
+   the backup retention (a deleted account stays in backups for up to 12 months) and the fact that Clerk stores login
+   data in the US, then remove the "Draft" notice.
+7. **Offsite backup.** Accounts live in `app.db`. Set `BackupOffsiteDir` as described in [Data backups](#data-backups).
+8. **Licences.** Confirm that the BBC library licence allows public use (it stays members-only until then) and whether
+   your use of Stability AI models needs registration.
+
+### Cloudflare Access around the switch
+
+Access decides who reaches the origin, and the two modes need different rules.
+
+**Before the switch** Access guards the whole site. Add Bypass / Everyone applications for the share paths (§ Public
+share links) and, for accounts, for:
+
+| Path | What it is |
+| --- | --- |
+| `docs` | The documentation pages |
+| `login`, `signup` | Sign-in and sign-up pages |
+| `terms`, `privacy` | Legal pages |
+| `api/webhooks/clerk` | Clerk's events (404 until clerk mode; then checked by signature) |
+
+The landing page is `/` itself. Check in a private window that `/app` still asks for an Access login after you add any
+rule that covers `/`. Set `CF_ACCESS_REQUIRE=true` in `.env.local` before adding bypass rules, so that a request to
+`/api/*` without an Access login gets 401 instead of an anonymous member account. The API log line `[auth] …
+CF_ACCESS_REQUIRE=True` confirms it.
+
+**After the switch** the API is the gate, so Access comes off the rest of the site:
+
+1. Switch to clerk mode first (below), then remove the Access application that covers the whole site. In the other
+   order, visitors without an Access login would reach an API in `cloudflare` mode, which (unless
+   `CF_ACCESS_REQUIRE=true`) gives them an anonymous member account.
+2. Keep one Access application, **Allow** for the administrators' emails only, on the paths `admin` and `api/admin`.
+   The bypass applications become redundant; they can stay.
+
+How the administrator check combines (`services/access_service.py` `is_admin`): in clerk mode the account's verified
+email must be in `ADMIN_EMAILS`, **and**, when `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` are both set, the request
+must carry an Access JWT (`Cf-Access-Jwt-Assertion` header or `CF_Authorization` cookie) that verifies against the
+team's keys with audience `CF_ACCESS_AUD` and whose email is also in `ADMIN_EMAILS`. The two emails may differ. The
+JWT audience is that of the Access application that issued it, and `CF_ACCESS_AUD` holds one value. **Make `admin` and
+`api/admin` paths of one application and put its Audience tag in `CF_ACCESS_AUD`.** If they were two applications, or
+the tag were another application's, no administrator would pass: every `/api/admin` call answers 404 and `POST /api/tokens`
+answers 403. `CF_ACCESS_REQUIRE` has no effect in clerk mode. Load tests through Access service tokens
+(`scripts/loadtest/`) work only in `cloudflare` mode.
+
+Changing API keys from Settings follows the same rule. `/api/tokens` is not behind Access after the switch, so an
+administrator needs the Access cookie in the browser: open `/admin` once first (assumption: the browser sends
+`CF_Authorization` to every path of the host; not tested). A key typed in Settings lives in the API process until the
+next restart; put it in `.env.local` to keep it.
+
+### The switch
+
+1. The merge is deployed: `soundisblue status` shows every service running and `frontend-build.log` has no error.
+2. `.env.local` holds the five `CLERK_*` values, `ADMIN_EMAILS` and the unchanged `CF_ACCESS_*`. Add `AUTH_MODE=clerk`.
+3. In Clerk, start with sign-ups limited: its waitlist or invite-only restriction (Restrictions in the dashboard;
+   wording not checked). Only people you invite can then create an account.
+4. From an **Administrator** PowerShell:
+
+   ```
+   soundisblue restart api
+   soundisblue status
+   ```
+
+   From an agent session the restart only opens an elevation prompt on the screen: ask the user to run it
+   (§ Troubleshooting).
+5. Check the start: `SoundIsBlueApi.err.log` in `C:\soundisblue\logs\` must show
+   `[auth] AUTH_MODE=clerk; identity mode: Clerk login sessions`. If it shows an error instead, see the table below.
+6. Check from outside:
+
+   ```
+   curl.exe -s https://soundisblue.com/api/public/auth-config
+   ```
+
+   It answers `"auth_mode":"clerk"` and a `pk_…` key.
+7. Remove the Access application of the whole site (previous subsection). Then
+   `curl.exe -s -o NUL -w "%{http_code}" https://soundisblue.com/api/me` answers `401`, and `/admin` asks for an Access login.
+8. Run the checklist below with a test account. When it passes, set Clerk sign-up to public.
+
+### Live test checklist
+
+With a Clerk account that is not an administrator, in a private window unless stated:
+
+- [ ] **Sign up** with Google, then with an email code. The terms dialog appears once; after it the app opens at `/app`.
+- [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
+  scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
+  how many are left.
+- [ ] **Locked import.** Import and simulations show a lock with a line of explanation. A direct
+  `POST /api/uploads` answers 403 `members_only`.
+- [ ] **Share link.** Share a project and open `https://soundisblue.com/share/<id>` in a window that is not signed in:
+  the scene plays, and "Make your own" and "Report" show.
+- [ ] **Second person on the same browser.** Sign out, sign in as another account. It sees none of the first account's
+  projects, panels or running jobs. Copy an audio address of the first account (browser network tab) into the second
+  account's window: it answers 404.
+- [ ] **Revoke.** In Clerk, revoke the test user's session. The next request in the app answers 401 `signed_out`.
+- [ ] **Delete account.** On `/account`, type the email and delete. A login older than 10 minutes is refused with
+  `login_not_fresh`: sign in again and repeat. Afterwards the user is gone from Clerk, the folder
+  `backend/data/projects/<space id>/` no longer exists, the share link answers 404, and the same email can sign up
+  again once the deletion is complete.
+- [ ] **Admin page.** As an administrator with an Access login, `/admin` shows the figures, the users and the
+  reports. As anyone else, `/admin` shows "not found" and `/api/admin/overview` answers 404.
+- [ ] **Webhook delivery.** In Clerk, Webhooks, the endpoint, send a test `user.updated`: the delivery shows 204.
+  A 400 means a wrong signing secret (or a clock more than 5 minutes off); 404 means the API is not in clerk mode.
+
+### Rollback
+
+1. **Put Access back on the whole site first** (an Allow policy for the people who may use the app). Then set
+   `AUTH_MODE=cloudflare` (or delete the line: Access settings are set, so that is the default) and run
+   `soundisblue restart api` from an Administrator PowerShell. In that order because the `cloudflare` mode gives a
+   request without an Access login an anonymous member account.
+2. Check `[auth] AUTH_MODE=cloudflare` in `SoundIsBlueApi.err.log` and that the site asks for an Access login.
+
+What happens to accounts and data:
+
+- Nothing is converted or deleted. The schema is additive, and `plan`, `status`, credits and counters stay in `app.db`.
+- Accounts made with Clerk keep their projects. In `cloudflare` mode a person is found by email, whatever their
+  `user_hash`, and every account is a member, so people who pass Access get full access and no limits apply. Blocked
+  accounts and accounts being deleted are still refused.
+- Our login cookies stop working; their rows expire after 12 hours. Switching back to `clerk` later needs a new login.
+- Clerk's webhooks answer 404 while the mode is `cloudflare`. A user deleted at Clerk in the meantime is not marked
+  here: when you return to clerk mode, open the endpoint's failed deliveries in Clerk and replay them.
+- Reverting the code (a revert commit on `master`) is not the same: the code before the accounts looks users up by the
+  hash of the email only, so an account created through Clerk, whose hash is random, is not found and its owner gets an
+  error under Access. Switch the mode back and keep the code.
+
+### Daily operation
+
+- **Give a person a full account.** `/admin`, Users, change the plan to `member`. People who pressed "Request access" are
+  listed first, with their message. The change applies from their next request.
+- **Give a person more generations.** Same screen, "extra generations" (0 to 1000), added to `FREE_GENERATIONS`.
+- **Block or unblock.** Same screen, status `blocked` or `active`. A blocked account is refused with 403 `blocked`, its
+  queued jobs are cancelled (a running one finishes) and its share links stop working until it is unblocked. You cannot
+  block or demote your own account.
+- **Reports of shared projects.** `/admin`, Reports (open ones first). Closing a report can also revoke the link for
+  good: that project can no longer be shared (403 `share_blocked`). Reports store no identity of the visitor.
+- **Everything an administrator changes** is written to the `admin_log` table of `app.db` (who, what, which account) and
+  to the API log, with plans, statuses and numbers, never an email.
+- **Delete a person.** Their own `/account` page does it. Deleting the user in Clerk does the same through the
+  `user.deleted` event: the account is refused at once, and its jobs, share links, folders, Gemini voices, Redis keys and
+  database rows are removed in the background, then the Clerk user. If a stage fails the account stays `deleting` and is
+  retried at every API start and hourly; its email cannot sign up again until then. Look for `Deleting account` in the
+  API log. Backups keep the data until their retention ends.
+- **Change a limit.** Edit the variable (table above) in `.env.local`, `soundisblue restart api`.
+- **Where to read what happened.** `C:\soundisblue\logs\SoundIsBlueApi.err.log`; the files are appended across
+  restarts, so check the time of a line.
+
+### Startup errors and refusals
+
+The API stops at start, naming the setting but never its value:
+
+| Message starts with | Meaning | Fix |
+| --- | --- | --- |
+| `AUTH_MODE has an unknown value` | A typo | Use `cloudflare`, `clerk` or `dev` |
+| `AUTH_MODE=clerk cannot start: CLERK_… is not set` | A Clerk setting is missing | Add it to `.env.local` (the file the API loads is in the `[env]` lines of the log) |
+| `CLERK_ISSUER must be an https URL` | Wrong shape | Use the Frontend API URL, without a path |
+| `CLERK_AUTHORIZED_PARTIES must list exact origins` | A path, a trailing slash or a missing scheme | `https://soundisblue.com` |
+| `CLERK_WEBHOOK_SECRET is not a Svix signing secret` | Not a `whsec_…` value | Copy it again from the endpoint |
+| `AUTH_MODE=dev while CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set` | Dev mode would let anyone change the API keys | Use `cloudflare` or remove the line |
+
+Refusals a person can meet (JSON `{"detail": text, "code": …}`):
+
+| Code (HTTP) | Meaning | What to do |
+| --- | --- | --- |
+| `signed_out` (401) | No valid session: expired after 12 hours, signed out, revoked at Clerk, or the exchange failed | The page signs in again by itself. A loop usually means `CLERK_ISSUER` or `CLERK_AUTHORIZED_PARTIES` is wrong |
+| `bad_origin` (403) | A request that changes something came from an origin not in `CLERK_AUTHORIZED_PARTIES` | Add the exact origin the person used |
+| `blocked`, `deleting` (403) | An administrator blocked the account, or its deletion is under way | `/admin`, or wait for the deletion |
+| `rate_limited` (429) | More than 300 changes in 60 s for a user, 30 sign-in attempts in 60 s for one address, or too many reports | Wait a minute (an hour for reports) |
+| `email_unverified` (403) | Clerk holds no verified primary email for the user | Require email verification in Clerk |
+| `email_in_use` (409) | The verified email belongs to an account already tied to another Clerk user | Decide by hand which login is the person's |
+| `login_unavailable` (503) | Clerk's Backend API did not answer as expected, or `CLERK_SECRET_KEY` is wrong | Check Clerk's status and the key |
+| `identity_unavailable` (503) | The database lookup of the user failed | `SoundIsBlueApi.err.log` |
+| `members_only` (403) | A free account called a members-only feature | Change the plan if it should have it |
+| `no_credits` (403), `generation_limit` (403) | All generations used, or one generation used all its runs, clips or lines | Grant extra generations |
+| `generation_running` (409) | A free account starts a second scene while one runs | Wait |
+| `daily_limit` (429) | A daily cap was reached, by the person or by all free accounts | Wait for the next UTC day, or raise the limit |
+| `project_limit` (403) | `FREE_PROJECTS_MAX` reached | Raise it or delete projects |
+| `bad_signature` (400, webhook) | Wrong `CLERK_WEBHOOK_SECRET`, or a clock more than 5 minutes off | Copy the secret again; check the host's time |
 
 ## Models, uploads and storage
 
@@ -226,7 +490,7 @@ logged-on user (SYSTEM cannot see the Drive mount), plus a zip of the small stat
 snapshot in `history/`. `study/` (participant data) is left out unless
 `BackupOffsiteIncludeStudy = $true`. Snapshots contain `app.db` (user emails), every user's scenes and the
 Speckle tokens stored in the archived `soundscape.json` files, so keep the offsite folder private. A version
-deleted in the app stays in older snapshots until they expire.
+deleted in the app stays in older snapshots until they expire, and so does a deleted account (§ Accounts (Clerk)).
 
 ```
 soundisblue backup-setup                    # once, elevated: registers the task(s)

@@ -1,3 +1,10 @@
+---
+status: active
+created: 2026-12-16
+branch: feat/accounts
+tier: strict
+---
+
 # Public accounts, free plan and public pages
 
 ## Context

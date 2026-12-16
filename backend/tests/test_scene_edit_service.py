@@ -176,6 +176,14 @@ def test_plan_schema_is_flat_for_structured_output():
     assert "discriminator" not in str(schema)
 
 
+def test_plan_schema_requires_a_position_key():
+    # Gemini skipped the optional ``position`` on every add_* op, so all of them were dropped.
+    op = LLMService._to_json_schema(SceneEditPlan)["$defs"]["SceneEditOp"]
+    assert "position" in op["required"]
+    assert op["properties"]["position"].get("description")
+    assert SceneEditOp(op="mute", targets=["S1"]).position == []
+
+
 def test_new_sound_without_position_is_dropped():
     ops, warnings = _normalise(
         SceneEditOp(op="add_speaker", character="Felix", lines=["Hi"]),

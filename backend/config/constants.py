@@ -1395,6 +1395,11 @@ MODEL_MAX_TRIANGLES = 5_000_000
 MODEL_MAX_OBJECTS = 50_000
 MODEL_MAX_BLOCK_DEPTH = 32
 MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so nested blocks cannot run forever
+# Render materials of a revision (manifest `materials`): the viewer draws one batch per material and bucket.
+MODEL_MAX_MATERIALS = 1_000
+MODEL_MATERIAL_MIN_OPACITY = 0.1  # a fully transparent object could not be seen or picked
+MODEL_MATERIAL_DECIMALS = 3  # opacity, roughness, metalness are rounded so that equal materials compare equal
+MODEL_MATERIAL_COLOR_PATTERN = r"^#[0-9a-f]{6}$"
 
 # Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
 # a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one

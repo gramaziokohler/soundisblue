@@ -188,7 +188,8 @@ def _commit_on_head(
     def commit(objects: list[ModelObject], base_revision: Optional[int]) -> ProjectRevisionInfo:
         return store.commit(
             space_id, project_id, source=model.source, layers=model.layers, objects=objects, blobs=blobs,
-            warnings=model.warnings, n_skipped=model.n_skipped, base_revision=base_revision, source_file=source_file)
+            warnings=model.warnings, n_skipped=model.n_skipped, base_revision=base_revision, source_file=source_file,
+            materials=model.materials)
 
     if not model.derived_ids:
         return commit(model.objects, None)

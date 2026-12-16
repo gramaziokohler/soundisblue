@@ -37,6 +37,19 @@ export interface ModelObject {
   source_type: string;
   /** False for an object that starts hidden (e.g. a block instance on a hidden layer). */
   visible: boolean;
+  /** Id in the manifest's `materials`; null: no render material (the viewer's default). */
+  material: string | null;
+}
+
+/** A render material of the source file. Colours `#rrggbb`, the rest 0..1. */
+export interface ModelMaterial {
+  id: string;
+  name: string;
+  color: string;
+  opacity: number;
+  roughness: number;
+  metalness: number;
+  emissive: string;
 }
 
 /** Something the import skipped or changed, e.g. `no_render_mesh`. */
@@ -64,6 +77,7 @@ export interface ModelManifest {
   source: ModelSource;
   layers: ModelLayer[];
   objects: ModelObject[];
+  materials: ModelMaterial[];
   warnings: ModelWarning[];
   stats: ModelStats;
 }

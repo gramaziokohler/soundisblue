@@ -14,8 +14,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 
 from config.constants import MODEL_ORPHAN_MIN_AGE_S, MODEL_VERSIONS_KEEP  # noqa: E402
-from models.schemas import ModelLayer, ModelObject, ModelSource, ModelWarning  # noqa: E402
-from services import model_store, paths  # noqa: E402
+from models.schemas import (  # noqa: E402
+    ModelLayer,
+    ModelManifest,
+    ModelMaterial,
+    ModelObject,
+    ModelSource,
+    ModelWarning,
+)
+from pydantic import ValidationError  # noqa: E402
+from services import model_content, model_store, paths  # noqa: E402
 from services.metadata_store import MetadataStore  # noqa: E402
 from services.model_files import ModelFiles  # noqa: E402
 from services.model_store import ModelStore  # noqa: E402
@@ -47,9 +55,9 @@ def make_blob(x: float) -> bytes:
     return encode([[x, 0, 0], [x + 1, 0, 0], [x, 1, 0]], [[0, 1, 2]])
 
 
-def make_object(object_id: str, blob: bytes, *, name=None, layer="l1") -> ModelObject:
+def make_object(object_id: str, blob: bytes, *, name=None, layer="l1", material=None) -> ModelObject:
     return ModelObject(id=object_id, name=name or object_id, layer=layer, mesh=mesh_hash(blob), n_vertices=3,
-                       n_triangles=1, bbox=[0, 0, 0, 1, 1, 0], source_type="Mesh")
+                       n_triangles=1, bbox=[0, 0, 0, 1, 1, 0], source_type="Mesh", material=material)
 
 
 def content(*xs: float, **source) -> dict:
@@ -579,6 +587,66 @@ def test_diff(env):
     assert (diff.added, diff.removed, diff.changed) == (["new"], ["gone"], ["mesh", "layer"])
     assert (diff.renamed, diff.relayered) == (["name"], ["layer"])
 
+# ── render materials ─────────────────────────────────────────────────────
+
+GLASS = ModelMaterial(id="m-glass", name="Glass", color="#aaccdd", opacity=0.35, roughness=0.1, metalness=0.0,
+                      emissive="#000000")
+
+
+def material_content(materials, *objects: ModelObject) -> dict:
+    blobs = [make_blob(1), make_blob(2)]
+    objects = objects or (make_object("window", blobs[0], material="m-glass"), make_object("wall", blobs[1]))
+    return {**content(), "objects": list(objects), "blobs": {mesh_hash(b): b for b in blobs},
+            "materials": materials}
+
+
+def test_materials_are_kept_by_the_manifest_and_a_restore(env):
+    env.store.commit(SPACE, env.project, **material_content([GLASS]))
+    env.commit(3)
+    env.store.restore(SPACE, env.project, 1)
+    for revision in (1, 3):
+        manifest = env.store.read_manifest(SPACE, env.project, revision)
+        assert manifest.materials == [GLASS]
+        assert {o.id: o.material for o in manifest.objects} == {"window": "m-glass", "wall": None}
+
+
+@pytest.mark.parametrize("materials, message", [
+    ([], "unknown material"),
+    ([GLASS, GLASS], "material id is used twice"),
+])
+def test_inconsistent_materials_are_refused(env, materials, message):
+    with pytest.raises(ValueError, match=message):
+        env.store.commit(SPACE, env.project, **material_content(materials))
+    assert env.row()["model_revision"] is None
+
+
+def test_too_many_materials_are_refused(env, monkeypatch):
+    monkeypatch.setattr(model_content, "MODEL_MAX_MATERIALS", 1)
+    other = GLASS.model_copy(update={"id": "m-other"})
+    with pytest.raises(ValueError, match="materials"):
+        env.store.commit(SPACE, env.project, **material_content([GLASS, other]))
+
+
+@pytest.mark.parametrize("change", [{"color": "red"}, {"emissive": "#AACCDD"}, {"opacity": 1.5}, {"roughness": -0.1}])
+def test_a_malformed_material_is_refused(change):
+    with pytest.raises(ValidationError):
+        ModelMaterial(**{**GLASS.model_dump(), **change})
+
+
+def test_manifests_with_and_without_materials_load_both_ways():
+    """Optional fields keep format 1: a manifest written before materials loads, and the code before them loads a
+    new manifest, because unknown fields are ignored (a rollback on production must read both)."""
+    old = ModelManifest(project_id="0" * 16, revision=1, created_at="2026-12-16T00:00:00Z",
+                        source=content()["source"], layers=LAYERS, objects=[make_object("o", make_blob(1))],
+                        stats={"n_objects": 1, "n_triangles": 1, "n_skipped": 0}).model_dump()
+    del old["materials"]
+    for o in old["objects"]:
+        del o["material"]
+    loaded = ModelManifest.model_validate(old)
+    assert loaded.format == 1 and loaded.materials == [] and loaded.objects[0].material is None
+    for model in (ModelManifest, ModelObject, ModelMaterial):
+        assert model.model_config.get("extra", "ignore") == "ignore"
+
 
 # ── storage ──────────────────────────────────────────────────────────────
 
@@ -750,7 +818,7 @@ def test_read_geometry_equals_a_hand_built_dict(geometry_project):
                      [5.0, 0.0, 0.0], [6.0, 0.0, 0.0], [5.0, 1.0, 0.0]],
         "faces": [[0, 1, 2], [0, 2, 3], [4, 5, 6], [7, 8, 9]],
         "object_ids": ["floor", "wall", "twin"],
-        "object_names": ["Floor", "Wall", "Twin"],
+        "object_names": ["Floor", "Wall", "Twin"],
         "object_face_ranges": {"floor": [0, 1], "wall": [2, 2], "twin": [3, 3]},
         "object_layers": {"floor": "Acoustics", "wall": "Acoustics/Walls", "twin": "Acoustics"},
         "units": "m",

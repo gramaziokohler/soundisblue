@@ -11,6 +11,7 @@ import { FilteringExtension, CameraController, ObjectLayers, ViewerEvent } from 
 import type { SpeckleSceneAdapter } from './speckle-scene-adapter';
 import type { SpeckleDragHandler } from './speckle-drag-handler';
 import { SurfaceMarkerDirectDrag } from './surface-marker-direct-drag';
+import { isOnLabelChip } from './sound-label-sprite';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useAreaDrawingStore, useUIStore } from '@/store';
 import { isShareViewActive } from '@/store/shareViewStore';
@@ -1016,26 +1017,36 @@ export class SpeckleEventBridge {
 
     if (intersects.length === 0) return null;
 
+    let nearest: { type: CustomPickType; object: THREE.Object3D; instanceId?: number } | null = null;
     for (const intersect of intersects) {
       // THREE's raycaster ignores `visible` (own and ancestors') — skip hidden hits.
       if (visibleOnly && !isObjectVisible(intersect.object)) continue;
 
       // InstancedMesh grid listener — use instanceId to identify the point
       if ((intersect.object as any).isInstancedMesh && intersect.object.userData.customObjectType === 'grid-receiver') {
-        return { type: 'grid-receiver', object: intersect.object, instanceId: intersect.instanceId };
+        nearest ??= { type: 'grid-receiver', object: intersect.object, instanceId: intersect.instanceId };
+        continue;
       }
+
+      // A label is drawn on top of everything: a hit on its chip wins over a nearer
+      // sphere behind it. A hit on a label's leader or empty corners counts for nothing.
+      const isLabel = intersect.object.userData.isLabel === true;
+      if (isLabel && !isOnLabelChip(intersect.object, intersect.uv)) continue;
 
       let currentObject: THREE.Object3D | null = intersect.object;
       while (currentObject) {
         const objectType = currentObject.userData.customObjectType;
         if (objectType === 'sound' || objectType === 'receiver') {
-          return { type: objectType, object: currentObject };
+          const hit = { type: objectType as CustomPickType, object: currentObject };
+          if (isLabel) return hit;
+          nearest ??= hit;
+          break;
         }
         currentObject = currentObject.parent;
       }
     }
 
-    return null;
+    return nearest;
   }
 
   private handleDoubleClick(object: THREE.Object3D): void {

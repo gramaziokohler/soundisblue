@@ -4,6 +4,8 @@
 
 """Converts raw LLM provider errors (quota, overload) into clean user-facing messages."""
 
+import json
+
 _QUOTA_MARKERS = (
     "429",
     "quota",
@@ -40,5 +42,9 @@ def llm_error_message(exc: Exception) -> str:
         m in error_lower for m in ("overloaded", "request timed out", "temporarily unavailable")
     ):
         return "The AI service is busy or timed out. Please try again."
+
+    # A structured answer cut off or malformed (e.g. the model looped until its output limit).
+    if isinstance(exc, json.JSONDecodeError):
+        return "The AI answer was incomplete. Please try again."
 
     return f"AI request failed: {error_str}"

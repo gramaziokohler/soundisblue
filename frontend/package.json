@@ -12,7 +12,7 @@
   "dependencies": {
     "@clerk/react": "6.22.2",
     "@elevenlabs/elevenlabs-js": "^2.80.0",
-    "@next/env": "15.5.31",
+    "@next/env": "16.2.4",
     "@speckle/viewer": "2.26.9",
     "earcut": "^3.0.1",
     "fuse.js": "^7.5.0",

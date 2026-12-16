@@ -4,6 +4,8 @@ import { loadEnvConfig } from "@next/env";
 import { LEGACY_APP_REDIRECTS } from "./src/utils/routes";
 
 const projectDir = process.cwd();
+// The repo-root .env.local. @next/env must stay a different version from the one inside `next`: with the same
+// version both share one module, whose cache makes this call return without reading the root files.
 loadEnvConfig(resolve(projectDir, ".."));
 
 // Who may embed the public share page (/share/<id>) in an iframe. CSP

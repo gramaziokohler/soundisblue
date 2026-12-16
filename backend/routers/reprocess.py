@@ -1,14 +1,15 @@
 """Router for POST /api/reprocess-sounds: re-applies or removes denoising and silence trimming on saved sounds."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from services.audio_service import AudioService
 from services.paths import project_file_from_url, user_sounds_dir
 from routers.model_deps import SpaceId
 from utils.audio_processing import compute_noise_trim_region_from_file
+from utils.safe_path import file_in
 from pydantic import BaseModel
-from config.constants import GENERATED_SOUNDS_DIR
 import os
+import traceback
 
 router = APIRouter()
 
@@ -27,29 +28,25 @@ class ReprocessRequest(BaseModel):
 
 
 @router.post("/api/reprocess-sounds")
-async def reprocess_sounds(request: ReprocessRequest, req: Request, space_id: SpaceId):
+async def reprocess_sounds(request: ReprocessRequest, space_id: SpaceId):
     """
     Reprocess existing sounds to add or remove denoising.
     Takes a list of sound URLs and applies/removes noise reduction.
     """
     try:
-        session_id = getattr(getattr(req, "state", None), "session_id", None)
-        if session_id:
-            sounds_dir = str(user_sounds_dir(session_id))
-        else:
-            sounds_dir = GENERATED_SOUNDS_DIR
+        sounds_dir = user_sounds_dir(space_id)
 
         reprocessed_sounds = []
         reprocessed_trims = {}
 
         for url in request.sound_urls:
             filename = os.path.basename(url)
-            # A sound saved with a project is changed there, else the generated one of this session.
-            file_path = str(project_file_from_url(url, space_id) or os.path.join(sounds_dir, filename))
-
-            if not os.path.exists(file_path):
-                print(f"Warning: File not found: {file_path}")
+            # A sound saved with a project is changed there, else the generated one of this space.
+            path = project_file_from_url(url, space_id) or file_in(sounds_dir, filename)
+            if path is None or not path.is_file():
+                print(f"Warning: File not found: {filename}")
                 continue
+            file_path = str(path)
 
             try:
                 await run_in_threadpool(
@@ -71,7 +68,6 @@ async def reprocess_sounds(request: ReprocessRequest, req: Request, space_id: Sp
             "noise_trims": reprocessed_trims,
         }
 
-    except Exception as e:
-        import traceback
+    except Exception:
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Error reprocessing sounds: {str(e)}")
+        raise HTTPException(status_code=500, detail="Error reprocessing sounds")

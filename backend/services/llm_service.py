@@ -91,6 +91,21 @@ from utils.recurrence import (
     rotating_variants,
 )
 from utils.entity_grouping import EntityRecord, group_entities, compact_furniture_for_prompt
+from services.paths import analysis_dir
+
+
+def _save_agent_result(space_id: str, prefix: str, file_id: str, data: dict, label: str) -> None:
+    """Write an agent's result to the caller's analysis folder, ``<prefix>_<file_id>.json``; a failure is logged."""
+    try:
+        folder = analysis_dir(space_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        out_file = folder / f"{prefix}_{file_id}.json"
+        tmp_file = out_file.with_suffix(".tmp")
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        tmp_file.replace(out_file)
+    except Exception as save_err:
+        print(f"[{label}] failed to save result: {save_err}")
 
 
 def _furniture_prompt_json(furniture_list: dict | None) -> str:
@@ -2447,6 +2462,7 @@ For the duration estimation (in seconds with 0.1 precision):
 
     async def stream_scenarist_agent(
         self,
+        space_id: str,
         user_context: str | None = None,
         llm_model: str = DEFAULT_LLM_MODEL,
         furniture_list: dict | None = None,
@@ -2521,19 +2537,10 @@ For the duration estimation (in seconds with 0.1 precision):
             yield {"type": "error", "message": str(e)}
             result = {"scenarios": [], "found": False}
 
-        # ── Save to disk ──────────────────────────────────────────────────────
-        from config.constants import TEMP_ANALYSIS_DIR as _TEMP_ANALYSIS_DIR
-        import pathlib as _pathlib
-        try:
-            analysis_dir = _pathlib.Path(_TEMP_ANALYSIS_DIR)
-            analysis_dir.mkdir(parents=True, exist_ok=True)
-            out_file = analysis_dir / f"scenarios_{scenario_id}.json"
-            tmp_file = out_file.with_suffix(".tmp")
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump({"scenario_id": scenario_id, **result}, f, indent=2)
-            tmp_file.replace(out_file)
-        except Exception as save_err:
-            print(f"[stream_scenarist_agent] failed to save result: {save_err}")
+        # ── Save to disk (the caller's analysis folder) ──────────────────────
+        _save_agent_result(
+            space_id, "scenarios", scenario_id, {"scenario_id": scenario_id, **result}, "stream_scenarist_agent"
+        )
 
         # ── Stream structured results one by one ──────────────────────────────
         for i, scenario in enumerate(result.get("scenarios", [])):
@@ -2615,6 +2622,7 @@ For the duration estimation (in seconds with 0.1 precision):
 
     async def stream_foley_artist(
         self,
+        space_id: str,
         scenarist_agent_result: dict,
         furniture_list: dict | None = None,
         sound_detail: str = DEFAULT_FOLEY_SOUND_DETAIL,
@@ -2652,18 +2660,7 @@ For the duration estimation (in seconds with 0.1 precision):
         # ── Save to disk ──────────────────────────────────────────────────────
         import uuid as _uuid
         foley_id = str(_uuid.uuid4())
-        from config.constants import TEMP_ANALYSIS_DIR as _TEMP_ANALYSIS_DIR
-        import pathlib as _pathlib
-        try:
-            analysis_dir = _pathlib.Path(_TEMP_ANALYSIS_DIR)
-            analysis_dir.mkdir(parents=True, exist_ok=True)
-            out_file = analysis_dir / f"foley_{foley_id}.json"
-            tmp_file = out_file.with_suffix(".tmp")
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump({"foley_id": foley_id, **result}, f, indent=2)
-            tmp_file.replace(out_file)
-        except Exception as save_err:
-            print(f"[stream_foley_artist] failed to save result: {save_err}")
+        _save_agent_result(space_id, "foley", foley_id, {"foley_id": foley_id, **result}, "stream_foley_artist")
 
         # ── Stream sounds one by one ──────────────────────────────────────────
         for sound in result.get("sounds", []):
@@ -2867,6 +2864,7 @@ For the duration estimation (in seconds with 0.1 precision):
 
     async def stream_speech_agent(
         self,
+        space_id: str,
         scenarist_agent_result: dict,
         furniture_list: dict | None = None,
         llm_model: str = DEFAULT_LLM_MODEL,
@@ -2899,18 +2897,7 @@ For the duration estimation (in seconds with 0.1 precision):
         # ── Save to disk ──────────────────────────────────────────────────────
         import uuid as _uuid
         speech_id = str(_uuid.uuid4())
-        from config.constants import TEMP_ANALYSIS_DIR as _TEMP_ANALYSIS_DIR
-        import pathlib as _pathlib
-        try:
-            analysis_dir = _pathlib.Path(_TEMP_ANALYSIS_DIR)
-            analysis_dir.mkdir(parents=True, exist_ok=True)
-            out_file = analysis_dir / f"speech_{speech_id}.json"
-            tmp_file = out_file.with_suffix(".tmp")
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump({"speech_id": speech_id, **result}, f, indent=2)
-            tmp_file.replace(out_file)
-        except Exception as save_err:
-            print(f"[stream_speech_agent] failed to save result: {save_err}")
+        _save_agent_result(space_id, "speech", speech_id, {"speech_id": speech_id, **result}, "stream_speech_agent")
 
         # ── Stream entries one by one ─────────────────────────────────────────
         for entry in result.get("speeches", []):
@@ -3387,6 +3374,7 @@ For the duration estimation (in seconds with 0.1 precision):
 
     async def stream_orchestrate_agent(
         self,
+        space_id: str,
         scenarist_agent_result: dict,
         foley_result: dict,
         speech_result: dict,
@@ -3423,18 +3411,7 @@ For the duration estimation (in seconds with 0.1 precision):
         # ── Save to disk ──────────────────────────────────────────────────────
         import uuid as _uuid
         orchestrate_id = str(_uuid.uuid4())
-        from config.constants import TEMP_ANALYSIS_DIR as _TEMP_ANALYSIS_DIR
-        import pathlib as _pathlib
-        try:
-            analysis_dir = _pathlib.Path(_TEMP_ANALYSIS_DIR)
-            analysis_dir.mkdir(parents=True, exist_ok=True)
-            out_file = analysis_dir / f"orchestrate_{orchestrate_id}.json"
-            tmp_file = out_file.with_suffix(".tmp")
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump({"orchestrate_id": orchestrate_id, **result}, f, indent=2)
-            tmp_file.replace(out_file)
-        except Exception as save_err:
-            print(f"[stream_orchestrate_agent] failed to save result: {save_err}")
+        _save_agent_result(space_id, "orchestrate", orchestrate_id, {"orchestrate_id": orchestrate_id, **result}, "stream_orchestrate_agent")
 
         # ── Stream entries one by one ─────────────────────────────────────────
         for entry in result.get("playlist", []):

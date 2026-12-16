@@ -1047,6 +1047,11 @@ PYROOMACOUSTICS_UNIT_CHECK_MAX_DISTANCE_M = 100.0  # Above this → model likely
 
 # RIR Export
 PYROOMACOUSTICS_RIR_DIR = str(BACKEND_DIR / "temp" / "static" / "pyroomacoustics_rir")
+PYROOMACOUSTICS_RIR_URL_PREFIX = "/static/pyroomacoustics_rir"
+# IR files are named "<prefix><simulation_id>_…" (pyroomacoustics_worker, grid_point_ir_service; pffdtd_job,
+# hybrid_single_part, pffdtd_free): /static serves one only to a space that owns the simulation.
+PYROOMACOUSTICS_IR_FILE_PREFIX = "sim_"
+PFFDTD_IR_FILE_PREFIX = "pffdtd_"
 
 # ============================================================================
 # Directory Configuration - Temporary Files
@@ -1341,6 +1346,10 @@ SCENE_AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aa
 # One sound kept in a project (POST /api/projects/{id}/scene/audio), the whole request: like the other request bodies,
 # well under the 100 MB request cap of the Cloudflare tunnel. Checked while the body streams in.
 SCENE_AUDIO_MAX_BYTES = 64 * 1024**2
+# One upload to the audio routes (calibrate, FX post-process, sound-event analysis and extraction) and to the impulse
+# response upload, the whole request. Checked while the body streams in (routers/model_deps.capped_form).
+AUDIO_UPLOAD_MAX_BYTES = 90 * 1024**2
+IR_UPLOAD_MAX_BYTES = 90 * 1024**2
 # Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
 PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
@@ -1690,10 +1699,109 @@ CF_ACCESS_JWKS_CACHE_TTL_S = int(os.environ.get("CF_ACCESS_JWKS_CACHE_TTL_S", "3
 # every freshly issued token, so only older sessions resolve and new logins
 # silently fall back to anonymous. Default 60 s.
 CF_ACCESS_JWT_LEEWAY_S = int(os.environ.get("CF_ACCESS_JWT_LEEWAY_S", "60"))
-# Administrators: comma-separated emails (case-insensitive) of verified Access identities that may change the
-# server's API keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may,
-# once Access is configured; without Access (local development) everyone may.
+# Administrators: comma-separated emails (case-insensitive) of verified identities that may change the server's API
+# keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may, except in
+# AUTH_MODE=dev, where everyone may.
 ADMIN_EMAILS_ENV = "ADMIN_EMAILS"
+
+# Login mode (services/access_service.auth_mode, read at request time; checked at start-up by check_auth_config):
+#   cloudflare  the Cloudflare Access JWT names the user (anonymous fallback and CF_ACCESS_REQUIRE as before);
+#   clerk       our own session cookie, made from a Clerk login (POST /api/auth/session); no session, no service;
+#   dev         the dev bypass or an anonymous cookie, local development only (refused when Access is configured).
+# Unset: "cloudflare" when CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set, else "dev". Any other value: no start.
+AUTH_MODE_ENV = "AUTH_MODE"
+AUTH_MODE_CLOUDFLARE = "cloudflare"
+AUTH_MODE_CLERK = "clerk"
+AUTH_MODE_DEV = "dev"
+AUTH_MODES = (AUTH_MODE_CLOUDFLARE, AUTH_MODE_CLERK, AUTH_MODE_DEV)
+# Secure cookies (anonymous and login). Browsers treat http://localhost as secure; false only for plain-HTTP LAN tests.
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "true").lower() in ("true", "1", "yes")
+
+# Clerk (AUTH_MODE=clerk, services/clerk_service.py). The values are read from the environment when used and are
+# never logged; the API refuses to start in clerk mode while one is missing.
+CLERK_ISSUER_ENV = "CLERK_ISSUER"  # https://<frontend api host>, exactly the tokens' `iss`
+CLERK_SECRET_KEY_ENV = "CLERK_SECRET_KEY"  # Backend API key (sk_…)
+CLERK_AUTHORIZED_PARTIES_ENV = "CLERK_AUTHORIZED_PARTIES"  # comma-separated exact origins of the app
+CLERK_WEBHOOK_SECRET_ENV = "CLERK_WEBHOOK_SECRET"  # Svix signing secret (whsec_…)
+CLERK_REQUIRED_ENV = (CLERK_ISSUER_ENV, CLERK_SECRET_KEY_ENV, CLERK_AUTHORIZED_PARTIES_ENV, CLERK_WEBHOOK_SECRET_ENV)
+AUTH_PROVIDER_CLERK = "clerk"  # user_identities.provider
+CLERK_JWKS_PATH = "/.well-known/jwks.json"
+CLERK_JWKS_CACHE_TTL_S = 3600
+CLERK_JWKS_TIMEOUT_S = 10
+CLERK_JWT_ALGORITHMS = ["RS256"]  # never an HMAC algorithm: the key is public
+CLERK_JWT_LEEWAY_S = 10
+CLERK_JWT_REQUIRED_CLAIMS = ["exp", "nbf", "iat", "iss", "sub", "sid"]
+CLERK_TOKEN_MAX_CHARS = 8192
+CLERK_SESSION_STATUS_PENDING = "pending"  # `sts`: signed in but a task (e.g. choosing an organisation) is open
+CLERK_API_BASE_URL = "https://api.clerk.com/v1"
+CLERK_API_TIMEOUT_S = 10.0
+CLERK_EMAIL_VERIFIED = "verified"
+# Ids go into Backend API URLs and the database: nothing else is accepted.
+CLERK_USER_ID_PATTERN = r"^user_[A-Za-z0-9]{1,64}$"
+CLERK_SESSION_ID_PATTERN = r"^sess_[A-Za-z0-9]{1,64}$"
+
+# Our login session (AUTH_MODE=clerk, services/auth_session_service.py): a random cookie whose SHA-256 is stored in
+# auth_sessions. Not renewed by use: after AUTH_SESSION_MAX_AGE_S the browser exchanges a fresh Clerk token.
+AUTH_COOKIE = "soundisblue_auth"
+AUTH_SESSION_TOKEN_BYTES = 32
+AUTH_SESSION_MAX_AGE_S = 12 * 60 * 60
+# Sessions the API process keeps in memory. Logout, webhook revocations and blocking clear them at once in this
+# process; a change made by another process (a script) is seen after at most this long.
+AUTH_SESSION_CACHE_TTL_S = 30.0
+AUTH_SESSION_CACHE_MAX = 10_000
+AUTH_SESSION_PATH = "/api/auth/session"
+AUTH_LOGOUT_PATH = "/api/auth/logout"
+CLERK_WEBHOOK_PATH = "/api/webhooks/clerk"
+HEALTHZ_PATH = "/api/healthz"
+AUTH_SAFE_METHODS = ("GET", "HEAD", "OPTIONS")  # every other method needs an Origin in CLERK_AUTHORIZED_PARTIES
+
+# Accounts (users.plan / users.status)
+PLAN_FREE = "free"
+PLAN_MEMBER = "member"  # every account from before Clerk, and every Cloudflare Access / dev user
+USER_STATUS_ACTIVE = "active"
+USER_STATUS_BLOCKED = "blocked"
+USER_STATUS_DELETING = "deleting"
+USER_HASH_BYTES = 32  # a random user_hash has the length of an email hash (64 hex characters)
+
+# Clerk webhooks (routers/clerk_webhooks.py): Svix signatures, "v1,<base64 HMAC-SHA256>" of "<id>.<timestamp>.<body>".
+CLERK_WEBHOOK_MAX_BYTES = 256 * 1024
+CLERK_WEBHOOK_TOLERANCE_S = 300
+SVIX_ID_HEADER = "svix-id"
+SVIX_TIMESTAMP_HEADER = "svix-timestamp"
+SVIX_SIGNATURE_HEADER = "svix-signature"
+SVIX_SECRET_PREFIX = "whsec_"
+SVIX_SIGNATURE_VERSION = "v1"
+
+# Rate limits (services/rate_limiter.ClientRateLimiter, 429 "rate_limited"). Per client address before login, per
+# user after it. Saving the scene (every 3 s), model upload parts and mesh reads are never counted.
+AUTH_EXCHANGE_RATE_PER_CLIENT = 30
+AUTH_EXCHANGE_RATE_GLOBAL = 600
+CLERK_WEBHOOK_RATE_PER_CLIENT = 300
+CLERK_WEBHOOK_RATE_GLOBAL = 1200
+USER_CHANGE_RATE_PER_USER = 300
+USER_CHANGE_RATE_GLOBAL = 100_000
+AUTH_RATE_WINDOW_S = 60.0
+AUTH_RATE_MAX_CLIENTS = 10_000
+USER_CHANGE_RATE_EXEMPT = (
+    ("PUT", r"^/api/projects/[^/]+/scene$"),
+    ("PUT", r"^/api/uploads/[^/]+/parts/[^/]+$"),
+    ("POST", r"^/api/projects/[^/]+/model/meshes$"),
+)
+
+# The `code` of a refusal ({"detail": <text for the user>, "code": <one of these>}, services/api_errors.py).
+API_ERROR_SIGNED_OUT = "signed_out"
+API_ERROR_BLOCKED = "blocked"
+API_ERROR_DELETING = "deleting"
+API_ERROR_BAD_ORIGIN = "bad_origin"
+API_ERROR_RATE_LIMITED = "rate_limited"
+API_ERROR_EMAIL_UNVERIFIED = "email_unverified"
+API_ERROR_EMAIL_IN_USE = "email_in_use"
+API_ERROR_LOGIN_UNAVAILABLE = "login_unavailable"
+API_ERROR_BAD_SIGNATURE = "bad_signature"
+API_ERROR_BAD_EVENT = "bad_event"
+API_ERROR_TOO_LARGE = "too_large"
+API_ERROR_NOT_FOUND = "not_found"
+API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
 
 # Load testing through Cloudflare Access (scripts/loadtest/). A service-token JWT
 # carries `common_name` (the token's client id) but no `email`. When that client
@@ -1706,6 +1814,8 @@ LOADTEST_SERVICE_TOKEN_IDS = frozenset(
 LOADTEST_USER_HEADER = "X-Loadtest-User"
 LOADTEST_EMAIL_DOMAIN = "loadtest.local"
 LOADTEST_USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
+# Addresses of identities no login may take over: anonymous browsers (anon+<token>@local) and load-test users.
+RESERVED_EMAIL_SUFFIXES = ("@local", f"@{LOADTEST_EMAIL_DOMAIN}")
 
 # Names an anonymous user (no Cloudflare Access, middleware/session.py). A signed-in user gets none.
 SESSION_COOKIE = "soundisblue_session"

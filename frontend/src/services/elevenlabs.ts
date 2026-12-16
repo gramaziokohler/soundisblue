@@ -15,7 +15,8 @@
  * header, so ElevenLabs sounds match the app's master rate losslessly. If the account's tier rejects PCM output, it falls back to the
  * SDK default (MP3 44.1 kHz), which the AudioContext resamples on decode.
  *
- * Requires: NEXT_PUBLIC_ELEVENLABS_API_KEY set in .env.local
+ * Requires: the user's own ElevenLabs key, typed in Advanced Settings → API Tokens (setElevenLabsApiKey). No key
+ * is built into the bundle: a NEXT_PUBLIC_ variable would hand it to every visitor.
  */
 
 import { ElevenLabs, ElevenLabsClient, ElevenLabsError } from "@elevenlabs/elevenlabs-js";
@@ -64,19 +65,16 @@ export function setElevenLabsApiKey(key: string): void {
   _client = null; // force re-init on next use
 }
 
-/** True if a key is available (env var or runtime override). */
+/** True if the user has typed a key in Settings. */
 export function isElevenLabsKeySet(): boolean {
-  return !!(_runtimeApiKey || process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY);
+  return !!_runtimeApiKey;
 }
 
 function getClient(): ElevenLabsClient {
   if (!_client) {
-    const apiKey = _runtimeApiKey || process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY;
+    const apiKey = _runtimeApiKey;
     if (!apiKey) {
-      throw new Error(
-        "ElevenLabs: API key not set. " +
-          "Add it in Advanced Settings → API Tokens, or set NEXT_PUBLIC_ELEVENLABS_API_KEY in frontend/.env.local."
-      );
+      throw new Error("ElevenLabs: API key not set. Add it in Advanced Settings → API Tokens.");
     }
     _client = new ElevenLabsClient({ apiKey });
   }

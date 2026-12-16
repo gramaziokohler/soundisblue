@@ -218,7 +218,6 @@ export function AnalyzeModelContent({
           <CaptureViewSection
             index={index}
             screenshots={config.liveScreenshots}
-            screenshotFilenames={config.liveScreenshotFilenames ?? []}
             onUpdateConfig={onUpdateConfig}
           />
 
@@ -233,11 +232,11 @@ export function AnalyzeModelContent({
 interface CaptureViewSectionProps {
   index: number;
   screenshots: string[];
-  screenshotFilenames: string[];
   onUpdateConfig: (index: number, updates: Partial<AnalyzeModelConfig>) => void;
 }
 
-function CaptureViewSection({ index, screenshots, screenshotFilenames, onUpdateConfig }: CaptureViewSectionProps) {
+/** The images stay in the browser (data URLs on the card): they are sent only with the analysis request. */
+function CaptureViewSection({ index, screenshots, onUpdateConfig }: CaptureViewSectionProps) {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -257,17 +256,7 @@ function CaptureViewSection({ index, screenshots, screenshotFilenames, onUpdateC
         await new Promise<void>((resolve) => setTimeout(resolve, 300));
       }
       const dataUrl = await toPng(container, { cacheBust: true });
-      const res = await fetch('/api/screenshot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: dataUrl }),
-      });
-      if (!res.ok) throw new Error(`Server error: ${res.status}`);
-      const { image, filename } = (await res.json()) as { image: string; filename: string };
-      onUpdateConfig(index, {
-        liveScreenshots: [...screenshots, image],
-        liveScreenshotFilenames: [...screenshotFilenames, filename],
-      });
+      onUpdateConfig(index, { liveScreenshots: [...screenshots, dataUrl] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Capture failed');
     } finally {
@@ -276,7 +265,7 @@ function CaptureViewSection({ index, screenshots, screenshotFilenames, onUpdateC
       }
       setIsBusy(false);
     }
-  }, [index, screenshots, screenshotFilenames, onUpdateConfig]);
+  }, [index, screenshots, onUpdateConfig]);
 
   const handleUpload = useCallback(
     async (e: ChangeEvent<HTMLInputElement>) => {
@@ -287,7 +276,6 @@ function CaptureViewSection({ index, screenshots, screenshotFilenames, onUpdateC
       setError(null);
       try {
         const addedImages: string[] = [];
-        const addedFilenames: string[] = [];
         for (const file of files) {
           const dataUrl = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -295,41 +283,23 @@ function CaptureViewSection({ index, screenshots, screenshotFilenames, onUpdateC
             reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
             reader.readAsDataURL(file);
           });
-          const res = await fetch('/api/screenshot', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl }),
-          });
-          if (!res.ok) throw new Error(`Server error: ${res.status}`);
-          const { image, filename } = (await res.json()) as { image: string; filename: string };
-          addedImages.push(image);
-          addedFilenames.push(filename);
+          addedImages.push(dataUrl);
         }
-        onUpdateConfig(index, {
-          liveScreenshots: [...screenshots, ...addedImages],
-          liveScreenshotFilenames: [...screenshotFilenames, ...addedFilenames],
-        });
+        onUpdateConfig(index, { liveScreenshots: [...screenshots, ...addedImages] });
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Upload failed');
       } finally {
         setIsBusy(false);
       }
     },
-    [index, screenshots, screenshotFilenames, onUpdateConfig],
+    [index, screenshots, onUpdateConfig],
   );
 
   const handleRemove = useCallback(
     (i: number) => {
-      const filename = screenshotFilenames[i];
-      if (filename) {
-        fetch(`/api/screenshot?filename=${encodeURIComponent(filename)}`, { method: 'DELETE' }).catch(() => {});
-      }
-      onUpdateConfig(index, {
-        liveScreenshots: screenshots.filter((_, idx) => idx !== i),
-        liveScreenshotFilenames: screenshotFilenames.filter((_, idx) => idx !== i),
-      });
+      onUpdateConfig(index, { liveScreenshots: screenshots.filter((_, idx) => idx !== i) });
     },
-    [index, screenshots, screenshotFilenames, onUpdateConfig],
+    [index, screenshots, onUpdateConfig],
   );
 
   const handleOpenMenu = useCallback(() => {

@@ -1,4 +1,4 @@
-"""Path helpers: the folders of a user's generated sounds, projects, uploads and exports.
+"""Path helpers: the folders of a user's generated sounds, analyses, projects, uploads and exports.
 
 Local models (``project_dir`` and the ``model_*`` helpers) live under ``data/projects/<space_id>/<project_id>/``.
 Those helpers raise ``ValueError`` for any id that is not in its exact format, so a crafted id never leaves the
@@ -19,6 +19,7 @@ from config.constants import (
     PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
     SPACE_ID_PATTERN,
+    TEMP_ANALYSIS_DIR,
     TEMP_EXPORTS_DIR,
     TEMP_UPLOADS_DIR,
     UPLOAD_ID_PATTERN,
@@ -104,6 +105,12 @@ def upload_model_path(space_id: str, upload_id: str, file_name: str) -> Path:
 def upload_project_path(space_id: str, upload_id: str) -> Path:
     """Assembled upload of a project file."""
     return upload_dir(space_id, upload_id) / f"project{PROJECT_ARCHIVE_EXTENSION}"
+
+
+def analysis_dir(space_id: str) -> Path:
+    """Model analyses and agent results of one space, ``temp/analysis/<space_id>/<prefix>_<id>.json`` (the janitor
+    removes them after 24 h; a saved project keeps its own copies)."""
+    return Path(TEMP_ANALYSIS_DIR) / _checked(space_id, SPACE_ID_PATTERN, "space id")
 
 
 def export_path(space_id: str, export_id: str) -> Path:

@@ -98,7 +98,7 @@ def downloads(folders, monkeypatch):
     """The library's folder; the download writes the file it is asked for. Returns the list of written paths."""
     folder = folders / "temp" / "library"
     folder.mkdir()
-    monkeypatch.setattr(library_search, "LIBRARY_DOWNLOADS_DIR", folder)
+    monkeypatch.setattr(library_search, "TEMP_LIBRARY_DIR", str(folder))
     written = []
 
     def download(location, path):

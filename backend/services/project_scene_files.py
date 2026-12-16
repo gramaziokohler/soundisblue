@@ -25,12 +25,11 @@ from config.constants import (
     SIMULATION_RESULTS_FILE_PREFIXES,
     SIMULATION_RESULTS_FILE_SUFFIX,
     STATIC_MOUNT_PATH,
-    TEMP_ANALYSIS_DIR,
     TEMP_SIMULATIONS_DIR,
     TEMP_STATIC_DIR,
 )
 from models.schemas import SoundscapeData
-from services.paths import GENERATED_SOUNDS_PARENT, project_file_from_url, user_sounds_dir
+from services.paths import GENERATED_SOUNDS_PARENT, analysis_dir, project_file_from_url, user_sounds_dir
 from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
@@ -175,14 +174,16 @@ def restore_irs(folder: Path, space_id: str) -> None:
 
 
 # ── analyses and simulation results ──────────────────────────────────────
-def copy_analyses(folder: Path, analysis_ids: Iterable[str], scenario_ids: Iterable[str]) -> None:
+def copy_analyses(folder: Path, space_id: str, analysis_ids: Iterable[str], scenario_ids: Iterable[str]) -> None:
+    """Copy the analyses and scenarios of the caller's space only: an id of another space counts as missing."""
     names = [f"analysis_{i}.json" for i in analysis_ids] + [f"scenarios_{i}.json" for i in scenario_ids]
-    _copy_existing(Path(TEMP_ANALYSIS_DIR), folder / ANALYSIS_SUBDIR, names)
+    _copy_existing(analysis_dir(space_id), folder / ANALYSIS_SUBDIR, names)
 
 
-def restore_analyses(folder: Path) -> None:
+def restore_analyses(folder: Path, space_id: str) -> None:
+    """Put a project's analyses back into the analysis folder of the space that opens it."""
     for source in (folder / ANALYSIS_SUBDIR).glob("*.json"):
-        dest = Path(TEMP_ANALYSIS_DIR) / source.name
+        dest = analysis_dir(space_id) / source.name
         if not dest.exists():
             _copy(source, dest)
 

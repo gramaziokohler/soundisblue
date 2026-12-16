@@ -141,7 +141,7 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
       userContext: fresh.prompt.trim(),
       llmModel: fresh.options.llmModel,
       ...(image
-        ? { liveScreenshots: [image.dataUrl].slice(0, SIMPLE_MODE.MAX_ANALYSIS_SCREENSHOTS), liveScreenshotFilenames: [] }
+        ? { liveScreenshots: [image.dataUrl].slice(0, SIMPLE_MODE.MAX_ANALYSIS_SCREENSHOTS) }
         : {}),
     } as Partial<AnalyzeModelConfig>);
     return idx;

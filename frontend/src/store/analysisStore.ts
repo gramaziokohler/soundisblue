@@ -382,7 +382,7 @@ async function pollLlmJob(
 // streamed writes collapse). The active tab is navigation, not history.
 
 // `editChat` is written outside undo history (setSceneChat), so it never makes a step either.
-const ANALYSIS_RUNTIME_KEYS = ['error', 'liveScreenshots', 'liveScreenshotFilenames', 'scenarioRawText', 'editChat'] as const;
+const ANALYSIS_RUNTIME_KEYS = ['error', 'liveScreenshots', 'scenarioRawText', 'editChat'] as const;
 
 function analysisConfigProjection(config: AnalysisConfig): Record<string, unknown> {
   const out: Record<string, unknown> = { ...config };
@@ -779,7 +779,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   type: 'model-analysis',
                   numSounds: 5,
                   liveScreenshots: [],
-                  liveScreenshotFilenames: [],
                   userContext: '',
                   modelEntities: [],
                   usesOpenModel: hasOpenModel(),

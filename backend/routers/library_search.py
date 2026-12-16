@@ -4,21 +4,24 @@ BBC Sound Library Search API
 Endpoints for searching and retrieving sounds from the BBC Sound Effects library.
 """
 
+import os
+import shutil
+import tempfile
+import traceback
+from pathlib import Path
+from typing import List
+
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from typing import List
-from pathlib import Path
+from starlette.background import BackgroundTask
 
 from services.bbc_service import search_sounds, download_sound
 from config.constants import MAX_SEARCH_RESULTS, TEMP_LIBRARY_DIR
 from utils.safe_path import file_in
 
 router = APIRouter(prefix="/api/library", tags=["library"])
-
-# Temporary download directory for library sounds
-LIBRARY_DOWNLOADS_DIR = Path(TEMP_LIBRARY_DIR)
-LIBRARY_DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class SearchRequest(BaseModel):
@@ -84,9 +87,9 @@ async def search_library(request: SearchRequest):
             count=len(search_results)
         )
 
-    except Exception as e:
-        print(f"[Library API] Search error: {e}")
-        raise HTTPException(status_code=500, detail=f"Search failed: {str(e)}")
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Search failed")
 
 
 @router.post("/download")
@@ -94,44 +97,47 @@ async def download_library_sound(request: DownloadRequest):
     """
     Download a sound from the BBC library.
 
+    The sound is fetched into a temporary folder of this request alone, streamed to the caller and deleted once the
+    response is sent: no other request ever reads it by name.
+
     Args:
         request: DownloadRequest with location and description
 
     Returns:
         FileResponse with the downloaded WAV file
     """
-    from fastapi.responses import FileResponse
+    print(f"[Library API] Downloading: {request.location} - {request.description}")
 
+    safe_filename = "".join(
+        c if c.isalnum() or c in (' ', '-', '_') else '_'
+        for c in request.description
+    )[:100]
+
+    os.makedirs(TEMP_LIBRARY_DIR, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=TEMP_LIBRARY_DIR))
     try:
-        print(f"[Library API] Downloading: {request.location} - {request.description}")
-
-        safe_filename = "".join(
-            c if c.isalnum() or c in (' ', '-', '_') else '_'
-            for c in request.description
-        )[:100]
-
-        output_path = file_in(LIBRARY_DOWNLOADS_DIR, f"{safe_filename}_{request.location}.wav")
-        if output_path is None:
+        # download_sound also names a file after the location next to the output: it must stay in the folder.
+        output_path = file_in(folder, f"{request.location}.wav")
+        if output_path is None or file_in(folder, f"{request.location}.zip.temp") is None:
             raise HTTPException(status_code=400, detail="Invalid sound location")
 
         success = await run_in_threadpool(download_sound, request.location, output_path)
-
         if not success or not output_path.exists():
             raise HTTPException(status_code=404, detail="Sound could not be downloaded")
-
-        print(f"[Library API] Download successful: {output_path}")
-
-        return FileResponse(
-            path=str(output_path),
-            media_type="audio/wav",
-            filename=f"{safe_filename}.wav",
-            headers={
-                "Content-Disposition": f'attachment; filename="{safe_filename}.wav"'
-            }
-        )
-
     except HTTPException:
+        shutil.rmtree(folder, ignore_errors=True)
         raise
-    except Exception as e:
-        print(f"[Library API] Download error: {e}")
-        raise HTTPException(status_code=500, detail=f"Download failed: {str(e)}")
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Download failed")
+
+    return FileResponse(
+        path=str(output_path),
+        media_type="audio/wav",
+        filename=f"{safe_filename}.wav",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_filename}.wav"'
+        },
+        background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True),
+    )

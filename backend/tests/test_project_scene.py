@@ -46,7 +46,7 @@ class Env:
         monkeypatch.setattr(files, "PYROOMACOUSTICS_RIR_DIR", str(root / "pyroom_rir"))
         monkeypatch.setattr(files, "PFFDTD_RIR_DIR", str(root / "pffdtd_rir"))
         monkeypatch.setattr(files, "TEMP_SIMULATIONS_DIR", str(self.results))
-        monkeypatch.setattr(files, "TEMP_ANALYSIS_DIR", str(self.analysis))
+        monkeypatch.setattr(paths, "TEMP_ANALYSIS_DIR", str(self.analysis))
         monkeypatch.setattr(grid_heatmap_store, "GRID_HEATMAP_DIR", str(root / "grids"))
         monkeypatch.setattr(grid_heatmap_store, "TEMP_SIMULATIONS_DIR", str(self.results))
         monkeypatch.setattr(directivity_service, "DIRECTIVITY_DATA_DIR", str(root / "directivities"))
@@ -264,8 +264,9 @@ def test_a_save_copies_the_media_the_scene_needs(env):
     (env.irs / user.space_id / "seat.wav").write_bytes(b"IR")
     (env.results / "simulation_run-a_results.json").write_text("{}", encoding="utf-8")
     (env.results / "pffdtd_run-b_results.json").write_text("{}", encoding="utf-8")
-    (env.analysis / "analysis_a1.json").write_text("{}", encoding="utf-8")
-    (env.analysis / "scenarios_s1.json").write_text("{}", encoding="utf-8")
+    (env.analysis / user.space_id).mkdir()
+    (env.analysis / user.space_id / "analysis_a1.json").write_text("{}", encoding="utf-8")
+    (env.analysis / user.space_id / "scenarios_s1.json").write_text("{}", encoding="utf-8")
     (env.root / "grids" / "run-a").mkdir(parents=True)
     (env.root / "grids" / "run-a" / "grid_g.npz").write_bytes(b"grid")
     library = env.root / "directivities" / user.user_hash
@@ -302,7 +303,8 @@ def test_a_load_puts_the_files_the_session_works_with_back_into_temp(env):
     ir = env.irs / user.space_id / "seat.wav"
     ir.parent.mkdir()
     ir.write_bytes(b"IR")
-    analysis = env.analysis / "analysis_a1.json"
+    analysis = env.analysis / user.space_id / "analysis_a1.json"
+    analysis.parent.mkdir()
     analysis.write_text("{}", encoding="utf-8")
     user.save(pid, ir_urls=["seat.wav"], analysis_ids=["a1"])
     ir.unlink(), analysis.unlink()  # the janitor

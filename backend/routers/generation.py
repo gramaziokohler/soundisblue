@@ -13,11 +13,13 @@ import traceback
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from routers.model_deps import SpaceId
 from services.llm_service import LLMService, LLMCancelled
+from services.paths import analysis_dir
 from services.io_jobs import start_io_job
 from services.job_store import job_store
 from models.schemas import (
@@ -29,7 +31,6 @@ from models.schemas import (
     ScenarioDuplicateResponse,
 )
 from config.constants import (
-    TEMP_ANALYSIS_DIR,
     DEFAULT_LLM_MODEL,
     JOB_TYPE_LLM,
     LLM_PROGRESS_THINKING_MIN,
@@ -43,6 +44,7 @@ from config.constants import (
     ROOM_SOURCE_SCENARIO,
 )
 from utils.llm_errors import llm_error_message
+from utils.safe_path import file_in
 from utils.spatial import scenario_room_bounds
 
 router = APIRouter()
@@ -56,20 +58,28 @@ def init_generation_router(service: LLMService):
     llm_service = service
 
 
-def _load_analysis_groups(analysis_id: str) -> tuple[list[dict], str]:
+_UUID_RE = _re.compile(r"^[0-9a-f-]+$")
+
+
+def _analysis_file(space_id: str, prefix: str, file_id: str) -> Path | None:
+    """``<prefix>_<file_id>.json`` in the caller's analysis folder, or None for an id that is not a uuid.
+
+    Only the caller's folder is looked at: an id of another space is as unknown as an id that never existed.
+    """
+    if not _UUID_RE.match(file_id):
+        return None
+    return file_in(analysis_dir(space_id), f"{prefix}_{file_id}.json")
+
+
+def _load_analysis_groups(space_id: str, analysis_id: str) -> tuple[list[dict], str]:
     """Load the full 3D model analysis JSON and project it into linkable groups.
 
     Returns (entities, space_description). Each group entity carries its whole
     group — name/description/material and ALL Speckle object ids + union bounds —
     so a generated sound can link to every object in the group.
     """
-    import re as _re
-
-    if not _re.match(r'^[0-9a-f-]+$', analysis_id):
-        return [], ""
-
-    analysis_file = Path(TEMP_ANALYSIS_DIR) / f"analysis_{analysis_id}.json"
-    if not analysis_file.exists():
+    analysis_file = _analysis_file(space_id, "analysis", analysis_id)
+    if analysis_file is None or not analysis_file.exists():
         return [], ""
 
     try:
@@ -119,13 +129,6 @@ def _load_analysis_groups(analysis_id: str) -> tuple[list[dict], str]:
         })
 
     return entities, space_description
-
-
-_UUID_RE = _re.compile(r"^[0-9a-f-]+$")
-
-
-def _session_id(req: Request) -> str | None:
-    return getattr(getattr(req, "state", None), "session_id", None)
 
 
 def _llm_progress_value(phase: str, thought: str) -> int:
@@ -180,6 +183,7 @@ def _normalize_total_bounds(bounds: dict | None) -> dict | None:
 
 
 def _load_furniture_list(
+    space_id: str,
     analysis_id: str | None,
     bounding_box: dict | None = None,
     scenario_data: dict | None = None,
@@ -194,8 +198,8 @@ def _load_furniture_list(
     finally the virtual room. ``meta.room_source`` names the one used.
     """
     raw: dict | None = None
-    if analysis_id and _UUID_RE.match(analysis_id):
-        analysis_file = Path(TEMP_ANALYSIS_DIR) / f"analysis_{analysis_id}.json"
+    analysis_file = _analysis_file(space_id, "analysis", analysis_id) if analysis_id else None
+    if analysis_file is not None:
         if analysis_file.exists():
             try:
                 with open(analysis_file, "r", encoding="utf-8") as f:
@@ -217,34 +221,37 @@ def _load_furniture_list(
     return furniture_list
 
 
-def _load_json_id_file(prefix: str, file_id: str, label: str) -> dict:
+def _load_json_id_file(space_id: str, prefix: str, file_id: str, label: str) -> dict:
+    """An agent result of the caller's space; 404 for an unknown id and for an id of another space alike."""
     if not _UUID_RE.match(file_id):
         raise HTTPException(status_code=400, detail=f"Invalid {label}")
-    path = Path(TEMP_ANALYSIS_DIR) / f"{prefix}_{file_id}.json"
-    if not path.exists():
+    path = _analysis_file(space_id, prefix, file_id)
+    if path is None or not path.exists():
         raise HTTPException(status_code=404, detail=f"{label} not found")
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load {label}: {e}")
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to load {label}")
 
 
 @router.post("/api/scenarios/{scenario_id}/duplicate", response_model=ScenarioDuplicateResponse)
-def duplicate_scenario(scenario_id: str):
+def duplicate_scenario(scenario_id: str, space_id: SpaceId):
     """Clone a scenario file under a new id (a duplicated sound scene).
 
     The copy gets its own id so re-running foley / orchestration on one scene
     never groups with — or overwrites — the other scene's sounds.
     """
-    scenario_data = _load_json_id_file("scenarios", scenario_id, "scenario_id")
+    scenario_data = _load_json_id_file(space_id, "scenarios", scenario_id, "scenario_id")
     new_id = str(uuid.uuid4())
-    out_file = Path(TEMP_ANALYSIS_DIR) / f"scenarios_{new_id}.json"
+    out_file = analysis_dir(space_id) / f"scenarios_{new_id}.json"
     try:
         with open(out_file, "w", encoding="utf-8") as f:
             json.dump({**scenario_data, "scenario_id": new_id}, f, indent=2)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to duplicate scenario: {e}")
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Failed to duplicate scenario")
     return ScenarioDuplicateResponse(scenario_id=new_id)
 
 
@@ -277,7 +284,7 @@ def _total_bounds_from_entities(entities: list[dict]) -> dict | None:
 
 
 @router.post("/api/generate-prompts-stream")
-async def generate_prompts_stream(request: UnifiedPromptGenerationRequest):
+async def generate_prompts_stream(request: UnifiedPromptGenerationRequest, space_id: SpaceId):
     """SSE endpoint: yields one sound object per event as the LLM generates them.
 
     Each event is `data: <JSON>\\n\\n` where JSON has a `type` field:
@@ -294,7 +301,7 @@ async def generate_prompts_stream(request: UnifiedPromptGenerationRequest):
             # Analysis-driven path: project the full analysis result through the shared
             # `_create_base_sound_prompt` text strategy (whole-group ENTITY mapping).
             if request.analysis_id:
-                groups, space_description = _load_analysis_groups(request.analysis_id)
+                groups, space_description = _load_analysis_groups(space_id, request.analysis_id)
                 if groups:
                     yield f"data: {json.dumps({'type': 'entities', 'entities': groups})}\n\n"
                     async for sound in llm_service.stream_generate_analysis_prompts(
@@ -364,7 +371,7 @@ class AnalyzeModelRequest(BaseModel):
 
 
 @router.post("/api/analyze-3dmodel", response_model=JobEnqueueResponse)
-async def analyze_3dmodel(request: AnalyzeModelRequest, req: Request):
+async def analyze_3dmodel(request: AnalyzeModelRequest, space_id: SpaceId):
     """Enqueue 3D-model analysis. Poll GET /api/jobs/{job_id} for thought progress
     and incremental objects in ``partial.items``.
     """
@@ -438,9 +445,9 @@ async def analyze_3dmodel(request: AnalyzeModelRequest, req: Request):
         if total_bounds:
             payload["meta"] = {"total_bounds": total_bounds}
         try:
-            analysis_dir = Path(TEMP_ANALYSIS_DIR)
-            analysis_dir.mkdir(parents=True, exist_ok=True)
-            result_file = analysis_dir / f"analysis_{analysis_id}.json"
+            folder = analysis_dir(space_id)
+            folder.mkdir(parents=True, exist_ok=True)
+            result_file = folder / f"analysis_{analysis_id}.json"
             tmp_file = result_file.with_suffix(".tmp")
             with open(tmp_file, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2)
@@ -450,7 +457,7 @@ async def analyze_3dmodel(request: AnalyzeModelRequest, req: Request):
 
         await job_store.complete(job_id, payload)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
@@ -466,14 +473,14 @@ async def update_analysis_object(
     analysis_id: str,
     object_index: int,
     request: UpdateAnalysisObjectRequest,
+    space_id: SpaceId,
 ):
-    """Update a single object in an analysis result file."""
-    import re as _re
-    if not _re.match(r'^[0-9a-f-]+$', analysis_id):
+    """Update a single object in an analysis result file of the caller's space."""
+    if not _UUID_RE.match(analysis_id):
         raise HTTPException(status_code=400, detail="Invalid analysis_id")
 
-    result_file = Path(TEMP_ANALYSIS_DIR) / f"analysis_{analysis_id}.json"
-    if not result_file.exists():
+    result_file = _analysis_file(space_id, "analysis", analysis_id)
+    if result_file is None or not result_file.exists():
         raise HTTPException(status_code=404, detail="Analysis result not found")
 
     try:
@@ -501,15 +508,15 @@ async def update_analysis_object(
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to update object: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to update object")
 
 
 @router.post("/api/scenarist", response_model=JobEnqueueResponse)
-async def scenarist(request: ScenaristStreamRequest, req: Request):
+async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId):
     """Enqueue scenarist agent. Poll GET /api/jobs/{job_id} for thought progress."""
-    furniture_list = _load_furniture_list(request.analysis_id, request.bounding_box)
+    furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box)
     user_context = request.user_context
     llm_model = request.llm_model
     duration = request.duration
@@ -525,6 +532,7 @@ async def scenarist(request: ScenaristStreamRequest, req: Request):
         done: dict | None = None
         try:
             stream = llm_service.stream_scenarist_agent(
+                space_id=space_id,
                 user_context=user_context,
                 llm_model=llm_model,
                 furniture_list=furniture_list,
@@ -563,15 +571,15 @@ async def scenarist(request: ScenaristStreamRequest, req: Request):
         }
         await job_store.complete(job_id, payload)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
 @router.post("/api/foley-artist", response_model=JobEnqueueResponse)
-async def foley_artist(request: FoleyArtistRequest, req: Request):
+async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
     """Enqueue foley artist. Poll GET /api/jobs/{job_id} for thought progress."""
-    scenario_data = _load_json_id_file("scenarios", request.scenario_id, "scenario_id")
-    furniture_list = _load_furniture_list(request.analysis_id, request.bounding_box, scenario_data)
+    scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
+    furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box, scenario_data)
     sound_detail = request.sound_detail
     liveliness = request.liveliness
     llm_model = request.llm_model
@@ -583,6 +591,7 @@ async def foley_artist(request: FoleyArtistRequest, req: Request):
         done: dict | None = None
         try:
             stream = llm_service.stream_foley_artist(
+                space_id=space_id,
                 scenarist_agent_result=scenario_data,
                 furniture_list=furniture_list,
                 sound_detail=sound_detail,
@@ -627,15 +636,15 @@ async def foley_artist(request: FoleyArtistRequest, req: Request):
         }
         await job_store.complete(job_id, payload)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
 @router.post("/api/speech-agent", response_model=JobEnqueueResponse)
-async def speech_agent(request: SpeechAgentRequest, req: Request):
+async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId):
     """Enqueue speech agent. Poll GET /api/jobs/{job_id} for thought progress."""
-    scenario_data = _load_json_id_file("scenarios", request.scenario_id, "scenario_id")
-    furniture_list = _load_furniture_list(request.analysis_id, request.bounding_box, scenario_data)
+    scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
+    furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box, scenario_data)
     llm_model = request.llm_model
     language = request.language
     liveliness = request.liveliness
@@ -647,6 +656,7 @@ async def speech_agent(request: SpeechAgentRequest, req: Request):
         done: dict | None = None
         try:
             stream = llm_service.stream_speech_agent(
+                space_id=space_id,
                 scenarist_agent_result=scenario_data,
                 furniture_list=furniture_list,
                 llm_model=llm_model,
@@ -686,7 +696,7 @@ async def speech_agent(request: SpeechAgentRequest, req: Request):
         }
         await job_store.complete(job_id, payload)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
@@ -705,21 +715,21 @@ class OrchestrateRequest(BaseModel):
 
 
 @router.post("/api/orchestrate", response_model=JobEnqueueResponse)
-async def orchestrate(request: OrchestrateRequest, req: Request):
+async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
     """Enqueue orchestrate agent. Poll GET /api/jobs/{job_id} for thought progress."""
-    scenario_data = _load_json_id_file("scenarios", request.scenario_id, "scenario_id")
+    scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
     if request.foley_data is not None:
         foley_data = request.foley_data
     else:
         if not request.foley_id:
             raise HTTPException(status_code=400, detail="Invalid foley_id")
-        foley_data = _load_json_id_file("foley", request.foley_id, "foley_id")
+        foley_data = _load_json_id_file(space_id, "foley", request.foley_id, "foley_id")
     if request.speech_data is not None:
         speech_data = request.speech_data
     else:
         if not request.speech_id:
             raise HTTPException(status_code=400, detail="Invalid speech_id")
-        speech_data = _load_json_id_file("speech", request.speech_id, "speech_id")
+        speech_data = _load_json_id_file(space_id, "speech", request.speech_id, "speech_id")
     llm_model = request.llm_model
 
     async def _run(job_id: str) -> None:
@@ -729,6 +739,7 @@ async def orchestrate(request: OrchestrateRequest, req: Request):
         done: dict | None = None
         try:
             stream = llm_service.stream_orchestrate_agent(
+                space_id=space_id,
                 scenarist_agent_result=scenario_data,
                 foley_result=foley_data,
                 speech_result=speech_data,
@@ -770,5 +781,5 @@ async def orchestrate(request: OrchestrateRequest, req: Request):
         }
         await job_store.complete(job_id, payload)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)

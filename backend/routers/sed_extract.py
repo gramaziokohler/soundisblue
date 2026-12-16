@@ -8,17 +8,25 @@ can be directly used as upload-type sound cards.
 
 import os
 import json
+import shutil
+import traceback
 import uuid
 import soundfile as sf
 import librosa
 from pathlib import Path
 from typing import Annotated
-from fastapi import APIRouter, File, Query, UploadFile, HTTPException, Form, Request
+from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from utils.audio_processing import ensure_mono
 from services.paths import GENERATED_SOUNDS_PARENT, project_dir, user_sounds_dir
-from config.constants import PROJECT_AUDIO_SUBDIR, PROJECT_ID_PATTERN
-from routers.model_deps import SpaceId
+from config.constants import (
+    AUDIO_UPLOAD_MAX_BYTES,
+    GENERATED_SOUND_URL_PREFIX,
+    PROJECT_AUDIO_SUBDIR,
+    PROJECT_ID_PATTERN,
+    TEMP_UPLOADS_DIR,
+)
+from routers.model_deps import SpaceId, capped_form, form_file, form_value
 
 router = APIRouter()
 
@@ -32,13 +40,7 @@ def init_sed_extract_router(audio_service):
 
 
 @router.post("/api/extract-sed-segments")
-async def extract_sed_segments(
-    req: Request,
-    file: UploadFile = File(...),
-    segments_json: str = Form(...),
-    apply_noise_reduction: bool = Form(False),
-    target_dbfs: float = Form(-18.0),
-):
+async def extract_sed_segments(req: Request, space_id: SpaceId):
     """
     Extract audio segments identified by SED analysis, calibrate them, and return URLs.
 
@@ -46,10 +48,10 @@ async def extract_sed_segments(
       1. Slices the original audio at each detection segment's timestamps
       2. Calibrates the slice to target_dbfs via calibrate_audio_file
       3. Optionally applies noise reduction
-      4. Saves the processed slice to GENERATED_SOUNDS_DIR
+      4. Saves the processed slice to the caller's generated-sounds folder
       5. Returns a URL for each variant
 
-    Request:
+    Request (multipart, at most AUDIO_UPLOAD_MAX_BYTES in all, cut off while it streams in):
         - file: Original audio file (wav, mp3, etc.)
         - segments_json: JSON list of {name, detection_segments: [{start_sec, end_sec}]}
         - apply_noise_reduction: Whether to apply denoising (default False)
@@ -69,31 +71,37 @@ async def extract_sed_segments(
           ]
         }
     """
-    from config.constants import TEMP_UPLOADS_DIR, GENERATED_SOUND_URL_PREFIX
-
     if _audio_service is None:
         raise HTTPException(status_code=503, detail="Audio service not initialized")
 
     os.makedirs(TEMP_UPLOADS_DIR, exist_ok=True)
     # SED segments are written into the caller's generated dir (not a
     # global pool) so they can never collide with or be served to another user.
-    seg_out_dir = user_sounds_dir(req.state.session_id)
+    seg_out_dir = user_sounds_dir(space_id)
     os.makedirs(seg_out_dir, exist_ok=True)
 
-    # Parse segments JSON
-    try:
-        segments_list = json.loads(segments_json)
-    except json.JSONDecodeError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid segments_json: {e}")
-
-    # Save uploaded file
     run_token = uuid.uuid4().hex[:8]
-    source_name = os.path.basename(file.filename or "audio")
-    source_path = os.path.join(TEMP_UPLOADS_DIR, f"sed_source_{run_token}_{source_name}")
+    source_path = None
+    too_large = (f"The audio file is larger than {AUDIO_UPLOAD_MAX_BYTES // 1024**2} MB. "
+                 "Use a shorter or compressed file.")
     try:
-        content = await file.read()
-        with open(source_path, "wb") as f_out:
-            f_out.write(content)
+        async with capped_form(req, AUDIO_UPLOAD_MAX_BYTES, too_large) as form:
+            file = form_file(form, "file")
+            segments_json = form_value(form, "segments_json", str, None)
+            if segments_json is None:
+                raise HTTPException(status_code=422, detail="The request needs segments_json")
+            apply_noise_reduction = form_value(form, "apply_noise_reduction", bool, False)
+            target_dbfs = form_value(form, "target_dbfs", float, -18.0)
+            try:
+                segments_list = json.loads(segments_json)
+            except json.JSONDecodeError:
+                raise HTTPException(status_code=400, detail="Invalid segments_json")
+            # Only the extension of the client's name: the name itself could lead out of the folder.
+            source_path = os.path.join(
+                TEMP_UPLOADS_DIR, f"sed_source_{run_token}{Path(file.filename or '').suffix}"
+            )
+            with open(source_path, "wb") as f_out:
+                await run_in_threadpool(shutil.copyfileobj, file.file, f_out)
 
         # Read audio once for slicing — librosa handles formats libsndfile
         # cannot decode (m4a/aac/mp3), and returns mono float in [-1, 1]
@@ -146,7 +154,7 @@ async def extract_sed_segments(
                     )
                     duration = float(end_sec - start_sec)
                     variants.append({
-                        "url": f"{GENERATED_SOUND_URL_PREFIX}/{req.state.session_id}/{out_filename}",
+                        "url": f"{GENERATED_SOUND_URL_PREFIX}/{space_id}/{out_filename}",
                         "duration": round(duration, 3),
                     })
                 except Exception as e:
@@ -166,11 +174,11 @@ async def extract_sed_segments(
 
     except HTTPException:
         raise
-    except Exception as e:
-        print(f"[SED Extract] Error: {e}")
-        raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Extraction failed")
     finally:
-        if os.path.exists(source_path):
+        if source_path and os.path.exists(source_path):
             try:
                 os.remove(source_path)
             except Exception:

@@ -93,7 +93,6 @@ export interface ModelAnalysisResultData {
 export interface AnalyzeModelConfig extends AnalysisBaseConfig {
   type: 'model-analysis';
   liveScreenshots: string[];
-  liveScreenshotFilenames: string[];
   userContext: string;
   modelEntities: any[];
   /** The card analyses the model that was open when it was added. */

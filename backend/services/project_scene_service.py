@@ -89,7 +89,7 @@ class ProjectSceneService:
         if scene is not None:
             missing = files.recover_audio(folder, scene, space_id)
             files.restore_irs(folder, space_id)
-            files.restore_analyses(folder)
+            files.restore_analyses(folder, space_id)
             try:
                 restore_grids(folder)
             except OSError as e:
@@ -157,7 +157,7 @@ class ProjectSceneService:
         # Only runs of this space: a scene may name any id, and the files of another space's run are not the caller's.
         runs = [s for s in _simulation_ids(request.soundscape_data) if s and simulation_owners.owns(s, space_id)]
         files.copy_results(folder, runs)
-        files.copy_analyses(folder, request.analysis_ids, request.scenario_ids)
+        files.copy_analyses(folder, space_id, request.analysis_ids, request.scenario_ids)
         try:
             save_grids(folder, runs)
             copy_library_files_to_project(user_hash, folder / DIRECTIVITY_SOUNDSCAPE_SUBDIR, request.directivity_ids)

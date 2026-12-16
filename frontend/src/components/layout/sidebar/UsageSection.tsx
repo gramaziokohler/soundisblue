@@ -7,7 +7,7 @@ import { RefreshCw, Eye } from 'lucide-react';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
 import { sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { GenerationCredits } from '@/components/plan/GenerationCredits';
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
 import { buildSavedVisibilityRows } from '@/utils/savedObjectVisibility';

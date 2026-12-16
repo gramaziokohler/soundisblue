@@ -11,6 +11,8 @@
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
+import { currentPlanAccess } from '@/lib/plan/currentPlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { apiService } from '@/services/api';
 import { PFFDTD } from '@/utils/constants';
 import { usePffdtdVisualsStore } from './pffdtdVisualsStore';
@@ -70,6 +72,11 @@ export const usePffdtdAnimationStore = create<PffdtdAnimationStoreState>()(
 
         generateAnimation: async (simulationId, z, animationMs) => {
           stopPoller(simulationId);
+          // A free account: the animation is a simulation job, which the backend refuses. Say so where it was asked.
+          if (!currentPlanAccess().canSimulate) {
+            patchJob(simulationId, { status: 'error', error: planLockText('simulation') }, 'pffdtdAnimation/locked');
+            return;
+          }
           patchJob(simulationId, { status: 'running', progress: 0, statusText: 'Submitting...', error: null, jobId: null }, 'pffdtdAnimation/start');
           let jobId: string;
           try {

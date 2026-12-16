@@ -17,11 +17,22 @@ export interface DeleteAccountProps {
   email: string;
 }
 
-/** Sign out of the old login, then sign in again and come back to the account page. */
+/**
+ * Sign out of the old login, then sign in again and come back to the account page. Clerk goes to the login page
+ * itself once it signed out (its default would be the landing page); only without Clerk does the page go there.
+ */
 async function signInAgain(): Promise<void> {
   const signOut = useAccountStore.getState().clerkSignOut;
-  await signOut?.().catch((error: unknown) => console.warn('[account] Clerk sign-out failed:', error));
-  window.location.assign(loginUrl(ROUTES.ACCOUNT));
+  const redirectUrl = loginUrl(ROUTES.ACCOUNT);
+  try {
+    if (signOut) {
+      await signOut({ redirectUrl });
+      return;
+    }
+  } catch (error) {
+    console.warn('[account] Clerk sign-out failed:', error);
+  }
+  window.location.assign(redirectUrl);
 }
 
 /**
@@ -60,6 +71,7 @@ export function DeleteAccount({ email }: DeleteAccountProps) {
       <p className="doc-body">
         {ACCOUNT_PAGE.DELETE_BACKUPS} {ACCOUNT_PAGE.DELETE_EXPORT_FIRST}
       </p>
+      <p className="doc-body">{ACCOUNT_PAGE.DELETE_KEPT}</p>
       <label htmlFor={fieldId} className="doc-small">
         {ACCOUNT_PAGE.DELETE_CONFIRM_LABEL}
       </label>

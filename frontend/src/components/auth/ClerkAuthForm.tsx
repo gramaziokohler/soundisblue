@@ -11,7 +11,7 @@ import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { useTimedOut } from '@/hooks/useTimedOut';
 import { AUTH } from '@/utils/constants';
-import { ROUTES } from '@/utils/routes';
+import { authPageUrl, ROUTES, safeNext } from '@/utils/routes';
 
 export type AuthFormKind = 'sign-in' | 'sign-up';
 
@@ -21,10 +21,9 @@ interface FormProps {
   next: string;
 }
 
-/** The other form keeps `next`, so switching between them does not lose where the user was going. */
-const withNext = (page: string, next: string) => `${page}?next=${encodeURIComponent(next)}`;
-
-function Form({ kind, next }: FormProps) {
+function Form({ kind, next: given }: FormProps) {
+  // Every redirect target goes through `safeNext`, also when the caller already did.
+  const next = safeNext(given);
   const { isLoaded, isSignedIn } = useAuth();
   // Clerk's script never loaded (blocked, offline): say so instead of an endless spinner.
   const clerkTimedOut = useTimedOut(!isLoaded, AUTH.CLERK_LOAD_TIMEOUT_MS);
@@ -37,9 +36,10 @@ function Form({ kind, next }: FormProps) {
   if (clerkTimedOut) return <AuthProblemPanel problem="unreachable" onRetry={() => window.location.reload()} />;
   if (!isLoaded || isSignedIn) return <AuthChecking />;
   return kind === 'sign-in' ? (
-    <SignIn routing="hash" signUpUrl={withNext(ROUTES.SIGNUP, next)} forceRedirectUrl={next} signUpForceRedirectUrl={next} />
+    // The other form keeps `next`, so switching between them does not lose where the user was going.
+    <SignIn routing="hash" signUpUrl={authPageUrl(ROUTES.SIGNUP, next)} forceRedirectUrl={next} signUpForceRedirectUrl={next} />
   ) : (
-    <SignUp routing="hash" signInUrl={withNext(ROUTES.LOGIN, next)} forceRedirectUrl={next} signInForceRedirectUrl={next} />
+    <SignUp routing="hash" signInUrl={authPageUrl(ROUTES.LOGIN, next)} forceRedirectUrl={next} signInForceRedirectUrl={next} />
   );
 }
 

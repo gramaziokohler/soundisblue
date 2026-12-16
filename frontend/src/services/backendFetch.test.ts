@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { backendPathOf, createBackendFetch } from '@/services/backendFetch';
-import { SessionRenewal } from '@/services/sessionRenewal';
+import { SessionRenewal, type RenewOutcome } from '@/services/sessionRenewal';
 import { SHARE_VIEW } from '@/utils/constants';
 
 const API = 'http://localhost:8000';
@@ -9,26 +9,35 @@ const PAGE = 'http://localhost:3000';
 const signedOut = () => new Response(JSON.stringify({ detail: 'Sign in', code: 'signed_out' }), { status: 401 });
 const ok = () => new Response('{}', { status: 200 });
 
+const refusedAs = (code: string) => () => new Response(JSON.stringify({ detail: 'x', code }), { status: 403 });
+
 /** A backendFetch whose network answers from `answers` in order, then 200. */
-function setup({ answers = [] as Array<() => Response>, shareView = false, renewer = true, renewOk = true } = {}) {
+function setup({
+  answers = [] as Array<() => Response>,
+  shareView = false,
+  renewer = true,
+  outcome = 'renewed' as RenewOutcome,
+} = {}) {
   const queue = [...answers];
   const fetchImpl = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => (queue.shift() ?? ok)());
-  const renewal = new SessionRenewal();
-  const renew = vi.fn(async () => {
+  const retries: Array<() => void> = [];
+  const renewal = new SessionRenewal({ timers: { set: (run) => retries.push(run), clear: () => undefined } });
+  const renew = vi.fn(async (): Promise<RenewOutcome> => {
     await Promise.resolve();
-    return renewOk;
+    return outcome;
   });
   if (renewer) renewal.setRenewer(renew);
-  const goToLogin = vi.fn();
+  const leave = vi.fn();
+  renewal.setExit(leave);
   const backendFetch = createBackendFetch({
     fetchImpl,
     apiBase: API,
     pageOrigin: () => PAGE,
     isShareView: () => shareView,
     renewal,
-    goToLogin,
+    leave,
   });
-  return { backendFetch, fetchImpl, renew, goToLogin, renewal };
+  return { backendFetch, fetchImpl, renew, leave, renewal, retries };
 }
 
 describe('backendPathOf', () => {
@@ -89,18 +98,56 @@ describe('backendFetch session renewal', () => {
   });
 
   it('does not loop when the repeated request is refused again', async () => {
-    const { backendFetch, fetchImpl, renew, goToLogin } = setup({ answers: [signedOut, signedOut] });
+    const { backendFetch, fetchImpl, renew, leave } = setup({ answers: [signedOut, signedOut] });
     expect((await backendFetch(`${API}/api/a`)).status).toBe(401);
     expect(renew).toHaveBeenCalledTimes(1);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(goToLogin).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
   });
 
-  it('goes to the login when the session cannot be renewed', async () => {
-    const { backendFetch, fetchImpl, goToLogin } = setup({ answers: [signedOut], renewOk: false });
+  it('goes to the login only when the exchange says signed out', async () => {
+    const { backendFetch, fetchImpl, leave } = setup({ answers: [signedOut], outcome: 'signed-out' });
     expect((await backendFetch(`${API}/api/a`)).status).toBe(401);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(goToLogin).toHaveBeenCalledTimes(1);
+    expect(leave).toHaveBeenCalledWith('signed-out');
+  });
+
+  it('keeps the app open when the renewal fails for a temporary reason, and retries it', async () => {
+    const { backendFetch, fetchImpl, leave, renewal, retries } = setup({ answers: [signedOut], outcome: 'temporary' });
+    expect((await backendFetch(`${API}/api/a`)).status).toBe(401);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(leave).not.toHaveBeenCalled();
+    expect(renewal.status).toBe('retrying');
+    expect(retries).toHaveLength(1);
+  });
+
+  it('reloads into the gate when the account is refused by the renewal', async () => {
+    const { backendFetch, leave } = setup({ answers: [signedOut], outcome: 'refused' });
+    await backendFetch(`${API}/api/a`);
+    expect(leave).toHaveBeenCalledWith('refused');
+  });
+
+  it('reloads into the gate on a 403 blocked or deleting during use', async () => {
+    const { backendFetch, leave, renew } = setup({ answers: [refusedAs('blocked'), refusedAs('deleting')] });
+    expect((await backendFetch(`${API}/api/a`)).status).toBe(403);
+    expect((await backendFetch(`${API}/api/b`)).status).toBe(403);
+    expect(leave.mock.calls).toEqual([['refused'], ['refused']]);
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it('leaves other 403s, and 403s of login routes, to their caller', async () => {
+    const { backendFetch, leave } = setup({ answers: [refusedAs('members_only'), refusedAs('blocked')] });
+    await backendFetch(`${API}/api/a`);
+    await backendFetch(`${API}/api/auth/session`, { method: 'POST' });
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('repeats a 401 without renewing when another tab renewed meanwhile', async () => {
+    const { backendFetch, renew, renewal } = setup({ answers: [signedOut] });
+    const sent = backendFetch(`${API}/api/a`);
+    renewal.noteRenewedElsewhere();
+    expect((await sent).status).toBe(200);
+    expect(renew).not.toHaveBeenCalled();
   });
 
   it('renews but does not repeat a request whose body was a stream', async () => {
@@ -135,9 +182,9 @@ describe('backendFetch session renewal', () => {
   });
 
   it('does nothing outside Clerk mode', async () => {
-    const { backendFetch, goToLogin } = setup({ answers: [signedOut], renewer: false });
+    const { backendFetch, leave } = setup({ answers: [signedOut], renewer: false });
     expect((await backendFetch(`${API}/api/a`)).status).toBe(401);
-    expect(goToLogin).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
   });
 });
 

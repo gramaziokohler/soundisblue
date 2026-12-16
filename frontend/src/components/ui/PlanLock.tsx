@@ -13,16 +13,10 @@
  */
 
 import { Lock } from 'lucide-react';
+import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
 import { PLAN } from '@/utils/constants';
 
-export type PlanFeature = keyof typeof PLAN.FEATURES;
-
 const LOCK_ICON_PX = 12;
-
-/** "Part of full accounts: importing models and project files", for tooltips and disabled options. */
-export function planLockText(feature: PlanFeature): string {
-  return `${PLAN.LOCKED}: ${PLAN.FEATURES[feature]}`;
-}
 
 export interface PlanLockNoteProps {
   feature: PlanFeature;

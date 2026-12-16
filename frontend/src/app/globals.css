@@ -4497,6 +4497,21 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .auth-status__secondary {
   width: auto;
 }
+/* Login renewal retried (components/auth/RenewalNotice.tsx): small, top centre, never in the way of a click. */
+.auth-renewal-notice {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  z-index: 10000;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* A page restored from the back/forward cache after a sign-out reloads (AuthGate): nothing of it shows meanwhile. */
+html[data-auth-reloading] body {
+  visibility: hidden;
+}
 .doc-article mark {
   padding: 0 2px;
   border-radius: var(--radius-sm);

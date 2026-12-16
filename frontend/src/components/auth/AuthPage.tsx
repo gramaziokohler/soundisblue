@@ -20,7 +20,7 @@ import { authApi } from '@/services/authApi';
 import { APP_BRAND } from '@/utils/constants';
 import { NEXT_QUERY_PARAM, ROUTES, safeNext } from '@/utils/routes';
 
-const ClerkAuthForm = dynamic(() => import('@/components/auth/ClerkAuthForm'), { ssr: false, loading: AuthChecking });
+const ClerkAuthForm = dynamic(() => import('@/components/auth/ClerkAuthForm'), { ssr: false, loading: () => <AuthChecking /> });
 
 type PageState = { kind: 'loading' } | { kind: 'failed' } | { kind: 'clerk'; publishableKey: string; next: string };
 

@@ -33,7 +33,7 @@ import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, use
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
 import { useShareLinkedSimulations } from '@/hooks/useShareLinkedSimulations';
@@ -601,6 +601,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
   /** "Preview voxels" of a wave-based card, or the hybrid Check step's wave grid (`quiet`: no notice when there is none). */
   const runVoxelPreviewForCard = useCallback((config: PffdtdSimulationConfig | HybridSimulationConfig, quiet = false) => {
+    // A free account: the backend refuses simulations, so none is sent (the panel shows the lock).
+    if (!canSimulate) return;
     const prepared = buildVoxelPreviewArgs(config);
     if (!prepared.ok || !prepared.signature || !prepared.grid) {
       if (!quiet) notifyError(prepared.ok ? 'Voxel preview unavailable' : prepared.error, 'warning');
@@ -615,7 +617,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       meshSettings: simulationMeshSettings,
       signature: prepared.signature,
     });
-  }, [buildVoxelPreviewArgs, simulationMeshSettings]);
+  }, [buildVoxelPreviewArgs, simulationMeshSettings, canSimulate]);
 
   /** Hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
   const ensureHybridVoxelPreview = useCallback((config: SimulationConfig) => {
@@ -670,6 +672,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
   /** "Check geometry" button of a card. */
   const runPreflightForCard = useCallback((config: SimulationConfig) => {
+    if (!canSimulate) return;
     const prepared = buildPreflightArgs(config);
     if (!prepared.ok) {
       notifyError(prepared.error, 'warning');
@@ -680,7 +683,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     void store.runPreflight(prepared.args);
     // The hybrid's wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
     ensureHybridVoxelPreview(config);
-  }, [buildPreflightArgs, ensureHybridVoxelPreview]);
+  }, [buildPreflightArgs, ensureHybridVoxelPreview, canSimulate]);
 
   /**
    * Hybrid card, "Check geometry": opens the Check step and runs the geometry check unless
@@ -1695,12 +1698,14 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       currentSignature: preflightSignature,
       onRun: () => runPreflightForCard(config),
       runBlocked: preflightBlockedIndex === index,
-      onRunAnyway: () => {
+      // "Run anyway" starts a simulation: never offered to a free account.
+      onRunAnyway: canSimulate ? () => {
         setPreflightBlockedIndex(null);
         void dispatchSimulation(index);
-      },
+      } : undefined,
       onDismissBlocked: () => setPreflightBlockedIndex(null),
       disabled: isRunning,
+      locked: canSimulate ? undefined : 'simulation',
     } : undefined;
 
     // Hybrid card: Setup → Check → Run → Results. Check and Run replace the settings (the
@@ -1744,6 +1749,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             currentSignature: hybridVoxelSignature,
             onRun: () => runVoxelPreviewForCard(config),
             disabled: isRunning,
+            locked: canSimulate ? undefined : 'simulation',
           } : undefined}
         />
       )
@@ -1775,6 +1781,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
               onRun: () => runVoxelPreviewForCard(config),
               // a running simulation unlocks the preview once its own voxelisation is done
               disabled: (isRunning && !config.runVoxelised) || solverUnavailable,
+              locked: canSimulate ? undefined : 'simulation',
             } : undefined}
         />
     ) : null;

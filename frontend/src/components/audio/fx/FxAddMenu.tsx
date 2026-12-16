@@ -8,7 +8,7 @@ import { Sparkles } from 'lucide-react';
 import { FX_TYPES, FX_TYPE_LABELS, isStableAudioFx, type FxType } from '@/lib/audio/fx/fx-types';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { OptionalHoverTip } from '@/components/ui/HoverTip';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { usePlan } from '@/hooks/usePlan';
 
 interface FxAddMenuProps {

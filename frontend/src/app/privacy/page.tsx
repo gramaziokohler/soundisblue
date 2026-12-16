@@ -47,6 +47,9 @@ export default function PrivacyPage() {
         When you delete your account, your projects and account data are removed from the server. Copies may remain
         in backups for up to 12 months, after which they are overwritten.
       </p>
+      <p className="doc-body">
+        A coded form of your email address is kept for 12 months to prevent repeated free accounts.
+      </p>
 
       <h2 className="doc-h2">Your rights</h2>
       <p className="doc-body">

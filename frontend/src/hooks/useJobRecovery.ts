@@ -4,6 +4,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
+import { currentPlanAccess } from '@/lib/plan/currentPlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { getStoredJobs, isJobOfPage, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import {
   useSoundscapeStore,
@@ -718,6 +720,18 @@ async function applyAcousticsResult(
       isRunning: false,
       status: 'Error',
       error: 'Simulation completed but generated no impulse responses.',
+      currentSimulationRunId: null,
+    } as any);
+    return true;
+  }
+
+  // A free account (a member's run that finished after a downgrade): importing the IRs uploads them, which the
+  // backend refuses. The card says why instead of retrying it.
+  if (irFiles.length > 0 && !currentPlanAccess().canSimulate) {
+    store.handleUpdateConfig(index, {
+      isRunning: false,
+      status: 'Error',
+      error: planLockText('simulation'),
       currentSimulationRunId: null,
     } as any);
     return true;

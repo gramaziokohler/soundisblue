@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ArrowUpToLine, Check, Lock, Trash2 } from 'lucide-react';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { IconButton } from '@/components/ui/IconButton';
 import { removalNote } from '@/lib/model/model-versions';
 import { useModelStore } from '@/store';

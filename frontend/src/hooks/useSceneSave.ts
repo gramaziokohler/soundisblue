@@ -9,6 +9,7 @@ import { createSceneSaver, type SceneSaver } from '@/lib/project/scene-saver';
 import { apiService } from '@/services/api';
 import {
   notifyError,
+  useAccountStore,
   useAcousticLayerStore,
   useAcousticsSimulationStore,
   useAnalysisStore,
@@ -85,6 +86,13 @@ export function useSceneSave(): SceneSave {
     async () => !useUIStore.getState().enableAutoSave || saver.flush(),
     [saver],
   );
+
+  // Signing out saves the scene first (accountStore.logout), then stops saving so the browser does not ask
+  // "Leave site?" on the way out.
+  useEffect(() => {
+    useAccountStore.getState().setSceneLeave({ flush: flushBeforeLeaving, release: () => saver.close() });
+    return () => useAccountStore.getState().setSceneLeave(null);
+  }, [flushBeforeLeaving, saver]);
 
   useEffect(() => {
     const unsubscribes = SCENE_STORES.map((store) => store.subscribe(() => saver.notifyChange()));

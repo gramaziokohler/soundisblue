@@ -2,7 +2,7 @@
 
 /** One account in the administrator's list: plan, block, extra generations, and its access request. */
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { AdminConfirm } from '@/components/admin/AdminConfirm';
 import { Badge } from '@/components/ui/Badge';
 import { Notice } from '@/components/ui/Notice';
@@ -33,11 +33,17 @@ export function AdminUserRow({ user, onChanged }: AdminUserRowProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const [confirmPlan, setConfirmPlan] = useState(false);
+  /** One request per row at a time, also for a second click before the row re-renders. */
+  const busyRef = useRef(false);
+  const toMember = user.plan !== 'member';
   const blocked = user.status === 'blocked';
   const extraValue = Number(extra);
   const extraValid = Number.isInteger(extraValue) && extraValue >= 0;
 
   const change = async (patch: AdminUserChange) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -45,6 +51,7 @@ export function AdminUserRow({ user, onChanged }: AdminUserRowProps) {
     } catch (err) {
       setError(err instanceof ApiError && err.status !== null ? err.message : ADMIN_PAGE.CHANGE_FAILED);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -68,9 +75,9 @@ export function AdminUserRow({ user, onChanged }: AdminUserRowProps) {
           type="button"
           className="btn-secondary site-page__button"
           disabled={busy}
-          onClick={() => void change({ plan: user.plan === 'member' ? 'free' : 'member' })}
+          onClick={() => setConfirmPlan(true)}
         >
-          {user.plan === 'member' ? ADMIN_PAGE.MAKE_FREE : ADMIN_PAGE.MAKE_MEMBER}
+          {toMember ? ADMIN_PAGE.MAKE_MEMBER : ADMIN_PAGE.MAKE_FREE}
         </button>
         <button
           type="button"
@@ -90,6 +97,7 @@ export function AdminUserRow({ user, onChanged }: AdminUserRowProps) {
           step={1}
           inputMode="numeric"
           className={`${FORM_FIELD_CLASS} w-20`}
+          disabled={busy}
           value={extra}
           onChange={(e) => setExtra(e.target.value)}
         />
@@ -103,6 +111,18 @@ export function AdminUserRow({ user, onChanged }: AdminUserRowProps) {
         </button>
       </div>
       {error && <Notice type="error" message={error} />}
+      {confirmPlan && (
+        <AdminConfirm
+          title={toMember ? ADMIN_PAGE.MAKE_MEMBER : ADMIN_PAGE.MAKE_FREE}
+          message={toMember ? ADMIN_PAGE.MEMBER_CONFIRM(user.email) : ADMIN_PAGE.FREE_CONFIRM(user.email)}
+          confirmLabel={toMember ? ADMIN_PAGE.MAKE_MEMBER : ADMIN_PAGE.MAKE_FREE}
+          onCancel={() => setConfirmPlan(false)}
+          onConfirm={() => {
+            setConfirmPlan(false);
+            void change({ plan: toMember ? 'member' : 'free' });
+          }}
+        />
+      )}
       {confirmBlock && (
         <AdminConfirm
           title={ADMIN_PAGE.BLOCK}

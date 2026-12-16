@@ -18,7 +18,7 @@ import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
 import { StabilityNotice } from '@/components/ui/StabilityNotice';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { GenerationCredits } from '@/components/plan/GenerationCredits';
 import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
 import { usePlan } from '@/hooks/usePlan';

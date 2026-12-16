@@ -77,6 +77,7 @@ import {
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
 import { currentPlanAccess, planModel } from '@/lib/plan/currentPlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { groupByScenario, scenarioIdOfBatch } from '@/utils/generationScenario';
 import { usageCards } from './usageCardsLookup';
 import { notifySectionError } from './errorsStore';
@@ -1685,12 +1686,28 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               config.uploadedAudioUrl,
           );
 
-          const libraryConfigs = withIndices.filter(
+          const libraryCandidates = withIndices.filter(
             ({ config, originalIndex }) =>
               !alreadyGenerated.has(originalIndex) &&
               config.type === 'library' &&
               config.selectedLibrarySound,
           );
+          // A free account: the library is part of full accounts and the backend refuses its downloads. Those cards
+          // are not sent; each says why on the card.
+          const canUseLibrary = currentPlanAccess().canUseMemberTools;
+          const libraryConfigs = canUseLibrary ? libraryCandidates : [];
+          const lockedLibraryIndices = new Set(canUseLibrary ? [] : libraryCandidates.map(({ originalIndex }) => originalIndex));
+          if (lockedLibraryIndices.size > 0) {
+            set(
+              (s) => ({
+                soundConfigs: s.soundConfigs.map((c, i) =>
+                  lockedLibraryIndices.has(i) ? { ...c, error: planLockText('library') } : c,
+                ),
+              }),
+              false,
+              'soundscape/libraryLocked',
+            );
+          }
 
           const catalogConfigs = withIndices.filter(
             ({ config, originalIndex }) =>
@@ -1869,7 +1886,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             // (same pattern as "Assign materials first" on simulation cards).
             const invalidIndices = new Set(
               withIndices
-                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex))
+                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex) && !lockedLibraryIndices.has(originalIndex))
                 .map(({ originalIndex }) => originalIndex),
             );
             set(

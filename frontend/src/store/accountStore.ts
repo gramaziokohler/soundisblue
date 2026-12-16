@@ -5,28 +5,37 @@
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
+import { runSignOut, type ClerkSignOut, type SceneLeave, type SignOutResult } from '@/lib/auth/signOutFlow';
 import { authApi } from '@/services/authApi';
 import { sessionRenewal } from '@/services/sessionRenewal';
 import type { AuthMode, Me } from '@/types';
+import { AUTH } from '@/utils/constants';
 import { ROUTES } from '@/utils/routes';
-
-type SignOut = () => Promise<void>;
 
 interface AccountState {
   me: Me | null;
   /** Null until the gate has read the auth config. */
   authMode: AuthMode | null;
-  /** Clerk's own sign-out, registered by the Clerk gate. */
-  clerkSignOut: SignOut | null;
+  /** Clerk's own sign-out, registered by the Clerk gate. It goes to `redirectUrl` itself. */
+  clerkSignOut: ClerkSignOut | null;
+  /** The open project's scene saver, registered by `useSceneSave` so that signing out saves it first. */
+  sceneLeave: SceneLeave | null;
 
   setAuthMode: (mode: AuthMode) => void;
   setMe: (me: Me) => void;
-  setClerkSignOut: (signOut: SignOut | null) => void;
-  /** Read the account again (`GET /api/me`); null when that fails. */
+  setClerkSignOut: (signOut: ClerkSignOut | null) => void;
+  setSceneLeave: (leave: SceneLeave | null) => void;
+  /** Read the account again (`GET /api/me`); null when that fails. Only the latest read is kept. */
   load: () => Promise<Me | null>;
-  /** End our session, then Clerk's, then go to the landing page. */
-  logout: () => Promise<void>;
+  /**
+   * Save the open scene, end our session, then Clerk's, which goes to the landing page. `unsaved`: the scene could not
+   * be saved and nothing ended; ask the user, then call again with `skipSave`.
+   */
+  logout: (options?: { skipSave?: boolean }) => Promise<SignOutResult>;
 }
+
+/** Reads of the account: an older one that answers last must not bring back an older count. */
+let loadSequence = 0;
 
 export const useAccountStore = create<AccountState>()(
   devtools(
@@ -34,15 +43,18 @@ export const useAccountStore = create<AccountState>()(
       me: null,
       authMode: null,
       clerkSignOut: null,
+      sceneLeave: null,
 
       setAuthMode: (authMode) => set({ authMode }, false, 'account/setAuthMode'),
       setMe: (me) => set({ me }, false, 'account/setMe'),
       setClerkSignOut: (clerkSignOut) => set({ clerkSignOut }, false, 'account/setClerkSignOut'),
+      setSceneLeave: (sceneLeave) => set({ sceneLeave }, false, 'account/setSceneLeave'),
 
       load: async () => {
+        const sequence = ++loadSequence;
         try {
           const me = await authApi.getMe();
-          set({ me }, false, 'account/load');
+          if (sequence === loadSequence) set({ me }, false, 'account/load');
           return me;
         } catch (error) {
           console.warn('[account] could not read the account:', error);
@@ -50,13 +62,21 @@ export const useAccountStore = create<AccountState>()(
         }
       },
 
-      logout: async () => {
-        // No renewal may bring the session back while it ends.
-        sessionRenewal.setRenewer(null);
-        await authApi.logout().catch((error: unknown) => console.warn('[account] logout failed:', error));
-        await get().clerkSignOut?.().catch((error: unknown) => console.warn('[account] Clerk sign-out failed:', error));
-        set({ me: null }, false, 'account/logout');
-        window.location.assign(ROUTES.HOME);
+      logout: async ({ skipSave = false } = {}) => {
+        const result = await runSignOut(
+          {
+            scene: get().sceneLeave,
+            saveTimeoutMs: AUTH.LOGOUT_SAVE_TIMEOUT_MS,
+            stopRenewal: () => sessionRenewal.setRenewer(null),
+            endSession: () => authApi.logout(),
+            clerkSignOut: get().clerkSignOut,
+            navigate: (url) => window.location.assign(url),
+            redirectUrl: ROUTES.HOME,
+          },
+          { skipSave },
+        );
+        if (result === 'signed-out') set({ me: null }, false, 'account/logout');
+        return result;
       },
     }),
     { name: 'accountStore' },

@@ -1,22 +1,21 @@
 'use client';
 
-/** The administrator's user list: search by email or name, access requests first, "Show more" by page. */
+/**
+ * The administrator's user list: search by email or name, access requests first, "Show more" by page. Only the
+ * answer of the latest request counts, and rows already shown keep their place.
+ */
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AdminUserRow } from '@/components/admin/AdminUserRow';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Notice } from '@/components/ui/Notice';
+import { addUsersPage, replaceUser } from '@/lib/admin/adminUsersList';
 import { adminApi } from '@/services/adminApi';
 import type { AdminUser } from '@/types';
 import { ADMIN_PAGE, FORM_FIELD_CLASS } from '@/utils/constants';
 
 /** Wait after the last key before searching. */
 const SEARCH_DEBOUNCE_MS = 300;
-
-/** Open access requests first; otherwise the server's order. */
-function requestsFirst(users: readonly AdminUser[]): AdminUser[] {
-  return [...users].sort((a, b) => Number(b.access_request !== null) - Number(a.access_request !== null));
-}
 
 export function AdminUsers() {
   const searchId = useId();
@@ -25,32 +24,38 @@ export function AdminUsers() {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** Numbers the requests: an older one that answers late is ignored. */
+  const requestRef = useRef(0);
 
   const load = useCallback(async (q: string, from: string | null) => {
+    const request = ++requestRef.current;
     setLoading(true);
     setFailed(false);
     try {
       const page = await adminApi.users(q, from);
-      setUsers((current) => (from ? [...current, ...page.users] : page.users));
+      if (request !== requestRef.current) return;
+      setUsers((current) => addUsersPage(from ? current : [], page.users));
       setCursor(page.next_cursor);
     } catch (error) {
+      if (request !== requestRef.current) return;
       console.warn('[admin] users failed:', error);
       setFailed(true);
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    // Another search: the rows and the next page of the previous one no longer apply.
+    requestRef.current += 1;
+    setUsers([]);
+    setCursor(null);
+    setLoading(true);
     const timer = window.setTimeout(() => void load(query.trim(), null), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [query, load]);
 
-  const sorted = useMemo(() => requestsFirst(users), [users]);
-  const replace = useCallback(
-    (changed: AdminUser) => setUsers((current) => current.map((u) => (u.user_id === changed.user_id ? changed : u))),
-    [],
-  );
+  const replace = useCallback((changed: AdminUser) => setUsers((current) => replaceUser(current, changed)), []);
 
   return (
     <div className="card-stack">
@@ -65,9 +70,9 @@ export function AdminUsers() {
         onChange={(e) => setQuery(e.target.value)}
       />
       {failed && <Notice type="error" message={ADMIN_PAGE.LOAD_FAILED} />}
-      {!loading && !failed && sorted.length === 0 && <EmptyState message={ADMIN_PAGE.NO_USERS} />}
+      {!loading && !failed && users.length === 0 && <EmptyState message={ADMIN_PAGE.NO_USERS} />}
       <ul className="m-0 p-0 list-none" aria-busy={loading}>
-        {sorted.map((user) => (
+        {users.map((user) => (
           <AdminUserRow key={user.user_id} user={user} onChanged={replace} />
         ))}
       </ul>

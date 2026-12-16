@@ -62,6 +62,13 @@ export function sceneStartBlockText(block: SceneStartBlock): string | null {
   return null;
 }
 
+export type PlanFeature = keyof typeof PLAN.FEATURES;
+
+/** "Part of full accounts: importing models and project files", for tooltips, disabled options and card errors. */
+export function planLockText(feature: PlanFeature): string {
+  return `${PLAN.LOCKED}: ${PLAN.FEATURES[feature]}`;
+}
+
 type ModelKind = keyof typeof PLAN.FREE_MODELS;
 
 /** The model a request uses: the chosen one, or the fixed default of a free account. */

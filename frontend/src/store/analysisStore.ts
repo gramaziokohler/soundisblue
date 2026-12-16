@@ -58,7 +58,7 @@ import { notifySectionError } from './errorsStore';
 import { useAreaDrawingStore } from './areaDrawingStore';
 import { promptMatchesCard, useSoundscapeStore } from './soundscapeStore';
 import { registerUsageCards } from './usageCardsLookup';
-import { refreshGenerations } from '@/lib/plan/currentPlan';
+import { currentPlanAccess, refreshGenerations, settleGenerations } from '@/lib/plan/currentPlan';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
@@ -330,7 +330,8 @@ async function pollLlmJob(
   // A free account's generation is reserved now: the composer shows it as running.
   if (kind === 'scenarist') refreshGenerations();
   if (stoppedEarly || ref.current === null) {
-    apiService.cancelJob(job_id).catch(() => {});
+    const cancelled = apiService.cancelJob(job_id).catch(() => {});
+    if (kind === 'scenarist') settleGenerations(cancelled);
     throw abortError();
   }
   recordInflightJob(job_id, 'llm', { configIndex: ref.current, kind });
@@ -361,9 +362,11 @@ async function pollLlmJob(
       if (s.partial && onPartial && ref.current !== null) onPartial(s.partial as LlmPartial);
     },
   });
+  // A stop answers once the backend cancelled the job (and gave a free account's generation back).
+  let cancelled: Promise<unknown> = Promise.resolve();
   const job = registerCardJob(ref, () => {
     controller.stop(abortError());
-    apiService.cancelJob(job_id).catch(() => {});
+    cancelled = apiService.cancelJob(job_id).catch(() => {});
   });
   try {
     const result = await controller.done;
@@ -373,6 +376,8 @@ async function pollLlmJob(
   } finally {
     _cardJobs.delete(job);
     removeInflightJob(job_id);
+    // Done, failed or stopped: read the count until the backend no longer says the generation runs.
+    if (kind === 'scenarist') settleGenerations(cancelled);
   }
 }
 
@@ -2029,8 +2034,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           })).filter((g) => g.objectIds.length > 0);
           useSpeckleStore.getState().setAnalysisObjectGroups(colorGroups, updatedObjects);
 
-          // Background persist
-          if (config.analysisResult.analysisId) {
+          // Background persist (a free account cannot reach the edit; the backend would refuse it anyway)
+          if (config.analysisResult.analysisId && currentPlanAccess().canImport) {
             try {
               await backendFetch(
                 `${API_BASE_URL}/api/analyze-3dmodel-result/${config.analysisResult.analysisId}/objects/${objectIndex}`,
@@ -2278,7 +2283,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           } finally {
             endCardAnalysis(ref, owned);
             // Spent, refunded or refused: the count of a free account changed either way.
-            refreshGenerations();
+            settleGenerations();
           }
         }),
 
@@ -2515,9 +2520,10 @@ export function resumeLlmJob(jobId: string, configIndex: number | undefined, kin
       }
     },
   });
+  let cancelled: Promise<unknown> = Promise.resolve();
   const job = registerCardJob(ref, () => {
     controller.stop(abortError());
-    apiService.cancelJob(jobId).catch(() => {});
+    cancelled = apiService.cancelJob(jobId).catch(() => {});
   });
   void controller.done
     .then((result) => {
@@ -2531,6 +2537,6 @@ export function resumeLlmJob(jobId: string, configIndex: number | undefined, kin
       removeInflightJob(jobId);
       endCardAnalysis(ref, owned);
       analysisCardRefs.release(ref);
-      if (kind === 'scenarist') refreshGenerations();
+      if (kind === 'scenarist') settleGenerations(cancelled);
     });
 }

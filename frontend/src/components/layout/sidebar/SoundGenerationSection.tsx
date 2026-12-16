@@ -4,7 +4,7 @@
 
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { scenarioIdOfSound } from '@/utils/generationScenario';
 import { useMuteSolo } from '@/hooks/useMuteSolo';
 import { useMemo, useCallback, useEffect, useState, useRef } from "react";

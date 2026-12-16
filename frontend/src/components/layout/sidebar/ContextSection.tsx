@@ -25,7 +25,7 @@ import { useUIStore } from '@/store/uiStore';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
 import { usePlan } from '@/hooks/usePlan';
-import { planLockText } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import { LLM_MODEL_TO_PROVIDER } from '@/utils/constants';
 import { getAnalysisGroupColor } from '@/utils/utils';
 

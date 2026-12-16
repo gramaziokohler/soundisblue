@@ -3717,7 +3717,34 @@ export const AUTH = {
   LAST_USER_STORAGE_KEY: 'soundisblue-last-user-id',
   /** Clerk's script that has not loaded by then is unreachable: the gate and the login page say so, with Try again. */
   CLERK_LOAD_TIMEOUT_MS: 20 * 1000,
+  /** Waits before each new try of a renewal that failed for a temporary reason (offline, 429, 5xx); the last repeats. */
+  RENEW_RETRY_DELAYS_MS: [5 * 1000, 15 * 1000, 30 * 1000, 60 * 1000],
+  /** Web Lock held around an exchange, so the tabs of a browser never exchange in turn. */
+  RENEW_LOCK_NAME: 'soundisblue-session-renewal',
+  /** A page still here this long after it asked to leave stayed (the user cancelled "Leave site?"). */
+  LEAVE_CANCEL_RESET_MS: 5 * 1000,
+  /** sessionStorage: when this tab last reloaded into the gate's explanation (a 403 blocked / deleting). */
+  GATE_RELOAD_STORAGE_KEY: 'soundisblue-auth-gate-reload',
+  /** sessionStorage: when this tab last reloaded because Cloudflare Access answered instead of the backend. */
+  ACCESS_RELOAD_STORAGE_KEY: 'soundisblue-auth-access-reload',
+  /** One reload per reason within this time: a second one would be a loop. */
+  RELOAD_GUARD_MS: 60 * 1000,
+  /** sessionStorage: the auth mode last read, so a page outside Clerk mode opens without waiting for it. */
+  AUTH_MODE_STORAGE_KEY: 'soundisblue-auth-mode',
+  /** The auth-config request gives up after this long. */
+  CONFIG_TIMEOUT_MS: 8 * 1000,
+  /** Waits between tries of the auth config while "Connecting…" shows (a backend restart takes up to a minute). */
+  CONFIG_RETRY_DELAYS_MS: [1000, 2000, 4000, 8000, 15 * 1000, 15 * 1000, 15 * 1000],
+  /** Then the unreachable panel shows and the config is tried again this often. */
+  CONFIG_UNREACHABLE_RETRY_MS: 15 * 1000,
+  /** Sign-out waits this long for the scene to be saved before it asks what to do. */
+  LOGOUT_SAVE_TIMEOUT_MS: 10 * 1000,
   CHECKING: 'Checking your login…',
+  CONNECTING: 'Connecting…',
+  RENEW_RETRYING: 'Your login could not be renewed. It is tried again in a moment.',
+  LOGOUT_UNSAVED_TITLE: 'Sign out without saving?',
+  LOGOUT_UNSAVED_TEXT: 'Your latest changes could not be saved. If you sign out now, they are lost.',
+  LOGOUT_UNSAVED_CONFIRM: 'Sign out anyway',
   ACCOUNT_TITLE: 'Account',
   SIGN_OUT: 'Sign out',
   SIGN_IN_AGAIN: 'Sign in again',
@@ -3805,6 +3832,11 @@ export const PLAN = {
   REQUEST_SENT: 'Your request was sent. You will hear back by email.',
   REQUEST_FAILED: 'Your request could not be sent. Try again.',
   REQUEST_MAX_CHARS: 1000,
+  /**
+   * After a scene stopped or failed the backend gives the generation back a moment later: the account is read again
+   * after each wait while it still says one runs (about 30 s in all).
+   */
+  SETTLE_DELAYS_MS: [500, 1000, 2000, 4000, 8000, 8000, 8000],
 } as const;
 
 /** "2 of 3 generations left". */
@@ -3834,6 +3866,7 @@ export const ACCOUNT_PAGE = {
   DELETE_TEXT:
     'This removes your account, every project, model, sound and share link, and your login. It cannot be undone.',
   DELETE_BACKUPS: 'Backups keep copies for up to 12 months, then they are gone too.',
+  DELETE_KEPT: 'A coded form of your email address is kept for 12 months to prevent repeated free accounts.',
   DELETE_EXPORT_FIRST: 'Export the projects you want to keep first.',
   DELETE_CONFIRM_LABEL: 'Type your email address to confirm',
   DELETE_BUTTON: 'Delete my account',
@@ -3876,6 +3909,9 @@ export const ADMIN_PAGE = {
   BLOCK: 'Block',
   UNBLOCK: 'Unblock',
   BLOCK_CONFIRM: (email: string) => `Block ${email}? They are signed out and cannot sign in until you unblock them.`,
+  MEMBER_CONFIRM: (email: string) => `Make ${email} a full account? They can import models, simulate and use every tool.`,
+  FREE_CONFIRM: (email: string) =>
+    `Make ${email} a free account? Their projects stay, but importing, simulations and the members' tools are locked.`,
   CHANGE_FAILED: 'The change could not be saved.',
   NO_REPORTS: 'No reports.',
   CLOSE: 'Close',

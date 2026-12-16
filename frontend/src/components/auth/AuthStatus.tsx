@@ -6,12 +6,17 @@ import { Spinner } from '@/components/ui/Spinner';
 import type { GateProblem } from '@/lib/auth/authGateDecision';
 import { AUTH, AUTH_PROBLEMS } from '@/utils/constants';
 
-export function AuthChecking() {
+interface AuthCheckingProps {
+  /** What is being waited for; "Checking your login…" by default. */
+  message?: string;
+}
+
+export function AuthChecking({ message = AUTH.CHECKING }: AuthCheckingProps) {
   return (
     <div className="viewer-recovery viewer-recovery--page" role="status" aria-live="polite">
       <div className="auth-status">
         <Spinner size={20} />
-        <span className="viewer-recovery__message">{AUTH.CHECKING}</span>
+        <span className="viewer-recovery__message">{message}</span>
       </div>
     </div>
   );

@@ -7,6 +7,8 @@ import type { AnalyzeModelConfig } from '@/types/analysis';
 import { getAnalysisGroupColor } from '@/utils/utils';
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { useSpeckleStore, useAnalysisStore } from '@/store';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/lib/plan/planAccess';
 
 /**
  * AnalyzeModelResultContent
@@ -23,6 +25,8 @@ interface Props {
 }
 
 export function AnalyzeModelResultContent({ config, configIndex }: Props) {
+  // Editing a group is part of model analysis: a free account sees the lock instead.
+  const { canImport } = usePlan();
   const result = config.analysisResult;
   const objects = result?.architecturalObjects ?? [];
   const spaceDescription = result?.spaceDescription;
@@ -192,14 +196,15 @@ export function AnalyzeModelResultContent({ config, configIndex }: Props) {
                         {obj.name}
                       </button>
                     </HoverTip>
-                    <HoverTip label="Edit group info">
+                    <HoverTip label={canImport ? 'Edit group info' : planLockText('analysis')}>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleStartEditing(i);
+                          if (canImport) handleStartEditing(i);
                         }}
-                        className="on-blue-btn flex-shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-all cursor-pointer"
-                        aria-label="Edit group info"
+                        aria-disabled={!canImport}
+                        className={`on-blue-btn flex-shrink-0 w-5 h-5 flex items-center justify-center rounded-full transition-all ${canImport ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}
+                        aria-label={canImport ? 'Edit group info' : `Edit group info. ${planLockText('analysis')}`}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H8v-2.414a2 2 0 01.586-1.414z" />

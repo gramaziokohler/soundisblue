@@ -5,6 +5,8 @@
 
 import type { StateCreator } from 'zustand';
 import type { ModelStoreState } from '@/store/modelStore';
+import { currentPlanAccess } from '@/lib/plan/currentPlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { apiService } from '@/services/api';
 import type { ModelRevisionImpactReport, ModelRevisionImpactRequest, ModelVersionTolerance } from '@/types';
 import { MODEL_REVISIONS_SEEN, MODEL_VERSION } from '@/utils/constants';
@@ -201,6 +203,13 @@ export const createModelReviewSlice: StateCreator<
       if (get().project?.project_id !== projectId) return;
       set((s) => ({ impacts: { ...s.impacts, [key]: entry } }), false, action);
     };
+    // A free account: the comparison is part of model versions, which the backend refuses. Say so where it shows.
+    if (!currentPlanAccess().canImport) {
+      if (known?.error !== planLockText('versions')) {
+        put({ status: 'error', report: null, error: planLockText('versions') }, 'model/impactLocked');
+      }
+      return key;
+    }
     put({ status: 'loading', report: null, error: null }, 'model/impactStart');
     apiService.getModelRevisionImpact(projectId, request).then(
       (report) => put({ status: 'ready', report, error: null }, 'model/impactReady'),

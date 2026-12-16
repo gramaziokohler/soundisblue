@@ -1,8 +1,9 @@
-""".3dm reader: the render meshes stored in the file, with blocks expanded.
+""".3dm reader: the render meshes stored in the file, with blocks expanded, and their render materials.
 
 ``rhino3dm`` cannot mesh: an object whose file has no mesh for it is skipped and listed in the warnings.
 """
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Optional
@@ -12,11 +13,13 @@ import rhino3dm
 
 from config.constants import (
     MODEL_LAYER_SEPARATOR,
+    MODEL_MATERIAL_DECIMALS,
+    MODEL_MATERIAL_MIN_OPACITY,
     MODEL_MAX_BLOCK_DEPTH,
     MODEL_MAX_BLOCK_MEMBERS,
     MODEL_RHINO_UNITS,
 )
-from models.schemas import ModelLayer
+from models.schemas import ModelLayer, ModelMaterial
 from services.model_import.normalize import (
     ImportResult,
     ModelImportError,
@@ -126,10 +129,46 @@ def _matrix(xform) -> np.ndarray:
     return np.array([[getattr(xform, f"M{row}{col}") for col in range(4)] for row in range(4)], dtype=np.float64)
 
 
+def _model_material(material) -> ModelMaterial:
+    """A Rhino material as the manifest stores it: the PBR values when it has them, else the legacy ones mapped."""
+    if material.IsPhysicallyBased:
+        pbr = material.PhysicallyBased
+        color, emissive = _hex(_bytes(pbr.BaseColor)), _hex(_bytes(pbr.Emission))
+        opacity, roughness, metalness = pbr.Opacity, pbr.Roughness, pbr.Metallic
+    else:
+        # DiffuseColor and EmissionColor are (r, g, b, a) tuples of 0..255.
+        color, emissive = _hex(material.DiffuseColor[:3]), _hex(material.EmissionColor[:3])
+        opacity, roughness, metalness = (
+            1.0 - material.Transparency, 1.0 - material.Shine / rhino3dm.Material.MaxShine, 0.0)
+    return ModelMaterial(
+        id=str(material.Id).lower(), name=material.Name or "", color=color, emissive=emissive,
+        opacity=_fraction(opacity, MODEL_MATERIAL_MIN_OPACITY, default=1.0),
+        roughness=_fraction(roughness, default=1.0), metalness=_fraction(metalness, default=0.0))
+
+
+def _bytes(color) -> tuple[int, ...]:
+    """A Color4f (float channels 0..1) as 0..255 channels; a channel that is not finite (damaged file) is 0."""
+    return tuple(round(c * 255) if math.isfinite(c) else 0 for c in (color.R, color.G, color.B))
+
+
+def _hex(channels) -> str:
+    return "#" + "".join(f"{min(max(int(channel), 0), 255):02x}" for channel in channels)
+
+
+def _fraction(value: float, low: float = 0.0, *, default: float) -> float:
+    """``value`` clamped to low..1 and rounded; ``default`` when it is not finite (damaged file)."""
+    value = float(value) if math.isfinite(value) else default
+    # Adding zero turns -0.0 into 0.0, so that equal materials compare equal.
+    return round(min(max(value, low), 1.0), MODEL_MATERIAL_DECIMALS) + 0.0
+
+
 class _Reader:
     def __init__(self, model):
         self._definitions = model.InstanceDefinitions
         self._layers = _layer_table(model)
+        self._layer_materials = {layer.Index: layer.RenderMaterialIndex for layer in model.Layers}
+        self._material_table = model.Materials
+        self._materials: dict[int, Optional[ModelMaterial]] = {}  # by material table index
         # One pass over the object table: block members are looked up by id for every instance.
         self._table = {str(obj.Attributes.ObjectId): obj for obj in model.Objects}
         self._member_meshes: dict[str, tuple] = {}  # a block is often placed hundreds of times
@@ -141,7 +180,7 @@ class _Reader:
     def read(self) -> ImportResult:
         for object_id, obj in self._table.items():
             if not obj.Attributes.IsInstanceDefinitionObject:
-                self._emit(obj, (object_id,), None, (), True)
+                self._emit(obj, (object_id,), None, (), True, None)
         return self._result
 
     def _layer(self, obj) -> tuple[str, bool]:
@@ -149,16 +188,36 @@ class _Reader:
         layer = self._layers.get(obj.Attributes.LayerIndex)
         return (layer.id, layer.visible) if layer else (self._result.layer_for(), True)
 
+    def _material_index(self, attributes, parent: Optional[int]) -> int:
+        """Material table index of the object's render material (-1: none). ``parent``: the index resolved for the
+        block instance that holds the object; None at the top level, where "by parent" falls back to the layer."""
+        source = attributes.MaterialSource
+        if source == rhino3dm.ObjectMaterialSource.MaterialFromObject:
+            return attributes.MaterialIndex
+        if source == rhino3dm.ObjectMaterialSource.MaterialFromParent and parent is not None:
+            return parent
+        return self._layer_materials.get(attributes.LayerIndex, -1)
+
+    def _material(self, index: int) -> Optional[ModelMaterial]:
+        """The material at a table index, converted once; None for -1 or an index the table does not have."""
+        if index not in self._materials:
+            found = self._material_table.FindIndex(index)
+            self._materials[index] = _model_material(found) if found is not None else None
+        return self._materials[index]
+
     def _emit(
-        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool
+        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool,
+        parent_material: Optional[int],
     ) -> None:
         """Add an object, or the members of a block instance. ``path``: the ids from the top-level instance down to
-        this object; ``visible``: no instance on the way sits on a hidden layer."""
+        this object; ``visible``: no instance on the way sits on a hidden layer; ``parent_material``: the material
+        index of the instance that holds the object (None at the top level)."""
         geometry, attributes = obj.Geometry, obj.Attributes
         if attributes.Mode == rhino3dm.ObjectMode.Hidden or attributes.Space == rhino3dm.ActiveSpace.PageSpace:
             return
+        material = self._material_index(attributes, parent_material)
         if isinstance(geometry, rhino3dm.InstanceReferenceGeometry):
-            self._emit_members(obj, path, transform, definitions, visible)
+            self._emit_members(obj, path, transform, definitions, visible, material)
             return
         if not isinstance(geometry, _SURFACE_TYPES):
             return
@@ -187,10 +246,11 @@ class _Reader:
         if len(path) > 1:
             self.members[_object_id(path)] = path[-1].lower()
         self._result.add(_object_id(path), attributes.Name or "", self._layer(obj)[0], positions, triangles,
-                         type(geometry).__name__, visible)
+                         type(geometry).__name__, visible, self._material(material))
 
     def _emit_members(
-        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool
+        self, obj, path: tuple[str, ...], transform: Optional[np.ndarray], definitions: tuple[str, ...], visible: bool,
+        material: int,
     ) -> None:
         geometry = obj.Geometry
         definition_id = str(geometry.ParentIdefId)
@@ -211,7 +271,7 @@ class _Reader:
             if member is None:  # linked block: the members live in another file
                 self._warn("missing_block", obj, (*path, member_id), skipped=True)
                 continue
-            self._emit(member, (*path, member_id), placed, (*definitions, definition_id), visible)
+            self._emit(member, (*path, member_id), placed, (*definitions, definition_id), visible, material)
 
     def _warn(self, code: str, obj, path: tuple[str, ...], *, skipped: bool) -> None:
         self._result.warn(code, _object_id(path), obj.Attributes.Name or "", self._layer(obj)[0],

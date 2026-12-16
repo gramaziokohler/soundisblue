@@ -1447,6 +1447,8 @@ MODEL_IMPORT_REMEDIES = {
     "missing_block": "A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.",
     "empty_mesh": "The object has no triangle with an area.",
     "invalid_vertices": "Triangles with invalid coordinates were left out.",
+    "materials_limited": f"The file uses more than {MODEL_MAX_MATERIALS:,} render materials: these objects are shown "
+                         "grey. Merge similar materials in Rhino, then upload again.",
 }
 
 # Scene reference images (composer image of a sound scene), saved with the project

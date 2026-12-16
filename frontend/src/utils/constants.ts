@@ -1258,6 +1258,10 @@ export const MODEL_IMPORT_WARNINGS: Readonly<Record<string, { title: string; rem
   },
   empty_mesh: { title: 'Empty mesh', remedy: 'The object has no triangle with an area.' },
   invalid_vertices: { title: 'Invalid coordinates', remedy: 'Triangles with invalid coordinates were left out.' },
+  materials_limited: {
+    title: 'Too many render materials',
+    remedy: 'The file uses more render materials than the viewer shows: these objects are grey. Merge similar materials in Rhino, then upload again.',
+  },
 };
 /** Objects a group of the warnings panel lists before "Show all". */
 export const MODEL_WARNINGS_VISIBLE_OBJECTS = 50;

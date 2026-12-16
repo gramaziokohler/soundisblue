@@ -8,11 +8,13 @@ import pytest
 import rhino3dm
 
 from config.constants import MODEL_ID_NAMESPACE, MODEL_IMPORT_REMEDIES
-from services.model_import import ImportOptions, ModelImportError, read_model, rhino3dm_reader
+from services.model_import import ImportOptions, ModelImportError, converted, normalize, read_model, rhino3dm_reader
 from tests.fixtures.models.builders import (
+    MATERIAL_SCENE_EXPECTED,
     RhinoFile,
     box_brep,
     extrusion,
+    material_scene,
     plane_surface,
     quad_mesh,
     shift,
@@ -247,6 +249,98 @@ def test_nested_blocks_cannot_run_forever(read, monkeypatch):
     file.add(file.instance(block, shift()))
     with pytest.raises(ModelImportError, match="100 block members"):
         read(file)
+
+
+# ── render materials ─────────────────────────────────────────────────────
+def material_names(result) -> list[tuple]:
+    names = {m.id: m.name for m in result.materials}
+    return [(o.name, names.get(o.material)) for o in result.objects]
+
+
+def test_every_object_gets_its_render_material(read):
+    file, _ = material_scene()
+    result = read(file)
+    assert material_names(result) == MATERIAL_SCENE_EXPECTED
+    assert all(o.material is None or o.material in {m.id for m in result.materials} for o in result.objects)
+    assert result.n_skipped == 1  # the slab, whose material is therefore not listed
+
+
+def test_only_used_materials_are_listed_in_order_of_first_use(read):
+    file, indices = material_scene()
+    result = read(file)
+    assert [m.name for m in result.materials] == ["Plaster", "Oak", "Glass", "Void", "Steel", "Red", "Blue"]
+    assert [m.id for m in result.materials] == [
+        file.material_id(indices[m.name]) for m in result.materials]
+
+
+def test_material_values(read):
+    file, _ = material_scene()
+    by_name = {m.name: m.model_dump(exclude={"id", "name"}) for m in read(file).materials}
+    plain = {"opacity": 1.0, "roughness": 1.0, "metalness": 0.0, "emissive": "#000000"}
+    assert by_name == {
+        # legacy: roughness = 1 - Shine / MaxShine
+        "Plaster": {**plain, "color": "#c8beb4", "roughness": 0.5},
+        "Oak": {**plain, "color": "#966432", "roughness": 0.0, "emissive": "#0a0000"},
+        # legacy: opacity = 1 - Transparency, at least MODEL_MATERIAL_MIN_OPACITY
+        "Glass": {**plain, "color": "#aaccdd", "opacity": 0.35},
+        "Void": {**plain, "color": "#808080", "opacity": 0.1},
+        "Steel": {"color": "#336699", "opacity": 0.5, "roughness": 0.25, "metalness": 0.75, "emissive": "#330000"},
+        "Red": {**plain, "color": "#ff0000"},
+        "Blue": {**plain, "color": "#0000ff"},
+    }
+
+
+def test_an_index_outside_the_material_table_is_no_material(read):
+    file = RhinoFile()
+    file.layer("Walls", material=7)
+    file.add(quad_mesh(), name="by layer", layer="Walls")
+    file.add(quad_mesh(), name="by object", material=9)
+    result = read(file)
+    assert [o.material for o in result.objects] == [None, None] and result.materials == []
+
+
+def test_materials_change_no_object_id_or_mesh_hash(tmp_path):
+    file, _ = material_scene()
+
+    def objects(name: str) -> tuple[list[tuple], list]:
+        result = read_model(file.write(tmp_path / name), ImportOptions())
+        model, _ = converted.convert(result, name, ImportOptions())
+        return [(o.id, o.mesh, o.name) for o in model.objects], model
+
+    with_materials, model = objects("with.3dm")
+    assert len(model.materials) == 7  # convert keeps the table and the references
+    assert material_names(model) == MATERIAL_SCENE_EXPECTED
+    file.without_materials()
+    without, bare = objects("without.3dm")
+    assert without == with_materials
+    assert bare.materials == [] and all(o.material is None for o in bare.objects)
+
+
+def test_materials_past_the_limit_are_left_out_with_a_warning(read, monkeypatch):
+    monkeypatch.setattr(normalize, "MODEL_MAX_MATERIALS", 2)
+    file, _ = material_scene()
+    result = read(file)
+    assert [m.name for m in result.materials] == ["Plaster", "Oak"]
+    kept = [(name, m if m in ("Plaster", "Oak") else None) for name, m in MATERIAL_SCENE_EXPECTED]
+    assert material_names(result) == kept
+    dropped = sum(m is not None for _, m in MATERIAL_SCENE_EXPECTED) - sum(m is not None for _, m in kept)
+    assert dropped > 0 and len([w for w in result.warnings if w.code == "materials_limited"]) == dropped
+    assert result.n_skipped == 1 and "materials_limited" in MODEL_IMPORT_REMEDIES
+
+
+def test_a_non_finite_material_value_falls_back(read):
+    file = RhinoFile()
+    index = file.material("Broken", (10, 20, 30), transparency=float("nan"))
+    file.add(quad_mesh(), name="broken", material=index)
+    (material,) = read(file).materials
+    assert (material.color, material.opacity) == ("#0a141e", 1.0)
+
+
+def test_other_formats_have_no_materials(tmp_path):
+    path = tmp_path / "a.obj"
+    path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", encoding="utf-8")
+    result = read_model(str(path))
+    assert result.materials == [] and result.objects[0].material is None
 
 
 def test_unreadable_file(tmp_path):

@@ -1233,7 +1233,7 @@ export const MODEL_IMPORT_WARNINGS: Readonly<Record<string, { title: string; rem
   invalid_vertices: { title: 'Invalid coordinates', remedy: 'Triangles with invalid coordinates were left out.' },
   materials_limited: {
     title: 'Too many render materials',
-    remedy: 'The file uses more render materials than the viewer shows: these objects are grey. Merge similar materials in Rhino, then upload again.',
+    remedy: 'Even with similar colours merged, the file has more different render materials than the viewer shows: these objects are grey.',
   },
 };
 /** Objects a group of the warnings panel lists before "Show all". */

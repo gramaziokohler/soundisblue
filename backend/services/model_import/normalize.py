@@ -1,5 +1,6 @@
 """What the model readers share: the per-object result, its limits, and the units, axis and triangle rules."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -14,6 +15,7 @@ from config.constants import (
     MODEL_UNITS_TO_M,
 )
 from models.schemas import ModelLayer, ModelMaterial, ModelWarning
+from services.model_import.material_merge import merge_materials
 from services.model_import.stable_ids import layer_id
 
 
@@ -75,7 +77,8 @@ class ImportResult:
         source_type: str, visible: bool = True, material: Optional[ModelMaterial] = None,
     ) -> None:
         """Add an object without its degenerate triangles, or a warning when none is left. ``material`` joins
-        ``materials`` with the first object that is added with it; of two with one id, the first stays."""
+        ``materials`` with the first object that is added with it; of two with one id, the first stays. Call
+        ``finish_materials`` once all objects are in."""
         positions, triangles, n_invalid = clean_mesh(positions, triangles)
         what = (object_id, name, layer, source_type)
         if n_invalid:
@@ -88,14 +91,29 @@ class ImportResult:
         check_limit(self.n_triangles, MODEL_MAX_TRIANGLES, "triangle")
         check_limit(len(self.objects) + 1, MODEL_MAX_OBJECTS, "object")
         if material is not None and material.id not in self._material_ids:
-            if len(self.materials) >= MODEL_MAX_MATERIALS:  # the object keeps the viewer's grey
-                self.warn("materials_limited", *what, skipped=False)
-                material = None
-            else:
-                self._material_ids.add(material.id)
-                self.materials.append(material)
+            self._material_ids.add(material.id)
+            self.materials.append(material)
         self.objects.append(ImportedObject(
             object_id, name, layer, positions, triangles, source_type, visible, material.id if material else None))
+
+    def finish_materials(self) -> None:
+        """Merge materials that look the same, and similar ones past MODEL_MAX_MATERIALS (``material_merge``). If
+        that is still too many, the most used stay and the other objects keep the viewer's grey, with a warning."""
+        uses = Counter(o.material for o in self.objects if o.material is not None)
+        kept, remap = merge_materials(self.materials, uses, MODEL_MAX_MATERIALS)
+        if len(kept) > MODEL_MAX_MATERIALS:
+            merged_uses = Counter(remap[o.material] for o in self.objects if o.material is not None)
+            most_used = {m.id for m in sorted(kept, key=lambda m: -merged_uses[m.id])[:MODEL_MAX_MATERIALS]}
+            kept = [m for m in kept if m.id in most_used]  # sorted() is stable: ties keep the first
+        kept_ids = {m.id for m in kept}
+        for o in self.objects:
+            if o.material is None:
+                continue
+            o.material = remap[o.material]
+            if o.material not in kept_ids:
+                self.warn("materials_limited", o.id, o.name, o.layer, o.source_type, skipped=False)
+                o.material = None
+        self.materials = kept
 
     def to_metres_z_up(self, options: ImportOptions) -> None:
         self.units = options.units or self.units or _guess_units(self.objects)

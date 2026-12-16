@@ -316,15 +316,41 @@ def test_materials_change_no_object_id_or_mesh_hash(tmp_path):
     assert bare.materials == [] and all(o.material is None for o in bare.objects)
 
 
-def test_materials_past_the_limit_are_left_out_with_a_warning(read, monkeypatch):
+def test_materials_that_look_the_same_become_one(read):
+    file = RhinoFile()
+    first = file.material("Paint A", (120, 130, 140))
+    twin = file.material("Paint B", (120, 130, 140))
+    file.add(quad_mesh(), name="a", material=first)
+    file.add(quad_mesh(), name="b", material=twin)
+    file.add(quad_mesh(), name="c", material=twin)
+    result = read(file)
+    assert [m.name for m in result.materials] == ["Paint B"]  # the most used one stands for both
+    assert {o.material for o in result.objects} == {file.material_id(twin)}
+    assert not result.warnings
+
+
+def test_similar_materials_merge_past_the_limit_without_a_warning(read, monkeypatch):
     monkeypatch.setattr(normalize, "MODEL_MAX_MATERIALS", 2)
+    file = RhinoFile()
+    reds = [file.material(f"Red {i}", (200 + i, 0, 0)) for i in range(2)]
+    blue = file.material("Blue", (0, 0, 255))
+    for i, index in enumerate([*reds, blue]):
+        file.add(quad_mesh(), name=f"o{i}", material=index)
+    result = read(file)
+    assert [m.name for m in result.materials] == ["Red 0", "Blue"]
+    assert [o.material for o in result.objects] == [file.material_id(reds[0])] * 2 + [file.material_id(blue)]
+    assert not result.warnings
+
+
+def test_materials_past_the_limit_after_merging_are_left_out_with_a_warning(read, monkeypatch):
+    monkeypatch.setattr(normalize, "MODEL_MAX_MATERIALS", 1)
     file, _ = material_scene()
     result = read(file)
-    assert [m.name for m in result.materials] == ["Plaster", "Oak"]
-    kept = [(name, m if m in ("Plaster", "Oak") else None) for name, m in MATERIAL_SCENE_EXPECTED]
-    assert material_names(result) == kept
-    dropped = sum(m is not None for _, m in MATERIAL_SCENE_EXPECTED) - sum(m is not None for _, m in kept)
-    assert dropped > 0 and len([w for w in result.warnings if w.code == "materials_limited"]) == dropped
+    (kept,) = result.materials
+    named = [m for _, m in material_names(result)]
+    assert named.count(kept.name) >= 3  # the most used look (Oak: door and two legs) stays
+    limited = [w for w in result.warnings if w.code == "materials_limited"]
+    assert len(limited) == sum(m is not None for _, m in MATERIAL_SCENE_EXPECTED) - named.count(kept.name)
     assert result.n_skipped == 1 and "materials_limited" in MODEL_IMPORT_REMEDIES
 
 

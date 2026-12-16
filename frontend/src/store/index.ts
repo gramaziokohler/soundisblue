@@ -91,7 +91,7 @@ export {
 
 
 export { useSpeckleStore };
-export { setAllModelGeometryIds } from './speckleStore';
+export { setAllModelGeometryIds, setRenderMaterialObjectIds } from './speckleStore';
 
 export { useCardFlowStore };
 

@@ -321,6 +321,7 @@ export type {
   ModelDiff,
   ModelLayer,
   ModelManifest,
+  ModelMaterial,
   ModelObject,
   ModelSource,
   ModelSourceKind,

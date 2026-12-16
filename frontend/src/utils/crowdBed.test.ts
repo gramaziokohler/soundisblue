@@ -37,7 +37,7 @@ describe('crowd murmur bed', () => {
   });
 
   it('describes a large crowd as a busy room', () => {
-    const bed = buildCrowdBed({ scenario: scenario(30), foley: foley(), speech: speech('A'), catalog: [] });
+    const bed = buildCrowdBed({ scenario: scenario(30), foley: foley(), speech: speech('A') });
     expect(bed?.description).toBe(CROWD_BED.LARGE_DESCRIPTION);
     expect(bed?.category).toBe('background sound');
   });
@@ -49,35 +49,21 @@ describe('crowd murmur bed', () => {
     expect(buildCrowdBed({ ...base, foley: foley(['distant chatter']) })).toBeNull();
   });
 
-  it('plays the catalogue recording the foley agent picked', () => {
-    const catalog = [
-      { name: 'Crowd Talking', url: 'https://x/crowd_talking.ogg', category: 'crowds' },
-      { name: 'Voices Murmur', url: 'https://x/voices_murmur.ogg', category: 'crowds' },
-    ];
-    const picked = { ...foley(), crowd: { catalogName: 'voices murmur', prompt: '' } };
-    const bed = buildCrowdBed({ scenario: scenario(10), foley: picked, speech: speech('A'), catalog });
-    expect(bed?.catalogSound?.url).toBe('https://x/voices_murmur.ogg');
-    expect(bed?.soundName).toBe('Voices Murmur');
-  });
-
-  it('falls back to the agent prompt when no recording fits', () => {
-    const prompted = { ...foley(), crowd: { catalogName: '', prompt: 'hushed voices in a library' } };
-    const bed = buildCrowdBed({ scenario: scenario(10), foley: prompted, speech: speech('A'), catalog: [] });
-    expect(bed?.catalogSound).toBeUndefined();
+  it('generates the voices from the agent prompt, never a catalogue recording', () => {
+    const prompted = { ...foley(), crowd: { prompt: 'hushed voices in a library' } };
+    const bed = buildCrowdBed({ scenario: scenario(10), foley: prompted, speech: speech('A') });
     expect(bed?.description).toBe('hushed voices in a library');
+    expect(bed?.soundName).toBe(CROWD_BED.SOUND_NAME);
+    expect(bed && 'catalogSound' in bed).toBe(false);
   });
 
-  it('plays the liveliness default recording when the agent gave no crowd choice', () => {
-    const base = { scenario: scenario(10), speech: speech('A') };
-    const quiet = buildCrowdBed({ ...base, foley: { ...foley(), crowd: null } });
-    expect(quiet?.soundName).toBe('Voices Murmur');
-    expect(quiet?.catalogSound?.url).toMatch(/voices_murmur\.ogg$/);
-    const unknown = { ...foley(), crowd: { catalogName: 'No Such Sound', prompt: '' } };
-    expect(buildCrowdBed({ ...base, foley: unknown, liveliness: 'lively' })?.soundName).toBe('Crowd Talking');
+  it('uses the generic prompt when the agent gave no crowd choice', () => {
+    const bed = buildCrowdBed({ scenario: scenario(5), speech: speech('A'), foley: { ...foley(), crowd: null } });
+    expect(bed?.description).toBe(CROWD_BED.SMALL_DESCRIPTION);
   });
 
   it('appends the bed to the first foley scenario with its selection key', () => {
-    const added = withCrowdBed({ scenario: scenario(10), foley: foley(['room tone']), speech: speech('A'), catalog: [] });
+    const added = withCrowdBed({ scenario: scenario(10), foley: foley(['room tone']), speech: speech('A') });
     expect(added?.key).toBe(`Café__${CROWD_BED.SOUND_NAME}`);
     expect(added?.foley.scenarios[0].sound_events.map((s) => s.id)).toEqual(['bed_0', CROWD_BED.ENTRY_ID]);
   });

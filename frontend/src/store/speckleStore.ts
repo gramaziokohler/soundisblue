@@ -21,6 +21,7 @@ import type { ArchitecturalObject } from '@/types/analysis';
 import type { SavedObjectVisibility } from '@/types/card';
 import { useUIStore } from './uiStore';
 import { useSoundscapeStore } from './soundscapeStore';
+import { neutralSurfaceIds } from '@/lib/model/render-material';
 
 // ─── Types (re-exported for consumers) ───────────────────────────────────────
 
@@ -116,6 +117,13 @@ export function setSelectionPreviewIds(ids: string[] | null): void {
 
 export function setAllModelGeometryIds(ids: string[]): void {
   _allModelGeometryIds = ids;
+}
+
+/** Objects of the loaded revision that carry an imported render material (manifest `material`). */
+let _renderMaterialObjectIds: string[] = [];
+
+export function setRenderMaterialObjectIds(ids: string[]): void {
+  _renderMaterialObjectIds = ids;
 }
 
 export function getAcousticLayerAllIds(): string[] {
@@ -397,6 +405,7 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           resetAutoHidden();
           _acousticLayerAllIds = [];
           _allModelGeometryIds = [];
+          _renderMaterialObjectIds = [];
           _selectionPreviewIds = null;
           _appliedHiddenIds = [];
           _appliedIsolatedIds = [];
@@ -772,6 +781,20 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
             .getPropertyValue('--color-warning')
             .trim();
           colorGroups.push({ objectIds: expandedHoverIds, color: warningColor });
+        }
+
+        // Acoustics view shows acoustic colours only: an object without one keeps the viewer's grey instead of its
+        // imported render material. Last, so every group above wins.
+        if (_viewModeRef === 'acoustic') {
+          const neutralIds = neutralSurfaceIds(
+            _renderMaterialObjectIds, colorGroups, (id) => !isExcluded(id) && !hasHiddenRenderView(id),
+          );
+          if (neutralIds.length > 0) {
+            const neutralColor = getComputedStyle(document.documentElement)
+              .getPropertyValue('--color-scene-default-surface')
+              .trim();
+            colorGroups.push({ objectIds: neutralIds, color: neutralColor });
+          }
         }
 
         const sanitised = colorGroups

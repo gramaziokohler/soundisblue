@@ -74,6 +74,7 @@ class ModelDiff:
     changed: list[str]
     renamed: list[str]
     relayered: list[str]
+    restyled: list[str]  # the render material's values changed (or it was set or unset); not a geometry change
 
 
 @dataclass(frozen=True)
@@ -141,10 +142,18 @@ def diff_manifests(a: ModelManifest, b: ModelManifest) -> ModelDiff:
     """What changed from ``a`` to ``b``; needs no geometry, so it also works on a revision that lost it."""
     old, new = ({o.id: o for o in m.objects} for m in (a, b))
     common = [(old[i], o) for i, o in new.items() if i in old]
+    look_a, look_b = _looks(a), _looks(b)
     return ModelDiff(
         added=[i for i in new if i not in old],
         removed=[i for i in old if i not in new],
         changed=[o.id for before, o in common if before.mesh != o.mesh],
         renamed=[o.id for before, o in common if before.name != o.name],
         relayered=[o.id for before, o in common if before.layer != o.layer],
+        restyled=[o.id for before, o in common if look_a.get(before.material) != look_b.get(o.material)],
     )
+
+
+def _looks(manifest: ModelManifest) -> dict[Optional[str], tuple]:
+    """What a material looks like, by id: its values without id and name, so a renamed or re-identified material
+    with equal values is no change. An object without a material, or with an unknown one, looks like None."""
+    return {m.id: (m.color, m.opacity, m.roughness, m.metalness, m.emissive) for m in manifest.materials}

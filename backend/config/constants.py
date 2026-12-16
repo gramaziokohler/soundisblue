@@ -213,15 +213,6 @@ RECURRENCE_FIRST_OFFSET_FACTOR = 0.6   # irregular: first occurrence up to this 
 RECURRENCE_DEFAULT_DURATION_S = 2.0  # one occurrence's length when the entry gives none
 SCENARIO_DEFAULT_DURATION_S = 150    # scene length when a request / scenario gives none
 
-# Crowd voices (foley rule 15): the agent picks a recording from the sound
-# catalogue's "crowds" category (names sent by the frontend) before falling back
-# to a generated prompt. Preferred names per kind of scene:
-CROWD_CATALOG_PREFERENCES = {
-    "lively": "Crowd Talking",
-    "quiet": "Voices Murmur",
-    "outdoor": "Voices On Street Accent",
-}
-CROWD_CATALOG_MAX_NAMES = 40          # names quoted in the prompt (and accepted per request)
 
 # Virtual room extents used to anchor scenario sound positions when no context
 # model (3D layout analysis) is available. Speckle Z-up: X = width, Y = depth,
@@ -508,6 +499,19 @@ TTS_VOICE_CHARACTERS = {
 }
 # Allowed character names the speech agent may assign (the TTS voice labels).
 TTS_CHARACTER_NAMES = list(TTS_VOICE_CHARACTERS.keys())
+# Gender of each classic voice (Google's prebuilt voice list). The speech agent
+# picks a name of the person's gender, and a regional/custom voice swap keeps it,
+# even when the live voice library is unreachable (services/tts_voice_service.py).
+TTS_VOICE_GENDER_FEMALE = "female"
+TTS_VOICE_GENDER_MALE = "male"
+TTS_FEMALE_VOICES = frozenset({
+    "Kore", "Leda", "Achernar", "Aoede", "Autonoe", "Callirrhoe", "Despina",
+    "Erinome", "Gacrux", "Laomedeia", "Pulcherrima", "Sulafat", "Vindemiatrix", "Zephyr",
+})
+TTS_VOICE_GENDERS = {
+    voice: (TTS_VOICE_GENDER_FEMALE if voice in TTS_FEMALE_VOICES else TTS_VOICE_GENDER_MALE)
+    for voice in TTS_AVAILABLE_VOICES
+}
 # Scene edit chat (routers/scene_edit.py, services/scene_edit_service.py).
 # Mirrored in frontend/src/utils/constants.ts SCENE_EDIT.
 SCENE_EDIT_INSTRUCTION_MAX_CHARS = 2000      # user message length sent to the agents
@@ -539,8 +543,6 @@ TTS_CLASSIC_VOICE_ACCENT = "General American"
 # Babel display-name locales used to match free text ("Swiss German",
 # "Schweizerdeutsch", "suisse allemand") to a BCP-47 tag.
 TTS_LANGUAGE_NAME_LOCALES = ("en", "de", "fr", "it")
-TTS_VOICE_GENDER_FEMALE = "female"
-TTS_VOICE_GENDER_MALE = "male"
 TTS_CUSTOM_VOICE_GENDERS = (TTS_VOICE_GENDER_FEMALE, TTS_VOICE_GENDER_MALE)
 TTS_CUSTOM_VOICE_TYPE = "prompted"
 TTS_CUSTOM_VOICE_DISPLAY_NAME_MAX = 64
@@ -1395,6 +1397,12 @@ MODEL_MAX_TRIANGLES = 5_000_000
 MODEL_MAX_OBJECTS = 50_000
 MODEL_MAX_BLOCK_DEPTH = 32
 MODEL_MAX_BLOCK_MEMBERS = 1_000_000  # members visited over all instances, so nested blocks cannot run forever
+# Render materials of a revision (manifest `materials`): the viewer draws one batch per material and bucket.
+MODEL_MAX_MATERIALS = 1_000
+MODEL_MATERIAL_MIN_OPACITY = 0.1  # a fully transparent object could not be seen or picked
+MODEL_MATERIAL_DECIMALS = 3  # opacity, roughness, metalness are rounded so that equal materials compare equal
+MODEL_MATERIAL_COLOR_PATTERN = r"^#[0-9a-f]{6}$"
+MODEL_MATERIAL_CHANNEL_MAX = 255  # one colour channel of #rrggbb
 
 # Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
 # a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one
@@ -1442,6 +1450,8 @@ MODEL_IMPORT_REMEDIES = {
     "missing_block": "A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.",
     "empty_mesh": "The object has no triangle with an area.",
     "invalid_vertices": "Triangles with invalid coordinates were left out.",
+    "materials_limited": f"The file uses more than {MODEL_MAX_MATERIALS:,} render materials: these objects are shown "
+                         "grey. Merge similar materials in Rhino, then upload again.",
 }
 
 # Scene reference images (composer image of a sound scene), saved with the project

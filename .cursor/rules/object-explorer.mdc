@@ -116,7 +116,7 @@ get it back when it is powered on.
 | Mode      | Behavior |
 |-----------|----------|
 | `default` | If user isolated → `isolated = userIsolatedIds`; else `hidden = userHiddenIds ∪ acousticLayerIds`. Acoustic layer hidden from the viewer (shown in the tree). |
-| `acoustic`| **Hide-based isolation** — `hidden = (all model geometry − acoustic layer) ∪ excluded`. The acoustic layer (minus excluded) is the ONLY thing visible; non-acoustic objects are fully hidden (not ghosted). |
+| `acoustic`| **Hide-based isolation** — `hidden = (all model geometry − acoustic layer) ∪ excluded`. The acoustic layer (minus excluded) is the ONLY thing visible; non-acoustic objects are fully hidden (not ghosted). Shown objects with an imported render material but no colour group get `--color-scene-default-surface` (last group in `applyFilterColors`), so only acoustic colours show. |
 | `dark`    | `applyFilterColors()` returns early. UI-only mode. |
 
 Why hide-based in acoustic mode: `isolateObjects(ghost=true)` cannot express

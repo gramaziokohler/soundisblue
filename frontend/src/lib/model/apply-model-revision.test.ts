@@ -7,10 +7,10 @@ vi.mock('@/lib/three/speckle-render-style', () => ({ refreshRenderStyle: vi.fn()
 import { applyModelRevision, createModelView, loadFirstRevision, publishFirstRevision } from './apply-model-revision';
 import { bucketOf } from './chunking';
 import { createFakeViewer } from './fake-viewer';
-import { testLayer, testManifest, testObject } from './manifest-test-fixtures';
+import { testLayer, testManifest, testMaterial, testObject } from './manifest-test-fixtures';
 import { startHiddenIds } from './start-hidden';
 import { globalUndo, useModelStore, useSpeckleStore } from '@/store';
-import type { ModelLayer, ModelManifest, ModelObject, ProjectInfo } from '@/types';
+import type { ModelLayer, ModelManifest, ModelMaterial, ModelObject, ProjectInfo } from '@/types';
 
 const K = 3;
 /** `id(bucket, n)`: the n-th test id of a bucket. */
@@ -20,8 +20,13 @@ const id = (() => {
   return (bucket: number, n = 0) => ids[bucket][n];
 })();
 
-function manifest(revision: number, objects: ModelObject[], layers: ModelLayer[] = [testLayer('walls')]): ModelManifest {
-  const base = testManifest(objects, layers);
+function manifest(
+  revision: number,
+  objects: ModelObject[],
+  layers: ModelLayer[] = [testLayer('walls')],
+  materials: ModelMaterial[] = [],
+): ModelManifest {
+  const base = testManifest(objects, layers, materials);
   // Enough triangles for K buckets.
   return { ...base, revision, stats: { ...base.stats, n_triangles: 400_000 } };
 }
@@ -129,6 +134,22 @@ describe('applyModelRevision', () => {
     expect(applied?.buckets).toEqual([]);
     expect(useModelStore.getState().loadedRevision).toBe(2);
     expect(speckle().worldTreeVersion).toBe(version + 1);
+  });
+
+  it('reloads exactly the buckets of objects whose material looks different', async () => {
+    const [wood, glass] = [testMaterial('wood'), testMaterial('glass', { opacity: 0.3 })];
+    const dressed = replace((object) => ({ ...object, material: 'wood' }), id(0), id(1));
+    const { fake, update } = await open(manifest(1, dressed, [testLayer('walls')], [wood, glass]));
+
+    // Bucket 0 gets a different colour, bucket 1 a new material with equal values, bucket 2 nothing.
+    const next = dressed.map((object) => (object.id === id(1) ? { ...object, material: 'wood-copy' } : object));
+    const materials = [{ ...wood, color: '#884422' }, { ...wood, id: 'wood-copy', name: 'Wood copy', color: '#aaccdd' }, glass];
+    const applied = await update(manifest(2, next, [testLayer('walls')], materials));
+
+    expect(applied?.diff).toMatchObject({ changed: [], restyled: [id(0)] });
+    expect(applied?.buckets).toEqual([0]);
+    expect(fake.calls.filter((call) => /load/.test(call))).toEqual(['load c0:r2', 'unload c0:r1']);
+    expect(fake.resources()).toEqual(['c0:r2', 'c1:r1', 'c2:r1']);
   });
 
   it('leaves the old revision on screen when one bucket fails, and can try again', async () => {

@@ -67,16 +67,47 @@ class RhinoFile:
         self.model.Settings.ModelUnitSystem = getattr(rhino3dm.UnitSystem, units)
         self.layers: dict[str, int] = {}
 
-    def layer(self, name: str, parent: Optional[str] = None, visible: bool = True) -> str:
+    def layer(self, name: str, parent: Optional[str] = None, visible: bool = True, material: Optional[int] = None) -> str:
         layer = rhino3dm.Layer()
         layer.Name, layer.IsVisible = name, visible
         if parent:
             layer.ParentLayerId = self.model.Layers[self.layers[parent]].Id
+        if material is not None:
+            layer.RenderMaterialIndex = material
         self.model.Layers.Add(layer)
         self.layers[name] = len(self.model.Layers) - 1
         return str(self.model.Layers[self.layers[name]].Id)
 
-    def attributes(self, name: str = "", layer: Optional[str] = None, hidden: bool = False, page: bool = False):
+    def material(
+        self, name: str, color: tuple = (128, 128, 128), *, transparency: float = 0.0, shine: float = 0.0,
+        emission: tuple = (0, 0, 0), pbr: Optional[dict] = None,
+    ) -> int:
+        """Add a render material and return its index. Legacy colours are 0..255; ``pbr`` sets ``PhysicallyBased``
+        fields, colours as (r, g, b) floats 0..1."""
+        material = rhino3dm.Material()
+        material.Name = name
+        material.DiffuseColor, material.EmissionColor = (*color, 255), (*emission, 255)
+        material.Transparency, material.Shine = transparency, shine
+        if pbr is not None:
+            material.ToPhysicallyBased()
+            for key, value in pbr.items():
+                setattr(material.PhysicallyBased, key,
+                        rhino3dm.Color4f(*value, 1.0) if isinstance(value, tuple) else value)
+        self.model.Materials.Add(material)
+        return len(self.model.Materials) - 1
+
+    def material_id(self, index: int) -> str:
+        return str(self.model.Materials[index].Id).lower()
+
+    def without_materials(self) -> None:
+        """Empty the material table: every index the objects and layers name then points at nothing."""
+        for index in reversed(range(len(self.model.Materials))):
+            self.model.Materials.Delete(index)
+
+    def attributes(
+        self, name: str = "", layer: Optional[str] = None, hidden: bool = False, page: bool = False,
+        material: Optional[int] = None, by_parent: bool = False,
+    ):
         attributes = rhino3dm.ObjectAttributes()
         attributes.Name = name
         if layer:
@@ -85,6 +116,11 @@ class RhinoFile:
             attributes.Mode = rhino3dm.ObjectMode.Hidden
         if page:
             attributes.Space = rhino3dm.ActiveSpace.PageSpace
+        if material is not None:
+            attributes.MaterialSource = rhino3dm.ObjectMaterialSource.MaterialFromObject
+            attributes.MaterialIndex = material
+        if by_parent:
+            attributes.MaterialSource = rhino3dm.ObjectMaterialSource.MaterialFromParent
         return attributes
 
     def add(self, geometry, **attributes) -> str:
@@ -107,6 +143,60 @@ class RhinoFile:
     def write(self, path: Path) -> str:
         assert self.model.Write(str(path), 8)
         return str(path)
+
+
+# Per object name of ``material_scene``: the material it must get (None: no render material), in import order.
+MATERIAL_SCENE_EXPECTED = [
+    ("wall", "Plaster"),  # by layer
+    ("door", "Oak"),  # by object
+    ("window", "Glass"),
+    ("ghost", "Void"),
+    ("column", "Steel"),  # PBR
+    ("bare", None),  # by a layer without a material
+    ("orphan", "Plaster"),  # by parent at the top level: its layer
+    ("seat", "Red"),  # by parent: the instance's own material
+    ("leg", "Oak"),  # a member with its own material keeps it
+    ("seat", None),  # the other copy: an instance on a layer without a material
+    ("leg", "Oak"),
+    ("leaf", "Blue"),  # by parent through a nested instance that is by parent too
+]
+
+
+def material_scene() -> tuple[RhinoFile, dict[str, int]]:
+    """A .3dm with every way an object gets its render material, and the materials' indices by name. ``Unused`` is
+    named by nothing and ``Skipped`` only by an object the import skips (no render mesh)."""
+    file = RhinoFile()
+    materials = {
+        "Plaster": file.material("Plaster", (200, 190, 180), shine=127.5),
+        "Oak": file.material("Oak", (150, 100, 50), shine=255.0, emission=(10, 0, 0)),
+        "Glass": file.material("Glass", (170, 204, 221), transparency=0.65),
+        "Void": file.material("Void", transparency=1.0),
+        "Steel": file.material("Steel", pbr={
+            "BaseColor": (0.2, 0.4, 0.6), "Roughness": 0.25, "Metallic": 0.75, "Opacity": 0.5,
+            "Emission": (0.2, 0.0, 0.0)}),
+        "Red": file.material("Red", (255, 0, 0)),
+        "Blue": file.material("Blue", (0, 0, 255)),
+        "Unused": file.material("Unused"),
+        "Skipped": file.material("Skipped"),
+    }
+    file.layer("Walls", material=materials["Plaster"])
+    file.layer("Plain")
+    file.add(quad_mesh(), name="wall", layer="Walls")
+    file.add(quad_mesh(), name="door", layer="Walls", material=materials["Oak"])
+    file.add(quad_mesh(), name="window", layer="Plain", material=materials["Glass"])
+    file.add(quad_mesh(), name="ghost", layer="Plain", material=materials["Void"])
+    file.add(quad_mesh(), name="column", layer="Plain", material=materials["Steel"])
+    file.add(quad_mesh(), name="bare", layer="Plain")
+    file.add(quad_mesh(), name="orphan", layer="Walls", by_parent=True)
+    file.add(box_brep(0), name="slab", layer="Plain", material=materials["Skipped"])
+    chair = file.block("chair", (quad_mesh(), {"name": "seat", "layer": "Plain", "by_parent": True}),
+                       (quad_mesh(), {"name": "leg", "layer": "Plain", "material": materials["Oak"]}))
+    file.add(file.instance(chair, shift(10.0)), layer="Plain", material=materials["Red"])
+    file.add(file.instance(chair, shift(20.0)), layer="Plain")
+    inner = file.block("inner", (quad_mesh(), {"name": "leaf", "layer": "Plain", "by_parent": True}))
+    outer = file.block("outer", (file.instance(inner, shift(1.0)), {"layer": "Plain", "by_parent": True}))
+    file.add(file.instance(outer, shift(30.0)), layer="Plain", material=materials["Blue"])
+    return file, materials
 
 
 # ── .obj ─────────────────────────────────────────────────────────────────

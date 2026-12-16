@@ -27,6 +27,7 @@ from config.constants import (
 from models.schemas import (
     ModelLayer,
     ModelManifest,
+    ModelMaterial,
     ModelObject,
     ModelSource,
     ModelStats,
@@ -184,6 +185,7 @@ class ModelStore:
         base_revision: Optional[int] = None,
         session_id: Optional[str] = None,
         source_file: Optional[Path] = None,
+        materials: Sequence[ModelMaterial] = (),
     ) -> ProjectRevisionInfo:
         """Make this content the project's new head, or raise and change nothing.
 
@@ -193,7 +195,7 @@ class ModelStore:
         project's kept source file. Consecutive commits with one ``session_id`` form one version.
         """
         self._check_base(self._project(space_id, project_id), base_revision)
-        check_content(layers, objects, check_blobs(blobs))
+        check_content(layers, objects, check_blobs(blobs), materials)
         files = ModelFiles(space_id, project_id)
         required = sizes_of(objects)
         blobs = {h: blob for h, blob in blobs.items() if h in required}
@@ -203,7 +205,7 @@ class ModelStore:
             return ModelManifest(
                 project_id=project_id, revision=(head or 0) + 1, parent_revision=head,
                 created_at=datetime.now(timezone.utc).isoformat(), source=source, layers=list(layers),
-                objects=list(objects), warnings=list(warnings), stats=stats)
+                objects=list(objects), materials=list(materials), warnings=list(warnings), stats=stats)
 
         obstacle: Optional[Exception] = None
         try:
@@ -332,7 +334,7 @@ class ModelStore:
         return self.commit(
             space_id, project_id, source=manifest.source.model_copy(update={"kind": "restore"}),
             layers=manifest.layers, objects=manifest.objects, blobs={}, warnings=manifest.warnings,
-            n_skipped=manifest.stats.n_skipped)
+            n_skipped=manifest.stats.n_skipped, materials=manifest.materials)
 
     def delete_version(self, space_id: str, project_id: str, version: int) -> int:
         """Delete one older version; returns the bytes freed."""

@@ -137,7 +137,8 @@ def _create(
         if model:
             store.commit(
                 space_id, project_id, source=model.source, layers=model.layers, objects=model.objects,
-                blobs=unpacked.blobs, warnings=model.warnings, n_skipped=model.n_skipped, base_revision=0)
+                blobs=unpacked.blobs, warnings=model.warnings, n_skipped=model.n_skipped, base_revision=0,
+                materials=model.materials)
     except BaseException:
         _discard(metadata, store, space_id, project_id)
         raise

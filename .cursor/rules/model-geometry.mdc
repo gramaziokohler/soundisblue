@@ -60,6 +60,9 @@ the 11th-version rule. Uploads are also refused below `MODEL_DISK_MIN_FREE_GB` f
   Extrusions and SubD without a mesh are skipped and listed in `warnings`, with no geometric fallback.
 - Limits are constants (`MODEL_MAX_FILE_BYTES`, `MODEL_MAX_TRIANGLES`, `MODEL_MAX_OBJECTS`, block depth); a file over
   a limit fails the job with the figure.
+- Render materials (`.3dm` only) are optional manifest fields (`materials`, `ModelObject.material`), so the format
+  stays 1: never bump it for an optional field. A material-only change is `restyled` in both diffs, never `changed`
+  (that would mark results outdated). Rules: `docs/reference/model-format.md` § Render materials.
 - Import tests build tiny files on the fly (`backend/tests/fixtures/models/builders.py`); real files come from
   `MODEL_SAMPLES_DIRS`.
 

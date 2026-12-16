@@ -65,7 +65,7 @@ import { getObjectLayers } from '@/lib/model/layer-queries';
 import { remapLinkedCardIndices } from './cardIndexLinks';
 import { captureGenerationSignature } from '@/utils/generationSignature';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
-import { crowdCatalogNames, withCrowdBed } from '@/utils/crowdBed';
+import { withCrowdBed } from '@/utils/crowdBed';
 import { urlToDataUrl } from '@/utils/dataUrl';
 import { collectUnsharedSceneAudioUrls } from '@/utils/sceneAudioUrls';
 import {
@@ -1743,7 +1743,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     category: sound.category,
                     spatial: sound.spatial,
                     one_shot: sound.oneShot,
-                    ...(sound.catalogSound ? { catalogSound: sound.catalogSound } : {}),
                     scenarioSource: {
                       scenarioId,
                       foleyId,
@@ -2308,8 +2307,6 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
               sound_detail: config.soundDetail ?? DEFAULT_FOLEY_SOUND_DETAIL,
               liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
-              // Baked catalogue crowd names: the agent picks the crowd voices from them.
-              crowd_catalog: crowdCatalogNames(),
               bounding_box: getScenarioBounds(),
               // ElevenLabs gets layered prompts from the foley agent (foley rule 5).
               audio_model: useSoundscapeStore.getState().audioModel,

@@ -15,7 +15,15 @@ from services import paths
 from services.metadata_store import MetadataStore
 from services.model_import import ImportOptions, ModelImportError, converted
 from services.model_store import ModelStore
-from tests.fixtures.models.builders import RhinoFile, box_brep, obj_text, quad_mesh, shift
+from tests.fixtures.models.builders import (
+    MATERIAL_SCENE_EXPECTED,
+    RhinoFile,
+    box_brep,
+    material_scene,
+    obj_text,
+    quad_mesh,
+    shift,
+)
 from workers._subprocess_common import run_subprocess_job
 
 SPACE = "a" * 32
@@ -123,6 +131,29 @@ def test_the_same_rhino_file_again_changes_nothing(env):
     assert (diff.added, diff.removed, diff.changed) == ([], [], [])
 
 
+def materials_of(manifest) -> list[tuple]:
+    names = {m.id: m.name for m in manifest.materials}
+    return [(o.name, names.get(o.material)) for o in manifest.objects]
+
+
+def test_the_revision_carries_the_render_materials(env):
+    file, indices = material_scene()
+    env.send(file, "a.3dm")
+    manifest = env.manifest()
+    assert materials_of(manifest) == MATERIAL_SCENE_EXPECTED
+    assert [(m.id, m.name) for m in manifest.materials] == [
+        (file.material_id(indices[name]), name) for name in ("Plaster", "Oak", "Glass", "Void", "Steel", "Red", "Blue")]
+
+
+def test_render_materials_survive_a_wait_for_space(env):
+    file, _ = material_scene()
+    upload_id = env.upload(file, "a.3dm")
+    assert env.run(upload_id, "a.3dm", store=env.small_store(10))["status"] == "needs_space"
+    assert worker.commit_converted_upload(env.metadata, env.store, SPACE, env.project, upload_id)["status"] == (
+        "committed")
+    assert materials_of(env.manifest()) == MATERIAL_SCENE_EXPECTED
+
+
 def test_derived_ids_survive_a_new_export(env):
     env.send(obj_text(("Walls", "north", 0), ("Walls", "south", 5), ("Seats", "chair", 10), ("Seats", "chair2", 20)))
     first = ids_by_name(env.manifest())
@@ -225,6 +256,18 @@ def test_changed_options_make_the_saved_conversion_useless(env, full):
         worker.commit_converted_upload(env.metadata, env.store, SPACE, env.project, full)
     with pytest.raises(AssertionError, match="parsed again"):
         env.run(full)
+
+
+def test_a_conversion_saved_before_materials_still_loads(env, full):
+    folder = paths.upload_dir(SPACE, full)
+    saved = json.loads((folder / "converted.json").read_text(encoding="utf-8"))
+    del saved["materials"]
+    for obj in saved["objects"]:
+        del obj["material"]
+    (folder / "converted.json").write_text(json.dumps(saved), encoding="utf-8")
+    model, _ = converted.load_converted(folder, ImportOptions())
+    assert model.materials == [] and all(o.material is None for o in model.objects)
+    assert worker.commit_converted_upload(env.metadata, env.store, SPACE, env.project, full)["status"] == "committed"
 
 
 def test_a_retry_after_the_upload_expired(env, full):

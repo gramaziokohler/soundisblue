@@ -1079,7 +1079,6 @@ function HomeContent() {
         const variantCount = orchestrateMeta?.variants?.length
           ? Math.max(...orchestrateMeta.variants, 1)
           : (scenarioSource?.copyCount ?? 1);
-        const catalogSound = p.metadata?.catalogSound;
 
         // Resolve entities: orchestrateMeta.allObjectIds, or scenarioSource.objectsInvolved,
         // or the prompt's resolved analysis group(s) — each group expands to ALL its object ids.
@@ -1141,12 +1140,7 @@ function HomeContent() {
           display_name: p.displayName || (p.text.length > 50 ? p.text.substring(0, 47) + '...' : p.text),
           entities: resolvedEntities,
           entity: resolvedEntities?.[0], // backward compat
-          type: isSpeech ? 'text-to-speech' : catalogSound ? 'catalog' : undefined,
-          // Crowd bed picked from the catalogue: plays the recording, no generation.
-          ...(catalogSound && !isSpeech ? {
-            selectedCatalogSound: catalogSound,
-            catalogSelectedCategory: { id: catalogSound.category, name: catalogSound.category },
-          } : {}),
+          type: isSpeech ? 'text-to-speech' : undefined,
           voice_name: isSpeech ? (orchestrateMeta?.voiceName || scenarioSource?.voiceName || 'Kore') : undefined,
           ...(isSpeech && (orchestrateMeta?.voiceStyle || scenarioSource?.voiceStyle)
             ? { voice_style: orchestrateMeta?.voiceStyle || scenarioSource?.voiceStyle }
@@ -1154,9 +1148,9 @@ function HomeContent() {
           ...(p.position && !resolvedEntities?.length ? { position: p.position } : {}),
           ...(!isBackground && p.metadata?.timestamps?.length ? { timestamps: p.metadata.timestamps } : {}),
           ...(p.metadata?.category ? { category: p.metadata.category } : {}),
-          // A background bed with a location (window, wall, vent…) stays background but plays
-          // positioned: its Global toggle starts off.
-          ...(isBackground && p.metadata?.spatial ? { global_playback: false } : {}),
+          // A background bed from a scenario plays positioned at its source: its Global
+          // toggle starts off (the user can turn it on).
+          ...(isBackground ? { global_playback: false } : {}),
           // Short one-shot (impact, knock): generated at auto length + trimmed.
           ...(!isBackground && p.metadata?.one_shot ? { one_shot: true } : {}),
           ...(parentUsageIndex !== undefined ? { parentUsageOriginalIndex: parentUsageIndex } : {}),

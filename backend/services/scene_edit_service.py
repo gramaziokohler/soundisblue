@@ -40,6 +40,7 @@ from models.schemas import (
 )
 from services.llm_service import LLMService
 from utils.spatial import clamp_position, room_extents_text
+from utils.speech_characters import canonical_character, characters_by_gender
 from utils.speech_style import clean_style, proposed_speech_dbfs
 
 # Ops that act on existing sound cards (need at least one valid target).
@@ -143,7 +144,7 @@ class SceneEditService:
             "- When the user asks for something in a place (\"at the entrance\", \"near the window\"), give "
             "new or moved sounds a position at the matching objects (doors, entrance, window…), at the right "
             "height for the source, or a plausible position inside the room when no object fits.\n"
-            f"- Speakers use a character name from this list (it sets the voice): {', '.join(TTS_CHARACTER_NAMES)}. "
+            f"- Speakers use a character name from this list (it sets the voice; pick one of the person's gender): {characters_by_gender()}. "
             "Pick one that is not already used in the scene for a new person.\n"
             f"- Speech lines may use these inline vocal tags only: {' '.join(TTS_INLINE_VOCAL_TAGS)}.\n"
             "- An interruption: decide whether the interrupted speaker is cut off (edit_lines to end their "
@@ -205,14 +206,6 @@ class SceneEditService:
 def _times(values: list[float], duration_s: float) -> list[float]:
     out = sorted({round(_clamp(float(t), 0.0, duration_s), 2) for t in values})
     return out[:SCENE_EDIT_MAX_TIMES]
-
-
-def _character(name: str) -> str | None:
-    wanted = (name or "").strip().lower()
-    for candidate in TTS_CHARACTER_NAMES:
-        if candidate.lower() == wanted:
-            return candidate
-    return None
 
 
 def _free_character(used: set[str]) -> str:
@@ -340,7 +333,7 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
                 skip(op, "no lines given")
                 continue
         elif op.op == "change_voice":
-            character = _character(op.character)
+            character = canonical_character(op.character)
             if not character:
                 skip(op, f"unknown voice '{op.character}'")
                 continue
@@ -388,7 +381,7 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
                 if not op.lines:
                     skip(op, "the new speaker has no lines")
                     continue
-                character = _character(op.character)
+                character = canonical_character(op.character)
                 if not character or character in used_characters:
                     replacement = _free_character(used_characters)
                     if op.character:

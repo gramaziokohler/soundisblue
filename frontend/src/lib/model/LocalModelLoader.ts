@@ -18,15 +18,19 @@ import {
 } from '@speckle/viewer';
 import type { MeshCache } from '@/lib/model/mesh-cache';
 import type { MeshData } from '@/lib/model/mesh-format';
-import type { ModelObject } from '@/lib/model/model-types';
+import type { ModelMaterial, ModelObject } from '@/lib/model/model-types';
+import { toSpeckleRenderMaterial } from '@/lib/model/render-material';
 import { MODEL_TREE } from '@/utils/constants';
 
 /**
  * What the viewer needs of an object; `id` becomes its viewer node id and applicationId. The app reads only the
  * id; `applicationId` (the same value) is written because the viewer's converter keys its colour, material and
- * instance proxies by it. It is the only place the app writes one.
+ * instance proxies by it. It is the only place the app writes one. `material` is the object's render material,
+ * already resolved from the manifest table (`resolveMaterial`); null leaves the viewer's default.
  */
-type LoadableObject = Pick<ModelObject, 'id' | 'name' | 'mesh'>;
+export interface LoadableObject extends Pick<ModelObject, 'id' | 'name' | 'mesh'> {
+  material: ModelMaterial | null;
+}
 
 interface TypedChunk {
   id: string;
@@ -48,6 +52,7 @@ function toSpeckleMesh(object: LoadableObject, mesh: MeshData) {
     vertices,
     faces,
     colors: [],
+    ...(object.material ? { renderMaterial: toSpeckleRenderMaterial(object.material) } : {}),
   };
 }
 

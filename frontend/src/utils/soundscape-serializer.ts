@@ -48,6 +48,14 @@ function serializeDirectivity(d: SoundDirectivity | undefined): SoundDirectivity
   return { id: d.id, yaw: d.yaw ?? 0, pitch: d.pitch ?? 0, roll: d.roll ?? 0 };
 }
 
+/** A saved simulation offset when it is a finite, non-zero 3-vector; anything else means none. */
+function restoreSimulationOffset(raw: number[] | undefined): [number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length < 3) return undefined;
+  const offset: [number, number, number] = [raw[0], raw[1], raw[2]];
+  if (!offset.every(Number.isFinite) || offset.every((v) => v === 0)) return undefined;
+  return offset;
+}
+
 const PFFDTD_FREE_MODES: readonly PffdtdFreeMode[] = ['off', 'listener', 'source'];
 
 function isPffdtdFreeMode(v: string | null | undefined): v is PffdtdFreeMode {
@@ -370,6 +378,7 @@ export function buildSoundscapeSavePayload(
         id: event.id,
         audio_filename: filename,
         position: event.position ? [...event.position] : [0, 0, 0],
+        simulation_offset: event.simulation_offset ? [...event.simulation_offset] : undefined,
         display_name: event.display_name,
         prompt: event.prompt,
         prompt_index: event.prompt_index,
@@ -874,6 +883,8 @@ export function restoreSoundscapeState(
       category: (saved as any).category || undefined,
     };
     (event as any).copy_index = saved.copy_index ?? undefined;
+    const restoredOffset = restoreSimulationOffset(saved.simulation_offset);
+    if (restoredOffset) event.simulation_offset = restoredOffset;
     if (saved.fx) event.fx = saved.fx;
     if (saved.fx_enabled) event.fx_enabled = true;
     if (saved.generated_signature) event.generated_signature = saved.generated_signature;

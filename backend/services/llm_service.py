@@ -641,6 +641,7 @@ class LLMService:
             streaming:       When True, print chunks live to stdout (same return type).
             operation_name:  Human-readable label for retry/progress messages.
             llm_model:       Provider key (gemini / openai / anthropic).
+            temperature:     Sampling temperature for OpenAI / Anthropic; Gemini keeps its default.
             on_progress:     Optional async callable({phase, text, thought}) for live status.
 
         Returns:
@@ -808,6 +809,9 @@ class LLMService:
                         parts.append(_gtypes.Part.from_bytes(data=image_bytes, mime_type="image/png"))
 
                     thinking_cfg = _gemini_thinking_config(llm_model)
+                    # ``temperature`` is never sent to Gemini: Gemini 3 models loop below
+                    # their default 1.0 (Google's Gemini 3 guide). The scene edit agent at 0.2
+                    # repeated words inside a JSON string until the output limit.
                     if schema_dict is not None:
                         gemini_config = _gtypes.GenerateContentConfig(
                             response_mime_type="application/json",
@@ -815,8 +819,6 @@ class LLMService:
                             system_instruction=system_prompt,
                             thinking_config=thinking_cfg,
                         )
-                        if temperature is not None:
-                            gemini_config.temperature = temperature
                         gemini_contents = [_gtypes.Content(role="user", parts=parts)]
                         if streaming:
                             response_stream = await self.gemini_client.aio.models.generate_content_stream(
@@ -841,8 +843,6 @@ class LLMService:
                         )
                         if system_prompt:
                             gemini_config.system_instruction = system_prompt
-                        if temperature is not None:
-                            gemini_config.temperature = temperature
                         contents: list = (  # type: ignore[assignment]
                             [_gtypes.Content(role="user", parts=parts)]
                             if clean_b64

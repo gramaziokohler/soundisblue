@@ -2101,6 +2101,25 @@ export const SOUND_TOOLBAR = {
   Z_INDEX: 40,
 } as const;
 
+/** Simulation offset of a linked sound: ghost (hollow sphere at the simulated spot + dashed leader from the sound) and the toolbar's length text. */
+export const SIMULATION_OFFSET_GHOST = {
+  /** Radius (m) of the hollow sphere at the simulated spot. */
+  RADIUS_M: 0.08,
+  /** Sphere tessellation (width and height segments): coarse is enough for a wireframe marker. */
+  SPHERE_SEGMENTS: 12,
+  /** Dashes of the leader line. */
+  DASH_SIZE_M: 0.03,
+  GAP_SIZE_M: 0.02,
+  OPACITY: 0.9,
+  /** Above the model and the sound markers. */
+  RENDER_ORDER: 9860,
+  /** CSS custom property of the marker and leader colour. */
+  COLOR_VAR: '--color-warning',
+  /** The toolbar reads the offset in cm below this length (m), in metres with two decimals from it. */
+  CM_LIMIT_M: 1,
+  CM_PER_M: 100,
+} as const;
+
 /** Sound label chip (spheres and linked sounds): a leader line from the sound up to a
  *  chip with a speaker disc and the name. Logical canvas px; the chip height is
  *  OBJECT_LABEL.FONT_SIZE + 2 · OBJECT_LABEL.PADDING_V. */
@@ -2408,9 +2427,11 @@ export const DAW_CLIP_TRIM = {
 /** Distance threshold (meters) above which a source/receiver is flagged as not at its simulation position */
 export const SIMULATION_POSITION_THRESHOLD = 0.2;
 
-/** Precision (meters) for grouping source positions into equivalent acoustic locations.
- *  Multiple sources within this distance share the same impulse response. */
-export const SIMULATION_POSITION_MATCH_THRESHOLD = 0.5;
+/** One distance (meters) with two roles. Grouping: source positions are quantised to a cell of this size
+ *  (`computePositionKey`), so sounds in one cell are simulated once, as one source. Matching: a sound plays the
+ *  impulse response of a simulated source up to this far away (`resolveSimSourceKey`, grid heatmap, IR labels,
+ *  mismatch colouring). */
+export const SIMULATION_POSITION_MATCH_THRESHOLD = 1.0;
 
 // ============================================================================
 // Pyroomacoustics Acoustic Simulation Configuration
@@ -2667,6 +2688,23 @@ export const SIMULATION_PREFLIGHT = {
   FOCUS_FIT: 1.2,
   /** Max objects listed under an issue in the panel. */
   MAX_LISTED_OBJECTS: 6,
+  /** Preview of a seed fix in 3D: a ghost sphere at the target and an arrow from the current spot. */
+  FIX_PREVIEW: {
+    /** Above the preview mesh, below the sound spheres' labels. */
+    RENDER_ORDER: 9805,
+    /** Radius (m) of the ghost at the target. */
+    GHOST_RADIUS_M: 0.1,
+    GHOST_OPACITY: 0.55,
+    /** Sphere tessellation (width and height segments). */
+    SPHERE_SEGMENTS: 16,
+    ARROW_HEAD_LENGTH_M: 0.12,
+    ARROW_HEAD_WIDTH_M: 0.07,
+    /** CSS custom properties of the target ghost and of the arrow. */
+    TARGET_COLOR_VAR: '--color-success',
+    ARROW_COLOR_VAR: '--color-warning',
+    /** Padding (m) around the from / to points when the camera frames the fix. */
+    FRAME_PADDING_M: 1.5,
+  },
 } as const;
 
 // ============================================================================
@@ -2951,6 +2989,23 @@ export const SIMPLE_MODE = {
   /** Max screenshots model analysis accepts (backend keeps the first 3). */
   MAX_ANALYSIS_SCREENSHOTS: 3,
   IMAGE_ACCEPT: 'image/png,image/jpeg,image/webp',
+  /** Composer + menu: the analyzed space title; writing another one re-runs the model analysis. */
+  SPACE_TYPOLOGY_LABEL: 'Space typology',
+  SPACE_TYPOLOGY_PLACEHOLDER: 'Open-plan office',
+  /** Prefix of the typology in the re-analysis context sent to the LLM. */
+  SPACE_TYPOLOGY_CONTEXT_PREFIX: 'Space typology: ',
+  /** Composer single source mode: recordings placed as sound sources, no generation. */
+  COMPOSER_MODE_LABELS: { scene: 'AI scene', source: 'Single source' },
+  SOURCE_AUDIO_ACCEPT: ['audio/*', ...AUDIO_FILE_EXTENSIONS].join(','),
+  SOURCE_IMPORT_LABEL: 'Yours',
+  /** Pressing a sound chip this long plays it instead of toggling it (ms). */
+  SOURCE_HOLD_TO_LISTEN_MS: 250,
+  /** Sources go on a circle around the model centre: this fraction of the smaller side, at most SPREAD_MAX_M. */
+  SOURCE_SPREAD_RATIO: 0.25,
+  SOURCE_SPREAD_MAX_M: 3,
+  SOURCE_TITLE_SEPARATOR: ' + ',
+  SOURCE_SCENE_ERROR: 'Could not add the sound sources',
+  SOURCE_LIBRARY_ERROR: 'Could not load the anechoic recordings',
   TITLE_MAX_CHARS: 32,
   /** Scene bubble right-click menu. */
   SCENE_MENU_TITLE: 'Sound scene',

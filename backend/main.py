@@ -64,9 +64,10 @@ from services.share_service import ShareService
 from services.scene_transfer_service import SceneTransferService
 from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
+from services.anechoic_sound_service import AnechoicSoundService
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs, admin
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs, admin, anechoic_sounds
 
 # Import constants
 from config.constants import (
@@ -169,6 +170,7 @@ projects.init_projects_router(
 )
 project_archive.init_project_archive_router(ProjectExports(metadata_store, job_store))
 storage.init_storage_router(model_store)
+anechoic_sounds.init_anechoic_sounds_router(AnechoicSoundService())
 project_scene_service = ProjectSceneService(metadata_store)
 share.init_share_router(ShareService(metadata_store, project_service))
 auth_session_service = AuthSessionService(metadata_store)
@@ -360,6 +362,7 @@ app.include_router(projects.router)
 app.include_router(project_scene.router)
 app.include_router(project_archive.router)
 app.include_router(storage.router)
+app.include_router(anechoic_sounds.router)
 # app.include_router(analysis.router)
 app.include_router(generation.router)
 app.include_router(scene_edit.router)

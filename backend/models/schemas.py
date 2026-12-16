@@ -501,6 +501,9 @@ class SoundscapeSoundEvent(BaseModel):
     # Source directivity + orientation (None = omnidirectional), shared by the
     # variants of one prompt like `position`.
     directivity: Optional[SourceDirectivityRef] = None
+    # [dx, dy, dz] added to `position` for the simulation only: a sound linked to an object stays on its surface
+    # while the geometry check moved the simulated source off it. None = simulated where it sits.
+    simulation_offset: Optional[list[float]] = None
 
     @field_validator("timestamps", mode="before")
     @classmethod
@@ -1231,7 +1234,12 @@ class SceneEditOp(BaseModel):
     does not use keep their defaults. Sound cards are addressed by snapshot
     refs ("S1"), sounds added earlier in the same plan by their ``new_ref``
     ("N1"), analysis objects by "O1" refs.
+
+    ``position`` is required in the JSON schema (the key, not a value): left optional,
+    Gemini skipped it on add_sound / add_speaker and every new sound was dropped.
     """
+    model_config = ConfigDict(json_schema_extra=lambda schema: schema["required"].append("position"))
+
     op: SceneEditOpName
     targets: list[str] = []          # sound refs the op applies to
     new_ref: str = ""                # add_sound / add_speaker: ref later ops may use
@@ -1245,7 +1253,10 @@ class SceneEditOp(BaseModel):
     count: int | None = None         # set_density (occurrences) / set_variants (copies)
     interval_s: float | None = None  # set_density
     seconds: float | None = None     # set_scene_duration
-    position: list[float] = []       # move / add_*: [x, y, z] (m) chosen by the agent
+    position: list[float] = Field(   # move / add_*: [x, y, z] (m) chosen by the agent
+        default=[],
+        description="[x, y, z] in metres; required for add_sound, add_speaker and move, [] otherwise",
+    )
     preset: str = ""                 # set_directivity: preset id from the snapshot
     yaw_deg: float | None = None     # set_directivity
     name: str = ""                   # add_sound: short sound name
@@ -1563,6 +1574,16 @@ class BugReportCreated(BaseModel):
 
 # ─── Simulation mesh preparation + preflight ─────────────────────────────────
 
+class PreflightSeedFix(BaseModel):
+    """A computed move of a too-close source/receiver to the air side (geometry-check job only)."""
+    seed_id: str  # the request pair's source / receiver id (a position key for a source)
+    seed_kind: str  # "source" | "receiver"
+    from_position: list[float]
+    to_position: list[float]
+    moved_m: float
+    clearance_m: float  # distance to the nearest surface at to_position
+
+
 class PreflightIssue(BaseModel):
     id: str
     severity: Literal["error", "warning", "info"]
@@ -1574,6 +1595,7 @@ class PreflightIssue(BaseModel):
     face_ids: list[int] = Field(default_factory=list)
     object_ids: list[str] = Field(default_factory=list)
     loop_ids: list[int] = Field(default_factory=list)
+    fix: Optional[PreflightSeedFix] = None
 
 
 class ClientDiagnosticEvent(BaseModel):
@@ -1873,6 +1895,19 @@ class StorageFreeRequest(BaseModel):
 
 class StorageFreeResponse(BaseModel):
     freed_bytes: int
+
+
+class AnechoicSound(BaseModel):
+    """One anechoic sample recording a user can pick as a single sound source."""
+    id: str
+    label: str
+    duration_s: float
+    licence: str
+    credit: str
+
+
+class AnechoicSoundList(BaseModel):
+    sounds: list[AnechoicSound]
 
 
 class TokenUpdateRequest(BaseModel):

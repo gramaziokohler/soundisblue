@@ -7,7 +7,8 @@ import type { SoundDirectivity } from '@/types/directivity';
  * Compute a deterministic position key by quantizing coordinates to the given precision.
  * Multiple positions within precision/2 of each quantized grid point produce the same key.
  *
- * Example: threshold 0.5 and position [2.3, 1.6, 3.7] produce key "pos_2.5_1.5_3.5"
+ * Example: precision 0.5 and position [2.3, 1.6, 3.7] produce key "pos_2.50_1.50_3.50"
+ * (the default precision is SIMULATION_POSITION_MATCH_THRESHOLD, 1 m: "pos_2.00_2.00_4.00").
  */
 export function computePositionKey(
   position: [number, number, number],
@@ -89,14 +90,43 @@ export function parsePositionKey(posKey: string): [number, number, number] | nul
 export interface GroupableSound {
   id: string;
   position: [number, number, number];
+  /** Linked sound pushed off its surface by the geometry check: it is simulated at position + offset. */
+  simulation_offset?: [number, number, number];
   directivity?: SoundDirectivity | null;
+}
+
+/** Where a sound is simulated: its position, plus its simulation offset when it has one (a linked sound the check lifted off its surface). */
+export function simulatedSoundPosition(sound: {
+  position: [number, number, number];
+  simulation_offset?: [number, number, number];
+}): [number, number, number] {
+  const { position, simulation_offset: offset } = sound;
+  if (!offset) return position;
+  return [position[0] + offset[0], position[1] + offset[1], position[2] + offset[2]];
+}
+
+/**
+ * The sounds at the spot they are simulated: a copy with the position replaced and the offset dropped (applying
+ * it twice is impossible), and the very same object when the sound has no offset.
+ */
+export function soundsAtSimulatedPosition<T extends { position: [number, number, number]; simulation_offset?: [number, number, number] }>(
+  sounds: T[],
+): T[] {
+  return sounds.map((sound) => {
+    if (!sound.simulation_offset) return sound;
+    const { simulation_offset: _offset, ...rest } = sound;
+    // `rest` plus a position is `sound` without its optional offset.
+    return { ...rest, position: simulatedSoundPosition(sound) } as unknown as T;
+  });
 }
 
 /**
  * Group a list of sound-like objects into simulated sources: by spatial position
  * and, when a sound is directional, by its directivity + orientation.
  * Returns the unique source keys with their positions and directivities, and a
- * mapping from each sound's id to its key.
+ * mapping from each sound's id to its key. A sound with a `simulation_offset` is
+ * grouped (and positioned) at position + offset: the one place every run, recovery
+ * and drift check gets its source positions from.
  */
 export function groupSoundsByPosition(
   sounds: GroupableSound[],
@@ -112,9 +142,10 @@ export function groupSoundsByPosition(
 
   for (const sound of sounds) {
     if (!sound.position || sound.position.length !== 3) continue;
-    const key = computeSourceKey(sound.position, sound.directivity, precision);
+    const position = simulatedSoundPosition(sound);
+    const key = computeSourceKey(position, sound.directivity, precision);
     if (!uniquePositions.has(key)) {
-      uniquePositions.set(key, sound.position);
+      uniquePositions.set(key, position);
       sourceDirectivities.set(key, isOmniDirectivity(sound.directivity) ? undefined : (sound.directivity as SoundDirectivity));
     }
     if (!soundToPosKey.has(sound.id)) {
@@ -189,6 +220,55 @@ export function groupSimulationSources<
     if (key !== undefined) grouped.soundToPosKey.set(s.id, key);
   }
   return grouped;
+}
+
+/** Euclidean distance between two points. */
+function distance3(a: readonly [number, number, number], b: readonly [number, number, number]): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/**
+ * Resolve a position to the simulated source whose IR it plays. Always returns a key (the grid key as a last
+ * resort) so mute/apply bookkeeping stays defined.
+ *
+ * 1. `ownKey` (a directional row of this very sound) while the sound is within the match radius of it.
+ * 2. The position's own grid key when that row exists AND its simulated position (the recorded coordinate, else
+ *    the key's own coordinate) is within the match radius: a row quantised on an older, finer grid can share a
+ *    key with a position far away.
+ * 3. The nearest omni row, then the nearest directional row (`~d…`, another sound's, inherited only when it is
+ *    the sole source nearby), within the match radius.
+ */
+export function resolveSimSourceKey(
+  position: [number, number, number],
+  hasRow: (posKey: string) => boolean,
+  sourcePositions: Record<string, [number, number, number]>,
+  ownKey?: string,
+  radius: number = SIMULATION_POSITION_MATCH_THRESHOLD,
+): string {
+  const gridKey = computePositionKey(position);
+  if (ownKey && hasRow(ownKey)) {
+    const ownPos = sourcePositions[ownKey];
+    if ((ownPos ? distance3(position, ownPos) : 0) <= radius) return ownKey;
+  }
+  if (hasRow(gridKey)) {
+    const gridPos = sourcePositions[gridKey] ?? parsePositionKey(gridKey);
+    if (gridPos && distance3(position, gridPos) <= radius) return gridKey;
+  }
+
+  const nearest = { omni: { key: undefined as string | undefined, dist: Infinity }, directional: { key: undefined as string | undefined, dist: Infinity } };
+  for (const [posKey, coord] of Object.entries(sourcePositions)) {
+    if (!hasRow(posKey)) continue;
+    const d = distance3(position, coord);
+    const slot = isDirectionalSourceKey(posKey) ? nearest.directional : nearest.omni;
+    if (d < slot.dist) {
+      slot.dist = d;
+      slot.key = posKey;
+    }
+  }
+  for (const slot of [nearest.omni, nearest.directional]) {
+    if (slot.key !== undefined && slot.dist <= radius) return slot.key;
+  }
+  return gridKey;
 }
 
 /**

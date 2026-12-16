@@ -31,6 +31,7 @@ const EMPTY_ENTRY: PreflightEntry = {
   engine: null,
   summary: null,
   payload: null,
+  soundToPosKey: {},
 };
 
 const DEFAULT_FILTERS: PreflightFilters = {
@@ -79,6 +80,8 @@ export interface SimulationPreflightStoreState {
   hoveredIssueId: string | null;
   /** Bumped on every focus request so re-clicking the same issue re-frames it. */
   focusSeq: number;
+  /** Fix shown in the 3D view (ghost at the target, arrow from the current spot); null = none. */
+  fixPreview: { configId: string; issueId: string } | null;
 
   /** Run (or re-run) the preflight for a card; resolves with the final entry. */
   runPreflight: (args: RunPreflightArgs) => Promise<PreflightEntry>;
@@ -89,6 +92,8 @@ export interface SimulationPreflightStoreState {
   setGhost: (ghost: boolean) => void;
   focusIssue: (issueId: string | null) => void;
   hoverIssue: (issueId: string | null) => void;
+  /** Show (or with a null issue, hide) the fix of an issue in the 3D view. */
+  previewFix: (configId: string, issueId: string | null) => void;
 }
 
 /** In-flight poll loops, kept outside React/Zustand state (not serializable). */
@@ -110,6 +115,11 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
           action,
         );
 
+      /** A re-run or a cancel makes the shown fix obsolete. */
+      const clearFixPreviewOf = (configId: string) => {
+        if (get().fixPreview?.configId === configId) set({ fixPreview: null }, false, 'preflight/clearFixPreview');
+      };
+
       return {
         entries: {},
         previewConfigId: null,
@@ -119,14 +129,17 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
         focusedIssueId: null,
         hoveredIssueId: null,
         focusSeq: 0,
+        fixPreview: null,
 
         runPreflight: async ({ configId, engine, request, meshSettings, signature, maxOrder, rayTracing, simulationMode, freeMode, geometricEngine, diffraction, pffdtd }) => {
           stopPoller(configId);
+          clearFixPreviewOf(configId);
           patch(configId, {
             ...EMPTY_ENTRY,
             status: 'running',
             statusText: 'Submitting geometry check...',
             engine,
+            soundToPosKey: Object.fromEntries(request.sourceSoundToPosKey),
           }, 'preflight/start');
 
           try {
@@ -192,6 +205,7 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
 
         cancelPreflight: (configId) => {
           stopPoller(configId);
+          clearFixPreviewOf(configId);
           const jobId = get().entries[configId]?.jobId;
           if (jobId) apiService.cancelSimulationPreflight(jobId).catch(console.warn);
           patch(configId, { status: 'idle', statusText: 'Cancelled' }, 'preflight/cancel');
@@ -206,6 +220,8 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
         focusIssue: (issueId) =>
           set((s) => ({ focusedIssueId: issueId, focusSeq: s.focusSeq + 1 }), false, 'preflight/focusIssue'),
         hoverIssue: (issueId) => set({ hoveredIssueId: issueId }, false, 'preflight/hoverIssue'),
+        previewFix: (configId, issueId) =>
+          set({ fixPreview: issueId ? { configId, issueId } : null }, false, 'preflight/previewFix'),
       };
     },
     { name: 'simulationPreflightStore' },

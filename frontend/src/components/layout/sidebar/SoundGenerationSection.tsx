@@ -47,6 +47,7 @@ import {
 } from "@/utils/constants";
 import { getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
 import { soundMatchesCard } from '@/utils/sound-card-match';
+import { foldSimulationOffsetIntoPosition } from '@/utils/foldSimulationOffset';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { orderVariants, parseSoundCopyIndex } from '@/lib/audio/utils/variant-sound-id';
 
@@ -1319,7 +1320,10 @@ export function SoundGenerationSection({
               onVolumeChange={onVolumeChange}
               onMute={onMute}
               onUpdatePosition={handleUpdateSoundPosition}
-              onUnlinkEntity={() => handleDetachSoundFromEntity(originalIndex)}
+              onUnlinkEntity={() => {
+                foldSimulationOffsetIntoPosition(originalIndex);
+                handleDetachSoundFromEntity(originalIndex);
+              }}
               isRegenerating={regeneratingIndices.includes(originalIndex)}
               pendingVariantIdx={variants.length}
             />

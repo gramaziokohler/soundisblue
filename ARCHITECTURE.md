@@ -162,6 +162,7 @@ FastAPI API  (backend/main.py)
 | Login sessions (`auth_sessions`, hashed) | SQLite `backend/data/app.db` | 12 h |
 | Saved scene, its audio, IRs, results | `backend/data/projects/<space_id>/<project_id>/` | durable |
 | Model geometry: manifests, mesh blobs, last source file | `…/<project_id>/model/` | durable (10 versions kept) |
+| Anechoic sample recordings (composer's single source mode) | `backend/data/anechoic_sounds/`, copied from the compas_acoustics package at startup | rebuilt from the package |
 | Generated sounds, simulation results, uploads in progress | `backend/temp/` | swept after 24 h |
 | Jobs, queues, project events, ephemeral caches | Redis | not a database |
 | UI state (panels, wizard step, theme) | browser `localStorage` | per browser |

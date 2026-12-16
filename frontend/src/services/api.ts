@@ -9,6 +9,7 @@ import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, PLAN, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { currentPlanAccess } from '@/lib/plan/currentPlan';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
+import type { AnechoicSound } from '@/types/sceneWorkflow';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody, ShareReportReason } from '@/types';
 import type { ModelImportJob,
   ModelImportResult,
@@ -505,6 +506,27 @@ export const apiService = {
     } catch (error) {
       handleApiError(error, 'Load sample audio');
     }
+  },
+
+  /** Anechoic recordings the composer offers as single sound sources. */
+  async listAnechoicSounds(): Promise<AnechoicSound[]> {
+    const data = await requestJson<{ sounds?: AnechoicSound[] }>(
+      `${API_BASE_URL}/api/anechoic-sounds`,
+      undefined,
+      'List anechoic sounds'
+    );
+    return data.sounds ?? [];
+  },
+
+  /** One anechoic recording as a file, ready for `loadAudioFile`. */
+  async fetchAnechoicSound(sound: AnechoicSound): Promise<File> {
+    const response = await requestOk(
+      `${API_BASE_URL}/api/anechoic-sounds/${encodeURIComponent(sound.id)}`,
+      undefined,
+      'Load anechoic sound'
+    );
+    const blob = await response.blob();
+    return new File([blob], `${sound.id}.wav`, { type: blob.type || 'audio/wav' });
   },
 
   // Generate Sounds (async — returns job_id for polling via /api/jobs/{id})

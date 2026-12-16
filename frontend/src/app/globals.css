@@ -1198,6 +1198,36 @@ canvas {
   width: 12ch;
   text-align: left;
 }
+/* Composer mode switch (AI scene | Single source). */
+.bubble-segment {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+.bubble-segment__option {
+  flex: 1;
+  padding: 2px 0;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--color-secondary-hover);
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.bubble-segment__option:hover {
+  color: var(--foreground);
+}
+.bubble-segment__option--on {
+  background: var(--sidebar-bg);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+/* Composer hint line (single source mode). */
+.bubble-composer__hint {
+  font-size: 10px;
+  color: var(--color-secondary-hover);
+}
 /* Composer while an image is dragged over it. */
 .bubble-composer--drop {
   border-radius: 8px;

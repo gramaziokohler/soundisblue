@@ -47,10 +47,9 @@ import {
 } from './utils/mode-selector';
 import type { IRState, NoIRPreferences } from './utils/mode-selector';
 import { crossfadeModes, safeConnect } from './utils/mode-transition';
-import { computePositionKey, directivityKeySuffix, isDirectionalSourceKey } from '@/utils/positionKey';
+import { computePositionKey, directivityKeySuffix, resolveSimSourceKey } from '@/utils/positionKey';
 import { resolveRealtimeDirectivity } from './utils/source-directivity';
 import type { SoundDirectivity } from '@/types/directivity';
-import { SIMULATION_POSITION_MATCH_THRESHOLD } from '@/utils/constants';
 import {
   handleIRLoadFailure,
   handleUnsupportedChannelCount,
@@ -1682,7 +1681,7 @@ export class AudioOrchestrator implements IAudioOrchestrator {
   /**
    * Resolve a source's current position to the most appropriate simulation posKey.
    *
-   * Prefers an exact quantized grid-cell match first. Failing that, it falls back to
+   * Prefers the quantized grid-cell row when its simulated position is within the match radius. Failing that, it falls back to
    * the nearest ACTUAL simulation source coordinate within SIMULATION_POSITION_MATCH_THRESHOLD.
    * This is what makes simulation IRs sound-agnostic: a newly added sound placed near
    * (not necessarily grid-cell-exact to) a previously simulated source position inherits
@@ -1692,36 +1691,14 @@ export class AudioOrchestrator implements IAudioOrchestrator {
    * bookkeeping stays well-defined.
    */
   private resolveSimSourcePosKey(position: [number, number, number], sourceId?: string): string {
-    const gridKey = computePositionKey(position);
-    if (!this.sourceReceiverIRMapping) return gridKey;
-    // A sound simulated with a directivity owns a `pos_…~d…` row: use it while the
-    // sound still sits at its simulated position (other sounds never inherit it).
+    const mapping = this.sourceReceiverIRMapping;
+    if (!mapping) return computePositionKey(position);
+    // A sound simulated with a directivity owns a `pos_…~d…` row: use it while the sound still sits at its
+    // simulated position (other sounds never inherit it). The grid-key row only counts within the match radius
+    // of its simulated position; a directional row is inherited by another sound only when it is the sole
+    // source nearby (a simulation card is tied to positions in space, not to sounds). See `resolveSimSourceKey`.
     const ownKey = sourceId ? this.simulationSoundToPosKey[sourceId] : undefined;
-    if (ownKey && this.sourceReceiverIRMapping[ownKey]) {
-      const ownPos = this.simulationSourcePositions[ownKey];
-      const dist = ownPos ? Math.hypot(position[0] - ownPos[0], position[1] - ownPos[1], position[2] - ownPos[2]) : 0;
-      if (dist <= SIMULATION_POSITION_MATCH_THRESHOLD) return ownKey;
-    }
-    if (this.sourceReceiverIRMapping[gridKey]) return gridKey;
-
-    // Nearest omni row first; a directional row (`pos_…~d…`) belongs to its own sound, but when it is the
-    // only simulated source at that spot another sound inherits it (a simulation card is tied to positions
-    // in space, not to the sounds or sound scene it was run with), rather than playing muted.
-    const sources = this.simulationSourcePositions;
-    const nearest = { omni: { key: undefined as string | undefined, dist: Infinity }, directional: { key: undefined as string | undefined, dist: Infinity } };
-    for (const [posKey, coord] of Object.entries(sources)) {
-      if (!this.sourceReceiverIRMapping[posKey]) continue;
-      const d = Math.hypot(position[0] - coord[0], position[1] - coord[1], position[2] - coord[2]);
-      const slot = isDirectionalSourceKey(posKey) ? nearest.directional : nearest.omni;
-      if (d < slot.dist) {
-        slot.dist = d;
-        slot.key = posKey;
-      }
-    }
-    for (const slot of [nearest.omni, nearest.directional]) {
-      if (slot.key !== undefined && slot.dist <= SIMULATION_POSITION_MATCH_THRESHOLD) return slot.key;
-    }
-    return gridKey;
+    return resolveSimSourceKey(position, (posKey) => Boolean(mapping[posKey]), this.simulationSourcePositions, ownKey);
   }
 
   /**

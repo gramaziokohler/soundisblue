@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 
+from config.constants import PFFDTD_SEED_CLEARANCE_CELLS, PREFLIGHT_FIX_MARGIN_M  # noqa: E402
 from models.schemas import MeshPrepSettings  # noqa: E402
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService  # noqa: E402
 from services.simulation_preflight_service import (  # noqa: E402
@@ -15,6 +16,7 @@ from services.simulation_preflight_service import (  # noqa: E402
     PreflightContext,
     SeedMeta,
     SimulationPreflightService,
+    attach_seed_fixes,
 )
 from utils.pffdtd_grid import aligned_spacing, oblique_area_fraction, plan_grid  # noqa: E402
 
@@ -32,7 +34,7 @@ def _box(dims, rotation=None):
     return v.tolist(), f
 
 
-def _analyze(dims, seeds, fmax=500.0, ppw=20.0, rotation=None):
+def _run(dims, seeds, fmax=500.0, ppw=20.0, rotation=None):
     v, f = _box(dims, rotation)
     mesh = SimulationMeshService.prepare(
         v, f, {"room": [0, len(f) - 1]}, {i: MAT for i in range(len(f))}, None,
@@ -43,7 +45,11 @@ def _analyze(dims, seeds, fmax=500.0, ppw=20.0, rotation=None):
         engine=ENGINE_PFFDTD, seeds=[SeedMeta(**s) for s in seeds], pairs=[("s", "r")],
         pffdtd_fmax=fmax, pffdtd_ppw=ppw, pffdtd_duration=1.0,
     )
-    return {i.code: i for i in SimulationPreflightService.analyze(mesh, ctx).issues}
+    return mesh, ctx, SimulationPreflightService.analyze(mesh, ctx)
+
+
+def _analyze(dims, seeds, **kwargs):
+    return {i.code: i for i in _run(dims, seeds, **kwargs)[2].issues}
 
 
 SEEDS = [{"id": "s", "kind": "source", "position": [1.0, 1.0, 1.0]},
@@ -99,3 +105,14 @@ def test_preflight_flags_clearance_size_and_staircasing():
     centred = [{**s, "position": list(np.subtract(s["position"], [1.6, 1.25, 1.05]) @ rot.T + [1.6, 1.25, 1.05])} for s in SEEDS]
     rotated = _analyze([3.2, 2.5, 2.1], centred, rotation=rot)
     assert "pffdtd_oblique_walls" in rotated
+
+
+def test_pffdtd_clearance_fix_moves_the_seed_to_three_cells_plus_a_margin():
+    near = [SEEDS[0], {"id": "r", "kind": "receiver", "position": [2.2, 1.6, 0.06]}]
+    mesh, ctx, a = _run([3.2, 2.5, 2.1], near)
+    attach_seed_fixes(mesh, ctx, a)
+    h = plan_grid([3.2, 2.5, 2.1], 500.0, 20.0, 1.0).h
+    assert abs(a.pffdtd_seed_clearance_m - PFFDTD_SEED_CLEARANCE_CELLS * h) < 1e-9
+    fix = next(i for i in a.issues if i.code == "pffdtd_seed_clearance").fix
+    assert fix.seed_id == "r" and fix.seed_kind == "receiver"
+    assert fix.to_position[2] >= PFFDTD_SEED_CLEARANCE_CELLS * h + PREFLIGHT_FIX_MARGIN_M - 1e-6

@@ -5,7 +5,8 @@
  * oriented from the air side, double-sided where needed, merged into walls),
  * summarises problems by severity, shows the prepared mesh in 3D with
  * diagnostic colour modes, and lists issues that frame the camera on click.
- * The result turns "stale" as soon as the simulation inputs change.
+ * The result turns "stale" as soon as the simulation inputs change. Sources and listeners too close to a surface
+ * come with a fix that can be previewed in 3D and applied (one by one, or all at once).
  */
 
 'use client';
@@ -17,7 +18,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ToggleField } from '@/components/ui/ToggleField';
-import { PreflightIssueList } from './PreflightIssueList';
+import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import type { PreflightStats, SimulationEngine } from '@/types/simulationPreflight';
 
@@ -75,10 +76,11 @@ export function SimulationPreflightPanel({
   const isStale = isDone && !!currentSignature && entry.signature !== currentSignature;
   const isPreviewed = previewConfigId === configId;
 
-  // Hide this card's preview when the card unmounts (collapsed / removed).
+  // Hide this card's preview (and the fix shown in 3D) when the card unmounts (collapsed / removed).
   useEffect(() => () => {
     const s = useSimulationPreflightStore.getState();
     if (s.previewConfigId === configId) s.setPreviewConfig(null);
+    if (s.fixPreview?.configId === configId) s.previewFix(configId, null);
   }, [configId]);
 
   return (
@@ -132,7 +134,8 @@ export function SimulationPreflightPanel({
             label="Show simulation mesh in 3D"
           />
           {isPreviewed && <PreflightPreviewControls hasDiffractionEdges={!!entry.payload.diffraction_edges?.length} />}
-          <PreflightIssueList issues={entry.payload.issues} showInfo={showInfo} />
+          <ApplyAllFixes configId={configId} issues={entry.payload.issues} stale={isStale} />
+          <PreflightIssueList issues={entry.payload.issues} showInfo={showInfo} configId={configId} stale={isStale} />
           <button
             type="button"
             className="cursor-pointer self-start text-xxs text-secondary-hover underline-offset-2 hover:underline"

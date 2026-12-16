@@ -127,3 +127,29 @@ describe('what a scene keeps about its model', () => {
     expect(roundTrip(scene).sound_configs[0].entity_node_ids).toEqual(['guid-a', 'guid-b']);
   });
 });
+
+describe('simulation offset of a linked sound', () => {
+  const roundTripEvents = (scene: SoundscapeData) => {
+    const restored = restoreSoundscapeState(scene, '/audio');
+    const payload = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents,
+      { duration: 10, steps: 25, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false },
+      {}, {}, [], [], null, restored.simulationConfigs, null,
+    ).soundscape_data;
+    return { restored: restored.soundEvents, saved: payload.sound_events };
+  };
+
+  it('keeps the offset through a save and a restore', () => {
+    const scene = staleSave();
+    Object.assign(scene.sound_events[0], { simulation_offset: [0, 0.04, 0] });
+    const { restored, saved } = roundTripEvents(scene);
+    expect(restored.find((e) => e.id === 'a0')?.simulation_offset).toEqual([0, 0.04, 0]);
+    expect(saved.find((e) => e.id === 'a0')?.simulation_offset).toEqual([0, 0.04, 0]);
+  });
+
+  it('writes no field for a sound without an offset (older saves restore with none)', () => {
+    const { restored, saved } = roundTripEvents(staleSave());
+    expect(restored.every((e) => e.simulation_offset === undefined)).toBe(true);
+    expect(saved.every((e) => !('simulation_offset' in e) || e.simulation_offset === undefined)).toBe(true);
+  });
+});

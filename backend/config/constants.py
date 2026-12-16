@@ -1011,6 +1011,11 @@ SIM_MESH_LEAK_RAY_DISPLAY_LENGTH_M = 2.0      # Length of a displayed escaping r
 
 # Simulation preflight (services/simulation_preflight_service.py)
 PREFLIGHT_SURFACE_ERROR_DISTANCE_M = 0.05     # Source/receiver closer than this to a surface -> error
+PREFLIGHT_FIX_MARGIN_M = 0.01                 # A computed seed fix lands this far beyond the issue's threshold
+PREFLIGHT_FIX_MAX_ITERATIONS = 8              # Pushes tried per seed (a corner needs a few) before giving up
+PREFLIGHT_FIX_ON_SURFACE_M = 1e-9             # A seed closer than this to a face is on it (no direction from the face)
+PREFLIGHT_FIX_SAME_DIRECTION_COS = 0.999      # Two pushes this parallel are one (coplanar triangles of one wall)
+PREFLIGHT_FIX_SIDE_PROBE_TARGETS = 2.0        # A seed on a two-sided panel probes this many targets out on each side
 PREFLIGHT_LEAK_WARNING_FRACTION = 0.005       # Escaping-ray share above which leaks are a warning
 PREFLIGHT_LEAK_ERROR_FRACTION = 0.05          # ...and above which they are an error
 PREFLIGHT_HOLE_LEAK_MATCH_DISTANCE_M = 0.5    # Max ray-to-hole distance to attribute a leak to a hole
@@ -1332,6 +1337,26 @@ PFFDTD_IR_SERVER_IDLE_S = 900.0          # the resident process exits after this
 # Lives outside temp/ so it is NOT touched by the age-based temp janitor
 SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
+
+# ============================================================================
+# Anechoic sample sounds (single sound source in the Simple composer)
+# ============================================================================
+# Recordings shipped in the compas_acoustics package, copied here at startup (backend/data/ is gitignored).
+ANECHOIC_SOUNDS_DIR = str(BACKEND_DIR / "data" / "anechoic_sounds")
+ANECHOIC_SOUNDS_PACKAGE = "compas_acoustics"
+ANECHOIC_SOUNDS_PACKAGE_FOLDER = "anechoic_soundfiles_library"
+ANECHOIC_SOUNDS_README = "README.md"
+ANECHOIC_SOUND_EXTENSION = ".wav"
+ANECHOIC_SOUND_MEDIA_TYPE = "audio/wav"
+ANECHOIC_SOUND_DURATION_DECIMALS = 1
+# Display order of the list; licences and credits come from the package README.
+ANECHOIC_SOUND_CATALOGUE = (
+    {"id": "viola", "label": "Viola", "licence": "CC BY 4.0", "credit": "OpenAIR, University of York"},
+    {"id": "female_speech", "label": "Female speech", "licence": "CC BY-NC 4.0", "credit": "EARS dataset"},
+    {"id": "male_speech", "label": "Male speech", "licence": "CC BY-NC 4.0", "credit": "EARS dataset"},
+    {"id": "guitar", "label": "Guitar", "licence": "CC BY-SA 3.0", "credit": "TH K\u00f6ln Audio Group"},
+    {"id": "castanets", "label": "Castanets", "licence": "CC0", "credit": "Matthias Frank, IEM Graz"},
+)
 
 # ============================================================================
 # Local models (docs/plans/2026-12-14-local-models.md)

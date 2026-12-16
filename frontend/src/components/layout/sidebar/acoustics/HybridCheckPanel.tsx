@@ -27,7 +27,7 @@ import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ToggleField } from '@/components/ui/ToggleField';
-import { PreflightIssueList } from './PreflightIssueList';
+import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
 import type { PreflightPanelControl } from './SimulationPreflightPanel';
@@ -116,6 +116,7 @@ export function HybridCheckPanel({
   useEffect(() => () => {
     const s = useSimulationPreflightStore.getState();
     if (s.previewConfigId === configId) s.setPreviewConfig(null);
+    if (s.fixPreview?.configId === configId) s.previewFix(configId, null);
   }, [configId]);
 
   const recheck = (
@@ -202,7 +203,12 @@ export function HybridCheckPanel({
               Issues{problems.length > 0 ? ` (${problems.length})` : ''}
             </span>
             {problems.length > 0
-              ? <PreflightIssueList issues={problems} showInfo={false} />
+              ? (
+                <>
+                  <ApplyAllFixes configId={configId} issues={problems} stale={isStale} />
+                  <PreflightIssueList issues={problems} showInfo={false} configId={configId} stale={isStale} />
+                </>
+              )
               : <p className="text-xxs text-secondary-hover">No problems found.</p>}
           </div>
 
@@ -225,7 +231,7 @@ export function HybridCheckPanel({
             <ul className="card-stack--tight text-xxs leading-4 text-secondary-hover">
               {statsDetails(payload.stats).map((row) => <li key={row}>{row}</li>)}
             </ul>
-            {notes.length > 0 && <PreflightIssueList issues={notes} showInfo />}
+            {notes.length > 0 && <PreflightIssueList issues={notes} showInfo configId={configId} stale={isStale} />}
           </CollapsibleGroup>
         </>
       )}

@@ -40,8 +40,10 @@ export interface SceneWorkflowOptions {
   speechLanguage: string;
   /** Optional reference image for the model analysis. */
   image: SceneReferenceImage | null;
-  /** Run a fresh model analysis for this scene (defaults to true once an image is attached). */
+  /** Run a fresh model analysis for this scene: set only when `spaceTypology` differs from the analyzed title. */
   reanalyze: boolean;
+  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one. */
+  spaceTypology: string;
 }
 
 type SceneRunStatus = 'running' | 'error' | 'stopped';
@@ -82,6 +84,23 @@ export interface SceneProgress {
   /** The generate step is running this scene's timeline orchestration. */
   orchestrating: boolean;
 }
+
+/** What the composer creates: an AI-generated scene, or recordings placed as sound sources. */
+export type ComposerMode = 'scene' | 'source';
+
+/** An anechoic recording offered as a sound source (`GET /api/anechoic-sounds`). */
+export interface AnechoicSound {
+  id: string;
+  label: string;
+  duration_s: number;
+  licence: string;
+  credit: string;
+}
+
+/** A sound picked in the composer's single source mode: a built-in recording or the user's own file. */
+export type SourceSoundChoice =
+  | { kind: 'sample'; id: string; sample: AnechoicSound }
+  | { kind: 'file'; id: string; file: File };
 
 /** One sound scene (a usage card with its sound children) shown as a bubble. */
 export interface SoundScene {

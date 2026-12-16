@@ -44,6 +44,8 @@ import {
   getSceneSoundIndices,
   hasModelAnalysisResult,
   isSoundConfigGenerated,
+  latestAnalyzedContextIndex,
+  reanalysisContext,
   workflowStepToWizardStep,
 } from '@/utils/sceneWorkflow';
 import { useAnalysisStore } from './analysisStore';
@@ -141,7 +143,7 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
     analysis.handleAddConfig('model-analysis');
     const image = fresh.options.image;
     useAnalysisStore.getState().handleUpdateConfig(idx, {
-      userContext: fresh.prompt.trim(),
+      userContext: reanalysisContext(fresh.prompt, fresh.options.spaceTypology),
       llmModel: fresh.options.llmModel,
       ...(image
         ? { liveScreenshots: [image.dataUrl].slice(0, SIMPLE_MODE.MAX_ANALYSIS_SCREENSHOTS) }
@@ -151,8 +153,9 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
   }
 
   if (hasModel) {
-    // Reuse an analyzed model context first, then any model context.
-    const analyzed = configs.findIndex((c) => hasModelAnalysisResult(c));
+    // Reuse the newest analyzed model context (the space typology the composer
+    // shows), then any model context.
+    const analyzed = latestAnalyzedContextIndex(configs);
     if (analyzed >= 0) return analyzed;
     if (canAnalyze) {
       const existing = configs.findIndex((c) => c.type === 'model-analysis');
@@ -228,6 +231,7 @@ export function defaultSceneOptions(): SceneWorkflowOptions {
     speechLanguage: '',
     image: null,
     reanalyze: false,
+    spaceTypology: '',
   };
 }
 
@@ -315,8 +319,16 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         }
         if (isStopped(runId)) return 'ran';
         const after = requireRun(runId);
-        if (!hasModelAnalysisResult(useAnalysisStore.getState().analysisConfigs[after.contextIndex])) {
+        const analyzed = useAnalysisStore.getState().analysisConfigs[after.contextIndex];
+        if (!hasModelAnalysisResult(analyzed)) {
           throw new StepError(failureMessage('Model analysis failed'));
+        }
+        // A typology the user wrote is the space's title, whatever the LLM named it.
+        const typology = after.options.reanalyze ? after.options.spaceTypology.trim() : '';
+        if (typology && analyzed?.type === 'model-analysis' && analyzed.analysisResult) {
+          useAnalysisStore.getState().handleUpdateConfig(after.contextIndex, {
+            analysisResult: { ...analyzed.analysisResult, spaceTitle: typology },
+          } as Partial<AnalyzeModelConfig>);
         }
         return 'ran';
       }

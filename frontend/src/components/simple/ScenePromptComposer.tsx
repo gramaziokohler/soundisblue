@@ -24,7 +24,7 @@ import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
 import { usePlan } from '@/hooks/usePlan';
 import { useElevenLabsAvailable } from '@/hooks/useElevenLabsAvailable';
 import { modelForPlan, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
-import { defaultSceneOptions, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
+import { defaultSceneOptions, useAnalysisStore, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
 import { chooseModel } from '@/lib/user-preferences-sync';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import {
@@ -45,7 +45,8 @@ import {
 } from '@/utils/constants';
 import { isModEnter } from '@/lib/shortcuts/keyboard-utils';
 import { blobToDataUrl } from '@/utils/dataUrl';
-import { formatSceneDuration, MS_PER_SECOND } from '@/utils/sceneWorkflow';
+import { isAudioFile } from '@/lib/audio/utils/audio-upload';
+import { analyzedSpaceTitle, formatSceneDuration, latestAnalyzedContextIndex, MS_PER_SECOND } from '@/utils/sceneWorkflow';
 
 const DURATION_OPTIONS_S = SIMPLE_MODE.DURATION_OPTIONS_MS.map((ms) => ms / MS_PER_SECOND);
 const formatDuration = (s: number) => formatSceneDuration(s * MS_PER_SECOND);
@@ -58,6 +59,8 @@ const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).inclu
 export interface ScenePromptComposerProps {
   onSubmit: (prompt: string, options: SceneWorkflowOptions) => void;
   onClose: () => void;
+  /** Audio files dropped on the composer (they become sound sources); without it audio drops are ignored. */
+  onAudioFiles?: (files: File[]) => void;
 }
 
 /**
@@ -67,10 +70,11 @@ export interface ScenePromptComposerProps {
  * everyday options as chips (speech, speech language, duration — click cycles,
  * double-click types an exact value), and a "+" that opens a multi-level menu for
  * the rest (text-to-audio model, LLM, scenario "Surprise me", foley sound detail,
- * reference image). The number of people is not asked: the scenarist infers it
+ * reference image, space typology). The number of people is not asked: the scenarist infers it
  * from the prompt ("2 people and 3 children", "no voices"…). A reference image can
- * also be dropped or pasted on the composer; it grounds the scenario, and a fresh
- * model analysis when a model is loaded. Enter sends, Shift+Enter adds a new line,
+ * also be dropped or pasted on the composer; it grounds the scenario. The space
+ * typology shows the analyzed space title; writing another one re-runs the model
+ * analysis for this scene, with it as the title. Enter sends, Shift+Enter adds a new line,
  * Escape closes. The prompt may be left empty with a model loaded or an image
  * attached — the scenario is then imagined from the model analysis / the image.
  *
@@ -79,7 +83,7 @@ export interface ScenePromptComposerProps {
  * <ScenePromptComposer onSubmit={startScene} onClose={close} />
  * ```
  */
-export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerProps) {
+export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePromptComposerProps) {
   const hasModel = useHasOpenModel();
   // Empty speechLanguage = keep the app-wide TTS language (English by default).
   const appSpeechLanguage = useAudioControlsStore((s) => s.ttsLanguage);
@@ -96,8 +100,10 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
   // A free account with no generation left, or one running, cannot start another.
   const startBlock = sceneStartBlock(access);
   const startBlockText = sceneStartBlockText(startBlock);
-  // Re-analysis is a members' feature (model analysis).
+  // Writing another space typology re-runs the model analysis, a members' feature (model analysis).
   const canReanalyze = hasModel && access.canImport;
+  // Space typology = title of the analysis new scenes reuse (the newest one).
+  const analyzedTitle = useAnalysisStore((s) => analyzedSpaceTitle(s.analysisConfigs[latestAnalyzedContextIndex(s.analysisConfigs)]));
 
   const [prompt, setPrompt] = useState('');
   const [options, setOptions] = useState<SceneWorkflowOptions>(() => defaultSceneOptions());
@@ -122,6 +128,9 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
   const nextLiveliness = nextLivelinessOption.value;
   const nextLivelinessLabel = nextLivelinessOption.label;
   const speechLanguage = options.speechLanguage || appSpeechLanguage;
+  // The analysis re-runs only for a typology the user wrote that differs from the analyzed title.
+  const typedTypology = options.spaceTypology.trim();
+  const typologyChanged = canReanalyze && typedTypology !== '' && typedTypology !== analyzedTitle;
 
   const submit = () => {
     if (!canSend) return;
@@ -131,9 +140,12 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
       llmModel,
       includeSpeech: speechOn,
       speechLanguage: options.speechLanguage.trim(),
-      reanalyze: canReanalyze && options.reanalyze,
+      reanalyze: typologyChanged,
+      spaceTypology: typologyChanged ? typedTypology : '',
     });
     setPrompt('');
+    // The new analysis takes the typology as its title: the field shows it from there.
+    patch({ spaceTypology: '' });
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -156,8 +168,8 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
   const attachImage = async (file: File) => {
     if (!isImageFile(file)) return;
     const dataUrl = await blobToDataUrl(file);
-    // With a model, the image helps through a fresh model analysis — on by default.
-    patch({ image: { name: file.name, dataUrl }, reanalyze: true });
+    // The image grounds the scenario; the model is re-analysed only for a new space typology.
+    patch({ image: { name: file.name, dataUrl } });
     inputRef.current?.focus();
   };
 
@@ -190,7 +202,14 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    const file = Array.from(e.dataTransfer.files).find(isImageFile);
+    const files = Array.from(e.dataTransfer.files);
+    // Recordings dropped here become sound sources (single source mode).
+    const audioFiles = files.filter(isAudioFile);
+    if (audioFiles.length > 0 && onAudioFiles) {
+      onAudioFiles(audioFiles);
+      return;
+    }
+    const file = files.find(isImageFile);
     if (file) void attachImage(file);
   };
 
@@ -302,15 +321,16 @@ export function ScenePromptComposer({ onSubmit, onClose }: ScenePromptComposerPr
     ...(options.image
       ? ([{ kind: 'action', key: 'remove-image', label: 'Remove image', onSelect: () => patch({ image: null }) }] as NestedMenuItem[])
       : []),
-    // Re-analysis needs a model; without one the image grounds the scenario directly.
+    // The analyzed space typology; writing another one re-runs the model analysis on send.
     ...(canReanalyze
       ? ([
           {
-            kind: 'toggle',
-            key: 'reanalyze',
-            label: 'Re-run model analysis',
-            checked: options.reanalyze,
-            onChange: (v: boolean) => patch({ reanalyze: v }),
+            kind: 'text',
+            key: 'space-typology',
+            label: SIMPLE_MODE.SPACE_TYPOLOGY_LABEL,
+            value: options.spaceTypology || analyzedTitle,
+            placeholder: SIMPLE_MODE.SPACE_TYPOLOGY_PLACEHOLDER,
+            onCommit: (v: string) => patch({ spaceTypology: v.trim() === analyzedTitle ? '' : v.trim() }),
           },
         ] as NestedMenuItem[])
       : []),

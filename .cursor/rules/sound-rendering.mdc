@@ -51,9 +51,10 @@ In `AMBISONIC_IR` mode with a room simulation, each source is convolved with the
 simulated source position nearest to it. See `acoustic-sim.mdc` § "Applying Simulation Results to Sounds"
 for the full contract. The parts the audio engine owns:
 
-- **Resolve IR by Euclidean distance, not grid-cell equality.** `resolveSimSourcePosKey()` tries an exact
-  `computePositionKey()` match first, then the nearest recorded `simulationSourcePositions` coordinate
-  within `SIMULATION_POSITION_MATCH_THRESHOLD` (0.5). Recorded sim coordinates are arbitrary (not
+- **Resolve IR by Euclidean distance, not grid-cell equality.** `resolveSimSourcePosKey()` (logic in
+  `resolveSimSourceKey`, `utils/positionKey.ts`) tries the `computePositionKey()` row first, only if its recorded
+  position is within the radius, then the nearest recorded `simulationSourcePositions` coordinate
+  within `SIMULATION_POSITION_MATCH_THRESHOLD` (1.0). Recorded sim coordinates are arbitrary (not
   grid-aligned) — a new sound placed naturally near a simulated source MUST inherit that IR, not mute.
   A simulation card is tied to positions, not to the sounds or sound scene it ran with: a directional row
   (`pos_…~d…`) stays its own sound's while that sound is there, but when it is the only simulated source near

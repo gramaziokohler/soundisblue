@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { getCssColorHex } from '@/utils/utils';
 import { SIMULATION_POSITION_THRESHOLD, SIMULATION_POSITION_MATCH_THRESHOLD } from '@/utils/constants';
-import { directivityKeySuffix, positionKeyBase } from '@/utils/positionKey';
+import { directivityKeySuffix, positionKeyBase, simulatedSoundPosition } from '@/utils/positionKey';
 import type { ReceiverData, GridListenerData, SoundEvent } from '@/types';
 
 interface SimulationMismatchProps {
@@ -71,11 +71,12 @@ export function useSpeckleSimulationMismatch({
     soundSphereManager?.getSoundSphereMeshes().forEach(mesh => {
       const soundId: string | undefined = mesh.userData.soundEvent?.id;
       const mat = mesh.material as THREE.MeshStandardMaterial;
-      const p = mesh.position;
-
-      const curX = p.x;
-      const curY = p.y;
-      const curZ = p.z;
+      // A linked sound the geometry check lifted off its surface is simulated at position + offset,
+      // while its sphere stays on the surface: compare where it is simulated, not where it is drawn.
+      const [curX, curY, curZ] = simulatedSoundPosition({
+        position: [mesh.position.x, mesh.position.y, mesh.position.z],
+        simulation_offset: (mesh.userData.soundEvent as SoundEvent | undefined)?.simulation_offset,
+      });
 
       let isRed = false;
 

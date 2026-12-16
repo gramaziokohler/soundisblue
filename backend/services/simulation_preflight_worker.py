@@ -27,9 +27,11 @@ from services.simulation_preflight_service import (
     PreflightContext,
     SeedMeta,
     SimulationPreflightService,
+    attach_seed_fixes,
     summarize,
     two_sided_supported,
 )
+from config.constants import GRID_HEATMAP_RECEIVER_KIND
 from utils.geometry import seeds_from_pairs
 from utils.preflight_payload import build_preflight_payload
 
@@ -100,6 +102,9 @@ def run_simulation_preflight(
             # same as the run: PFFDTD voxelises the triangles as-is
             settings = settings.model_copy(update={"merge_coplanar": False})
         seed_meta = seeds_from_pairs(pairs_data)
+        grid_receivers = {str(p["receiver_id"]) for p in pairs_data if p.get("receiver_kind") == GRID_HEATMAP_RECEIVER_KIND}
+        for s in seed_meta:
+            s["grid"] = s["kind"] == "receiver" and s["id"] in grid_receivers
 
         _write_progress(progress_file, 25, "Welding and orienting the simulation mesh...")
         mesh = SimulationMeshService.prepare(
@@ -125,6 +130,7 @@ def run_simulation_preflight(
             **pffdtd_context_settings(pffdtd_settings, mesh),
         )
         analysis = SimulationPreflightService.analyze(mesh, ctx)
+        attach_seed_fixes(mesh, ctx, analysis)
 
         _write_progress(progress_file, 92, "Writing preview...")
         payload = build_preflight_payload(

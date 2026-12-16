@@ -79,6 +79,12 @@ without them reads as "no materials".
   revision; ids are unique and every `material` names one of them.
 - Only materials that an object of the revision uses are listed. Never a texture or a file path: the share view gets
   the manifest as it is.
+- Fewer materials, fewer batches (`services/model_import/material_merge.py`): materials with the same values become
+  one, whatever their names. Past `MODEL_MAX_MATERIALS`, similar ones merge too, in the steps of
+  `MODEL_MATERIAL_MERGE_STEPS` (colour channels in steps of 2 up to 64, the other values in steps of 0.02 up to 0.5),
+  finest first, stopping at the first step that fits. A merged group keeps the id, name and values of the material its
+  objects use most (the first one on a tie). Only when even the coarsest step does not fit do the most used materials
+  stay and the other objects get `materials_limited`.
 - `.3dm`: the id is the Rhino material's GUID, lowercase. An object's material comes from the object, its layer
   (`RenderMaterialIndex`) or, for "by parent", the nearest block instance around it (a top-level object falls back
   to its layer). A physically based material gives base colour, roughness, metallic, opacity and emission. Another
@@ -165,7 +171,7 @@ renamed and edited in the same export gets a new one.
 | `missing_block` | block definition or member that is not in the file (linked), or a block that contains itself | no |
 | `empty_mesh` | no triangle with an area | no |
 | `invalid_vertices` | some coordinates were not finite | the valid triangles, if any |
-| `materials_limited` | the file uses more than `MODEL_MAX_MATERIALS` render materials; the object's material is not kept | yes, without a material |
+| `materials_limited` | more than `MODEL_MAX_MATERIALS` render materials even after merging similar ones; the object's material is not kept | yes, without a material |
 
 The text for the user, with the remedy, is `MODEL_IMPORT_REMEDIES` in the constants; the import job returns it per
 group. There is no fallback that meshes a surface on the server. Curves, points and annotations are ignored without a

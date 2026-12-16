@@ -1403,6 +1403,9 @@ MODEL_MATERIAL_MIN_OPACITY = 0.1  # a fully transparent object could not be seen
 MODEL_MATERIAL_DECIMALS = 3  # opacity, roughness, metalness are rounded so that equal materials compare equal
 MODEL_MATERIAL_COLOR_PATTERN = r"^#[0-9a-f]{6}$"
 MODEL_MATERIAL_CHANNEL_MAX = 255  # one colour channel of #rrggbb
+# Past MODEL_MAX_MATERIALS, similar materials merge: (colour channel step in 0..255, opacity/roughness/metalness
+# step in 0..1), finest first; the import stops at the first step that fits.
+MODEL_MATERIAL_MERGE_STEPS = ((2, 0.02), (4, 0.05), (8, 0.1), (16, 0.2), (32, 0.25), (64, 0.5))
 
 # Longest lists a model request may carry (422 above). Sized from what the browser sends, with headroom:
 # a region names objects and their tree nodes in any alias (about 4 ids per object at worst), layers at most one
@@ -1450,8 +1453,8 @@ MODEL_IMPORT_REMEDIES = {
     "missing_block": "A part of the block is not in the file. In Rhino, embed linked blocks, then upload again.",
     "empty_mesh": "The object has no triangle with an area.",
     "invalid_vertices": "Triangles with invalid coordinates were left out.",
-    "materials_limited": f"The file uses more than {MODEL_MAX_MATERIALS:,} render materials: these objects are shown "
-                         "grey. Merge similar materials in Rhino, then upload again.",
+    "materials_limited": f"Even with similar colours merged, the file has more than {MODEL_MAX_MATERIALS:,} different "
+                         "render materials: these objects are shown grey.",
 }
 
 # Scene reference images (composer image of a sound scene), saved with the project

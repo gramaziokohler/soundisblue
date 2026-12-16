@@ -89,4 +89,6 @@ export interface ModelDiff {
   changed: string[];
   renamed: string[];
   relayered: string[];
+  /** Objects whose material looks different (colour, opacity, roughness, metalness, emissive), set ↔ unset included. */
+  restyled: string[];
 }

@@ -10,12 +10,13 @@
 
 import { SelectionExtension, type Viewer } from '@speckle/viewer';
 import { refreshRenderStyle } from '@/lib/three/speckle-render-style';
-import { LocalModelLoader } from '@/lib/model/LocalModelLoader';
+import { LocalModelLoader, type LoadableObject } from '@/lib/model/LocalModelLoader';
 import { bucketResourceId, chunkCount, groupByBucket } from '@/lib/model/chunking';
 import { MeshCache } from '@/lib/model/mesh-cache';
 import { bucketsToReload, diffManifests } from '@/lib/model/model-diff';
-import type { ModelDiff, ModelManifest, ModelObject } from '@/lib/model/model-types';
+import type { ModelDiff, ModelManifest, ModelMaterial, ModelObject } from '@/lib/model/model-types';
 import { PendingSubtrees } from '@/lib/model/pending-subtrees';
+import { materialsById, resolveMaterial } from '@/lib/model/render-material';
 import { startHiddenIds } from '@/lib/model/start-hidden';
 import { setAllModelGeometryIds, useModelStore, useSpeckleStore } from '@/store';
 
@@ -57,9 +58,18 @@ export function createModelView(viewer: Viewer, projectId: string): ModelView {
   };
 }
 
-async function loadBucket(view: ModelView, resourceId: string, objects: readonly ModelObject[]): Promise<void> {
+/** Load one bucket's objects; `materials` is the table of the revision they belong to (`materialsById`). */
+async function loadBucket(
+  view: ModelView,
+  resourceId: string,
+  objects: readonly ModelObject[],
+  materials: ReadonlyMap<string, ModelMaterial>,
+): Promise<void> {
   const { viewer, cache } = view;
-  await viewer.loadObject(new LocalModelLoader(viewer.getWorldTree(), resourceId, objects, cache), false);
+  const loadable: LoadableObject[] = objects.map((object) => ({
+    id: object.id, name: object.name, mesh: object.mesh, material: resolveMaterial(object, materials),
+  }));
+  await viewer.loadObject(new LocalModelLoader(viewer.getWorldTree(), resourceId, loadable, cache), false);
 }
 
 /**
@@ -77,6 +87,7 @@ export async function loadFirstRevision(
 
   view.bucketCount = chunkCount(manifest.stats.n_triangles, manifest.stats.n_objects);
   const buckets = groupByBucket(manifest.objects, view.bucketCount);
+  const materials = materialsById(manifest);
   let done = 0;
   for (const [bucket, objects] of buckets.entries()) {
     if (view.closed) return false;
@@ -84,7 +95,7 @@ export async function loadFirstRevision(
     if (objects.length === 0) continue;
     const resourceId = bucketResourceId(view.projectId, bucket, manifest.revision);
     try {
-      await loadBucket(view, resourceId, objects);
+      await loadBucket(view, resourceId, objects, materials);
     } catch (error) {
       if (!view.closed) await discardResource(view, resourceId);
       throw error;
@@ -165,6 +176,7 @@ export async function applyModelRevision(view: ModelView, next: ModelManifest): 
   const diff = diffManifests(current, next);
   const buckets = [...bucketsToReload(diff, view.bucketCount)].sort((a, b) => a - b);
   const contents = groupByBucket(next.objects, view.bucketCount);
+  const materials = materialsById(next);
 
   const loaded = new Map<number, string>();
   for (const bucket of buckets) {
@@ -173,7 +185,7 @@ export async function applyModelRevision(view: ModelView, next: ModelManifest): 
     loaded.set(bucket, resourceId);
     pendingSubtrees.hold(resourceId);
     try {
-      await loadBucket(view, resourceId, contents[bucket]);
+      await loadBucket(view, resourceId, contents[bucket], materials);
     } catch (error) {
       if (view.closed) return null;
       for (const unwanted of loaded.values()) await discardResource(view, unwanted);

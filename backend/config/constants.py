@@ -1812,6 +1812,46 @@ USAGE_SPEECH_LINES = "speech_lines"
 USAGE_AUDIO_TOOLS = "audio_tools"
 # Free users' GPU jobs wait in "<queue>:free", which workers lease after the members' queue (services/job_store.py).
 FREE_QUEUE_SUFFIX = ":free"
+# A free GPU job that has waited longer than this is leased before the members' queue, at most one such job between
+# two members' jobs (WorkerJobStore.lease): free jobs are served later, never starved. The turn is a Redis key per
+# members' queue, "<queue>" + FREE_QUEUE_TURN_SUFFIX, set while the last job leased from that pair was such a free one.
+FREE_QUEUE_MAX_WAIT_S = float(os.environ.get("FREE_QUEUE_MAX_WAIT_S", "900"))
+FREE_QUEUE_TURN_SUFFIX = ":free_turn"
+# Starts of foley, speech and orchestrate per free user and UTC day, counted at start and never given back (a cancelled
+# run gives its generation's count back although its tokens were spent; this ends a start-and-cancel loop).
+FREE_STEP_STARTS_PER_DAY = int(os.environ.get("FREE_STEP_STARTS_PER_DAY", "60"))
+USAGE_STEP_STARTS = "step_starts"
+
+# ─── Account deletion, reports of shared projects, access requests, administration ─────────────────────────────────
+# DELETE /api/me (services/account_deletion_service.py): only with a login whose first factor is at most this old.
+ACCOUNT_DELETION_FRESH_LOGIN_S = 600
+ACCOUNT_DELETION_JOB_WAIT_S = 60.0  # how long the deletion waits for the space's running jobs to stop
+ACCOUNT_DELETION_JOB_POLL_S = 1.0
+ACCOUNT_DELETION_RETRY_INTERVAL_S = 3600.0  # accounts left in 'deleting' are taken up again at start and this often
+# A user_hash: SHA-256 of an email, or USER_HASH_BYTES random bytes, both 64 hex characters.
+USER_HASH_PATTERN = r"^[0-9a-f]{64}$"
+# Any id an owner record of a simulation may be named by (services/simulation_owners.py accepts these).
+SIMULATION_OWNER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
+BUG_REPORT_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex (services/bug_report_service.py)
+# Reports of shared projects (POST /api/public/share/{share_id}/report). No address is stored.
+SHARE_REPORT_REASONS = ("illegal", "privacy", "copyright", "other")
+SHARE_REPORT_DETAILS_MAX_CHARS = 1000
+SHARE_REPORT_MAX_BODY_BYTES = 8 * 1024
+SHARE_REPORT_RATE_PER_CLIENT = 5
+SHARE_REPORT_RATE_GLOBAL = 200
+SHARE_REPORT_RATE_WINDOW_S = 3600.0
+SHARE_REPORTS_OPEN_PER_SHARE_MAX = 50  # beyond this the route still answers 204, without storing
+SHARE_REPORT_STATUS_OPEN = "open"
+SHARE_REPORT_STATUS_CLOSED = "closed"
+# Access requests (POST /api/access-request): a free account asks for a full one.
+ACCESS_REQUEST_MESSAGE_MAX_CHARS = 1000
+# Administration (routers/admin.py, services/admin_service.py)
+ADMIN_USERS_PAGE_SIZE = 50
+ADMIN_USERS_QUERY_MAX_CHARS = 200
+ADMIN_CURSOR_MAX_CHARS = 512
+ADMIN_REPORTS_MAX = 200
+ADMIN_EXTRA_GENERATIONS_MAX = 1000
+ADMIN_LOG_DELETED_USER = "deleted"  # what admin_log keeps of a user whose account was deleted
 
 # ElevenLabs sound effects on the server (services/elevenlabs_service.py, POST /api/elevenlabs/sound-effects). The key
 # is read from the environment when used (an administrator can set it like the other keys, POST /api/tokens); never
@@ -1869,12 +1909,16 @@ API_ERROR_NOT_FOUND = "not_found"
 API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
 # The free plan (config/access_policy.py, services/generation_credits.py)
 API_ERROR_MEMBERS_ONLY = "members_only"
-API_ERROR_ADMIN_ONLY = "admin_only"
 API_ERROR_NO_CREDITS = "no_credits"
 API_ERROR_DAILY_LIMIT = "daily_limit"
 API_ERROR_GENERATION_RUNNING = "generation_running"
 API_ERROR_GENERATION_LIMIT = "generation_limit"
 API_ERROR_PROJECT_LIMIT = "project_limit"
+# Account deletion and administration
+API_ERROR_LOGIN_NOT_FRESH = "login_not_fresh"
+API_ERROR_OWN_ACCOUNT = "own_account"
+API_ERROR_SHARE_BLOCKED = "share_blocked"
+API_ERROR_BAD_CURSOR = "bad_cursor"
 # A service of the server that is not set up, or answered with an error (services/elevenlabs_service.py)
 API_ERROR_NOT_CONFIGURED = "not_configured"
 API_ERROR_UPSTREAM_QUOTA = "upstream_quota"
@@ -2037,7 +2081,7 @@ BACKUP_SQLITE_SOURCES = (
     ("study/study_log.db", BACKEND_DIR / "data" / "study" / "study_log.db"),
 )
 # Left out of the DB change check (still copied): rewritten on every visit.
-BACKUP_SQLITE_VOLATILE_TABLES = ("sessions",)
+BACKUP_SQLITE_VOLATILE_TABLES = ("sessions", "auth_sessions")
 BACKUP_TREE_SOURCES = (
     ("projects", Path(PROJECTS_DATA_DIR)),
     ("soundscapes", Path(SOUNDSCAPE_DATA_DIR)),

@@ -6,20 +6,24 @@ never learn the owner's space id.
 """
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
 from config.constants import (
+    API_ERROR_SHARE_BLOCKED,
     PROJECT_AUDIO_SUBDIR,
     PROJECT_IR_SUBDIR,
     PUBLIC_SHARE_PREFIX,
+    SHARE_REPORTS_OPEN_PER_SHARE_MAX,
     SHARE_RESULTS_FILE_PREFIXES,
     SIMULATION_RESULTS_FILE_SUFFIX,
     SOUNDSCAPE_JSON_FILENAME,
     TEMP_SIMULATIONS_DIR,
 )
 from models.schemas import ShareLinkResponse, SharedProject, SoundscapeData
+from services.api_errors import ApiError
 from services.metadata_store import MetadataStore
 from services.model_versions import ProjectNotFoundError
 from services.paths import project_dir
@@ -27,6 +31,8 @@ from services.project_service import ProjectService
 from services import simulation_owners
 from services.share_filter import filter_results, filter_soundscape, without_private_text
 from utils.safe_path import is_plain_name
+
+logger = logging.getLogger(__name__)
 
 
 class ShareNotFound(Exception):
@@ -63,15 +69,23 @@ class ShareService:
         self._own(space_id, project_id)
         return _link_info(self._metadata.get_project_share(project_id))
 
+    def _not_blocked(self, project_id: str) -> None:
+        if self._metadata.project_share_blocked(project_id):
+            raise ApiError(403, "An administrator stopped the sharing of this project after a report.",
+                           API_ERROR_SHARE_BLOCKED)
+
     def create(self, space_id: str, project_id: str) -> ShareLinkResponse:
-        """The project's link, made now if it has none."""
+        """The project's link, made now if it has none; 403 "share_blocked" once an administrator revoked one."""
         with self._metadata.transaction():
             self._own(space_id, project_id)
+            self._not_blocked(project_id)
             return _link_info(self._metadata.get_or_create_project_share(project_id))
 
     def regenerate(self, space_id: str, project_id: str) -> ShareLinkResponse:
-        """Another link; the old one stops working."""
+        """Another link; the old one stops working. 403 "share_blocked" like ``create``."""
         with self._metadata.transaction():
+            self._own(space_id, project_id)
+            self._not_blocked(project_id)
             self.revoke(space_id, project_id)
             return _link_info(self._metadata.get_or_create_project_share(project_id))
 
@@ -88,6 +102,17 @@ class ShareService:
         if project is None:
             raise ShareNotFound(share_id)
         return project
+
+    def report(self, share_id: str, reason: str, details: str) -> bool:
+        """A visitor reports a live link (ShareNotFound otherwise); False when the link has
+        SHARE_REPORTS_OPEN_PER_SHARE_MAX open reports already: nothing more is stored. Nothing of the visitor is."""
+        with self._metadata.transaction():
+            project = self.project(share_id)
+            if self._metadata.count_open_share_reports(share_id) >= SHARE_REPORTS_OPEN_PER_SHARE_MAX:
+                return False
+            self._metadata.add_share_report(share_id, project["project_id"], reason, details)
+        logger.info("Share %s reported (%s)", share_id, reason)
+        return True
 
     def shared_project(self, share_id: str) -> SharedProject:
         return SharedProject(**{k: v for k, v in self.project(share_id).items() if k in SharedProject.model_fields})

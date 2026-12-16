@@ -31,7 +31,7 @@ import secrets
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from config.constants import (
     API_ERROR_BLOCKED,
@@ -142,6 +142,12 @@ def forget_cached_sessions() -> None:
     _cache.clear()
 
 
+def account_changes() -> int:
+    """Raised by every change that clears the sessions (logout, blocking, a plan change, a deletion): a cache of
+    accounts kept elsewhere (middleware/session.py) starts afresh when it moved."""
+    return _cache.changes()
+
+
 def _signed_in(row: Mapping[str, Any]) -> Optional[SignedInUser]:
     if not row.get("space_id"):
         return None  # a login account always has one; refuse rather than serve an empty space
@@ -171,7 +177,8 @@ async def resolve_session(store: MetadataStore, token: Optional[str]) -> Optiona
     return user
 
 
-def _refusal_for_status(status: str) -> Optional[ApiError]:
+def refusal_for_status(status: Optional[str]) -> Optional[ApiError]:
+    """Why an account of this status may not be served (blocked, being deleted), or None."""
     if status == USER_STATUS_ACTIVE:
         return None
     if status == USER_STATUS_DELETING:
@@ -181,12 +188,18 @@ def _refusal_for_status(status: str) -> Optional[ApiError]:
 
 def refusal_for(user: SignedInUser) -> Optional[ApiError]:
     """Why a signed-in user may not be served (blocked, being deleted), or None."""
-    return _refusal_for_status(user.status)
+    return refusal_for_status(user.status)
 
 
 class AuthSessionService:
     def __init__(self, store: MetadataStore) -> None:
         self._store = store
+        self._on_deletion: Optional[Callable[[str], None]] = None
+
+    def on_account_deletion(self, start: Callable[[str], None]) -> None:
+        """``start(user_hash)`` begins removing an account's data (services/account_deletion_service.py); called on
+        the event loop when a ``user.deleted`` event marked an account."""
+        self._on_deletion = start
 
     # ── accounts ─────────────────────────────────────────────────────────
     def link_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
@@ -218,6 +231,8 @@ class AuthSessionService:
             raise in_use
         user = store.get_user_by_email(email)
         if user is not None:
+            if user["status"] == USER_STATUS_DELETING:  # the email is free again once the deletion is complete
+                raise ApiError(403, "This account is being deleted.", API_ERROR_DELETING)
             if store.get_identity_subject(AUTH_PROVIDER_CLERK, user["user_hash"]) is not None:
                 raise in_use
             store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
@@ -257,17 +272,21 @@ class AuthSessionService:
         forget_cached_sessions()
         return changed
 
+    def mark_for_deletion(self, user_hash: str) -> bool:
+        """Mark an account 'deleting' and end all its sessions, at once in this process (caches cleared): from the next
+        request on it is refused with code "deleting". False for an unknown user."""
+        marked = self._store.set_user_status(user_hash, USER_STATUS_DELETING)
+        self._store.delete_auth_sessions_of_user(user_hash)
+        forget_cached_sessions()
+        return marked
+
     def begin_account_deletion(self, subject: str) -> Optional[str]:
         """The Clerk user was deleted: mark the account 'deleting' and end its sessions; returns its user_hash.
-
-        Removing the account's data (projects, files, rows, voices, the Clerk user) is a later step, which extends
-        this function; until then the account stays, refused with code "deleting"."""
+        ``handle_clerk_event`` then starts the removal of its data (``on_account_deletion``)."""
         user = self._store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
         if user is None:
             return None
-        self._store.set_user_status(user["user_hash"], USER_STATUS_DELETING)
-        self._store.delete_auth_sessions_of_user(user["user_hash"])
-        forget_cached_sessions()
+        self.mark_for_deletion(user["user_hash"])
         logger.info("Account %s marked for deletion (its Clerk user was deleted)", user["user_hash"])
         return user["user_hash"]
 
@@ -299,7 +318,7 @@ class AuthSessionService:
             raise ApiError(403, "Verify your email address with the login provider, then sign in again.",
                            API_ERROR_EMAIL_UNVERIFIED)
         user = await asyncio.to_thread(self.link_account, claims.subject, clerk_user)
-        refusal = _refusal_for_status(user["status"])
+        refusal = refusal_for_status(user["status"])
         if refusal is not None:
             raise refusal
         token = secrets.token_urlsafe(AUTH_SESSION_TOKEN_BYTES)
@@ -342,7 +361,9 @@ class AuthSessionService:
         if event_type == "user.updated" and clerk_service.valid_subject(subject):
             await asyncio.to_thread(self.refresh_from_clerk, subject, clerk_service.user_from_payload(data))
         elif event_type == "user.deleted" and clerk_service.valid_subject(subject):
-            await asyncio.to_thread(self.begin_account_deletion, subject)
+            user_hash = await asyncio.to_thread(self.begin_account_deletion, subject)
+            if user_hash is not None and self._on_deletion is not None:
+                self._on_deletion(user_hash)
         elif event_type in ("session.revoked", "session.ended", "session.removed") \
                 and clerk_service.valid_session_id(subject):
             await asyncio.to_thread(self.end_provider_session, subject)

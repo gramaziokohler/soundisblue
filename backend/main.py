@@ -46,6 +46,8 @@ from services.tts_service import TTSService
 from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
 from services.access_service import check_auth_config
+from services.account_deletion_service import AccountDeletionService
+from services.admin_service import AdminService
 from services.api_errors import ApiError, api_error_handler
 from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
@@ -64,7 +66,7 @@ from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs, admin
 
 # Import constants
 from config.constants import (
@@ -172,6 +174,12 @@ share.init_share_router(ShareService(metadata_store, project_service))
 auth_session_service = AuthSessionService(metadata_store)
 auth.init_auth_router(auth_session_service, generation_credits)
 clerk_webhooks.init_clerk_webhooks_router(auth_session_service)
+# Administration, access requests and account deletion (resumed at start and hourly in the lifespan)
+admin_service = AdminService(metadata_store, job_store)
+admin.init_admin_router(admin_service)
+account_deletion = AccountDeletionService(metadata_store, auth_session_service, job_store)
+auth.init_account_routes(account_deletion, admin_service)
+auth_session_service.on_account_deletion(account_deletion.start)
 project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---
@@ -282,6 +290,8 @@ async def lifespan(app: FastAPI):
     _end_event_streams_on_exit()
     job_store_task = asyncio.create_task(_job_store_loop())
     janitor_task = asyncio.create_task(_temp_janitor_loop())
+    # Accounts left 'deleting' (an interrupted or failed deletion) are taken up now and every hour.
+    deletion_task = asyncio.create_task(account_deletion.resume_loop())
     # Measured source-directivity presets (Genelec / HATS balloons) are processed
     # once by a CPU worker; the UI shows them as "preparing" until the files exist.
     try:
@@ -296,6 +306,7 @@ async def lifespan(app: FastAPI):
     print("Shutting down...")
     job_store_task.cancel()
     janitor_task.cancel()
+    deletion_task.cancel()
     await job_store.close()
 
 
@@ -340,6 +351,7 @@ app.add_exception_handler(ApiError, api_error_handler)
 # --- Include Routers ---
 app.include_router(auth.router)
 app.include_router(clerk_webhooks.router)
+app.include_router(admin.router)
 app.include_router(preferences.router)
 app.include_router(materials.router)
 app.include_router(directivities.router)

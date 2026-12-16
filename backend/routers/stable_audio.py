@@ -18,12 +18,14 @@ import os
 import traceback
 import uuid
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Request
+from fastapi import APIRouter, HTTPException, Request
 
+from routers.model_deps import capped_form, form_file, form_value
 from services.job_store import job_store, GpuQueueFullError
 from services.paths import user_sounds_dir
 from models.schemas import JobEnqueueResponse
 from config.constants import (
+    AUDIO_UPLOAD_MAX_BYTES,
     GENERATED_SOUND_URL_PREFIX,
     DEFAULT_DBFS,
     JOB_TYPE_SA3,
@@ -77,23 +79,53 @@ def _parse_regions(raw: str) -> list[list[float]]:
 
 
 @router.post("/api/stable-audio/transform", response_model=JobEnqueueResponse)
-async def stable_audio_transform(
+async def stable_audio_transform(req: Request):
+    """Enqueue a Stable Audio transform on an uploaded source clip.
+
+    Multipart fields: ``audio`` (the file, required), ``mode``, ``prompt``, ``negative_prompt``, ``strength``,
+    ``steps``, ``cfg_scale``, ``seed``, ``duration``, ``regions`` (JSON), ``duration_padding_sec``, ``sampler_type``,
+    ``dbfs``. The body is read after the access check and refused (413) past AUDIO_UPLOAD_MAX_BYTES while it streams
+    in (``capped_form``), so no File/Form parameter may be declared here.
+    """
+    too_large = f"The audio file is larger than {AUDIO_UPLOAD_MAX_BYTES // 1024**2} MB."
+    async with capped_form(req, AUDIO_UPLOAD_MAX_BYTES, too_large) as form:
+        audio = form_file(form, "audio")
+        fields = dict(
+            mode=form_value(form, "mode", str, STABLE_AUDIO_MODE_RESTYLE),
+            prompt=form_value(form, "prompt", str, ""),
+            negative_prompt=form_value(form, "negative_prompt", str, ""),
+            strength=form_value(form, "strength", float, STABLE_AUDIO_DEFAULT_INIT_NOISE_LEVEL),
+            steps=form_value(form, "steps", int, STABLE_AUDIO_DEFAULT_STEPS),
+            cfg_scale=form_value(form, "cfg_scale", float, STABLE_AUDIO_DEFAULT_GUIDANCE),
+            seed=form_value(form, "seed", int, -1),
+            duration=form_value(form, "duration", float, 0.0),
+            regions=form_value(form, "regions", str, "[]"),
+            duration_padding_sec=form_value(form, "duration_padding_sec", float,
+                                            STABLE_AUDIO_DEFAULT_DURATION_PADDING_S),
+            sampler_type=form_value(form, "sampler_type", str, STABLE_AUDIO_DEFAULT_SAMPLER),
+            dbfs=form_value(form, "dbfs", float, DEFAULT_DBFS),
+        )
+        source = await audio.read()
+    return await _enqueue_transform(req, source, **fields)
+
+
+async def _enqueue_transform(
     req: Request,
-    audio: UploadFile = File(...),
-    mode: str = Form(STABLE_AUDIO_MODE_RESTYLE),
-    prompt: str = Form(""),
-    negative_prompt: str = Form(""),
-    strength: float = Form(STABLE_AUDIO_DEFAULT_INIT_NOISE_LEVEL),
-    steps: int = Form(STABLE_AUDIO_DEFAULT_STEPS),
-    cfg_scale: float = Form(STABLE_AUDIO_DEFAULT_GUIDANCE),
-    seed: int = Form(-1),
-    duration: float = Form(0.0),
-    regions: str = Form("[]"),
-    duration_padding_sec: float = Form(STABLE_AUDIO_DEFAULT_DURATION_PADDING_S),
-    sampler_type: str = Form(STABLE_AUDIO_DEFAULT_SAMPLER),
-    dbfs: float = Form(DEFAULT_DBFS),
-):
-    """Enqueue a Stable Audio transform on an uploaded source clip."""
+    source: bytes,
+    *,
+    mode: str,
+    prompt: str,
+    negative_prompt: str,
+    strength: float,
+    steps: int,
+    cfg_scale: float,
+    seed: int,
+    duration: float,
+    regions: str,
+    duration_padding_sec: float,
+    sampler_type: str,
+    dbfs: float,
+) -> JobEnqueueResponse:
     try:
         if mode not in _TRANSFORM_MODES:
             raise HTTPException(status_code=400, detail=f"mode must be one of {_TRANSFORM_MODES}")
@@ -113,7 +145,7 @@ async def stable_audio_transform(
         source_name = f"source_{_sanitize(prompt or 'source', 24)}_{source_token}.wav"
         source_path = os.path.join(source_dir, source_name)
         with open(source_path, "wb") as f:
-            f.write(await audio.read())
+            f.write(source)
 
         # Output lands in the servable session sounds dir.
         sounds_out = user_sounds_dir(session_id)

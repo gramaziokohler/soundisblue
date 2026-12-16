@@ -13,8 +13,10 @@ Design (see .cursor/plans/multi-user_distributed_backend_a4752c5d.plan.md §4.1)
   `job:cancel`.
 - Free accounts' GPU jobs (sound, sa3) wait in `<queue>:free`, which a worker
   leases after the members' queue (`lease_queue_keys`): a free job's position
-  counts every members' job before it. Nothing guarantees that a free job
-  starts while members keep the queue busy; its wait is logged when it starts.
+  counts every members' job before it. A free job that has waited longer than
+  FREE_QUEUE_MAX_WAIT_S is taken before the members' queue, at most one such
+  job between two members' jobs (a turn key per members' queue), so members
+  never starve it; its wait is logged when it starts.
 - `AsyncJobStore` (redis.asyncio) is used by the API process: enqueue, get,
   cancel, pool_depths, and the reaper.
 - `WorkerJobStore` (sync redis) is used by worker processes: lease,
@@ -51,7 +53,9 @@ from config.constants import (
     JOB_QUEUED_MAX_AGE_S,
     JOB_QUEUED_EXPIRED_MESSAGE,
     GPU_QUEUE_PER_SESSION_MAX,
+    FREE_QUEUE_MAX_WAIT_S,
     FREE_QUEUE_SUFFIX,
+    FREE_QUEUE_TURN_SUFFIX,
     QUEUE_CPU,
     QUEUE_CPU_LIGHT,
     SIM_ACTIVE_KEY,
@@ -371,6 +375,62 @@ class AsyncJobStore:
         views.sort(key=lambda v: v.created, reverse=True)
         return views
 
+    # ── the jobs of one space (blocking an account, deleting it) ─────────
+    async def _space_jobs(self, space_id: str) -> list[tuple[str, str]]:
+        """``(job_id, status)`` of every job hash of the space."""
+        found = []
+        if not space_id:
+            return found
+        async for key in self.redis.scan_iter(match="job:*", count=JOB_SCAN_COUNT):
+            owner, status = await self.redis.hmget(key, "session_id", "status")
+            if owner == space_id:
+                found.append((key.split(":", 1)[1], status or ""))
+        return found
+
+    async def cancel_space_jobs(self, space_id: str, *, running: bool) -> list[str]:
+        """Cancel the space's queued jobs and, with ``running``, signal its running ones to stop (as
+        ``cancel`` does); returns the ids of the jobs that are still running."""
+        still_running = []
+        for job_id, status in await self._space_jobs(space_id):
+            if status == JOB_STATUS_QUEUED or (status == JOB_STATUS_RUNNING and running):
+                try:
+                    await self.cancel(job_id)
+                except JobNotFoundError:  # expired meanwhile
+                    continue
+            if status == JOB_STATUS_RUNNING:
+                still_running.append(job_id)
+        return still_running
+
+    async def unfinished(self, job_ids: list[str]) -> list[str]:
+        """The ones of ``job_ids`` that are still queued or running."""
+        left = []
+        for job_id in job_ids:
+            if await self.redis.hget(job_key(job_id), "status") in (JOB_STATUS_QUEUED, JOB_STATUS_RUNNING):
+                left.append(job_id)
+        return left
+
+    async def forget_space(self, space_id: str) -> int:
+        """Remove what Redis holds of a space: its job hashes, its GPU fairness set, its simulation queue and its
+        entries in the scheduler's sets. A job still running keeps a hash emptied of its owner, payload and results
+        that expires after JOB_RESULT_TTL_S (its worker writes to it until it stops), and its simulation slot without
+        the space. Returns the keys removed."""
+        if not space_id:
+            raise ValueError("a space id is needed")
+        removed = 0
+        for job_id, status in await self._space_jobs(space_id):
+            key = job_key(job_id)
+            if status == JOB_STATUS_RUNNING:
+                await self.redis.hdel(key, "session_id", "payload", "result", "partial", "client_meta")
+                await self.redis.expire(key, JOB_RESULT_TTL_S)
+                if await self.redis.hexists(SIM_ACTIVE_KEY, job_id):
+                    await self.redis.hset(SIM_ACTIVE_KEY, job_id, "")
+                continue
+            removed += await self.redis.delete(key)
+            await self.redis.hdel(SIM_ACTIVE_KEY, job_id)
+        removed += await self.redis.delete(pending_gpu_key(space_id), SIM_QUEUE_PREFIX + space_id)
+        await self.redis.srem(SIM_SPACES_KEY, space_id)
+        return removed
+
     async def _expire_queued(self, key: str, data: dict) -> None:
         """Fail a job that has waited in the queue longer than JOB_QUEUED_MAX_AGE_S."""
         job_id = key.split(":", 1)[1]
@@ -563,6 +623,9 @@ class WorkerJobStore:
         empty poll so the worker loop keeps going instead of dying.
         """
         try:
+            starved = self._lease_starved_free(queue_keys)
+            if starved is not None:
+                return starved
             popped = self.redis.blpop(queue_keys, timeout=timeout)
         except redis_sync.exceptions.TimeoutError:
             return None
@@ -578,7 +641,33 @@ class WorkerJobStore:
         if popped is None:
             return None
         queue_key, job_id = popped
+        if queue_key + FREE_QUEUE_SUFFIX in queue_keys:  # a members' job: the next starved free job may go first
+            self.redis.delete(queue_key + FREE_QUEUE_TURN_SUFFIX)
         return self._start(job_id, queue_key)
+
+    def _lease_starved_free(self, queue_keys: list[str]) -> Optional[Job]:
+        """The head of a free queue that has waited longer than FREE_QUEUE_MAX_WAIT_S, taken before its members'
+        queue, unless the last job leased from that pair was such a free one already (the turn key, set atomically,
+        so two workers cannot both take one). None: lease as usual."""
+        now = time.time()
+        for free_key in queue_keys:
+            if not is_free_queue(free_key) or _members_queue(free_key) not in queue_keys:
+                continue
+            head = self.redis.lindex(free_key, 0)
+            if head is None:
+                continue
+            queued_at, created = self.redis.hmget(job_key(head), "queued_at", "created")
+            if now - float(queued_at or created or now) <= FREE_QUEUE_MAX_WAIT_S:
+                continue
+            turn_key = _members_queue(free_key) + FREE_QUEUE_TURN_SUFFIX
+            if not self.redis.set(turn_key, "1", nx=True):
+                continue
+            job_id = self.redis.lpop(free_key)
+            if job_id is None:  # another worker emptied it meanwhile
+                self.redis.delete(turn_key)
+                continue
+            return self._start(job_id, free_key)
+        return None
 
     def _start(self, job_id: str, queue_key: str = "") -> Job:
         """Mark a job taken off its queue as running and return it."""

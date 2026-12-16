@@ -15,7 +15,7 @@ import logging
 from dataclasses import dataclass
 from typing import Optional, Protocol
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from config.access_policy import (
     MEMBERS_ONLY_TEXT,
@@ -28,7 +28,6 @@ from config.access_policy import (
     Rule,
 )
 from config.constants import (
-    API_ERROR_ADMIN_ONLY,
     API_ERROR_IDENTITY_UNAVAILABLE,
     API_ERROR_MEMBERS_ONLY,
     API_ERROR_SIGNED_OUT,
@@ -38,6 +37,8 @@ from services.access_service import is_admin
 from services.api_errors import ApiError
 
 logger = logging.getLogger(__name__)
+
+NOT_FOUND_DETAIL = "Not Found"  # what FastAPI answers for a path that has no route
 
 
 @dataclass(frozen=True)
@@ -102,11 +103,13 @@ async def enforce_access(request: Request) -> None:
     rule = rule_for(request.method, getattr(route, "path", None))
     if rule.level is Level.PUBLIC:
         return
+    if rule.level is Level.ADMIN:
+        if not is_admin(request):  # nobody else learns that the route exists
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+        return
     account = account_of(request)
-    if rule.level in (Level.SCENE, Level.MEMBER, Level.ADMIN) and account.plan is None:
+    if rule.level in (Level.SCENE, Level.MEMBER) and account.plan is None:
         raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
-    if rule.level is Level.ADMIN and not is_admin(request):
-        raise ApiError(403, "Only an administrator may do this.", API_ERROR_ADMIN_ONLY)
     if rule.level is Level.MEMBER and account.free:
         raise members_only(rule.feature)
     if rule.metered:

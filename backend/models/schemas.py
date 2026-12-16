@@ -46,6 +46,16 @@ from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
 from config.constants import ELEVENLABS_DEFAULT_PROMPT_INFLUENCE
 from config.constants import ELEVENLABS_TEXT_MAX_CHARS
+from config.constants import ACCESS_REQUEST_MESSAGE_MAX_CHARS
+from config.constants import ADMIN_EXTRA_GENERATIONS_MAX
+from config.constants import PLAN_FREE
+from config.constants import PLAN_MEMBER
+from config.constants import SHARE_REPORT_DETAILS_MAX_CHARS
+from config.constants import SHARE_REPORT_REASONS
+from config.constants import SHARE_REPORT_STATUS_CLOSED
+from config.constants import SHARE_REPORT_STATUS_OPEN
+from config.constants import USER_STATUS_ACTIVE
+from config.constants import USER_STATUS_BLOCKED
 from config.constants import FOLEY_SOUND_DETAIL_LEVELS
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_ANGLE_DEG
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_AREA_RATIO
@@ -1915,3 +1925,89 @@ class ElevenLabsSoundEffectRequest(BaseModel):
     duration_seconds: Optional[float] = None
     loop: bool = False
     prompt_influence: float = Field(ELEVENLABS_DEFAULT_PROMPT_INFLUENCE, ge=0.0, le=1.0)
+
+
+# ── Reports of shared projects, access requests, administration (routers/admin.py) ──────────────────────────────
+class ShareReportCreate(BaseModel):
+    """POST /api/public/share/{share_id}/report: why a visitor reports a shared project. No identity is stored."""
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal[SHARE_REPORT_REASONS]
+    details: str = Field("", max_length=SHARE_REPORT_DETAILS_MAX_CHARS)
+
+
+class AccessRequestCreate(BaseModel):
+    """POST /api/access-request: a free account asks the administrator for a full one."""
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field("", max_length=ACCESS_REQUEST_MESSAGE_MAX_CHARS)
+
+
+class AdminUserCounts(BaseModel):
+    total: int
+    free: int
+    member: int
+    blocked: int
+
+
+class AdminToday(BaseModel):
+    """What accounts did today (UTC day)."""
+    generations: int
+    sound_clips: int
+    speech_lines: int
+    signups: int
+
+
+class AdminOverview(BaseModel):
+    """GET /api/admin/overview. Anonymous browsers and load-test users are not counted."""
+    users: AdminUserCounts
+    today: AdminToday
+    free_generations_per_day: int  # FREE_GENERATIONS_PER_DAY_ALL: all free users together
+
+
+class AdminUser(BaseModel):
+    """One account in GET /api/admin/users, and the answer of PATCH /api/admin/users/{user_id}. Never the space id."""
+    user_id: str  # the user_hash
+    email: str
+    display_name: Optional[str] = None
+    plan: str
+    status: str
+    extra_generations: int
+    generations_used: int  # reserved + spent scene generations
+    projects: int
+    created_at: str
+    access_request: Optional[str] = None  # the text of an open access request
+
+
+class AdminUsersPage(BaseModel):
+    users: list[AdminUser]
+    next_cursor: Optional[str] = None
+
+
+class AdminUserChange(BaseModel):
+    """PATCH /api/admin/users/{user_id}: only the given fields change."""
+    model_config = ConfigDict(extra="forbid")
+    plan: Optional[Literal[(PLAN_FREE, PLAN_MEMBER)]] = None
+    status: Optional[Literal[(USER_STATUS_ACTIVE, USER_STATUS_BLOCKED)]] = None
+    extra_generations: Optional[int] = Field(None, ge=0, le=ADMIN_EXTRA_GENERATIONS_MAX)
+
+
+class AdminReport(BaseModel):
+    id: str
+    share_id: str
+    project_name: str  # "" once the project or its owner's account was deleted
+    reason: str
+    details: str
+    created_at: str
+    status: Literal[(SHARE_REPORT_STATUS_OPEN, SHARE_REPORT_STATUS_CLOSED)]
+    share_active: bool
+
+
+class AdminReports(BaseModel):
+    """GET /api/admin/reports: open ones first, then newest."""
+    reports: list[AdminReport]
+
+
+class AdminReportClose(BaseModel):
+    """POST /api/admin/reports/{report_id}/close. ``revoke_share``: also revoke the link and keep the project from
+    being shared again."""
+    model_config = ConfigDict(extra="forbid")
+    revoke_share: bool = False

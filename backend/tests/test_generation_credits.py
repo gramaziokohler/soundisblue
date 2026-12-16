@@ -298,3 +298,36 @@ def test_a_members_generation_is_recorded_not_counted(env):
     assert env.rows("SELECT * FROM generations") == []
     assert env.rows("SELECT scope, key, count FROM daily_usage") == [(member.user_hash, "generation_starts",
                                                                        FREE_GENERATIONS + 2)]
+
+
+def test_step_starts_are_capped_per_day_and_never_given_back(env, monkeypatch):
+    """A cancelled step gives its generation's run back, so the daily count of starts is what ends a cancel loop."""
+    monkeypatch.setattr(credits_module, "FREE_STEP_STARTS_PER_DAY", 4)
+    alice = env.user("alice@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    for _ in range(4):  # start and cancel: the run is given back, the start is not
+        env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY)
+        env.credits.give_back(generation_id, GENERATION_COUNTER_FOLEY, 1)
+    error = refusal(lambda: env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY))
+    assert error.status_code == 429 and error.code == "daily_limit"
+    assert env.rows("SELECT count FROM daily_usage WHERE scope = ? AND key = 'step_starts'",
+                    (alice.user_hash,)) == [(4,)]
+    env.clock[0] += SECONDS_PER_DAY
+    assert env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY) == generation_id
+
+
+def test_a_step_refused_by_its_generation_cap_counts_no_start(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_STEP_STARTS_PER_DAY", FREE_STEP_RUNS + 1)
+    alice = env.user("alice@example.com")
+    env.generation(alice, "scenario-a")
+    for _ in range(FREE_STEP_RUNS):
+        env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY)
+    assert refusal(lambda: env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY)).code == \
+        "generation_limit"
+    assert env.rows("SELECT count FROM daily_usage WHERE key = 'step_starts'") == [(FREE_STEP_RUNS,)]
+
+
+def test_members_steps_are_never_counted(env):
+    member = env.user("member@example.com", PLAN_MEMBER)
+    assert env.credits.start_step(member, "any", GENERATION_COUNTER_FOLEY) is None
+    assert env.rows("SELECT * FROM daily_usage WHERE key = 'step_starts'") == []

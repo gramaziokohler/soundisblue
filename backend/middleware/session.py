@@ -20,7 +20,7 @@ Every user has one private space (``users.space_id``: random, so it cannot be gu
 ``request.state.session_id`` is that space id: the folder of the user's files, the owner of their jobs and the scope
 of their projects. ``user_email`` / ``user_hash`` name the user; ``plan``, ``user_status`` and ``auth_age_s`` (seconds
 since the login's first factor, None when unknown: only clerk mode knows it) describe the account; outside clerk mode
-everyone is an active member. ``access_email`` is the email verified from a Cloudflare Access JWT, and None for every
+everyone is a member, and a blocked account (or one being deleted) is refused like in clerk mode. ``access_email`` is the email verified from a Cloudflare Access JWT, and None for every
 other identity: what the administrator check of cloudflare mode reads (``access_service.is_admin``). The cookies only
 say which session or anonymous user this is. They never hold the space id, which is in the owner's media addresses
 and must not work as a credential.
@@ -80,7 +80,7 @@ from config.constants import (
 )
 from services.access_service import auth_mode, cf_configured, extract_email, extract_loadtest_email
 from services.api_errors import api_error_response
-from services.auth_session_service import refusal_for, resolve_session
+from services.auth_session_service import account_changes, refusal_for, refusal_for_status, resolve_session
 from services.clerk_service import authorized_parties
 from services.metadata_store import MetadataStore, metadata_store
 from services.rate_limiter import ClientRateLimiter
@@ -142,28 +142,31 @@ def _no_identity(request) -> None:
 
 
 class _KnownUsers:
-    """``(user_hash, space_id)`` of the users this process has seen, by email, the least recent dropped first.
+    """``(user_hash, space_id, status)`` of the users this process has seen, by email, the least recent dropped first.
 
-    A user's space id never changes once set, so an entry needs no expiry. The entries are facts of one database:
-    a store opened on another file (tests) starts the cache afresh. Only the event loop's thread reads and writes it.
+    A user's space id never changes once set; its status changes only through this process (an administrator,
+    services/auth_session_service.py), which moves ``account_changes()`` and so empties this cache. The entries are
+    facts of one database: a store opened on another file (tests) starts the cache afresh. Only the event loop's
+    thread reads and writes it.
     """
 
     def __init__(self) -> None:
         self._store: MetadataStore | None = None
-        self._ids: OrderedDict[str, tuple[str, str]] = OrderedDict()
+        self._changes = -1
+        self._ids: OrderedDict[str, tuple[str, str, str]] = OrderedDict()
 
-    def get(self, store: MetadataStore, email: str) -> tuple[str, str] | None:
-        if store is not self._store:
-            self._store, self._ids = store, OrderedDict()
+    def get(self, store: MetadataStore, email: str) -> tuple[str, str, str] | None:
+        if store is not self._store or account_changes() != self._changes:
+            self._store, self._changes, self._ids = store, account_changes(), OrderedDict()
             return None
         ids = self._ids.get(email)
         if ids is not None:
             self._ids.move_to_end(email)
         return ids
 
-    def put(self, store: MetadataStore, email: str, ids: tuple[str, str]) -> None:
-        if store is not self._store:
-            return  # the store was replaced while the lookup ran
+    def put(self, store: MetadataStore, email: str, ids: tuple[str, str, str], changes: int) -> None:
+        if store is not self._store or changes != self._changes:
+            return  # the store was replaced, or an account changed, while the lookup ran
         self._ids[email] = ids
         while len(self._ids) > IDENTITY_CACHE_MAX_USERS:
             self._ids.popitem(last=False)
@@ -172,31 +175,35 @@ class _KnownUsers:
 _known_users = _KnownUsers()
 
 
-def _look_up(store: MetadataStore, email: str, display_name: str | None) -> tuple[str, str]:
-    """``(user_hash, space_id)`` of the user with this email, created on the first visit. Blocks on the store's lock."""
+def _look_up(store: MetadataStore, email: str, display_name: str | None) -> tuple[str, str, str]:
+    """``(user_hash, space_id, status)`` of the user with this email, created on the first visit. Blocks on the
+    store's lock."""
     user = store.get_or_create_user(email, display_name)
-    return user["user_hash"], user["space_id"] or store.ensure_space_id(user["user_hash"])
+    return user["user_hash"], user["space_id"] or store.ensure_space_id(user["user_hash"]), user["status"]
 
 
-def _find(store: MetadataStore, email: str) -> tuple[str, str] | None:
-    """``(user_hash, space_id)`` of an existing user with a space; writes nothing (media requests)."""
+def _find(store: MetadataStore, email: str) -> tuple[str, str, str] | None:
+    """``(user_hash, space_id, status)`` of an existing user with a space; writes nothing (media requests)."""
     user = store.get_user_by_email(email)
-    return (user["user_hash"], user["space_id"]) if user and user["space_id"] else None
+    return (user["user_hash"], user["space_id"], user["status"]) if user and user["space_id"] else None
 
 
-async def _identify(email: str, display_name: str | None = None, create: bool = True) -> tuple[str, str] | None:
-    """``(user_hash, space_id)``: from memory for a known user, else from the database in a thread, so a slow writer
-    holding the store's lock never stalls the event loop. ``create=False``: None for a user not in the database."""
+async def _identify(email: str, display_name: str | None = None,
+                    create: bool = True) -> tuple[str, str, str] | None:
+    """``(user_hash, space_id, status)``: from memory for a known user, else from the database in a thread, so a
+    slow writer holding the store's lock never stalls the event loop. ``create=False``: None for a user not in the
+    database."""
     store = metadata_store
     known = _known_users.get(store, email)
     if known is not None:
         return known
+    changes = account_changes()
     if create:
         ids = await asyncio.to_thread(_look_up, store, email, display_name)
     else:
         ids = await asyncio.to_thread(_find, store, email)
     if ids and ids[1]:
-        _known_users.put(store, email, ids)
+        _known_users.put(store, email, ids, changes)
     return ids
 
 
@@ -266,7 +273,10 @@ class SessionMiddleware(BaseHTTPMiddleware):
         if ids is None:  # media of a user this server does not know: the mounts answer 404
             _no_identity(request)
             return await call_next(request)
-        user_hash, space_id = ids
+        user_hash, space_id, status = ids
+        refusal = refusal_for_status(status)
+        if refusal is not None:  # blocked by an administrator, or being deleted
+            return api_error_response(refusal.status_code, str(refusal.detail), refusal.code)
         _set_identity(request, space_id, email, user_hash, access_email, PLAN_MEMBER, USER_STATUS_ACTIVE)
 
         response = await call_next(request)

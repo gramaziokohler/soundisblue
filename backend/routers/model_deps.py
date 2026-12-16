@@ -16,7 +16,9 @@ from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as FormFile
 from starlette.types import Message
 
+from config.constants import API_ERROR_TOO_LARGE
 from services import model_versions as store_errors
+from services.api_errors import ApiError
 from services import project_exports as export_errors
 from services import upload_sessions as upload_errors
 
@@ -102,6 +104,21 @@ async def capped_form(request: Request, max_bytes: int, too_large: str) -> Async
         yield form
     finally:
         await form.close()
+
+
+async def capped_body(request: Request, max_bytes: int, too_large: str) -> bytes:
+    """The raw body of a request, refused (413 "too_large") as soon as it is known to exceed ``max_bytes``: a declared
+    length above it before anything is read, else while it streams in. The route must declare no body parameter."""
+    refusal = ApiError(413, too_large, API_ERROR_TOO_LARGE)
+    declared = request.headers.get("content-length")
+    if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
+        raise refusal
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > max_bytes:
+            raise refusal
+    return bytes(body)
 
 
 def form_file(form: FormData, name: str) -> FormFile:

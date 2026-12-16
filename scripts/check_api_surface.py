@@ -37,11 +37,6 @@ NO_CALLER_FOUND = "NO CALLER FOUND"
 EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/healthz": "production supervisor health probe (outside the repo); middleware/session.py skips the session for it",
     "/api/me": "scripts/loadtest/scenarios.py (which user each virtual user is)",
-    "/api/auth/session": "frontend lands in the next step of this branch",
-    "/api/auth/logout": "frontend lands in the next step of this branch",
-    "/api/auth/accept-terms": "frontend lands in the next step of this branch",
-    "/api/public/auth-config": "frontend lands in the next step of this branch",
-    "/api/elevenlabs/sound-effects": "frontend lands in the next step of this branch",
     "/api/webhooks/clerk": "Clerk (delivered by Svix, signed); exists only with AUTH_MODE=clerk",
     "/api/queue/status": "scripts/loadtest (payloads.py, run.py) and the manual checks in deploy/README.md",
     "/api/pyroomacoustics/run-simulation-geometry": "scripts/loadtest/scenarios.py",
@@ -53,6 +48,7 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/public/share/{share_id}/ir/{filename}": "share view: ir_base_url returned by GET /api/public/share/{share_id}",
     "/api/public/share/{share_id}/model": "share view: services/api.ts getModelManifest, publicShareUrl('model')",
     "/api/public/share/{share_id}/model/meshes": "share view: services/api.ts getModelMeshes, publicShareUrl('model/meshes')",
+    "/api/public/share/{share_id}/report": "share view: services/api.ts reportShare (components/share/ShareActions.tsx)",
     # Not in the approved cleanup list, and no caller in frontend/src, scripts/ or deploy/ on 2026-12-04.
     "/api/sample-audio": NO_CALLER_FOUND + ": the frontend loads /samples/<file> from its own public folder",
 }

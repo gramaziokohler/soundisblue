@@ -2,7 +2,8 @@
 
 POST /api/auth/session exchanges a Clerk session token (``Authorization: Bearer``) for our own session cookie;
 POST /api/auth/logout ends it. Both, like the Clerk webhook, are reachable without a session (middleware/session.py);
-every other route here needs one in clerk mode.
+every other route here needs one in clerk mode. DELETE /api/me deletes the account (clerk mode, fresh login:
+services/account_deletion_service.py); POST /api/access-request asks the administrator for a full account.
 """
 
 import asyncio
@@ -11,6 +12,8 @@ from typing import Optional
 from fastapi import APIRouter, Request, Response
 
 from config.constants import (
+    ACCOUNT_DELETION_FRESH_LOGIN_S,
+    API_ERROR_LOGIN_NOT_FRESH,
     API_ERROR_NOT_FOUND,
     API_ERROR_RATE_LIMITED,
     API_ERROR_SIGNED_OUT,
@@ -23,8 +26,10 @@ from config.constants import (
     AUTH_SESSION_MAX_AGE_S,
     COOKIE_SECURE,
 )
-from models.schemas import AuthConfigResponse, CurrentUser, GenerationAllowance
+from models.schemas import AccessRequestCreate, AuthConfigResponse, CurrentUser, GenerationAllowance
 from services import clerk_service
+from services.account_deletion_service import AccountDeletionService
+from services.admin_service import AdminService
 from services.access_service import auth_mode, is_admin
 from services.api_errors import ApiError
 from services.auth_session_service import AuthSessionService
@@ -38,6 +43,8 @@ router = APIRouter(prefix="/api", tags=["identity"])
 
 _service: Optional[AuthSessionService] = None
 _credits: Optional[GenerationCredits] = None
+_deletion: Optional[AccountDeletionService] = None
+_admin: Optional[AdminService] = None
 _exchange_limiter = ClientRateLimiter(
     per_client=AUTH_EXCHANGE_RATE_PER_CLIENT,
     overall=AUTH_EXCHANGE_RATE_GLOBAL,
@@ -50,6 +57,11 @@ _BEARER = "bearer "
 def init_auth_router(service: AuthSessionService, credits: GenerationCredits) -> None:
     global _service, _credits
     _service, _credits = service, credits
+
+
+def init_account_routes(deletion: AccountDeletionService, admin: AdminService) -> None:
+    global _deletion, _admin
+    _deletion, _admin = deletion, admin
 
 
 def _sessions() -> AuthSessionService:
@@ -170,3 +182,38 @@ async def accept_terms(request: Request) -> Response:
     await _sessions().accept_terms(user_hash)
     return Response(status_code=204)
 
+
+
+@router.delete("/me", status_code=202)
+async def delete_me(request: Request) -> Response:
+    """Delete the caller's account and everything of it (clerk mode only; 404 otherwise). Administrators may too.
+
+    Needs a login whose first factor is at most ACCOUNT_DELETION_FRESH_LOGIN_S old, else 403 "login_not_fresh" (sign
+    in again). 202: the account is 'deleting' and signed out everywhere now; its data is removed in the background
+    (services/account_deletion_service.py). Its email can sign up again once that is complete.
+    """
+    if auth_mode() != AUTH_MODE_CLERK or _deletion is None:
+        raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
+    user_hash = getattr(request.state, "user_hash", None)
+    if not user_hash:
+        raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+    age = getattr(request.state, "auth_age_s", None)
+    if age is None or age > ACCOUNT_DELETION_FRESH_LOGIN_S:
+        raise ApiError(403, "Sign in again to delete your account.", API_ERROR_LOGIN_NOT_FRESH)
+    await _deletion.request(user_hash)
+    response = Response(status_code=202)
+    response.delete_cookie(AUTH_COOKIE, path="/", httponly=True, secure=COOKIE_SECURE, samesite="lax")
+    return response
+
+
+@router.post("/access-request", status_code=204)
+async def request_access(payload: AccessRequestCreate, request: Request) -> Response:
+    """A free account asks the administrator for a full one (one request per account, the latest text kept; cleared
+    when the account becomes a member). A member's request is answered alike and not stored."""
+    user_hash = getattr(request.state, "user_hash", None)
+    if not user_hash:
+        raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+    if _admin is None:
+        raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
+    await asyncio.to_thread(_admin.request_access, user_hash, getattr(request.state, "plan", None), payload.message)
+    return Response(status_code=204)

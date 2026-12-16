@@ -14,6 +14,7 @@ from config.constants import (
     JOB_TYPE_SA3,
     JOB_TYPE_SOUND,
 )
+from services import job_store as job_store_module
 from services.job_store import AsyncJobStore, WorkerJobStore, job_key, lease_queue_keys
 
 GPU = "queue:gpu"
@@ -156,3 +157,57 @@ def test_a_free_jobs_wait_is_logged(stores, capsys):
 
     run(body())
     assert "waited" in capsys.readouterr().out
+
+
+# ── a free job that waited too long ──────────────────────────────────────
+def _age(api, job_id, seconds):
+    return api.redis.hset(job_key(job_id), "queued_at", str(time.time() - seconds))
+
+
+def test_a_free_job_that_waited_too_long_is_taken_before_the_members_queue(stores, monkeypatch):
+    monkeypatch.setattr(job_store_module, "FREE_QUEUE_MAX_WAIT_S", 900)
+    api, worker = stores
+
+    async def body():
+        old_free = await api.enqueue(JOB_TYPE_SOUND, "space-free", {}, free=True)
+        await _age(api, old_free, 1000)
+        members = [await api.enqueue(JOB_TYPE_SOUND, "space-member", {}) for _ in range(2)]
+        first = worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1)
+        assert (first.job_id, first.queue) == (old_free, GPU_FREE)
+        assert [worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id for _ in range(2)] == members
+
+    run(body())
+
+
+def test_at_most_one_starved_free_job_between_two_members_jobs(stores, monkeypatch):
+    monkeypatch.setattr(job_store_module, "FREE_QUEUE_MAX_WAIT_S", 900)
+    api, worker = stores
+
+    async def body():
+        free = [await api.enqueue(JOB_TYPE_SOUND, "space-free", {"n": n}, free=True) for n in range(3)]
+        for job_id in free:
+            await _age(api, job_id, 1000)
+        members = [await api.enqueue(JOB_TYPE_SOUND, "space-member", {"n": n}) for n in range(2)]
+        order = [worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id for _ in range(5)]
+        assert order == [free[0], members[0], free[1], members[1], free[2]]
+
+    run(body())
+
+
+def test_a_free_job_that_waited_less_stays_behind_the_members(stores, monkeypatch):
+    monkeypatch.setattr(job_store_module, "FREE_QUEUE_MAX_WAIT_S", 900)
+    api, worker = stores
+
+    async def body():
+        free = await api.enqueue(JOB_TYPE_SOUND, "space-free", {}, free=True)
+        await _age(api, free, 100)
+        member = await api.enqueue(JOB_TYPE_SOUND, "space-member", {})
+        order = [worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id for _ in range(2)]
+        assert order == [member, free]
+
+    run(body())
+
+
+def test_only_the_gpu_pairs_know_starved_free_jobs(stores):
+    _, worker = stores
+    assert worker.lease(["queue:cpu-light"], timeout=1) is None  # no free queue: a plain lease

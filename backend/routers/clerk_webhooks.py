@@ -15,7 +15,6 @@ from config.constants import (
     API_ERROR_BAD_EVENT,
     API_ERROR_BAD_SIGNATURE,
     API_ERROR_RATE_LIMITED,
-    API_ERROR_TOO_LARGE,
     AUTH_MODE_CLERK,
     AUTH_RATE_MAX_CLIENTS,
     AUTH_RATE_WINDOW_S,
@@ -23,6 +22,7 @@ from config.constants import (
     CLERK_WEBHOOK_RATE_GLOBAL,
     CLERK_WEBHOOK_RATE_PER_CLIENT,
 )
+from routers.model_deps import capped_body
 from services import clerk_service
 from services.access_service import auth_mode
 from services.api_errors import ApiError
@@ -39,25 +39,11 @@ _limiter = ClientRateLimiter(
     window_s=AUTH_RATE_WINDOW_S,
     max_clients=AUTH_RATE_MAX_CLIENTS,
 )
-_TOO_LARGE = ApiError(413, "The event is too large.", API_ERROR_TOO_LARGE)
 
 
 def init_clerk_webhooks_router(service: AuthSessionService) -> None:
     global _service
     _service = service
-
-
-async def _body(request: Request) -> bytes:
-    """The raw body, refused (413) as soon as it exceeds CLERK_WEBHOOK_MAX_BYTES."""
-    declared = request.headers.get("content-length")
-    if declared is not None and (not declared.isdigit() or int(declared) > CLERK_WEBHOOK_MAX_BYTES):
-        raise _TOO_LARGE
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > CLERK_WEBHOOK_MAX_BYTES:
-            raise _TOO_LARGE
-    return bytes(body)
 
 
 @router.post("/clerk", status_code=204)
@@ -66,7 +52,7 @@ async def clerk_webhook(request: Request) -> Response:
         raise HTTPException(status_code=404, detail="Not Found")
     if not _limiter.allow(client_ip(request)):
         raise ApiError(429, "Too many events.", API_ERROR_RATE_LIMITED)
-    body = await _body(request)
+    body = await capped_body(request, CLERK_WEBHOOK_MAX_BYTES, "The event is too large.")
     if not clerk_service.verify_webhook(request.headers, body):
         raise ApiError(400, "The event signature is not valid.", API_ERROR_BAD_SIGNATURE)
     try:

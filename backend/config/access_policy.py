@@ -6,7 +6,8 @@ Levels:
   SCENE      any account; a free one only within a scene generation, which the route counts
              (services/generation_credits.py).
   MEMBER     members only: a free account gets 403 "members_only" with the text of the route's feature.
-  ADMIN      administrators only (``access_service.is_admin``).
+  ADMIN      administrators only (``access_service.is_admin``); anyone else gets the 404 of a path without a route.
+             Every /api/admin route, GET included, needs this entry: an unlisted GET would be SIGNED_IN.
 
 A GET or HEAD route without an entry is SIGNED_IN; a route of any other method without an entry is refused as
 MEMBER, and tests/test_access_policy.py fails until it has one. A GET that spends money or CPU needs an entry too.
@@ -63,6 +64,7 @@ _IMPORT = Rule(Level.MEMBER, Feature.IMPORT)
 _SIMULATION = Rule(Level.MEMBER, Feature.SIMULATION)
 _LIBRARY = Rule(Level.MEMBER, Feature.LIBRARY)
 _TOOL = Rule(Level.MEMBER, Feature.TOOL)
+_ADMIN = Rule(Level.ADMIN)
 
 # (method, route path template as FastAPI holds it) -> rule
 ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
@@ -81,8 +83,11 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("GET", "/api/public/share/{share_id}/ir/{filename}"): _PUBLIC,
     ("GET", "/api/public/share/{share_id}/materials"): _PUBLIC,
     ("GET", "/api/public/share/{share_id}/results/{simulation_id}"): _PUBLIC,
+    ("POST", "/api/public/share/{share_id}/report"): _PUBLIC,  # rate limited per address, stores no identity
     # ── any account ──────────────────────────────────────────────────────
     ("POST", "/api/auth/accept-terms"): _SIGNED_IN,
+    ("DELETE", "/api/me"): _SIGNED_IN,  # clerk mode only, with a fresh login
+    ("POST", "/api/access-request"): _SIGNED_IN,
     ("GET", "/api/versions"): _SIGNED_IN,  # imports the services' libraries
     ("PUT", "/api/me/preferences"): _SIGNED_IN,
     ("POST", "/api/me/materials"): _SIGNED_IN,
@@ -161,4 +166,10 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/analyze-sound-events"): _TOOL,
     ("POST", "/api/extract-sed-segments"): _TOOL,
     ("POST", "/api/elevenlabs/sound-effects"): _TOOL,
+    # ── administrators ───────────────────────────────────────────────────
+    ("GET", "/api/admin/overview"): _ADMIN,
+    ("GET", "/api/admin/users"): _ADMIN,
+    ("PATCH", "/api/admin/users/{user_id}"): _ADMIN,
+    ("GET", "/api/admin/reports"): _ADMIN,
+    ("POST", "/api/admin/reports/{report_id}/close"): _ADMIN,
 }

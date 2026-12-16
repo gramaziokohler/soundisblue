@@ -12,9 +12,11 @@ from a cached session). One generation is one POST /api/scenarist and what follo
   the two exactly one wins. ``refund_leftovers`` at API start: the in-process jobs died with the previous process.
 * Foley, speech and orchestrate need a scenario of a *spent* generation of the same user (404 like an unknown id) and
   run at most FREE_STEP_RUNS times each; the count is taken in the same conditional UPDATE that checks the cap, and a
-  failed run gives it back once. Sounds and speech lines are counted the same way per generation
-  (FREE_CLIPS_PER_GENERATION, FREE_SPEECH_LINES_PER_GENERATION; 403 "generation_limit"); a job that could not be
-  queued gives its count back. Clips of a queued job that later fails are not given back.
+  failed run gives it back once. Every start also counts toward FREE_STEP_STARTS_PER_DAY of the user (429
+  "daily_limit"), which is never given back: a cancelled run's tokens were spent, and a cancel loop must end. Sounds
+  and speech lines are counted the same way per generation (FREE_CLIPS_PER_GENERATION,
+  FREE_SPEECH_LINES_PER_GENERATION; 403 "generation_limit"); a job that could not be queued gives its count back.
+  Clips of a queued job that later fails are not given back.
 * ``use_tool``: FREE_AUDIO_TOOLS_PER_DAY uses of the audio tools a day (config/access_policy.py ``metered``).
 
 Members are never counted nor refused; their daily totals are recorded in ``daily_usage``. Every method blocks
@@ -41,6 +43,7 @@ from config.constants import (
     FREE_SPEECH_LINES_PER_GENERATION,
     FREE_STARTS_PER_DAY,
     FREE_STEP_RUNS,
+    FREE_STEP_STARTS_PER_DAY,
     GENERATION_COUNTER_CLIPS,
     GENERATION_COUNTER_FOLEY,
     GENERATION_COUNTER_ORCHESTRATE,
@@ -53,6 +56,7 @@ from config.constants import (
     USAGE_FREE_GENERATION_STARTS,
     USAGE_GENERATION_STARTS,
     USAGE_SCOPE_ALL,
+    USAGE_STEP_STARTS,
 )
 from services.api_errors import ApiError
 from services.metadata_store import MetadataStore
@@ -165,9 +169,15 @@ class GenerationCredits:
         a member."""
         if not account.free:
             return None
-        with self._store.transaction():
+        day = self._day()
+        store = self._store
+        with store.transaction():
             generation_id = self.generation_of(account, scenario_id)
+            if store.get_daily_usage(day, account.user_hash, USAGE_STEP_STARTS) >= FREE_STEP_STARTS_PER_DAY:
+                raise _daily_limit("You have started the steps of a scene as often as a free account may today. "
+                                   "Try again tomorrow.")
             self.charge(generation_id, counter, 1)
+            store.add_daily_usage(day, account.user_hash, USAGE_STEP_STARTS, 1)  # never given back
         return generation_id
 
     def charge(self, generation_id: str, counter: str, amount: int) -> None:

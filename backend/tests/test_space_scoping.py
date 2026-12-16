@@ -298,8 +298,6 @@ def test_the_caps_fit_through_the_tunnel():
 
     assert constants.AUDIO_UPLOAD_MAX_BYTES < 100 * 1000**2
     assert constants.IR_UPLOAD_MAX_BYTES < 100 * 1000**2
-
-    assert constants.AUDIO_UPLOAD_MAX_BYTES == constants.IR_UPLOAD_MAX_BYTES == 200 * 1024**2
     assert sounds.AUDIO_UPLOAD_MAX_BYTES == sed_extract.AUDIO_UPLOAD_MAX_BYTES == sed_analysis.AUDIO_UPLOAD_MAX_BYTES
     assert impulse_responses.IR_UPLOAD_MAX_BYTES == constants.IR_UPLOAD_MAX_BYTES
 

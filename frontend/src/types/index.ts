@@ -363,3 +363,4 @@ export type {
   ModelVersionRegion,
   ModelVersionTolerance,
 } from './modelRevisionImpact';
+export type { AuthConfig, AuthMode, Me } from './account';

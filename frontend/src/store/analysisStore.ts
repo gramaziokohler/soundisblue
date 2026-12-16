@@ -7,6 +7,7 @@
  * Undo covers analysis cards and their results (see the Undo section).
  */
 
+import { backendFetch } from '@/services/backendFetch';
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { devtools } from 'zustand/middleware';
@@ -245,10 +246,9 @@ async function* streamPrompts(
   body: object,
   signal: AbortSignal,
 ): AsyncGenerator<any> {
-  const res = await fetch(url, {
+  const res = await backendFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
     body: JSON.stringify(body),
     signal,
   });
@@ -1179,9 +1179,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           for (const { config, idx } of audioConfigs) {
             const filename = config.persistedAudioFilename!;
             try {
-              const res = await fetch(`${base}/${encodeURIComponent(filename)}`, {
-                credentials: 'include',
-              });
+              const res = await backendFetch(`${base}/${encodeURIComponent(filename)}`);
               if (!res.ok) {
                 console.warn(
                   `[analysisStore] Audio context source missing on server: ${filename} (${res.status})`,
@@ -2030,7 +2028,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           // Background persist
           if (config.analysisResult.analysisId) {
             try {
-              await fetch(
+              await backendFetch(
                 `${API_BASE_URL}/api/analyze-3dmodel-result/${config.analysisResult.analysisId}/objects/${objectIndex}`,
                 {
                   method: 'PATCH',

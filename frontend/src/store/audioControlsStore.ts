@@ -38,7 +38,7 @@ import { serializeTrackOverlaps } from '@/lib/audio/utils/serialize-track-overla
 import { parseAuthoredSeconds, formatReanchorReason } from '@/lib/audio/utils/timeline-utils';
 import { computeTimelineOverrun } from '@/components/audio/daw/daw-overrun';
 import { pausePreviewInstance, pauseAllPreviewInstances } from '@/lib/audio/previewRegistry';
-import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
+import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, STORAGE_KEYS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
 import { apiService } from '@/services/api';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useSpeckleEngineStore } from './speckleEngineStore';
@@ -2114,7 +2114,7 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
     },
   ),
   {
-    name: 'soundisblue-audio-controls',
+    name: STORAGE_KEYS.AUDIO_CONTROLS,
     storage: createJSONStorage(() => localStorage),
     skipHydration: true,
     partialize: (state: AudioControlsStoreState) => {

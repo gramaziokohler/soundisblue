@@ -5,6 +5,7 @@
  * Used by both AcousticsSection and usePyroomAcousticsSimulation.
  */
 
+import { backendFetch } from '@/services/backendFetch';
 import { apiService, simulationResultsJsonUrl } from '@/services/api';
 import type { ImpulseResponseMetadata, IRAcousticParameters, IRMetricBlocks, SourceReceiverIRMapping } from '@/types/audio';
 import { isLowEnergyIR } from '@/utils/irEnergy';
@@ -126,7 +127,7 @@ async function fetchPyroomAcousticMetrics(
   mapping?: SourceReceiverIRMapping,
 ): Promise<AcousticParameters | null> {
   try {
-    const jsonResponse = await fetch(simulationResultsJsonUrl(simulationId, 'pyroomacoustics'));
+    const jsonResponse = await backendFetch(simulationResultsJsonUrl(simulationId, 'pyroomacoustics'));
     
     if (!jsonResponse.ok) {
       console.error('[acousticMetrics] Failed to fetch JSON, status:', jsonResponse.status);
@@ -360,7 +361,7 @@ async function fetchPairMetricBlocks(
   type: 'pyroomacoustics' | 'pffdtd',
 ): Promise<Record<string, IRMetricBlocks>> {
   try {
-    const response = await fetch(simulationResultsJsonUrl(simulationId, type));
+    const response = await backendFetch(simulationResultsJsonUrl(simulationId, type));
     if (!response.ok) return {};
     const data: { results?: Array<IRMetricBlocks & { source_id?: string; receiver_id?: string }> } = await response.json();
     const out: Record<string, IRMetricBlocks> = {};

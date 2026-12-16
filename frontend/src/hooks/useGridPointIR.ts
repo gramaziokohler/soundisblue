@@ -18,13 +18,13 @@ import { useEffect, useState } from 'react';
 import { apiService } from '@/services/api';
 import { useAcousticsSimulationStore } from '@/store';
 import { importPyroomIRFiles } from '@/utils/acousticMetrics';
-import { GRID_HEATMAP } from '@/utils/constants';
+import { GRID_HEATMAP, STORAGE_KEYS } from '@/utils/constants';
 import { gridPointOf } from '@/utils/gridListenerPoints';
 import type { GridPointIRState } from '@/types/gridHeatmap';
 import type { SourceReceiverIRMapping } from '@/types/audio';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 
-const GRID_POINT_IR_JOBS_KEY = 'soundisblue-grid-point-ir-jobs';
+const GRID_POINT_IR_JOBS_KEY = STORAGE_KEYS.GRID_POINT_IR_JOBS;
 
 function pendingJobs(): Record<string, string> {
   try {

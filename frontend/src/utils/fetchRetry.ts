@@ -1,7 +1,8 @@
 /**
- * fetch() that retries network-level failures (a rejected fetch), never HTTP error responses or aborts,
+ * backendFetch() that retries network-level failures (a rejected fetch), never HTTP error responses or aborts,
  * and the message shown when an IR download still fails.
  */
+import { backendFetch } from '@/services/backendFetch';
 import { IR_FETCH_RETRY, IR_LOAD_ERROR } from '@/utils/constants';
 
 interface FetchRetryOptions {
@@ -9,7 +10,7 @@ interface FetchRetryOptions {
   retries?: number;
   baseDelayMs?: number;
   /** Injected in tests. */
-  fetchImpl?: typeof fetch;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -30,7 +31,7 @@ export async function fetchRetryingNetworkErrors(
     init,
     retries = IR_FETCH_RETRY.RETRIES,
     baseDelayMs = IR_FETCH_RETRY.BASE_DELAY_MS,
-    fetchImpl = fetch,
+    fetchImpl = backendFetch,
     sleep = defaultSleep,
   }: FetchRetryOptions = {},
 ): Promise<Response> {

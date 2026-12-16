@@ -20,6 +20,8 @@ export interface ProjectEventsOptions {
   /** Newest head revision since the last call. Not called while the project has no model. */
   onHead: (revision: number) => void;
   onStatus: (status: ProjectEventsStatus) => void;
+  /** Runs before each automatic reconnect, e.g. to renew an expired login: an error event does not say why. */
+  beforeReconnect?: () => Promise<void>;
 }
 
 export interface ProjectEventsConnection {
@@ -40,7 +42,12 @@ function readRevision(data: string): number | null {
   }
 }
 
-export function connectProjectEvents({ open, onHead, onStatus }: ProjectEventsOptions): ProjectEventsConnection {
+export function connectProjectEvents({
+  open,
+  onHead,
+  onStatus,
+  beforeReconnect,
+}: ProjectEventsOptions): ProjectEventsConnection {
   let source: ProjectEventSource | null = null;
   let failures = 0;
   let closed = false;
@@ -88,7 +95,12 @@ export function connectProjectEvents({ open, onHead, onStatus }: ProjectEventsOp
       current.close();
       onStatus('reconnecting');
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(connect, backoffDelay(failures, PROJECT_EVENTS));
+      const retry = beforeReconnect
+        ? () => void beforeReconnect().finally(() => {
+            if (!closed) connect();
+          })
+        : connect;
+      retryTimer = setTimeout(retry, backoffDelay(failures, PROJECT_EVENTS));
       failures += 1;
     });
   };

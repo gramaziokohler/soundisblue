@@ -57,6 +57,7 @@ export { useAudioControlsStore };
 export { useShareConfigStore, selectShareConfig, pruneShareConfig, linkKey, linkedListenerIds, linkMemberCount } from './shareConfigStore';
 export type { ShareLinkEnd } from './shareConfigStore';
 export { useShareViewStore, selectIsShareView } from './shareViewStore';
+export { useAccountStore } from './accountStore';
 
 export { useTransportTimeStore, selectTransportWholeSeconds } from './transportTimeStore';
 

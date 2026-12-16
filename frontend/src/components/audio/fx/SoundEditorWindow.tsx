@@ -2,6 +2,7 @@
 
 /** Floating sound editor window combining the waveform canvas and FX stack, and rendering the effect chain to audio. */
 
+import { backendFetch } from '@/services/backendFetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -45,7 +46,7 @@ function resolveFetchUrl(url: string): string {
 }
 
 async function decodeUrl(url: string, name: string): Promise<AudioBuffer> {
-  const res = await fetch(resolveFetchUrl(url));
+  const res = await backendFetch(resolveFetchUrl(url));
   const arr = await res.arrayBuffer();
   const ctx = new AudioContext();
   try {

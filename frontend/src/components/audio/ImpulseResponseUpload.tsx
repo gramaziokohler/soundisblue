@@ -2,6 +2,7 @@
 
 /** Sidebar list of impulse responses grouped by receiver, with upload, per-pair assignment, hover and pinned preview. */
 
+import { backendFetch } from '@/services/backendFetch';
 import { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, Trash2 } from "lucide-react";
@@ -371,7 +372,7 @@ export function ImpulseResponseUpload({
   const handleDownloadIR = useCallback(async (ir: ImpulseResponseMetadata) => {
     try {
       const fullUrl = `${API_BASE_URL}${ir.url}`;
-      const response = await fetch(fullUrl);
+      const response = await backendFetch(fullUrl);
       if (!response.ok) throw new Error(`Failed to download IR: ${response.statusText}`);
       const blob = await response.blob();
       const extMatch = ir.url.match(/\.[^./]+$/);

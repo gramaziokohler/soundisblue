@@ -11,6 +11,7 @@
  * Undo covers cards, generated events and global settings (see the Undo section).
  */
 
+import { backendFetch } from '@/services/backendFetch';
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { devtools } from 'zustand/middleware';
@@ -351,7 +352,7 @@ async function calibrateBlobUrl(
   trimSilence: boolean = false,
 ): Promise<{ url: string; noise_trim?: [number, number] | null }> {
   const blob =
-    typeof blobOrUrl === 'string' ? await fetch(blobOrUrl).then((r) => r.blob()) : blobOrUrl;
+    typeof blobOrUrl === 'string' ? await backendFetch(blobOrUrl).then((r) => r.blob()) : blobOrUrl;
   const { url, noise_trim } = await apiService.calibrateAudio(blob, dbfs, applyDenoising, trimSilence);
   return { url, noise_trim };
 }
@@ -2115,7 +2116,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       bumpSamples(originalIndex, 1);
                       return null;
                     }
-                    const dlRes = await fetch(`${API_BASE_URL}/api/library/download`, {
+                    const dlRes = await backendFetch(`${API_BASE_URL}/api/library/download`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
@@ -2165,7 +2166,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       bumpSamples(originalIndex, 1);
                       return null;
                     }
-                    const dlRes = await fetch(config.selectedCatalogSound.url, {
+                    const dlRes = await backendFetch(config.selectedCatalogSound.url, {
                       signal: controller.signal,
                     });
                     if (!dlRes.ok) throw new Error('Failed to download catalog sound');
@@ -3260,7 +3261,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
 
           try {
             const soundUrls = soundscapeData.map((s: any) => s.url);
-            const response = await fetch(`${API_BASE_URL}/api/reprocess-sounds`, {
+            const response = await backendFetch(`${API_BASE_URL}/api/reprocess-sounds`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ sound_urls: soundUrls, apply_denoising: applyDenoising, trim_silence: trimSilence }),
@@ -3687,7 +3688,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           );
 
           try {
-            const response = await fetch(`${API_BASE_URL}/api/library/search`, {
+            const response = await backendFetch(`${API_BASE_URL}/api/library/search`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ prompt, max_results: LIBRARY_MAX_SEARCH_RESULTS }),

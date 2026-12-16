@@ -1,5 +1,6 @@
 /** Builds filesystem-safe sound file names and downloads a sound file from its URL. */
 
+import { backendFetch } from '@/services/backendFetch';
 import { API_BASE_URL } from '@/utils/constants';
 
 const DEFAULT_SOUND_FILENAME = 'sound';
@@ -29,7 +30,7 @@ export function buildSoundFilename(name: string, url: string, variantLabel?: str
 
 /** Downloads a sound's original audio file (the exact bytes, not a re-encoded buffer). */
 export async function downloadSoundFile(url: string, filename: string): Promise<void> {
-  const response = await fetch(resolveSoundUrl(url), { credentials: 'include' });
+  const response = await backendFetch(resolveSoundUrl(url));
   if (!response.ok) throw new Error(`Failed to download sound: ${response.statusText || response.status}`);
   const blob = await response.blob();
 

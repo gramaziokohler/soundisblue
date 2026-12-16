@@ -10,6 +10,8 @@
  * network/decode cost.
  */
 
+import { backendFetch } from '@/services/backendFetch';
+
 const PEAKS_RESOLUTION = 600; // peak pairs per waveform — enough detail at any DAW zoom level
 
 export interface AudioPeaks {
@@ -66,7 +68,7 @@ export function getAudioPeaks(cacheKey: string, resolvedUrl: string): Promise<Au
 
   const promise = (async (): Promise<AudioPeaks | null> => {
     try {
-      const response = await fetch(resolvedUrl);
+      const response = await backendFetch(resolvedUrl);
       if (!response.ok) return null;
       const arrayBuffer = await response.arrayBuffer();
       const audioBuffer = await getDecodeContext().decodeAudioData(arrayBuffer);

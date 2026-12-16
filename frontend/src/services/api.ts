@@ -31,6 +31,7 @@ import type { ModelImportJob,
   UploadStatusResponse,
 } from '@/types';
 import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error';
+import { backendFetch } from '@/services/backendFetch';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
@@ -110,18 +111,9 @@ async function fetchWithErrorHandling(
   options?: RequestInit,
   context: string = 'API request'
 ): Promise<Response> {
-  // The public share view has no identity and Cloudflare Access only bypasses
-  // the public prefix: any other backend call would fail behind a login page.
-  // Fail fast (and loudly in the console) so the offending caller gets gated.
-  if (isShareViewActive() && url.startsWith(API_BASE_URL) && !url.includes(SHARE_VIEW.PUBLIC_API_PREFIX)) {
-    console.warn('[share] blocked non-public request in share view:', context, url);
-    throw new Error(SHARE_VIEW.BLOCKED_REQUEST);
-  }
+  // backendFetch keeps the share view on /api/public (SHARE_VIEW.BLOCKED_REQUEST) and renews an expired login.
   try {
-    const response = await fetch(url, {
-      ...options,
-      credentials: 'include',
-    });
+    const response = await backendFetch(url, options);
     if (!response.ok) recordFailedRequest(options?.method ?? 'GET', url, response.status);
     return response;
   } catch (error) {
@@ -133,11 +125,11 @@ async function fetchWithErrorHandling(
 async function requestOk(path: string, options: RequestInit | undefined, context: string): Promise<Response> {
   const response = await fetchWithErrorHandling(path, options, context);
   if (response.ok) return response;
-  const body: { detail?: unknown } | null = await response.json().catch(() => null);
+  const body: { detail?: unknown; code?: unknown } | null = await response.json().catch(() => null);
   // A validation error (422) has a list of problems as its detail, which is not a text for the user.
   const detail = typeof body?.detail === 'string' ? body.detail : `${context} failed (HTTP ${response.status})`;
   if (isSceneConflict(body?.detail)) throw new SceneConflictError(body.detail.message, body.detail.save_revision);
-  throw new ApiError(detail, response.status);
+  throw new ApiError(detail, response.status, typeof body?.code === 'string' ? body.code : null);
 }
 
 async function requestJson<T>(path: string, options: RequestInit | undefined, context: string): Promise<T> {
@@ -471,7 +463,7 @@ export const apiService = {
     const sampleAudioPath = `/samples/${filename}`;
 
     try {
-      const response = await fetch(sampleAudioPath);
+      const response = await backendFetch(sampleAudioPath);
 
       if (!response.ok) {
         throw new Error(`Failed to load sample audio: ${response.status} ${response.statusText}`);
@@ -2157,6 +2149,7 @@ export const apiService = {
   /** Event stream of a project, read by `connectProjectEvents`. Its events are named. */
   openProjectEvents(projectId: string): EventSource {
     if (isShareViewActive()) throw new Error(SHARE_VIEW.BLOCKED_REQUEST);
+    // An EventSource cannot renew a login on a 401: connectProjectEvents calls checkSession before reconnecting.
     return new EventSource(`${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/events`, { withCredentials: true });
   },
 

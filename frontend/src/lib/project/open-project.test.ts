@@ -158,7 +158,7 @@ describe('openSavedProject', () => {
 describe('dropOldModelLink', () => {
   const at = (search: string) => {
     const replaceState = vi.fn();
-    vi.stubGlobal('window', { location: { pathname: '/', search, hash: '#top' }, history: { replaceState } });
+    vi.stubGlobal('window', { location: { pathname: '/app', search, hash: '#top' }, history: { replaceState } });
     return replaceState;
   };
 
@@ -166,7 +166,7 @@ describe('dropOldModelLink', () => {
     const replaceState = at('?model_id=m1&mode=simple');
     expect(dropOldModelLink()).toBe(true);
     vi.stubGlobal('window', undefined);
-    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/?mode=simple#top');
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/app?mode=simple#top');
   });
 
   it.each([['?project=p1&model_id=m1'], ['?mode=simple'], ['']])('leaves %j alone', (search) => {
@@ -184,7 +184,7 @@ describe('adoptHomeStage', () => {
     useSoundscapeStore.setState({ soundConfigs: [{ ...useSoundscapeStore.getState().soundConfigs[0], prompt: 'Rain' }] as never });
     await adoptHomeStage(project({ save_revision: 0 }), newSaver());
     vi.stubGlobal('window', undefined);
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/?project=p1');
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/app?project=p1');
     expect(send).toHaveBeenCalledExactlyOnceWith('p1', 0);
     expect(soundPrompts()).toEqual(['Rain']);
     expect(selectPendingRevision(useModelStore.getState())).toBe(7);

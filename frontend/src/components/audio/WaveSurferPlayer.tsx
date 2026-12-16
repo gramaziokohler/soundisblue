@@ -2,6 +2,7 @@
 
 /** Reusable WaveSurfer.js waveform component with optional spectrogram, silhouette rendering and output-device routing. */
 
+import { backendFetch } from '@/services/backendFetch';
 import { useRef, useEffect, useState, useCallback } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import Spectrogram from 'wavesurfer.js/dist/plugins/spectrogram.esm.js';
@@ -40,7 +41,7 @@ const SOURCE_SWAP_FADE_IN_MS = 180;
 
 /** Prefetch a swap source as a Blob so the swap skips the network round-trip. */
 async function fetchAudioBlob(url: string): Promise<Blob> {
-  const res = await fetch(url);
+  const res = await backendFetch(url);
   return await res.blob();
 }
 

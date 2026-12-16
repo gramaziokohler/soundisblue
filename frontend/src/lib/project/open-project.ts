@@ -6,11 +6,7 @@ import { apiService } from '@/services/api';
 import { useCardFlowStore, useModelStore, useUIStore } from '@/store';
 import type { ProjectInfo } from '@/types';
 import { API_BASE_URL, LOCAL_PROJECT } from '@/utils/constants';
-
-/** Page address of a project. */
-export function projectUrl(projectId: string): string {
-  return `/?${LOCAL_PROJECT.QUERY_PARAM}=${encodeURIComponent(projectId)}`;
-}
+import { projectUrl } from '@/utils/routes';
 
 /** Id of the project this page was opened on; null on Home. Client only: never during render. */
 export function projectIdFromUrl(): string | null {

@@ -6,7 +6,8 @@ import { useCallback, useState } from 'react';
 import { discoverRunningJobs, reconcileFinishedSimulations } from '@/hooks/useJobRecovery';
 import { homeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { useProjectEvents } from '@/hooks/useProjectEvents';
-import { adoptHomeStage, openSavedProject, projectIdFromUrl, projectUrl } from '@/lib/project/open-project';
+import { adoptHomeStage, openSavedProject, projectIdFromUrl } from '@/lib/project/open-project';
+import { projectUrl, ROUTES } from '@/utils/routes';
 import { resetUndoAfterLoad, type MutableFlag } from '@/lib/project/scene-restore';
 import type { SceneSaver } from '@/lib/project/scene-saver';
 import { apiService } from '@/services/api';
@@ -215,7 +216,7 @@ export function useProjectSession({
 
   const leaveDeletedProject = useCallback(() => {
     saver.close();
-    window.location.assign('/');
+    window.location.assign(ROUTES.APP);
   }, [saver]);
 
   return {

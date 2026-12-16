@@ -4,6 +4,7 @@ import type { RenderStyle } from '@/types/speckle-scene';
 import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
+import { OLD_MODEL_QUERY_PARAM, PROJECT_QUERY_PARAM } from '@/utils/routes';
 
 // ============================================================================
 // API Configuration
@@ -476,6 +477,16 @@ export const STORAGE_KEYS = {
   VIEW_MODE: 'soundisblue-view-mode',
   /** Privacy notice acknowledgement (localStorage). */
   PRIVACY_ACK: 'soundisblue-privacy-ack',
+  /** cardFlowStore's Zustand persist entry. */
+  CARD_FLOW_STATE: 'soundisblue-cardflow-state',
+  /** audioControlsStore's Zustand persist entry. */
+  AUDIO_CONTROLS: 'soundisblue-audio-controls',
+  /** rightSidebarStore's Zustand persist entry. */
+  RIGHT_SIDEBAR: 'soundisblue-right-sidebar',
+  /** Jobs to resume after a reload (lib/job-tracker.ts, localStorage). */
+  INFLIGHT_JOBS: 'soundisblue-inflight-jobs',
+  /** Pending grid-point IR jobs (hooks/useGridPointIR.ts, sessionStorage). */
+  GRID_POINT_IR_JOBS: 'soundisblue-grid-point-ir-jobs',
 } as const;
 
 /** "beta" superscript on the bottom-bar wordmark (components/scene/BetaBadge.tsx). */
@@ -3593,9 +3604,9 @@ export const MODEL_REVISIONS_SEEN = {
 
 // Opening a project of the local model store by URL (hooks/useProjectSession.ts).
 export const LOCAL_PROJECT = {
-  QUERY_PARAM: 'project',
+  QUERY_PARAM: PROJECT_QUERY_PARAM,
   /** What page links named before projects; nothing reads it any more. */
-  OLD_MODEL_QUERY_PARAM: 'model_id',
+  OLD_MODEL_QUERY_PARAM,
   OLD_MODEL_LINK:
     'This link points to a model from before projects. Open a project from the list or upload the model again.',
   NOT_FOUND: 'This project does not exist or belongs to someone else.',
@@ -3630,4 +3641,64 @@ export const SCENE_SAVE = {
     'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',
   CONFLICT_LOAD: 'Load the saved version',
   CONFLICT_OVERWRITE: 'Keep mine and overwrite',
+} as const;
+
+/** Login, session renewal and the account gate (`components/auth/`, `services/backendFetch.ts`). */
+export const AUTH = {
+  /** Our session cookie lives 12 h: an active tab renews it after 11, before media elements start failing. */
+  RENEW_AFTER_MS: 11 * 60 * 60 * 1000,
+  /** How often an open tab looks at the age of its session. */
+  RENEW_CHECK_INTERVAL_MS: 60 * 1000,
+  /** Wait after a renewal ahead of time that did not work, before the next try. */
+  RENEW_RETRY_MS: 5 * 60 * 1000,
+  /** When this browser last exchanged a Clerk token for our cookie (localStorage, ms since epoch). */
+  SESSION_STARTED_STORAGE_KEY: 'soundisblue-auth-session-at',
+  /** The Clerk session our cookie was made from: another one means another login, so the cookie is exchanged. */
+  CLERK_SESSION_STORAGE_KEY: 'soundisblue-auth-clerk-session',
+  /** The last account signed in on this browser (localStorage): another one clears the per-user keys. */
+  LAST_USER_STORAGE_KEY: 'soundisblue-last-user-id',
+  CHECKING: 'Checking your login…',
+  ACCOUNT_TITLE: 'Account',
+  SIGN_OUT: 'Sign out',
+  SIGN_IN_AGAIN: 'Sign in again',
+  TRY_AGAIN: 'Try again',
+  HOME: 'Back to the home page',
+  TERMS_TITLE: 'Terms and privacy',
+  TERMS_TEXT: 'Before you start, please read and accept the terms of use and the privacy notice.',
+  TERMS_ACCEPT: 'Accept and continue',
+  TERMS_FAILED: 'Your acceptance could not be saved. Try again.',
+  TERMS_LINK: 'Terms of use',
+  PRIVACY_LINK: 'Privacy notice',
+} as const;
+
+/** What the account gate says when it cannot open the app, and what the user can do next. */
+export const AUTH_PROBLEMS = {
+  blocked: {
+    title: 'This account is blocked',
+    text: 'You cannot use the app with this account. Sign out to use another one.',
+  },
+  deleting: {
+    title: 'This account is being deleted',
+    text: 'Its projects are being removed. Sign out to use another account.',
+  },
+  email_unverified: {
+    title: 'Your email address is not verified',
+    text: 'Verify your email address with the link Clerk sent you, then try again.',
+  },
+  email_in_use: {
+    title: 'This email address belongs to another account',
+    text: 'Sign out, then sign in with the account that already uses this address.',
+  },
+  rate_limited: {
+    title: 'Too many attempts',
+    text: 'Wait a minute, then try again.',
+  },
+  unreachable: {
+    title: 'The server cannot be reached',
+    text: 'Check your connection, then try again.',
+  },
+  refused: {
+    title: 'You could not be signed in',
+    text: 'Try again, or sign out and sign in once more.',
+  },
 } as const;

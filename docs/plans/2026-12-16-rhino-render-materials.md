@@ -120,7 +120,7 @@ Backend commands run from `backend/` with `$PY` = `C:/Users/tbouizargan/.local/s
 frontend commands from `frontend/`. Each behaviour change starts with a failing test. Commit bodies:
 Problem / Solution / Validation.
 
-1. [ ] **Fix the manifest shape.** Files: `backend/models/schemas.py` (`ModelMaterial`, `ModelObject.material`,
+1. [x] **Fix the manifest shape.** Files: `backend/models/schemas.py` (`ModelMaterial`, `ModelObject.material`,
    `ModelManifest.materials`, `ConvertedModel.materials`), `backend/config/constants.py`,
    `backend/services/model_content.py` (`check_content`), `backend/services/model_store.py` (`commit` takes
    `materials`), `frontend/src/lib/model/model-types.ts`, `frontend/src/lib/model/manifest-test-fixtures.ts`.
@@ -128,7 +128,7 @@ Problem / Solution / Validation.
    reference, a duplicate id and too many materials are refused; a manifest with the fields validates under a copy
    of the old schema (extra fields ignored). `"$PY" -m ruff check <files>`, `"$PY" -m pytest tests/test_model_store.py -q`,
    `node node_modules/typescript/bin/tsc --noEmit`. Parallel: no, steps 2 to 5 depend on it.
-2. [ ] **Reader.** First check, before any code: in a scratch Python session build a file with a layer material
+2. [x] **Reader.** First check, before any code: in a scratch Python session build a file with a layer material
    and read it back. Does `Materials.FindFromAttributes` resolve the layer case? How are `PhysicallyBased.BaseColor`
    and `Emission` typed (floats 0..1 or 0..255)? What does `Shine` hold for a default material? Write the answers in
    the Log; if `FindFromAttributes` handles the layer case, use it for the non-block cases.
@@ -140,32 +140,32 @@ Problem / Solution / Validation.
    that ids and mesh hashes equal those of the same file without materials. `tests/test_model_import_worker.py`:
    the committed manifest has the table, and a saved `converted.json` without `materials` still loads.
    ruff + both pytest files. Parallel: yes, with steps 4 and 5.
-3. [ ] **Backend diff and consumers.** Files: `backend/services/model_versions.py` (`ModelDiff.restyled`,
+3. [x] **Backend diff and consumers.** Files: `backend/services/model_versions.py` (`ModelDiff.restyled`,
    `diff_manifests`), tests in `tests/test_model_store.py`. No code change expected in
    `services/project_events.py` and `services/model_version_impact_service.py`: add one test each that a
    material-only revision reports `n_changed == 0` and leaves every object unchanged in the impact. Also
    `tests/test_project_archive.py`: a round trip keeps `materials` and `material`.
    Check: ruff, the touched pytest files, `"$PY" -m vulture` as in AGENTS.md, `"$PY" ../scripts/check_api_surface.py`.
    Parallel: yes, with steps 2, 4 and 5.
-4. [ ] **Frontend diff and in-place update.** Files: `frontend/src/lib/model/model-diff.ts`, `model-diff.test.ts`,
+4. [x] **Frontend diff and in-place update.** Files: `frontend/src/lib/model/model-diff.ts`, `model-diff.test.ts`,
    `model-types.ts` (`ModelDiff.restyled`), `apply-model-revision.ts`, `apply-model-revision.test.ts`.
    Check: tests first: restyled on a value change, on set to unset, not on a name-only or id-only change; the
    same cases as the backend test; `bucketsToReload` includes restyled buckets; a material-only revision reloads
    exactly those buckets. `./node_modules/.bin/vitest run src/lib/model/model-diff.test.ts src/lib/model/apply-model-revision.test.ts`,
    tsc. Parallel: yes, with steps 2, 3 and 5.
-5. [ ] **Loader.** Files: `frontend/src/lib/model/LocalModelLoader.ts` (and its callers that build
+5. [x] **Loader.** Files: `frontend/src/lib/model/LocalModelLoader.ts` (and its callers that build
    `LoadableObject`: `tree-source.ts`, `apply-model-revision.ts`), a small pure helper for `#rrggbb` to number and
    manifest material to `renderMaterial` with its own test file, `fake-viewer.ts` if the tests need it.
    Check: unit test: an object with a material gets `renderMaterial` with all fields set and numeric colours; an
    object without one gets no `renderMaterial`. vitest on the touched files, tsc, `./node_modules/.bin/knip --no-progress`.
    Parallel: yes, with steps 2, 3 and 4.
-6. [ ] **View modes.** First check: how `useSpeckleDarkMode.ts` applies its dark material, and whether a
+6. [x] **View modes.** First check: how `useSpeckleDarkMode.ts` applies its dark material, and whether a
    transparent batch gets it; how unassigned objects look in Acoustics once they carry a render material.
    Files: `frontend/src/hooks/useSpeckleSurfaceMaterials.ts` (neutral group), `frontend/src/utils/constants.ts`
    (neutral colour), `frontend/src/components/scene/hooks/useSpeckleDarkMode.ts` only if the check fails.
    Check: unit test for the colour groups (an unassigned object with an imported material is in the neutral
    group; one without is in no group, as today). vitest, tsc, knip. Parallel: no, after step 5.
-7. [ ] **Docs.** Files: `docs/reference/model-format.md` (manifest section: both fields, the id rule, the
+7. [x] **Docs.** Files: `docs/reference/model-format.md` (manifest section: both fields, the id rule, the
    mapping, "no texture paths", the note for the Rhino plugin and the project file), `docs/plans/2026-12-14-local-models.md`
    (one line in phase 6 pointing here). `.cursor/rules/model-geometry.mdc` and `viewer.mdc` only if a rule changes
    (likely one line each: materials are in the manifest; Acoustics neutralises imported colours), then
@@ -208,3 +208,14 @@ Problem / Solution / Validation.
   its values; manifest `format` is pinned to 1 and Pydantic ignores extra fields. Code read: `ModelStore.commit`,
   `check_content`, `converted.py`, both diffs, `LocalModelLoader.ts`, `useSpeckleSurfaceMaterials.ts`,
   `useSpeckleDarkMode.ts`.
+- 2026-12-16: steps 1 to 7 done on `feat/rhino-render-materials`. rhino3dm 9.2.0, checked with a scratch file:
+  `Materials.FindFromAttributes` resolves by object and by layer but returns a default material (index -1) for "by
+  parent", so the reader resolves all three by hand; `Materials.FindIndex` gives None for -1 and past the end.
+  `PhysicallyBased.BaseColor`/`Emission` are `Color4f` floats 0..1 (float32: 0.2 reads 0.20000000298);
+  `DiffuseColor`/`EmissionColor` are (r, g, b, a) tuples 0..255. A default material has `Shine` 0 and
+  `Material.MaxShine` is 255, so it maps to roughness 1. Every value survives Write/Read. In the builder,
+  `Materials.Add` returns 0, not the new index. The Sounds view needed no change: its dark material is opaque and
+  replaces every mesh batch, transparent ones included. Added beyond the plan: past `MODEL_MAX_MATERIALS` an object
+  keeps the grey with a `materials_limited` warning (the commit would otherwise refuse the whole upload), and a
+  material value that is not finite falls back to its default. Acoustics neutral grey = the viewer's null material
+  (0x7f7f7f), token `--color-scene-default-surface`.

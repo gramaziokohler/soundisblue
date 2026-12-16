@@ -61,6 +61,33 @@ object and breaks nothing: the id decides what an object is, the hash only wheth
   `Mesh` for the other formats.
 - `n_skipped` counts the objects that are in the file but not in the model.
 
+### Render materials
+
+Optional, so a manifest with them is still `format` 1: code that does not know them ignores them, and a manifest
+without them reads as "no materials".
+
+```json
+"materials": [{"id": "…", "name": "Glass", "color": "#aaccdd", "opacity": 0.35, "roughness": 0.1, "metalness": 0.0,
+               "emissive": "#000000"}],
+"objects": [{"id": "…", "material": "<material id>"}]
+```
+
+- `material` absent or `null`: the object has no render material and the viewer draws it in its own grey. There is
+  no fallback to a display colour.
+- Colours are lowercase `#rrggbb`; `opacity`, `roughness`, `metalness` are in 0..1, rounded to 3 decimals, opacity at
+  least `MODEL_MATERIAL_MIN_OPACITY` (0.1). All seven fields are always written. At most `MODEL_MAX_MATERIALS` per
+  revision; ids are unique and every `material` names one of them.
+- Only materials that an object of the revision uses are listed. Never a texture or a file path: the share view gets
+  the manifest as it is.
+- `.3dm`: the id is the Rhino material's GUID, lowercase. An object's material comes from the object, its layer
+  (`RenderMaterialIndex`) or, for "by parent", the nearest block instance around it (a top-level object falls back
+  to its layer). A physically based material gives base colour, roughness, metallic, opacity and emission. Another
+  gives the diffuse colour, opacity = 1 − transparency, roughness = 1 − shine / max shine, metalness 0 and the
+  emission colour. The other formats write no materials yet.
+- A change of material values only is not a geometry change: the diff lists the object as `restyled`, not
+  `changed`, and simulation results stay valid. A new material id or name with the same values is no change.
+- The Rhino plugin and the project file (`.sibproj`) carry both fields unchanged.
+
 ### Layers and visibility
 
 - `layers` is the whole layer table, parents included, also layers without objects. `path` joins the names with `/`.
@@ -138,6 +165,7 @@ renamed and edited in the same export gets a new one.
 | `missing_block` | block definition or member that is not in the file (linked), or a block that contains itself | no |
 | `empty_mesh` | no triangle with an area | no |
 | `invalid_vertices` | some coordinates were not finite | the valid triangles, if any |
+| `materials_limited` | the file uses more than `MODEL_MAX_MATERIALS` render materials; the object's material is not kept | yes, without a material |
 
 The text for the user, with the remedy, is `MODEL_IMPORT_REMEDIES` in the constants; the import job returns it per
 group. There is no fallback that meshes a surface on the server. Curves, points and annotations are ignored without a

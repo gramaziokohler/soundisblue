@@ -30,6 +30,10 @@ notice is in `README.md`. The `speckle*` file and symbol names in the frontend a
   outline, selection, render style) is reapplied after a swap (`reapplyViewerState`). A bucket that is still loading
   stays invisible (`PendingSubtrees`). If one bucket fails to load, the old revision stays on screen.
 - The mesh cache hands out fresh copies (`mesh-cache.ts`) because the converter consumes its input.
+- Imported render materials reach the viewer as `raw.renderMaterial` (`lib/model/render-material.ts`): all of
+  diffuse, emissive, opacity, roughness, metalness set, because 2.26.9 splits batches on them; an object without one
+  gets no key (the viewer's 0x7f7f7f). A material is baked into the batches at load, so a `restyled` object reloads
+  its bucket. Only the Rendered style shows them; the other styles and the Sounds view replace the base material.
 
 ## Frontend Viewer — Color Rendering
 

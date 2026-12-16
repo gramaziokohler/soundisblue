@@ -27,9 +27,19 @@ export function sourceChoiceLabel(choice: SourceSoundChoice): string {
   return choice.kind === 'sample' ? choice.sample.label : choice.file.name.replace(/\.[^.]+$/, '');
 }
 
-async function loadSource(choice: SourceSoundChoice): Promise<LoadedSource> {
-  const audio = await loadAudioFile(await sourceChoiceFile(choice));
+async function loadSource(choice: SourceSoundChoice, context: AudioContext): Promise<LoadedSource> {
+  const audio = await loadAudioFile(await sourceChoiceFile(choice), context);
   return { name: sourceChoiceLabel(choice), audio };
+}
+
+/** Decode every choice with ONE context, closed afterwards (each AudioContext holds an audio thread). */
+async function loadSources(choices: SourceSoundChoice[]): Promise<LoadedSource[]> {
+  const context = new AudioContext();
+  try {
+    return await Promise.all(choices.map((choice) => loadSource(choice, context)));
+  } finally {
+    void context.close();
+  }
 }
 
 /**
@@ -53,7 +63,7 @@ export async function createSourceScene(choices: SourceSoundChoice[]): Promise<n
 
   let sources: LoadedSource[];
   try {
-    sources = await Promise.all(choices.map(loadSource));
+    sources = await loadSources(choices);
   } catch (err) {
     notifyError(`${SIMPLE_MODE.SOURCE_SCENE_ERROR}: ${err instanceof Error ? err.message : String(err)}`);
     return null;

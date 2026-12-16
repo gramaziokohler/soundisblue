@@ -1,6 +1,6 @@
 /** Hook holding the composer's single source mode choices: the anechoic recordings, imported files and the selection. */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listAnechoicSounds } from '@/lib/audio/anechoic-sounds';
 import { notifyError } from '@/store';
 import type { AnechoicSound, SourceSoundChoice } from '@/types/sceneWorkflow';
@@ -39,6 +39,9 @@ export function useSourceSelection(enabled: boolean): SourceSelection {
   const [imports, setImports] = useState<FileChoice[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
+  // One failure toast per composer: switching modes retries quietly.
+  const reported = useRef(false);
+
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
@@ -47,7 +50,9 @@ export function useSourceSelection(enabled: boolean): SourceSelection {
         if (alive) setSamples(list);
       })
       .catch((err: unknown) => {
-        if (alive) notifyError(`${SIMPLE_MODE.SOURCE_LIBRARY_ERROR}: ${err instanceof Error ? err.message : String(err)}`);
+        if (!alive || reported.current) return;
+        reported.current = true;
+        notifyError(`${SIMPLE_MODE.SOURCE_LIBRARY_ERROR}: ${err instanceof Error ? err.message : String(err)}`);
       });
     return () => {
       alive = false;

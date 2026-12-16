@@ -62,10 +62,13 @@ export function SourceComposer({ sources, onSubmit, onClose }: SourceComposerPro
     }, SIMPLE_MODE.SOURCE_HOLD_TO_LISTEN_MS);
   };
 
-  const endHold = () => {
+  const endHold = (e: PointerEvent) => {
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
     holdTimer.current = null;
-    if (held.current) preview.stop();
+    if (!held.current) return;
+    preview.stop();
+    // Only a release on the chip is followed by a click (which then skips the toggle).
+    if (e.type !== 'pointerup') held.current = false;
   };
 
   const handleClick = (id: string) => {

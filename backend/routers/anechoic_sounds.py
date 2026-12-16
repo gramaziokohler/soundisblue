@@ -18,7 +18,8 @@ def init_anechoic_sounds_router(service: AnechoicSoundService) -> None:
 
 
 @router.get("", response_model=AnechoicSoundList)
-async def list_anechoic_sounds() -> dict:
+def list_anechoic_sounds() -> dict:
+    # Plain def: FastAPI runs it in its thread pool, off the event loop (it reads WAV headers).
     return {"sounds": _service.list_sounds()}
 
 

@@ -133,10 +133,11 @@ export function PreflightIssueList({ issues, showInfo, configId, stale }: Prefli
             {fix && (
               <div className="flex items-center gap-1.5 pl-4 text-xxs leading-4 text-secondary-hover">
                 <span className="min-w-0 flex-1">Move {formatMoveLength(fix.moved_m)} into the air</span>
-                <OptionalHoverTip label={stale ? STALE_FIX_TIP : undefined}>
+                <OptionalHoverTip label={stale && !isFixPreviewed ? STALE_FIX_TIP : undefined}>
                   <button
                     type="button"
-                    disabled={stale}
+                    // A preview already on can always be turned off, even once the inputs changed.
+                    disabled={stale && !isFixPreviewed}
                     aria-pressed={isFixPreviewed}
                     className={`${FIX_BUTTON_CLASS} ${isFixPreviewed ? FIX_BUTTON_ON_CLASS : ''}`}
                     onClick={() => previewFix(configId, isFixPreviewed ? null : issue.id)}

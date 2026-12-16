@@ -40,7 +40,7 @@ from config.constants import (
     SIM_MESH_INTERIOR_OBJECT_MAX_DEPTH_M,
 )
 from models.schemas import PreflightIssue, PreflightSeedFix
-from services.simulation_mesh_service import SimulationMesh
+from services.simulation_mesh_service import FACE_CLASS_SKIPPED, SimulationMesh
 from utils.pffdtd_grid import oblique_area_fraction, plan_grid
 from utils.seed_clearance import push_to_air
 
@@ -189,6 +189,8 @@ def attach_seed_fixes(mesh: SimulationMesh, ctx: PreflightContext, analysis: Pre
     it). ``ctx.seeds`` is aligned with ``analysis.seed_surface_distance``. A seed's fix moves it to its largest
     triggered threshold plus ``PREFLIGHT_FIX_MARGIN_M``; when no room exists the issues say so instead.
     """
+    # A skipped face (no air reaches it) has no air side: push away from it like from a two-sided panel.
+    no_air_side = np.asarray(mesh.two_sided, dtype=bool) | (np.asarray(mesh.face_class) == FACE_CLASS_SKIPPED)
     for meta in ctx.seeds:
         if meta.grid:
             continue
@@ -196,7 +198,7 @@ def attach_seed_fixes(mesh: SimulationMesh, ctx: PreflightContext, analysis: Pre
         if not issues:
             continue
         threshold = max(_seed_threshold(i.code, analysis) for i in issues)
-        result = push_to_air(mesh.vertices, mesh.faces, mesh.normals, mesh.two_sided, np.asarray(meta.position, float),
+        result = push_to_air(mesh.vertices, mesh.faces, mesh.normals, no_air_side, np.asarray(meta.position, float),
                              threshold, threshold + PREFLIGHT_FIX_MARGIN_M)
         for issue in issues:
             if result is None:

@@ -10,11 +10,12 @@ from dataclasses import dataclass
 import numpy as np
 from compas_acoustics.geometry.raycast import TriangleSet, segment_crossings
 
-from config.constants import PREFLIGHT_FIX_MAX_ITERATIONS
-
-_EPS = 1e-9               # a distance below this is "on the surface"
-_SAME_DIRECTION = 0.999   # cosine above which two pushes are the same push (coplanar triangles of one wall)
-_SIDE_PROBE_TARGETS = 2.0 # a point on a two-sided panel looks this many targets out on each side to pick the freer one
+from config.constants import (
+    PREFLIGHT_FIX_MAX_ITERATIONS,
+    PREFLIGHT_FIX_ON_SURFACE_M as _EPS,
+    PREFLIGHT_FIX_SAME_DIRECTION_COS as _SAME_DIRECTION,
+    PREFLIGHT_FIX_SIDE_PROBE_TARGETS as _SIDE_PROBE_TARGETS,
+)
 
 
 @dataclass(frozen=True)
@@ -150,14 +151,16 @@ def push_to_air(vertices: np.ndarray, faces: np.ndarray, normals: np.ndarray, tw
     mesh = _Mesh(vertices, faces)
 
     p = start.copy()
-    started_behind: set[int] = set()
+    started_behind: set[int] | None = None
     for _ in range(PREFLIGHT_FIX_MAX_ITERATIONS):
         step = _push_vector(mesh, normals, two_sided, p, target)
         if step is None:
             break
         move, behind = step
-        started_behind |= behind
+        if started_behind is None:   # only the faces the seed STARTED behind may be crossed, never one passed later
+            started_behind = behind
         p = p + move
+    started_behind = started_behind or set()
 
     final = mesh.min_distance(p, max(target, clearance))
     if final < clearance:

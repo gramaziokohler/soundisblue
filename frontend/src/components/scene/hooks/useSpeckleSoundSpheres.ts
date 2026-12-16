@@ -18,40 +18,41 @@ interface SoundSpheresProps {
 
 /**
  * Resolve each linked object's world AABB and decide which prompts are "large"
- * surface sources. Uses the same object↔prompt links the coloring system uses
- * (speckleStore.objectSoundLinks), so a prompt's marker/gumball targets exactly
- * the objects it is linked to.
+ * surface sources. Uses every card linked to each object
+ * (speckleStore.getObjectLinkCards), so several sounds on one object (a keyboard
+ * and a mouse on one table) each get their own marker on it.
  */
 function buildEntitySurfaceInfo(
   viewer: any,
-  objectSoundLinks: Map<string, number>,
+  objectLinkCards: ReadonlyMap<string, ReadonlySet<number>>,
 ): EntitySurfaceInfo {
   const info: EntitySurfaceInfo = {
     largePrompts: new Set<number>(),
     objectIdsByPrompt: new Map<number, string[]>(),
     boxByPrompt: new Map<number, THREE.Box3>(),
   };
-  if (!viewer || objectSoundLinks.size === 0) return info;
+  if (!viewer || objectLinkCards.size === 0) return info;
 
   const renderTree = viewer.getWorldTree?.()?.getRenderTree?.();
-  objectSoundLinks.forEach((promptIdx, objectId) => {
-    const ids = info.objectIdsByPrompt.get(promptIdx) ?? [];
-    ids.push(objectId);
-    info.objectIdsByPrompt.set(promptIdx, ids);
-
+  objectLinkCards.forEach((cards, objectId) => {
     let rvs: any[] = [];
     try {
       rvs = renderTree?.getRenderViewsForNodeId?.(objectId) ?? [];
     } catch {
       rvs = [];
     }
-    for (const rv of rvs) {
-      const aabb: THREE.Box3 | undefined = rv.aabb ?? rv.computeAABB?.();
-      if (!aabb) continue;
-      const existing = info.boxByPrompt.get(promptIdx);
-      if (existing) existing.union(aabb);
-      else info.boxByPrompt.set(promptIdx, aabb.clone());
-    }
+    cards.forEach((promptIdx) => {
+      const ids = info.objectIdsByPrompt.get(promptIdx) ?? [];
+      ids.push(objectId);
+      info.objectIdsByPrompt.set(promptIdx, ids);
+      for (const rv of rvs) {
+        const aabb: THREE.Box3 | undefined = rv.aabb ?? rv.computeAABB?.();
+        if (!aabb) continue;
+        const existing = info.boxByPrompt.get(promptIdx);
+        if (existing) existing.union(aabb);
+        else info.boxByPrompt.set(promptIdx, aabb.clone());
+      }
+    });
   });
 
   const size = new THREE.Vector3();
@@ -71,7 +72,9 @@ export function useSpeckleSoundSpheres({
   selectedVariants,
   auralizationConfig,
 }: SoundSpheresProps) {
+  // Link changes re-run the surface pass (the object → cards map is read from the store).
   const objectSoundLinks = useSpeckleStore((s) => s.objectSoundLinks);
+  const linkVersion = useSpeckleStore((s) => s.linkVersion);
 
   const auralizationConfigRef = useRef<AuralizationConfig>(
     auralizationConfig || {
@@ -111,7 +114,7 @@ export function useSpeckleSoundSpheres({
       // Camera not ready — sound falls through to its backend event position
     }
 
-    const entitySurfaceInfo = buildEntitySurfaceInfo(viewer, objectSoundLinks);
+    const entitySurfaceInfo = buildEntitySurfaceInfo(viewer, useSpeckleStore.getState().getObjectLinkCards());
     // Large linked objects show the sound as a surface dome: no whole-object tint.
     useSpeckleStore.getState().setSurfaceSourceObjectIds(
       Array.from(entitySurfaceInfo.largePrompts).flatMap(
@@ -126,5 +129,5 @@ export function useSpeckleSoundSpheres({
       cameraFrontPosition,
       entitySurfaceInfo
     );
-  }, [isViewerReady, soundscapeData, selectedVariants, objectSoundLinks]);
+  }, [isViewerReady, soundscapeData, selectedVariants, objectSoundLinks, linkVersion]);
 }

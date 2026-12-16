@@ -10,6 +10,7 @@ import type { Viewer, SelectionExtension, SelectionEvent } from '@speckle/viewer
 import { FilteringExtension, CameraController, ObjectLayers, ViewerEvent } from '@speckle/viewer';
 import type { SpeckleSceneAdapter } from './speckle-scene-adapter';
 import type { SpeckleDragHandler } from './speckle-drag-handler';
+import { SurfaceMarkerDirectDrag } from './surface-marker-direct-drag';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useAreaDrawingStore } from '@/store';
 import { isShareViewActive } from '@/store/shareViewStore';
@@ -111,6 +112,8 @@ export class SpeckleEventBridge {
   private boxSelectStartPos: { x: number; y: number } | null = null;
   private boxSelectActive = false;
   private boxSelectEl: HTMLDivElement | null = null;
+  /** Press-and-drag on a surface marker's dome or label (no gizmo handle needed). */
+  private directDrag: SurfaceMarkerDirectDrag;
 
   constructor(
     viewer: Viewer,
@@ -124,6 +127,16 @@ export class SpeckleEventBridge {
     this.cameraController = cameraController;
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
+    this.directDrag = new SurfaceMarkerDirectDrag(
+      viewer.getRenderer().renderer.domElement,
+      () => this.dragHandler,
+      (marker) => {
+        // A drag selects the sound like a click (gizmo, card focus).
+        this.setCustomSelection([marker]);
+        this.scheduleSingleClick({ object: marker, type: 'sound' });
+      },
+      SpeckleEventBridge.DRAG_THRESHOLD_PX,
+    );
 
     // SelectionExtension auto-selects on ViewerEvent.ObjectClicked, which Speckle's
     // internal InputEvent emits from raw pointerdown/pointerup timing on the canvas —
@@ -399,10 +412,25 @@ export class SpeckleEventBridge {
       }
     }
 
-    if (e.button === 0 && !this.isFirstPersonModeActive && !isShareViewActive() && !this.isExclusiveDragTarget(e)) {
-      this.startBoxSelectTracking(e.clientX, e.clientY);
+    if (e.button === 0 && !this.isFirstPersonModeActive && !isShareViewActive()) {
+      const marker = this.surfaceMarkerUnderPointer(e);
+      if (marker) {
+        this.directDrag.arm(marker, e.clientX, e.clientY);
+      } else if (!this.isExclusiveDragTarget(e)) {
+        this.startBoxSelectTracking(e.clientX, e.clientY);
+      }
     }
   };
+
+  /** The surface marker whose dome or label is under a press (not a gizmo handle), if any. */
+  private surfaceMarkerUnderPointer(e: PointerEvent): THREE.Object3D | null {
+    this.updateMouseFromEvent(e);
+    if (this.isClickOnGizmo()) return null;
+    const hit = this.raycastCustomObjects();
+    if (hit?.type !== 'sound') return null;
+    const target = resolveCustomDragTarget(hit.object);
+    return target.userData.isSurfaceMarker === true ? target : null;
+  }
 
   private handlePointerUp = (e: PointerEvent): void => {
     let dragged = false;
@@ -862,7 +890,8 @@ export class SpeckleEventBridge {
           this.onGridListenerDoubleClicked(customHit.instanceId);
         }
       } else {
-        this.handleDoubleClick(customHit.object);
+        // A label stands for its sound: zoom to the sphere / dome, not the label.
+        this.handleDoubleClick(resolveCustomDragTarget(customHit.object));
       }
     } else if (isShareViewActive()) {
       // Share view: no zoom-to-object on model geometry.
@@ -1250,6 +1279,7 @@ export class SpeckleEventBridge {
     }
     window.removeEventListener('pointermove', this.onBoxSelectPointerMove);
     window.removeEventListener('pointerup', this.onBoxSelectPointerUp);
+    this.directDrag.dispose();
     this.removeBoxSelectOverlay();
     this.boxSelectStartPos = null;
     this.boxSelectActive = false;

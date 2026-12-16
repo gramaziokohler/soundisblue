@@ -1736,6 +1736,7 @@ CLERK_JWT_LEEWAY_S = 10
 CLERK_JWT_REQUIRED_CLAIMS = ["exp", "nbf", "iat", "iss", "sub", "sid"]
 CLERK_TOKEN_MAX_CHARS = 8192
 CLERK_SESSION_STATUS_PENDING = "pending"  # `sts`: signed in but a task (e.g. choosing an organisation) is open
+CLERK_SESSION_STATUS_ACTIVE = "active"  # GET /v1/sessions/{id}: the only status a login may be made from
 CLERK_API_BASE_URL = "https://api.clerk.com/v1"
 CLERK_API_TIMEOUT_S = 10.0
 CLERK_EMAIL_VERIFIED = "verified"
@@ -1765,6 +1766,67 @@ USER_STATUS_ACTIVE = "active"
 USER_STATUS_BLOCKED = "blocked"
 USER_STATUS_DELETING = "deleting"
 USER_HASH_BYTES = 32  # a random user_hash has the length of an email hash (64 hex characters)
+
+# ─── Free plan (config/access_policy.py, services/plan_service.py, services/generation_credits.py) ───────────────
+# A free account makes FREE_GENERATIONS scene generations (plus users.extra_generations, granted by an administrator):
+# POST /api/scenarist reserves one, a scenario spends it, anything else refunds it. Every number can be overridden in
+# the environment. Members (every account of the cloudflare and dev modes) are never counted; their daily totals are
+# recorded in daily_usage.
+FREE_GENERATIONS = int(os.environ.get("FREE_GENERATIONS", "3"))
+FREE_GENERATIONS_PER_DAY_ALL = int(os.environ.get("FREE_GENERATIONS_PER_DAY_ALL", "100"))  # all free users together
+FREE_STARTS_PER_DAY = int(os.environ.get("FREE_STARTS_PER_DAY", "10"))  # per free user, refunded starts included
+FREE_STEP_RUNS = int(os.environ.get("FREE_STEP_RUNS", "3"))  # runs of foley, speech and orchestrate per generation
+FREE_CLIPS_PER_GENERATION = int(os.environ.get("FREE_CLIPS_PER_GENERATION", "60"))
+FREE_SPEECH_LINES_PER_GENERATION = int(os.environ.get("FREE_SPEECH_LINES_PER_GENERATION", "60"))
+# Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together, per UTC day.
+FREE_AUDIO_TOOLS_PER_DAY = int(os.environ.get("FREE_AUDIO_TOOLS_PER_DAY", "200"))
+FREE_PROJECTS_MAX = int(os.environ.get("FREE_PROJECTS_MAX", "20"))
+# What a free request may ask for (cut down on the server; the interface's defaults are well below):
+FREE_CLIP_MAX_DURATION_S = float(os.environ.get("FREE_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
+FREE_SEED_COPIES_MAX = int(os.environ.get("FREE_SEED_COPIES_MAX", str(MAX_SEED_COPIES)))
+FREE_PROMPT_MAX_CHARS = int(os.environ.get("FREE_PROMPT_MAX_CHARS", "2000"))  # scene prompt, sound prompt, edit
+FREE_TTS_LINE_MAX_CHARS = int(os.environ.get("FREE_TTS_LINE_MAX_CHARS", "1000"))
+FREE_REFERENCE_IMAGES_MAX = int(os.environ.get("FREE_REFERENCE_IMAGES_MAX", "3"))
+FREE_REFERENCE_IMAGE_MAX_BYTES = int(os.environ.get("FREE_REFERENCE_IMAGE_MAX_BYTES", str(SCENE_IMAGE_MAX_BYTES)))
+FREE_AGENT_INPUT_MAX_CHARS = int(os.environ.get("FREE_AGENT_INPUT_MAX_CHARS", "500000"))  # orchestrate's JSON inputs
+# Everyone: the agents read the first REFERENCE_IMAGES_USED images (services/llm_service.py), and an image larger
+# than a scene may save (SCENE_IMAGE_MAX_BYTES) has no use.
+REFERENCE_IMAGES_USED = 3
+REFERENCE_IMAGE_MAX_BYTES = SCENE_IMAGE_MAX_BYTES
+# generations.status
+GENERATION_STATUS_RESERVED = "reserved"
+GENERATION_STATUS_SPENT = "spent"
+GENERATION_STATUS_REFUNDED = "refunded"
+# Counted columns of a generation
+GENERATION_COUNTER_FOLEY = "foley_runs"
+GENERATION_COUNTER_SPEECH = "speech_runs"
+GENERATION_COUNTER_ORCHESTRATE = "orchestrate_runs"
+GENERATION_COUNTER_CLIPS = "clips"
+GENERATION_COUNTER_SPEECH_LINES = "speech_lines"
+# daily_usage(day, scope, key): UTC days; scope is a user_hash, or USAGE_SCOPE_ALL for the whole app.
+USAGE_SCOPE_ALL = "all"
+USAGE_GENERATION_STARTS = "generation_starts"  # per user (members too)
+USAGE_FREE_GENERATION_STARTS = "free_generation_starts"  # scope "all": starts of every free user
+USAGE_CLIPS = "clips"
+USAGE_SPEECH_LINES = "speech_lines"
+USAGE_AUDIO_TOOLS = "audio_tools"
+# Free users' GPU jobs wait in "<queue>:free", which workers lease after the members' queue (services/job_store.py).
+FREE_QUEUE_SUFFIX = ":free"
+
+# ElevenLabs sound effects on the server (services/elevenlabs_service.py, POST /api/elevenlabs/sound-effects). The key
+# is read from the environment when used (an administrator can set it like the other keys, POST /api/tokens); never
+# logged nor returned. The request mirrors frontend/src/services/elevenlabs.ts.
+ELEVENLABS_API_KEY_ENV = "ELEVENLABS_API_KEY"
+ELEVENLABS_API_URL = "https://api.elevenlabs.io/v1/sound-generation"
+ELEVENLABS_MODEL_ID = "eleven_text_to_sound_v3"  # = frontend ELEVENLABS_MODEL_ID
+ELEVENLABS_DURATION_MIN_S = 0.5  # duration_seconds is sent only within this range; else the model picks the length
+ELEVENLABS_DURATION_MAX_S = 30.0
+ELEVENLABS_DEFAULT_PROMPT_INFLUENCE = 0.3
+ELEVENLABS_PCM_CHANNELS = 2  # pcm_<rate> answers are interleaved stereo int16; the server downmixes to mono
+ELEVENLABS_FORMAT_REJECTED_STATUSES = (400, 403, 422)  # a tier without PCM output: retried as the default MP3
+ELEVENLABS_TEXT_MAX_CHARS = 4000
+ELEVENLABS_TIMEOUT_S = 120.0
+ELEVENLABS_MAX_RESPONSE_BYTES = 32 * 1024**2
 
 # Clerk webhooks (routers/clerk_webhooks.py): Svix signatures, "v1,<base64 HMAC-SHA256>" of "<id>.<timestamp>.<body>".
 CLERK_WEBHOOK_MAX_BYTES = 256 * 1024
@@ -1805,6 +1867,18 @@ API_ERROR_BAD_EVENT = "bad_event"
 API_ERROR_TOO_LARGE = "too_large"
 API_ERROR_NOT_FOUND = "not_found"
 API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
+# The free plan (config/access_policy.py, services/generation_credits.py)
+API_ERROR_MEMBERS_ONLY = "members_only"
+API_ERROR_ADMIN_ONLY = "admin_only"
+API_ERROR_NO_CREDITS = "no_credits"
+API_ERROR_DAILY_LIMIT = "daily_limit"
+API_ERROR_GENERATION_RUNNING = "generation_running"
+API_ERROR_GENERATION_LIMIT = "generation_limit"
+API_ERROR_PROJECT_LIMIT = "project_limit"
+# A service of the server that is not set up, or answered with an error (services/elevenlabs_service.py)
+API_ERROR_NOT_CONFIGURED = "not_configured"
+API_ERROR_UPSTREAM_QUOTA = "upstream_quota"
+API_ERROR_UPSTREAM = "upstream_error"
 
 # Load testing through Cloudflare Access (scripts/loadtest/). A service-token JWT
 # carries `common_name` (the token's client id) but no `email`. When that client

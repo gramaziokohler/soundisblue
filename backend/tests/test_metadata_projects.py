@@ -111,7 +111,8 @@ def test_migration_is_additive_only(old_db):
         assert new_columns[: len(columns)] == columns, table
         assert [{c: r[c] for c in columns} for r in new_rows] == rows, table
     assert set(after) - set(before) == {
-        "projects", "project_revisions", "project_shares", "user_identities", "auth_sessions"}
+        "projects", "project_revisions", "project_shares", "user_identities", "auth_sessions", "generations",
+        "generation_scenarios", "daily_usage"}
     assert set(after["users"][0]) - set(before["users"][0]) == {
         "space_id", "plan", "status", "extra_generations", "terms_accepted_at"}
     assert {row["plan"] for row in after["users"][1]} == {"member"}  # everyone from before plans keeps everything
@@ -131,6 +132,12 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
     ]
     assert tables["project_shares"][0] == ["share_id", "project_id", "created_at", "revoked_at"]
     assert "space_id" in tables["users"][0]
+    assert tables["generations"][0] == [
+        "id", "user_hash", "status", "created_at", "settled_at", "foley_runs", "speech_runs", "orchestrate_runs",
+        "clips", "speech_lines",
+    ]
+    assert tables["generation_scenarios"][0] == ["scenario_id", "generation_id"]
+    assert tables["daily_usage"][0] == ["day", "scope", "key", "count"]
 
 
 def test_migration_is_idempotent(old_db):

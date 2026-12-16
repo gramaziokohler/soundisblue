@@ -1,7 +1,8 @@
 # backend/routers/tokens.py
 # Runtime API token management
 
-"""Router that reports and updates the runtime API tokens (Google, OpenAI, Anthropic) and resets the Google client.
+"""Router that reports and updates the runtime API tokens (Google, OpenAI, Anthropic, ElevenLabs) and resets the
+Google client.
 
 The keys serve every user of the process, so only an administrator may replace them
 (``access_service.may_change_api_keys``). Key values are never logged nor returned.
@@ -11,6 +12,7 @@ import os
 import logging
 from fastapi import APIRouter, HTTPException, Request
 
+from config.constants import ELEVENLABS_API_KEY_ENV
 from models.schemas import TokenStatusResponse, TokenUpdateRequest
 from services.access_service import may_change_api_keys
 
@@ -27,6 +29,7 @@ async def get_token_status(http_request: Request) -> TokenStatusResponse:
         google_api_key_set=bool(os.environ.get("GOOGLE_API_KEY")),
         openai_api_key_set=bool(os.environ.get("OPENAI_API_KEY")),
         anthropic_api_key_set=bool(os.environ.get("ANTHROPIC_API_KEY")),
+        elevenlabs_api_key_set=bool(os.environ.get(ELEVENLABS_API_KEY_ENV, "").strip()),
         can_edit=may_change_api_keys(http_request),
     )
 
@@ -55,6 +58,12 @@ async def update_tokens(request: TokenUpdateRequest, http_request: Request) -> T
             os.environ["ANTHROPIC_API_KEY"] = request.anthropic_api_key
         else:
             os.environ.pop("ANTHROPIC_API_KEY", None)
+
+    if request.elevenlabs_api_key is not None:  # read when used (services/elevenlabs_service.py)
+        if request.elevenlabs_api_key.strip():
+            os.environ[ELEVENLABS_API_KEY_ENV] = request.elevenlabs_api_key.strip()
+        else:
+            os.environ.pop(ELEVENLABS_API_KEY_ENV, None)
 
     logger.info("Runtime tokens updated by %s", getattr(http_request.state, "user_hash", None))
     return await get_token_status(http_request)

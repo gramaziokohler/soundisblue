@@ -11,9 +11,11 @@ Design (see .cursor/plans/multi-user_distributed_backend_a4752c5d.plan.md §4.2)
   - Cooperative cancel: should_stop() is polled once per diffusion step inside
     TangoFlux's inference_flow (see tangoflux/model.py GenerationCancelled).
   - Clip-level yielding: a multi-clip job re-queues its remaining clips under the
-    same job_id (tail of queue:gpu) after finishing the current clip whenever
+    same job_id (tail of its queue) after finishing the current clip whenever
     another job is already waiting, so no single request can starve others for
     more than one clip's generation time.
+  - Members' jobs first: it leases queue:gpu, then queue:gpu:free (free accounts), so the idle unload starts only
+    when both are empty. A members' job does not yield to a free one.
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ import threading
 import time
 
 from services.audio_service import AudioService
-from services.job_store import Job, WorkerJobStore
+from services.job_store import Job, WorkerJobStore, lease_queue_keys
 from utils.audio_processing import compute_noise_trim_region_from_file
 from tangoflux.model import GenerationCancelled
 from config.constants import (
@@ -32,7 +34,6 @@ from config.constants import (
     DEFAULT_DBFS,
     DEFAULT_GUIDANCE_SCALE,
     JOB_TYPE_SOUND,
-    JOB_TYPE_QUEUE,
     TANGOFLUX_IDLE_UNLOAD_S,
     TANGOFLUX_RESIDENT,
     TANGOFLUX_WARMUP_DURATION_SECONDS,
@@ -58,7 +59,7 @@ class GpuRunner:
         self.state = state
         self.worker_id = worker_id
         self.audio_service: AudioService | None = None
-        self._queue_key = JOB_TYPE_QUEUE[JOB_TYPE_SOUND]
+        self._queue_keys = lease_queue_keys(JOB_TYPE_SOUND)  # members' jobs first, then free accounts'
         self._last_used = time.time()
 
     def _ensure_model_loaded(self, warm_up: bool = True) -> None:
@@ -106,10 +107,10 @@ class GpuRunner:
         if TANGOFLUX_RESIDENT:
             self._ensure_model_loaded()
         print(f"[gpu:{self.worker_id}] ready ({'resident' if TANGOFLUX_RESIDENT else 'TangoFlux on demand'}), "
-              f"leasing from {self._queue_key}")
+              f"leasing from {self._queue_keys}")
         while not shutdown.is_set():
             try:
-                job = self.job_store.lease([self._queue_key], timeout=5)
+                job = self.job_store.lease(self._queue_keys, timeout=5)
             except Exception as exc:
                 print(f"[gpu:{self.worker_id}] lease error: {exc}")
                 time.sleep(2)
@@ -228,7 +229,7 @@ class GpuRunner:
             )
 
             # Clip-level yielding — don't let one multi-clip job starve other sessions.
-            if clips and self.job_store.redis.llen(self._queue_key) > 0:
+            if clips and self.job_store.others_waiting(job.queue or self._queue_keys[0]):
                 remaining_payload = dict(payload)
                 remaining_payload["clips"] = clips
                 remaining_payload["completed_sounds"] = completed

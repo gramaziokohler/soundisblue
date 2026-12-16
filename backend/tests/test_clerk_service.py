@@ -4,6 +4,7 @@ only a verified primary email counts; only a correctly signed, fresh webhook is 
 import asyncio
 import time
 
+import httpx
 import pytest
 
 from services import clerk_service
@@ -106,6 +107,54 @@ def test_the_verified_primary_email_is_the_users_email():
 def test_an_unverified_primary_email_is_no_email(status):
     """Another, verified address of the same user does not stand in for the primary one."""
     assert user_from_payload(clerk_user_payload("user_a", "alice@example.com", status=status)).email is None
+
+
+def _clerk_api(monkeypatch, answer):
+    """Clerk's Backend API as an httpx transport; returns the requests it got."""
+    requests, real_client = [], httpx.AsyncClient
+
+    def handler(request):
+        requests.append(request)
+        return answer(request)
+
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk_test")
+    monkeypatch.setattr(clerk_service.httpx, "AsyncClient",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
+    return requests
+
+
+def test_the_session_is_read_from_clerk(monkeypatch):
+    requests = _clerk_api(monkeypatch, lambda r: httpx.Response(
+        200, json={"id": "sess_1", "user_id": "user_alice", "status": "revoked"}))
+    session = asyncio.run(clerk_service.fetch_session("sess_1"))
+    assert session == clerk_service.ClerkSession(user_id="user_alice", status="revoked")
+    assert not session.active_for("user_alice")
+    assert requests[0].url.path == "/v1/sessions/sess_1"
+    assert requests[0].headers["authorization"] == "Bearer sk_test"
+
+
+def test_a_session_clerk_does_not_know_is_none(monkeypatch):
+    _clerk_api(monkeypatch, lambda r: httpx.Response(404, json={}))
+    assert asyncio.run(clerk_service.fetch_session("sess_1")) is None
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(500, json={}),
+    httpx.Response(429, json={}),
+    httpx.Response(200, json={"id": "sess_other", "user_id": "user_alice", "status": "active"}),
+    httpx.Response(200, json={"id": "sess_1", "status": "active"}),
+    httpx.Response(200, text="not json"),
+])
+def test_an_unexpected_session_answer_means_clerk_is_unavailable(monkeypatch, answer):
+    _clerk_api(monkeypatch, lambda r: answer)
+    with pytest.raises(clerk_service.ClerkUnavailable):
+        asyncio.run(clerk_service.fetch_session("sess_1"))
+
+
+def test_fetching_refuses_a_session_id_of_another_shape(monkeypatch):
+    monkeypatch.setenv("CLERK_SECRET_KEY", "sk_test")
+    with pytest.raises(ValueError):
+        asyncio.run(clerk_service.fetch_session("../sessions/sess_1"))
 
 
 def test_fetching_refuses_a_subject_that_is_not_a_clerk_id(monkeypatch):

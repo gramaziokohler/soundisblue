@@ -28,6 +28,7 @@ from models.schemas import (
     UploadStatusResponse,
 )
 from routers.model_deps import SpaceId, http_errors, in_thread
+from services.plan_service import account_of
 from services.model_store import ModelStore
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
 from services.project_events import ProjectEvents
@@ -61,8 +62,8 @@ async def list_projects(space_id: SpaceId) -> list[ProjectInfo]:
 
 
 @router.post("/projects", response_model=ProjectInfo, status_code=201)
-async def create_project(body: ProjectCreateRequest, space_id: SpaceId) -> ProjectInfo:
-    return await in_thread(_service.create, space_id, body.name)
+async def create_project(body: ProjectCreateRequest, request: Request, space_id: SpaceId) -> ProjectInfo:
+    return await in_thread(_service.create, space_id, body.name, account_of(request).plan)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectInfo)
@@ -79,8 +80,8 @@ async def delete_project(project_id: str, space_id: SpaceId) -> StorageFreeRespo
 
 # ── uploads ──────────────────────────────────────────────────────────────
 @router.post("/uploads", response_model=UploadStartResponse, status_code=201)
-async def start_upload(body: UploadStartRequest, space_id: SpaceId) -> UploadStatusResponse:
-    return await in_thread(_uploads.start, space_id, body)
+async def start_upload(body: UploadStartRequest, request: Request, space_id: SpaceId) -> UploadStatusResponse:
+    return await in_thread(_uploads.start, space_id, body, account_of(request).plan)
 
 
 @router.get("/uploads/{upload_id}", response_model=UploadStatusResponse)
@@ -104,10 +105,10 @@ async def put_upload_part(upload_id: str, n: int, request: Request, space_id: Sp
 
 
 @router.post("/uploads/{upload_id}/complete", response_model=UploadCompleteResponse)
-async def complete_upload(upload_id: str, space_id: SpaceId) -> UploadCompleteResponse:
+async def complete_upload(upload_id: str, request: Request, space_id: SpaceId) -> UploadCompleteResponse:
     """Queue the import (poll ``GET /api/jobs/{job_id}``). Call it again after the job said ``needs_space``."""
     with http_errors():
-        return await _uploads.complete(space_id, upload_id)
+        return await _uploads.complete(space_id, upload_id, account_of(request).plan)
 
 
 # ── model ────────────────────────────────────────────────────────────────
@@ -171,11 +172,14 @@ async def get_revision_impact(
 
 
 @router.post("/projects/{project_id}/model/reimport", response_model=ModelReimportResponse)
-async def reimport_model(project_id: str, body: ModelReimportRequest, space_id: SpaceId) -> ModelReimportResponse:
+async def reimport_model(
+    project_id: str, body: ModelReimportRequest, request: Request, space_id: SpaceId
+) -> ModelReimportResponse:
     """Queue another import of the file uploaded last, with other units or another up axis, as a new version. 404 when
     the project keeps no uploaded file. Poll the job like that of an upload."""
     with http_errors():
-        return await _uploads.reimport(space_id, project_id, body.model_dump(exclude_unset=True))
+        return await _uploads.reimport(
+            space_id, project_id, body.model_dump(exclude_unset=True), account_of(request).plan)
 
 
 # ── events ───────────────────────────────────────────────────────────────

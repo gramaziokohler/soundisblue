@@ -1,6 +1,7 @@
 """Clerk mode (AUTH_MODE=clerk): the token exchange, our session cookie, account linking, and the middleware's gate
 (signed out, blocked, deleting, Origin check, the paths open without a session, per-user rate limit)."""
 
+import asyncio
 import hashlib
 import os
 import re
@@ -17,6 +18,8 @@ from routers import auth, clerk_webhooks
 from services import auth_session_service
 from services.api_errors import ApiError, api_error_handler
 from services.auth_session_service import AuthSessionService
+from services.clerk_service import ClerkSession
+from services.generation_credits import GenerationCredits
 from services.metadata_store import MetadataStore, user_hash_for_email
 from services.rate_limiter import ClientRateLimiter
 from tests.fixtures.clerk import ORIGIN, OTHER_ORIGIN, PUBLISHABLE_KEY, FakeClerk, new_rsa_key
@@ -40,6 +43,7 @@ class Env:
             monkeypatch.setattr(module, "metadata_store", self.metadata)
         self.service = AuthSessionService(self.metadata)
         monkeypatch.setattr(auth, "_service", self.service)
+        monkeypatch.setattr(auth, "_credits", GenerationCredits(self.metadata))
         monkeypatch.setattr(clerk_webhooks, "_service", self.service)
 
         app = self.app = FastAPI()
@@ -71,8 +75,8 @@ class Env:
         headers = {"origin": origin} if origin else {}
         return TestClient(self.app, base_url="https://testserver", headers=headers)
 
-    def sign_in(self, browser, subject="user_alice", session_id="sess_alice", **claims):
-        token = self.clerk.token(subject, session_id, **claims)
+    def sign_in(self, browser, subject="user_alice", session_id=None, **claims):
+        token = self.clerk.token(subject, session_id or f"sess_{subject.removeprefix('user_')}", **claims)
         return browser.post("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
 
     def signed_in(self, subject="user_alice", **claims) -> TestClient:
@@ -256,12 +260,67 @@ def test_a_known_user_follows_a_changed_email_unless_it_is_taken(env):
     assert again["user_id"] == first["user_id"] and again["email"] == "alice@new.example.com"
 
 
-def test_a_known_user_signs_in_while_the_clerk_api_is_down(env):
-    first = env.sign_in(env.browser()).json()
+def test_nobody_signs_in_while_the_clerk_api_is_down(env):
+    """Without Clerk the session behind a token cannot be checked, so a known user is refused too."""
+    assert env.sign_in(env.browser()).status_code == 200
     env.clerk.unavailable = True
-    assert env.sign_in(env.browser()).json()["user_id"] == first["user_id"]
-    response = env.sign_in(env.browser(), "user_new", "sess_new")
-    assert response.status_code == 503 and code(response) == "login_unavailable"
+    for subject, session_id in (("user_alice", "sess_alice"), ("user_new", "sess_new")):
+        response = env.sign_in(env.browser(), subject, session_id)
+        assert response.status_code == 503 and code(response) == "login_unavailable"
+        assert "set-cookie" not in response.headers
+
+
+@pytest.mark.parametrize("status", ["revoked", "ended", "removed", "expired", "abandoned", "replaced", "pending"])
+def test_a_token_of_a_session_that_is_no_longer_active_is_refused(env, status):
+    """A token lives 60 s: one of a session revoked seconds ago must not buy a 12-hour cookie."""
+    token = env.clerk.token()
+    env.clerk.sessions["sess_alice"] = ClerkSession(user_id="user_alice", status=status)
+    response = env.browser().post("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401 and code(response) == "signed_out"
+    assert "set-cookie" not in response.headers and env.rows("SELECT * FROM auth_sessions") == []
+
+
+@pytest.mark.parametrize("session", [None, ClerkSession(user_id="user_mallory", status="active")])
+def test_a_token_whose_session_clerk_does_not_hold_for_that_user_is_refused(env, session):
+    token = env.clerk.token()
+    if session is None:
+        del env.clerk.sessions["sess_alice"]
+    else:
+        env.clerk.sessions["sess_alice"] = session
+    response = env.browser().post("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401 and code(response) == "signed_out"
+
+
+@pytest.mark.parametrize("change", ["forget", "sign_out"])
+def test_a_change_during_a_session_read_is_not_undone_by_the_late_cache_write(env, monkeypatch, change):
+    """A block (every session forgotten) or a logout lands while the middleware reads the session's row."""
+    browser = env.signed_in()
+    token = browser.cookies[constants.AUTH_COOKIE]
+    auth_session_service.forget_cached_sessions()
+    read_row, entered, release = env.metadata.get_auth_session, threading.Event(), threading.Event()
+
+    def slow_read(token_hash):
+        row = read_row(token_hash)
+        if not entered.is_set():
+            entered.set()
+            release.wait(5)
+        return row
+
+    monkeypatch.setattr(env.metadata, "get_auth_session", slow_read)
+
+    async def scenario():
+        reading = asyncio.create_task(auth_session_service.resolve_session(env.metadata, token))
+        await asyncio.to_thread(entered.wait, 5)
+        if change == "forget":
+            env.metadata.delete_auth_session(auth_session_service.hash_token(token))
+            auth_session_service.forget_cached_sessions()
+        else:
+            await env.service.sign_out(token)
+        release.set()
+        await reading
+        return await auth_session_service.resolve_session(env.metadata, token)
+
+    assert asyncio.run(scenario()) is None
 
 
 def test_two_first_logins_at_once_make_one_account(env):
@@ -371,7 +430,8 @@ def test_me_tells_the_account_but_not_the_space(env):
     browser = env.signed_in()
     me = browser.get("/api/me").json()
     assert me == {"email": ALICE, "user_id": me["user_id"], "display_name": "Alice", "plan": "free",
-                  "status": "active", "is_admin": False, "auth_mode": "clerk", "terms_accepted": False}
+                  "status": "active", "is_admin": False, "auth_mode": "clerk", "terms_accepted": False,
+                  "generations": {"used": 0, "limit": constants.FREE_GENERATIONS, "running": False}}
     assert browser.get("/who").json()["session_id"] not in str(me)
 
 

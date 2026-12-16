@@ -41,6 +41,7 @@ EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/auth/logout": "frontend lands in the next step of this branch",
     "/api/auth/accept-terms": "frontend lands in the next step of this branch",
     "/api/public/auth-config": "frontend lands in the next step of this branch",
+    "/api/elevenlabs/sound-effects": "frontend lands in the next step of this branch",
     "/api/webhooks/clerk": "Clerk (delivered by Svix, signed); exists only with AUTH_MODE=clerk",
     "/api/queue/status": "scripts/loadtest (payloads.py, run.py) and the manual checks in deploy/README.md",
     "/api/pyroomacoustics/run-simulation-geometry": "scripts/loadtest/scenarios.py",

@@ -5,6 +5,7 @@ POST /api/auth/logout ends it. Both, like the Clerk webhook, are reachable witho
 every other route here needs one in clerk mode.
 """
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Request, Response
@@ -22,18 +23,21 @@ from config.constants import (
     AUTH_SESSION_MAX_AGE_S,
     COOKIE_SECURE,
 )
-from models.schemas import AuthConfigResponse, CurrentUser
+from models.schemas import AuthConfigResponse, CurrentUser, GenerationAllowance
 from services import clerk_service
 from services.access_service import auth_mode, is_admin
 from services.api_errors import ApiError
 from services.auth_session_service import AuthSessionService
+from services.generation_credits import GenerationCredits
 from services.metadata_store import metadata_store
+from services.plan_service import Account
 from services.rate_limiter import ClientRateLimiter
 from utils.client_address import client_ip
 
 router = APIRouter(prefix="/api", tags=["identity"])
 
 _service: Optional[AuthSessionService] = None
+_credits: Optional[GenerationCredits] = None
 _exchange_limiter = ClientRateLimiter(
     per_client=AUTH_EXCHANGE_RATE_PER_CLIENT,
     overall=AUTH_EXCHANGE_RATE_GLOBAL,
@@ -43,9 +47,9 @@ _exchange_limiter = ClientRateLimiter(
 _BEARER = "bearer "
 
 
-def init_auth_router(service: AuthSessionService) -> None:
-    global _service
-    _service = service
+def init_auth_router(service: AuthSessionService, credits: GenerationCredits) -> None:
+    global _service, _credits
+    _service, _credits = service, credits
 
 
 def _sessions() -> AuthSessionService:
@@ -75,7 +79,18 @@ async def auth_config(response: Response) -> AuthConfigResponse:
     return AuthConfigResponse(auth_mode=mode, clerk_publishable_key=key or None)
 
 
-def _current_user(request: Request, user: Optional[dict]) -> CurrentUser:
+async def _generations(request: Request) -> Optional[GenerationAllowance]:
+    """A free account's scene generations; None for a member (and without the credits service)."""
+    state = request.state
+    account = Account(user_hash=getattr(state, "user_hash", None), plan=getattr(state, "plan", None))
+    if _credits is None or not account.free or not account.user_hash:
+        return None
+    allowance = await asyncio.to_thread(_credits.allowance, account)
+    return GenerationAllowance(**allowance) if allowance else None
+
+
+def _current_user(request: Request, user: Optional[dict],
+                  generations: Optional[GenerationAllowance] = None) -> CurrentUser:
     state = request.state
     return CurrentUser(
         email=getattr(state, "user_email", None),
@@ -86,12 +101,14 @@ def _current_user(request: Request, user: Optional[dict]) -> CurrentUser:
         is_admin=is_admin(request),
         auth_mode=auth_mode(),
         terms_accepted=bool((user or {}).get("terms_accepted_at")),
+        generations=generations,
     )
 
 
 @router.get("/me", response_model=CurrentUser)
 async def get_me(request: Request) -> CurrentUser:
-    """The caller's identity and account (plan, status, administrator, accepted terms), never the space id.
+    """The caller's identity and account (plan, status, administrator, accepted terms; a free account's scene
+    generations ``{used, limit, running}``, null for members), never the space id.
 
     ``email`` is the verified one (Cloudflare Access, the Clerk account) or the dev bypass's; anonymous fallback
     sessions report a synthetic ``anon+…@local`` address. In clerk mode a caller without a session never gets here:
@@ -99,7 +116,7 @@ async def get_me(request: Request) -> CurrentUser:
     """
     user_hash = getattr(request.state, "user_hash", None)
     user: Optional[dict] = metadata_store.get_user(user_hash) if user_hash else None
-    return _current_user(request, user)
+    return _current_user(request, user, await _generations(request))
 
 
 @router.post("/auth/session", response_model=CurrentUser)
@@ -131,7 +148,7 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     state = request.state
     state.user_email, state.user_hash = user["email"], user["user_hash"]
     state.plan, state.user_status = user["plan"], user["status"]
-    return _current_user(request, user)
+    return _current_user(request, user, await _generations(request))
 
 
 @router.post("/auth/logout", status_code=204)

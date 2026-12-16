@@ -33,7 +33,7 @@ from utils.console import configure_utf8_stdio
 
 configure_utf8_stdio()
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from middleware.session import SessionMiddleware
 from middleware.static_files import OwnedStaticFiles, ProjectMediaFiles
@@ -48,9 +48,12 @@ from services.io_jobs import sweep_orphaned_io_jobs
 from services.access_service import check_auth_config
 from services.api_errors import ApiError, api_error_handler
 from services.auth_session_service import AuthSessionService
+from services.elevenlabs_service import ElevenLabsService
+from services.generation_credits import GenerationCredits
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
 from services.model_version_impact_service import ModelVersionImpactService
+from services.plan_service import enforce_access, init_plan_service
 from services.project_events import ProjectEvents
 from services.project_exports import ProjectExports
 from services.project_scene_service import ProjectSceneService
@@ -61,7 +64,7 @@ from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs
 
 # Import constants
 from config.constants import (
@@ -138,14 +141,19 @@ audio_service = AudioService()
 ir_service = ImpulseResponseService()
 tts_service_instance = TTSService()
 
+# The free plan's credits and daily caps (services/generation_credits.py); members are never counted
+generation_credits = GenerationCredits(metadata_store)
+init_plan_service(generation_credits)
+
 # Initialize routers with services
-generation.init_generation_router(llm_service)
+generation.init_generation_router(llm_service, generation_credits)
 scene_edit.init_scene_edit_router(scene_edit_service)
-sounds.init_sounds_router(audio_service)
+sounds.init_sounds_router(audio_service, generation_credits)
 reprocess.init_reprocess_router(audio_service)
 impulse_responses.init_impulse_response_router(ir_service)
 sed_extract.init_sed_extract_router(audio_service)
-tts.init_tts_router(tts_service_instance)
+tts.init_tts_router(tts_service_instance, generation_credits)
+elevenlabs.init_elevenlabs_router(ElevenLabsService())
 model_store = open_model_store(metadata_store)
 project_events = ProjectEvents()
 simulation_deps.init_simulation_deps(model_store)
@@ -162,7 +170,7 @@ storage.init_storage_router(model_store)
 project_scene_service = ProjectSceneService(metadata_store)
 share.init_share_router(ShareService(metadata_store, project_service))
 auth_session_service = AuthSessionService(metadata_store)
-auth.init_auth_router(auth_session_service)
+auth.init_auth_router(auth_session_service, generation_credits)
 clerk_webhooks.init_clerk_webhooks_router(auth_session_service)
 project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
@@ -266,6 +274,10 @@ async def lifespan(app: FastAPI):
     # Metadata store (users, projects, …). Durable, so initialize before
     # the middleware starts resolving identities.
     metadata_store.init_db()
+    # Scene generations still reserved belonged to agent jobs of the previous process, which died with it.
+    refunded = await asyncio.to_thread(generation_credits.refund_leftovers)
+    if refunded:
+        print(f"[credits] refunded {refunded} scene generation(s) left running by the previous process")
 
     _end_event_streams_on_exit()
     job_store_task = asyncio.create_task(_job_store_loop())
@@ -287,8 +299,8 @@ async def lifespan(app: FastAPI):
     await job_store.close()
 
 
-# Launch the API
-app = FastAPI(lifespan=lifespan)
+# Launch the API. Every route first runs the access check of config/access_policy.py (services/plan_service.py).
+app = FastAPI(lifespan=lifespan, dependencies=[Depends(enforce_access)])
 
 # Generated sounds, impulse responses and solver IRs under temp/static. One mount serves all of them, so every file
 # goes through the owner check (middleware/static_files.py). The sub-mounts /static/impulse_responses,
@@ -358,6 +370,7 @@ app.include_router(client_diagnostics.router)
 app.include_router(tokens.router)
 app.include_router(tts.router)
 app.include_router(tts_voices.router)
+app.include_router(elevenlabs.router)
 app.include_router(loop_analysis.router)
 app.include_router(jobs.router)
 

@@ -1,7 +1,8 @@
 """A fake Clerk for tests: an RSA key pair made here, its JWKS, session tokens, users and Svix-signed webhooks.
 
-Nothing leaves the process: the JWKS download (``PyJWKClient.fetch_data``) and the user lookup
-(``clerk_service.fetch_user``) are replaced, so every other check (signature, issuer, claims) runs for real.
+Nothing leaves the process: the JWKS download (``PyJWKClient.fetch_data``) and the user and session lookups
+(``clerk_service.fetch_user``, ``clerk_service.fetch_session``) are replaced, so every other check (signature, issuer,
+claims) runs for real. A token made here names a session Clerk holds active, unless the test changes ``sessions``.
 """
 
 import base64
@@ -18,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
 from services import clerk_service
-from services.clerk_service import ClerkUser
+from services.clerk_service import ClerkSession, ClerkUser
 
 ISSUER = "https://clerk.example.test"
 ORIGIN = "https://app.example.test"
@@ -45,6 +46,7 @@ class FakeClerk:
         jwk.update(kid=KID, use="sig", alg="RS256")
         self.jwks = {"keys": [jwk]}
         self.users: dict[str, ClerkUser] = {}
+        self.sessions: dict[str, ClerkSession] = {}
         self.fetches = 0
         self.unavailable = False
 
@@ -59,6 +61,7 @@ class FakeClerk:
         monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda _client: self.jwks)
         monkeypatch.setattr(clerk_service, "_jwks_clients", {})
         monkeypatch.setattr(clerk_service, "fetch_user", self.fetch_user)
+        monkeypatch.setattr(clerk_service, "fetch_session", self.fetch_session)
         return self
 
     async def fetch_user(self, subject: str) -> Optional[ClerkUser]:
@@ -66,6 +69,11 @@ class FakeClerk:
         if self.unavailable:
             raise clerk_service.ClerkUnavailable("down")
         return self.users.get(subject)
+
+    async def fetch_session(self, session_id: str) -> Optional[ClerkSession]:
+        if self.unavailable:
+            raise clerk_service.ClerkUnavailable("down")
+        return self.sessions.get(session_id)
 
     def add_user(self, subject: str, email: Optional[str], *, verified: bool = True, name: Optional[str] = None):
         self.users[subject] = ClerkUser(email=email if verified else None, display_name=name)
@@ -80,6 +88,7 @@ class FakeClerk:
 
     def token(self, subject: str = "user_alice", session: str = "sess_alice", *, key=None, kid: str = KID,
               **overrides) -> str:
+        self.sessions.setdefault(session, ClerkSession(user_id=subject, status="active"))
         return jwt.encode(self.claims(subject, session, **overrides), key or self.key, algorithm="RS256",
                           headers={"kid": kid})
 

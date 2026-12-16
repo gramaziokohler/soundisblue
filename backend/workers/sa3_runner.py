@@ -2,7 +2,7 @@
 Stable Audio 3 GPU worker runner — resident model, one clip lane per process.
 
 Runs INSIDE the isolated `soundisblue-sa3` conda env (see deploy/README.md and
-services/stable_audio_service.py) and leases `queue:sa3`. Mirrors GpuRunner:
+services/stable_audio_service.py) and leases `queue:sa3`, then `queue:sa3:free`. Mirrors GpuRunner:
   - the model is loaded once at startup (resident) and warmed up,
   - cooperative cancel via should_stop() polled once per sampler step,
   - per-clip progress + partial results streamed to Redis,
@@ -30,11 +30,10 @@ from services.gpu_arbiter import (
     sa3_may_restore,
     sa3_should_offload,
 )
-from services.job_store import Job, WorkerJobStore
+from services.job_store import Job, WorkerJobStore, lease_queue_keys
 from services.stable_audio_service import StableAudioService, StableAudioCancelled
 from config.constants import (
     JOB_TYPE_SA3,
-    JOB_TYPE_QUEUE,
     STABLE_AUDIO_DEFAULT_STEPS,
     STABLE_AUDIO_DEFAULT_GUIDANCE,
     STABLE_AUDIO_DEFAULT_DURATION_PADDING_S,
@@ -79,7 +78,7 @@ class Sa3Runner:
         self.state = state
         self.worker_id = worker_id
         self.service: StableAudioService | None = None
-        self._queue_key = JOB_TYPE_QUEUE[JOB_TYPE_SA3]
+        self._queue_keys = lease_queue_keys(JOB_TYPE_SA3)  # members' jobs first, then free accounts'
 
     def _ensure_model_loaded(self) -> None:
         if self.service is not None:
@@ -131,11 +130,11 @@ class Sa3Runner:
 
     def run_forever(self, shutdown: threading.Event) -> None:
         self._ensure_model_loaded()
-        print(f"[sa3:{self.worker_id}] ready, leasing from {self._queue_key}")
+        print(f"[sa3:{self.worker_id}] ready, leasing from {self._queue_keys}")
         while not shutdown.is_set():
             self._sync_gpu()
             try:
-                job = self.job_store.lease([self._queue_key], timeout=5)
+                job = self.job_store.lease(self._queue_keys, timeout=5)
             except Exception as exc:
                 print(f"[sa3:{self.worker_id}] lease error: {exc}")
                 time.sleep(2)
@@ -256,7 +255,7 @@ class Sa3Runner:
             )
 
             # Clip-level yielding — never let one multi-clip request starve others.
-            if clips and self.job_store.redis.llen(self._queue_key) > 0:
+            if clips and self.job_store.others_waiting(job.queue or self._queue_keys[0]):
                 remaining_payload = dict(payload)
                 remaining_payload["clips"] = clips
                 remaining_payload["completed_sounds"] = completed

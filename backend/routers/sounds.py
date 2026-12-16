@@ -7,9 +7,14 @@ POST /api/generate-sounds
   immediately. Poll/cancel via GET/POST /api/jobs/{job_id}(/cancel) — see
   routers/jobs.py. Generation itself runs in a resident GPU worker process
   (workers/gpu_runner.py), not a per-request subprocess.
+
+  A free account generates sounds only within a scene generation (``scenario_id``): the default model, durations,
+  copies and prompts cut to the free limits, the clips counted per generation (services/generation_credits.py), the
+  job in the free queue, behind every members' job.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import shutil
@@ -23,8 +28,11 @@ from fastapi.responses import FileResponse
 from starlette.datastructures import UploadFile as FormFile
 
 from routers.model_deps import SpaceId, capped_form, form_file, form_value
+from services.api_errors import ApiError
 from services.audio_service import AudioService
+from services.generation_credits import GenerationCredits
 from services.job_store import job_store, GpuQueueFullError
+from services.plan_service import Account, account_of
 from services.paths import user_sounds_dir
 from utils.audio_processing import compute_noise_trim_region_from_file
 from utils.safe_path import file_in
@@ -34,7 +42,13 @@ from models.schemas import (
     JobEnqueueResponse,
 )
 from config.constants import (
+    API_ERROR_MEMBERS_ONLY,
     AUDIO_UPLOAD_MAX_BYTES,
+    FREE_CLIP_MAX_DURATION_S,
+    FREE_PROMPT_MAX_CHARS,
+    FREE_SEED_COPIES_MAX,
+    GENERATION_COUNTER_CLIPS,
+    USAGE_CLIPS,
     GENERATED_SOUND_URL_PREFIX,
     DEFAULT_DBFS,
     DENOISING_REDUCTION_STRENGTH,
@@ -62,11 +76,50 @@ router = APIRouter()
 
 # Injected by main.py
 audio_service = None
+_credits: GenerationCredits | None = None
 
 
-def init_sounds_router(service: AudioService):
-    global audio_service
+def init_sounds_router(service: AudioService, credits: GenerationCredits):
+    global audio_service, _credits
     audio_service = service
+    _credits = credits
+
+
+def _at_most(value, cap: float, kind: type):
+    """``value`` as ``kind``, no larger than ``cap``; None when it is not a number."""
+    try:
+        return min(kind(value), cap)
+    except (TypeError, ValueError):
+        return None
+
+
+def _free_config(cfg: dict) -> dict:
+    """A free account's sound: prompt, duration and copies within the free limits."""
+    cfg = dict(cfg)
+    for key in ("prompt", "negative_prompt", "display_name"):
+        if isinstance(cfg.get(key), str):
+            cfg[key] = cfg[key][:FREE_PROMPT_MAX_CHARS]
+    for key in ("duration_seconds", "duration"):
+        if key in cfg:
+            cfg[key] = _at_most(cfg[key], FREE_CLIP_MAX_DURATION_S, float)
+    if "seed_copies" in cfg:
+        cfg["seed_copies"] = max(1, _at_most(cfg["seed_copies"], FREE_SEED_COPIES_MAX, int) or 1)
+    return {k: v for k, v in cfg.items() if v is not None}
+
+
+async def _give_back_clips(generation_id: str | None, n: int) -> None:
+    if generation_id is not None and n:
+        await asyncio.to_thread(_credits.give_back, generation_id, GENERATION_COUNTER_CLIPS, n)
+
+
+async def _free_generation(account: Account, scenario_id: str | None) -> str | None:
+    """The generation a free account's sounds belong to (403 without one, 404 when it is not theirs); None for a
+    member."""
+    if not account.free:
+        return None
+    if not scenario_id:
+        raise ApiError(403, "Sounds outside a generated scene are part of full accounts.", API_ERROR_MEMBERS_ONLY)
+    return await asyncio.to_thread(_credits.generation_of, account, scenario_id)
 
 
 def _calibration_dbfs(base_dbfs: float | None) -> float:
@@ -227,22 +280,29 @@ def _build_sa3_clip_plan(sound_configs: list[dict], base_dbfs: float | None) -> 
 # ─── Generate sounds (async) ──────────────────────────────────────────────────
 
 @router.post("/api/generate-sounds", response_model=JobEnqueueResponse)
-async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId):
+async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, http_request: Request):
     """
     Enqueue ML sound generation on the GPU job queue. Returns {job_id, position,
     total} immediately. Poll GET /api/jobs/{job_id} for progress/partials/result.
+
+    A free account: 403 "members_only" without ``scenario_id``, 403 "generation_limit" past the clips of one
+    generation.
     """
+    account = account_of(http_request)
     try:
         ml_configs = [s for s in request.sounds if s.get("prompt", "").strip()]
         if not ml_configs:
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
+        generation_id = await _free_generation(account, request.scenario_id)
+        audio_model = request.audio_model or DEFAULT_AUDIO_MODEL
+        if account.free:
+            ml_configs = [_free_config(cfg) for cfg in ml_configs]
+            audio_model = DEFAULT_AUDIO_MODEL
 
         # The caller's own output folder
         sounds_out = user_sounds_dir(space_id)
         sounds_out.mkdir(parents=True, exist_ok=True)
         url_prefix = f"{GENERATED_SOUND_URL_PREFIX}/{space_id}"
-
-        audio_model = request.audio_model or DEFAULT_AUDIO_MODEL
 
         if audio_model == AUDIO_MODEL_SA3:
             clips = _build_sa3_clip_plan(ml_configs, request.base_dbfs)
@@ -257,6 +317,8 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId):
             job_type = JOB_TYPE_SOUND
         if not clips:
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
+        if generation_id is not None:
+            await asyncio.to_thread(_credits.charge, generation_id, GENERATION_COUNTER_CLIPS, len(clips))
 
         payload = {
             "clips": clips,
@@ -270,9 +332,14 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId):
         }
 
         try:
-            job_id = await job_store.enqueue(job_type, space_id, payload)
+            job_id = await job_store.enqueue(job_type, space_id, payload, free=account.free)
         except GpuQueueFullError as exc:
+            await _give_back_clips(generation_id, len(clips))
             raise HTTPException(status_code=429, detail=str(exc))
+        except BaseException:
+            await _give_back_clips(generation_id, len(clips))
+            raise
+        await asyncio.to_thread(_credits.record, account, USAGE_CLIPS, len(clips))
 
         view = await job_store.get(job_id)
         print(f"Sound generation {job_id} queued at position {view.position} of {view.total}")

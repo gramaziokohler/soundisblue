@@ -6,6 +6,8 @@
   session task. It blocks on the JWKS download the first time: call it in a thread.
 * ``fetch_user`` / ``delete_user``: Clerk's Backend API with ``CLERK_SECRET_KEY``. Only a *verified* primary email
   counts as the user's email.
+* ``fetch_session``: the session a token names, as Clerk holds it now (its user, and whether it is still active): a
+  token lives 60 s, so one of a session revoked seconds ago still verifies.
 * ``verify_webhook``: the Svix signature of a webhook, checked by hand (HMAC-SHA256, constant-time compare,
   ``CLERK_WEBHOOK_TOLERANCE_S``).
 
@@ -47,6 +49,7 @@ from config.constants import (
     CLERK_REQUIRED_ENV,
     CLERK_SECRET_KEY_ENV,
     CLERK_SESSION_ID_PATTERN,
+    CLERK_SESSION_STATUS_ACTIVE,
     CLERK_SESSION_STATUS_PENDING,
     CLERK_TOKEN_MAX_CHARS,
     CLERK_USER_ID_PATTERN,
@@ -79,6 +82,15 @@ class ClerkClaims:
     subject: str  # Clerk user id, user_…
     session_id: str  # Clerk session id, sess_…
     first_factor_age_min: int  # minutes since the password/OAuth step of the login; -1: unknown (never "fresh")
+
+
+@dataclass(frozen=True)
+class ClerkSession:
+    user_id: str  # Clerk user id, user_…
+    status: str  # "active", "revoked", "ended", "expired", "removed", "abandoned", "replaced", "pending"
+
+    def active_for(self, subject: str) -> bool:
+        return self.status == CLERK_SESSION_STATUS_ACTIVE and self.user_id == subject
 
 
 @dataclass(frozen=True)
@@ -248,6 +260,32 @@ async def fetch_user(subject: str) -> Optional[ClerkUser]:
     if not isinstance(data, Mapping) or data.get("id") != subject:
         raise ClerkUnavailable("unexpected answer")
     return user_from_payload(data)
+
+
+async def fetch_session(session_id: str) -> Optional[ClerkSession]:
+    """The session as Clerk holds it now; None when Clerk does not know it.
+    Raises ClerkUnavailable when Clerk cannot answer, ValueError for an id of the wrong shape."""
+    if not valid_session_id(session_id):
+        raise ValueError("not a Clerk session id")
+    try:
+        async with httpx.AsyncClient(timeout=CLERK_API_TIMEOUT_S) as client:
+            response = await client.get(f"{CLERK_API_BASE_URL}/sessions/{session_id}", headers=_headers())
+    except httpx.HTTPError as exc:
+        raise ClerkUnavailable(type(exc).__name__) from None
+    if response.status_code == 404:
+        return None
+    if response.status_code != 200:
+        raise ClerkUnavailable(f"HTTP {response.status_code}")
+    try:
+        data = response.json()
+    except ValueError:
+        raise ClerkUnavailable("not JSON") from None
+    if not isinstance(data, Mapping) or data.get("id") != session_id:
+        raise ClerkUnavailable("unexpected answer")
+    user_id, status = data.get("user_id"), data.get("status")
+    if not isinstance(user_id, str) or not isinstance(status, str):
+        raise ClerkUnavailable("unexpected answer")
+    return ClerkSession(user_id=user_id, status=status)
 
 
 async def delete_user(subject: str) -> None:

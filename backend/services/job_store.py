@@ -8,9 +8,13 @@ Design (see .cursor/plans/multi-user_distributed_backend_a4752c5d.plan.md §4.1)
 
 - Keys: `job:{id}` hash (type, session_id, status, progress, status_text,
   partial, result, error, worker_id, heartbeat, attempts, created, payload,
-  cancel_requested); lists `queue:gpu` / `queue:cpu`;
+  cancel_requested, queue, queued_at); lists `queue:gpu` / `queue:cpu`;
   set `session:{sid}:pending_gpu` (GPU fairness cap); pub/sub channel
   `job:cancel`.
+- Free accounts' GPU jobs (sound, sa3) wait in `<queue>:free`, which a worker
+  leases after the members' queue (`lease_queue_keys`): a free job's position
+  counts every members' job before it. Nothing guarantees that a free job
+  starts while members keep the queue busy; its wait is logged when it starts.
 - `AsyncJobStore` (redis.asyncio) is used by the API process: enqueue, get,
   cancel, pool_depths, and the reaper.
 - `WorkerJobStore` (sync redis) is used by worker processes: lease,
@@ -31,6 +35,8 @@ from config.constants import (
     REDIS_URL,
     JOB_TYPE_QUEUE,
     JOB_TYPE_PFFDTD,
+    JOB_TYPE_SA3,
+    JOB_TYPE_SOUND,
     GPU_LIKE_JOB_TYPES,
     JOB_STATUS_QUEUED,
     JOB_STATUS_RUNNING,
@@ -45,6 +51,7 @@ from config.constants import (
     JOB_QUEUED_MAX_AGE_S,
     JOB_QUEUED_EXPIRED_MESSAGE,
     GPU_QUEUE_PER_SESSION_MAX,
+    FREE_QUEUE_SUFFIX,
     QUEUE_CPU,
     QUEUE_CPU_LIGHT,
     SIM_ACTIVE_KEY,
@@ -80,6 +87,7 @@ class Job:
     session_id: str
     payload: dict
     attempts: int
+    queue: str = ""  # the list it was leased from
 
 
 @dataclass
@@ -117,6 +125,21 @@ def _owned_by(data: dict, owner: Optional[str]) -> bool:
     return owner is None or (bool(owner) and data.get("session_id") == owner)
 
 
+def lease_queue_keys(job_type: str) -> list[str]:
+    """The queues a worker of ``job_type`` leases, in priority order: the members' one, then, for GPU jobs, the free
+    one."""
+    queue_key = JOB_TYPE_QUEUE[job_type]
+    return [queue_key, queue_key + FREE_QUEUE_SUFFIX] if job_type in GPU_LIKE_JOB_TYPES else [queue_key]
+
+
+def is_free_queue(queue_key: Optional[str]) -> bool:
+    return bool(queue_key) and queue_key.endswith(FREE_QUEUE_SUFFIX)
+
+
+def _members_queue(free_queue_key: str) -> str:
+    return free_queue_key[: -len(FREE_QUEUE_SUFFIX)]
+
+
 def _queue_key_for_type(job_type: str) -> Optional[str]:
     """Return the Redis list key for a queued (GPU/CPU) job type, or
     None for IO job types (llm/model_analysis/tts) which run immediately as
@@ -139,11 +162,13 @@ class AsyncJobStore:
         self.redis = client if client is not None else redis_async.from_url(url, decode_responses=True)
 
     async def enqueue(
-        self, job_type: str, session_id: Optional[str], payload: dict, job_id: Optional[str] = None
+        self, job_type: str, session_id: Optional[str], payload: dict, job_id: Optional[str] = None,
+        free: bool = False,
     ) -> str:
         """Create a job hash, push it onto its queue, return the job_id.
 
         ``job_id``: a uuid4 hex the caller chose, to record it before the job can start.
+        ``free``: a free account's job; a GPU job then waits in the free queue, behind every members' job.
 
         Card simulations go to their space's list of the simulation scheduler
         (services/sim_scheduler.py); everything else to its type's queue.
@@ -151,6 +176,8 @@ class AsyncJobStore:
         queue_key = queue_for(job_type, payload, session_id)
         if queue_key is None:
             raise ValueError(f"Job type {job_type!r} has no queue — use enqueue_io() instead")
+        if free and job_type in GPU_LIKE_JOB_TYPES:
+            queue_key += FREE_QUEUE_SUFFIX
 
         if job_type in GPU_LIKE_JOB_TYPES and session_id:
             pending_count = await self.redis.scard(pending_gpu_key(session_id))
@@ -178,6 +205,7 @@ class AsyncJobStore:
             "payload": json.dumps(payload),
             "cancel_requested": "0",
             "queue": queue_key,
+            "queued_at": str(now),
         }
 
         pipe = self.redis.pipeline()
@@ -210,6 +238,10 @@ class AsyncJobStore:
                 pos = await self.redis.lpos(queue_key, job_id)
                 total = await self.redis.llen(queue_key)
                 position = (pos + 1) if pos is not None else None
+                if is_free_queue(queue_key):  # every members' job is leased first
+                    ahead = await self.redis.llen(_members_queue(queue_key))
+                    total += ahead
+                    position = position + ahead if position is not None else None
 
         return JobView(
             job_id=job_id,
@@ -289,14 +321,14 @@ class AsyncJobStore:
 
     async def pool_depths(self) -> dict:
         depths = {}
-        for role, queue_key in {
-            "gpu": "queue:gpu",
-            "sa3": "queue:sa3",
-            "cpu": QUEUE_CPU,  # jobs queued before the light lane and the simulation scheduler
-            "cpu_light": QUEUE_CPU_LIGHT,
-            "pffdtd": JOB_TYPE_QUEUE[JOB_TYPE_PFFDTD],
+        for role, queue_keys in {
+            "gpu": lease_queue_keys(JOB_TYPE_SOUND),  # members' and free accounts' jobs
+            "sa3": lease_queue_keys(JOB_TYPE_SA3),
+            "cpu": [QUEUE_CPU],  # jobs queued before the light lane and the simulation scheduler
+            "cpu_light": [QUEUE_CPU_LIGHT],
+            "pffdtd": [JOB_TYPE_QUEUE[JOB_TYPE_PFFDTD]],
         }.items():
-            depths[role] = await self.redis.llen(queue_key)
+            depths[role] = sum([await self.redis.llen(queue_key) for queue_key in queue_keys])
         depths["sim"] = 0
         for space in await self.redis.smembers(SIM_SPACES_KEY):
             depths["sim"] += await self.redis.llen(SIM_QUEUE_PREFIX + space)
@@ -403,6 +435,7 @@ class AsyncJobStore:
                     "status": JOB_STATUS_QUEUED,
                     "status_text": "Requeued after worker timeout",
                     "worker_id": "",
+                    "queued_at": str(now),
                 })
                 pipe.rpush(queue_key, job_id)
                 pipe.hdel(SIM_ACTIVE_KEY, job_id)
@@ -544,10 +577,10 @@ class WorkerJobStore:
             return None
         if popped is None:
             return None
-        _queue_key, job_id = popped
-        return self._start(job_id)
+        queue_key, job_id = popped
+        return self._start(job_id, queue_key)
 
-    def _start(self, job_id: str) -> Job:
+    def _start(self, job_id: str, queue_key: str = "") -> Job:
         """Mark a job taken off its queue as running and return it."""
         key = job_key(job_id)
         now = time.time()
@@ -559,12 +592,16 @@ class WorkerJobStore:
         })
         data = self.redis.hgetall(key)
         payload = _parse_json_field(data.get("payload", "")) or {}
+        if is_free_queue(queue_key):
+            queued_at = float(data.get("queued_at") or data.get("created") or now)
+            print(f"[queue] free job {job_id} waited {now - queued_at:.1f}s in {queue_key}")
         return Job(
             job_id=job_id,
             type=data.get("type", ""),
             session_id=data.get("session_id", ""),
             payload=payload,
             attempts=attempts,
+            queue=queue_key or _queue_of(data) or "",
         )
 
     def heartbeat(self, job_id: str, worker_id: Optional[str] = None) -> None:
@@ -674,12 +711,20 @@ class WorkerJobStore:
             "payload": json.dumps(payload),
             "worker_id": "",
             "cancel_requested": "0",
+            "queued_at": str(time.time()),
         })
         pipe.rpush(queue_key, job_id)
         pipe.hdel(SIM_ACTIVE_KEY, job_id)
         if is_sim_queue(queue_key):
             pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
         pipe.execute()
+
+    def others_waiting(self, queue_key: str) -> bool:
+        """Whether a job waits that a running job of ``queue_key`` should yield its slot to (clip-level yielding):
+        one of the same queue, and for a free job also one of the members' queue. A members' job never yields to a
+        free one: the lease would hand it straight back."""
+        queue_keys = [_members_queue(queue_key), queue_key] if is_free_queue(queue_key) else [queue_key]
+        return any(self.redis.llen(key) > 0 for key in queue_keys)
 
     def lease_simulation(self, max_concurrent: int, min_free_gb: float, available_gb=None) -> Optional[Job]:
         """Take the next card simulation in the scheduler's fair order, or None.

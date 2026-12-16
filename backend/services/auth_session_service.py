@@ -11,9 +11,15 @@ Access days) links to it and keeps its plan; an email held by an account linked 
 anonymous or load-test identity, is refused; anything else is a new free account with a random ``user_hash`` and
 space id, so a reused email never opens someone else's projects.
 
+``sign_in`` also asks Clerk for the session behind the token: it must exist, be the token's user's and be "active"
+(else 401 "signed_out"), because a token lives 60 s and one of a session revoked seconds ago still verifies. When
+Clerk cannot be asked, nobody signs in (503 "login_unavailable").
+
 ``resolve_session`` is what the middleware reads on every request. It keeps recent sessions in memory; every change
 made through this module (logout, a webhook, blocking) clears them at once in this process, and the entries expire
-after ``AUTH_SESSION_CACHE_TTL_S`` for changes made elsewhere. Reading a session never writes.
+after ``AUTH_SESSION_CACHE_TTL_S`` for changes made elsewhere. A change that lands while a row is being read wins:
+the cache counts its changes, and a read stores its row only when none happened meanwhile. Reading a session never
+writes.
 """
 
 from __future__ import annotations
@@ -90,10 +96,16 @@ class _SessionCache:
     def __init__(self) -> None:
         self._store: Optional[MetadataStore] = None
         self._entries: OrderedDict[str, tuple[float, SignedInUser]] = OrderedDict()
+        self._changes = 0  # raised by every drop and clear
+
+    def changes(self) -> int:
+        """Read before a session's row is read; hand it to ``put``."""
+        return self._changes
 
     def get(self, store: MetadataStore, token_hash: str, now: float) -> Optional[SignedInUser]:
         if store is not self._store:
             self._store, self._entries = store, OrderedDict()
+            self._changes += 1
             return None
         entry = self._entries.get(token_hash)
         if entry is None:
@@ -104,17 +116,21 @@ class _SessionCache:
         self._entries.move_to_end(token_hash)
         return entry[1]
 
-    def put(self, store: MetadataStore, token_hash: str, user: SignedInUser, now: float) -> None:
-        if store is not self._store:
+    def put(self, store: MetadataStore, token_hash: str, user: SignedInUser, now: float, changes: int) -> None:
+        """Remember a row read since ``changes()`` said ``changes``, unless a session was dropped or every session
+        cleared meanwhile: that change may be newer than the row."""
+        if store is not self._store or changes != self._changes:
             return
         self._entries[token_hash] = (now, user)
         while len(self._entries) > AUTH_SESSION_CACHE_MAX:
             self._entries.popitem(last=False)
 
     def drop(self, token_hash: str) -> None:
+        self._changes += 1
         self._entries.pop(token_hash, None)
 
     def clear(self) -> None:
+        self._changes += 1
         self._entries.clear()
 
 
@@ -143,11 +159,12 @@ async def resolve_session(store: MetadataStore, token: Optional[str]) -> Optiona
     now = _clock()
     user = _cache.get(store, token_hash, now)
     if user is None:
+        changes = _cache.changes()
         row = await asyncio.to_thread(store.get_auth_session, token_hash)
         user = _signed_in(row) if row else None
         if user is None:
             return None
-        _cache.put(store, token_hash, user, now)
+        _cache.put(store, token_hash, user, now, changes)
     if user.expires_at <= now:
         _cache.drop(token_hash)
         return None
@@ -174,7 +191,7 @@ class AuthSessionService:
     # ── accounts ─────────────────────────────────────────────────────────
     def link_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
         """The account of a Clerk user, linked or created in one transaction (rules in the module docstring), with
-        its space id. ``clerk_user`` None: Clerk could not be asked, which only a known user survives. Raises
+        its space id. ``clerk_user`` None: Clerk does not know the user, which only a known account survives. Raises
         ApiError."""
         store = self._store
         with store.transaction():
@@ -267,15 +284,17 @@ class AuthSessionService:
         claims = await asyncio.to_thread(clerk_service.verify_token, bearer)
         if claims is None:
             raise ApiError(401, "Your login could not be checked. Sign in again.", API_ERROR_SIGNED_OUT)
-        known = await asyncio.to_thread(self._store.get_user_by_identity, AUTH_PROVIDER_CLERK, claims.subject)
         try:
+            session = await clerk_service.fetch_session(claims.session_id)
             clerk_user = await clerk_service.fetch_user(claims.subject)
         except clerk_service.ClerkUnavailable as exc:
             logger.warning("Clerk did not answer for a login (%s)", exc)
-            if known is None:
-                raise ApiError(503, "The login service is not reachable. Try again in a moment.",
-                               API_ERROR_LOGIN_UNAVAILABLE) from None
-            clerk_user = None
+            raise ApiError(503, "The login service is not reachable. Try again in a moment.",
+                           API_ERROR_LOGIN_UNAVAILABLE) from None
+        if session is None or not session.active_for(claims.subject):
+            logger.info("Login refused: Clerk does not hold the token's session active for its user")
+            raise ApiError(401, "Your login has ended. Sign in again.", API_ERROR_SIGNED_OUT)
+        known = await asyncio.to_thread(self._store.get_user_by_identity, AUTH_PROVIDER_CLERK, claims.subject)
         if clerk_user is None and known is None:
             raise ApiError(403, "Verify your email address with the login provider, then sign in again.",
                            API_ERROR_EMAIL_UNVERIFIED)

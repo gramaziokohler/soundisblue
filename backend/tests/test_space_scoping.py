@@ -8,7 +8,8 @@
 * the audio, sound-event and impulse-response uploads refuse a body over their cap with 413 and need a space;
 * the screenshot routes are gone, and a library download leaves no file behind.
 
-A tiny middleware stands in for ``middleware/session.py``: it sets the space id the ``x-space`` header names.
+A tiny middleware stands in for ``middleware/session.py``: it sets the space id the ``x-space`` header names, for a
+member (the free plan's counts are tests/test_free_plan_routes.py's).
 """
 
 import asyncio
@@ -22,10 +23,13 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from config.constants import PLAN_MEMBER
 from routers import generation, impulse_responses, library_search, reprocess, sed_analysis, sed_extract, sounds
 from services import paths
 from services import project_scene_files as files
+from services.generation_credits import GenerationCredits
 from services.llm_service import LLMService
+from services.metadata_store import MetadataStore
 
 SPACE_HEADER = "x-space"
 
@@ -44,6 +48,7 @@ def _app(*routers) -> FastAPI:
     @app.middleware("http")
     async def space_from_header(request: Request, call_next):
         request.state.session_id = request.headers.get(SPACE_HEADER)
+        request.state.user_hash, request.state.plan = request.state.session_id, PLAN_MEMBER
         return await call_next(request)
 
     for router in routers:
@@ -74,9 +79,12 @@ def analysis_root(tmp_path, monkeypatch) -> Path:
 
 
 @pytest.fixture
-def started(analysis_root, monkeypatch) -> list:
+def started(analysis_root, monkeypatch, tmp_path) -> list:
     """The jobs the generation routes start: (space id, the job's coroutine function)."""
     jobs: list = []
+    metadata = MetadataStore(str(tmp_path / "app.db"))
+    metadata.init_db()
+    monkeypatch.setattr(generation, "_credits", GenerationCredits(metadata))
 
     async def start_io_job(_job_type, space_id, run):
         jobs.append((space_id, run))

@@ -1,0 +1,218 @@
+"""Scene generations of the free plan: credits, the caps of one generation, and the daily caps.
+
+A free account has FREE_GENERATIONS generations, plus ``users.extra_generations`` (read from the database, never
+from a cached session). One generation is one POST /api/scenarist and what follows from its scenario:
+
+* ``reserve`` (one BEGIN IMMEDIATE transaction, so parallel requests and processes cannot overspend): refused when the
+  user has a generation running (409 "generation_running"), when reserved + spent reach the limit (403
+  "no_credits"), or past the day's starts, refunded ones included so that a cancel loop ends: FREE_STARTS_PER_DAY for
+  the user, FREE_GENERATIONS_PER_DAY_ALL for all free users together (429 "daily_limit"). Days are UTC days.
+* ``spend`` binds the scenario and marks the generation spent, before the job reports its result; ``refund`` gives
+  it back on failure, cancel, no result, or an error before the job starts. Both change only a 'reserved' row, so of
+  the two exactly one wins. ``refund_leftovers`` at API start: the in-process jobs died with the previous process.
+* Foley, speech and orchestrate need a scenario of a *spent* generation of the same user (404 like an unknown id) and
+  run at most FREE_STEP_RUNS times each; the count is taken in the same conditional UPDATE that checks the cap, and a
+  failed run gives it back once. Sounds and speech lines are counted the same way per generation
+  (FREE_CLIPS_PER_GENERATION, FREE_SPEECH_LINES_PER_GENERATION; 403 "generation_limit"); a job that could not be
+  queued gives its count back. Clips of a queued job that later fails are not given back.
+* ``use_tool``: FREE_AUDIO_TOOLS_PER_DAY uses of the audio tools a day (config/access_policy.py ``metered``).
+
+Members are never counted nor refused; their daily totals are recorded in ``daily_usage``. Every method blocks
+(SQLite): call it in a thread.
+"""
+
+import logging
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Callable, Optional
+
+from config.constants import (
+    API_ERROR_DAILY_LIMIT,
+    API_ERROR_GENERATION_LIMIT,
+    API_ERROR_GENERATION_RUNNING,
+    API_ERROR_NO_CREDITS,
+    API_ERROR_NOT_FOUND,
+    FREE_AUDIO_TOOLS_PER_DAY,
+    FREE_CLIPS_PER_GENERATION,
+    FREE_GENERATIONS,
+    FREE_GENERATIONS_PER_DAY_ALL,
+    FREE_SPEECH_LINES_PER_GENERATION,
+    FREE_STARTS_PER_DAY,
+    FREE_STEP_RUNS,
+    GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_FOLEY,
+    GENERATION_COUNTER_ORCHESTRATE,
+    GENERATION_COUNTER_SPEECH,
+    GENERATION_COUNTER_SPEECH_LINES,
+    GENERATION_STATUS_REFUNDED,
+    GENERATION_STATUS_RESERVED,
+    GENERATION_STATUS_SPENT,
+    USAGE_AUDIO_TOOLS,
+    USAGE_FREE_GENERATION_STARTS,
+    USAGE_GENERATION_STARTS,
+    USAGE_SCOPE_ALL,
+)
+from services.api_errors import ApiError
+from services.metadata_store import MetadataStore
+from services.plan_service import Account
+
+logger = logging.getLogger(__name__)
+
+_UNKNOWN_SCENARIO = "scenario_id not found"  # the text of an unknown scenario id (routers/generation.py)
+
+
+def _cap(counter: str) -> int:
+    """Read at call time, so an override in a test or the environment applies. ValueError for another column."""
+    caps = {
+        GENERATION_COUNTER_FOLEY: FREE_STEP_RUNS,
+        GENERATION_COUNTER_SPEECH: FREE_STEP_RUNS,
+        GENERATION_COUNTER_ORCHESTRATE: FREE_STEP_RUNS,
+        GENERATION_COUNTER_CLIPS: FREE_CLIPS_PER_GENERATION,
+        GENERATION_COUNTER_SPEECH_LINES: FREE_SPEECH_LINES_PER_GENERATION,
+    }
+    if counter not in caps:
+        raise ValueError(f"not a counted column of a generation: {counter}")
+    return caps[counter]
+
+
+def _daily_limit(text: str) -> ApiError:
+    return ApiError(429, text, API_ERROR_DAILY_LIMIT)
+
+
+def _generation_limit() -> ApiError:
+    return ApiError(403, "This scene generation has used everything a free account may use for one scene.",
+                    API_ERROR_GENERATION_LIMIT)
+
+
+class GenerationCredits:
+    def __init__(self, store: MetadataStore, clock: Callable[[], float] = time.time) -> None:
+        self._store = store
+        self._clock = clock
+
+    def _day(self) -> str:
+        return datetime.fromtimestamp(self._clock(), timezone.utc).strftime("%Y-%m-%d")
+
+    # ── a generation ─────────────────────────────────────────────────────
+    def reserve(self, account: Account) -> Optional[str]:
+        """Reserve a free account's generation and return its id; None for a member (whose start is recorded)."""
+        day = self._day()
+        if not account.free:
+            self._record(day, account.user_hash, USAGE_GENERATION_STARTS, 1)
+            return None
+        store = self._store
+        with store.transaction():
+            counts = store.count_generations(account.user_hash)
+            if counts.get(GENERATION_STATUS_RESERVED):
+                raise ApiError(409, "A scene is being generated already. Wait until it is done.",
+                               API_ERROR_GENERATION_RUNNING)
+            user = store.get_user(account.user_hash) or {}
+            limit = FREE_GENERATIONS + int(user.get("extra_generations") or 0)
+            if counts.get(GENERATION_STATUS_RESERVED, 0) + counts.get(GENERATION_STATUS_SPENT, 0) >= limit:
+                raise ApiError(403, "You have used all the scene generations of your free account.",
+                               API_ERROR_NO_CREDITS)
+            if store.get_daily_usage(day, USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS) >= \
+                    FREE_GENERATIONS_PER_DAY_ALL:
+                raise _daily_limit("Free accounts have made all the scenes they may make today. Try again tomorrow.")
+            if store.get_daily_usage(day, account.user_hash, USAGE_GENERATION_STARTS) >= FREE_STARTS_PER_DAY:
+                raise _daily_limit("You have started all the scenes you may start today. Try again tomorrow.")
+            generation_id = uuid.uuid4().hex
+            store.create_generation(generation_id, account.user_hash, GENERATION_STATUS_RESERVED)
+            store.add_daily_usage(day, USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS, 1)
+            store.add_daily_usage(day, account.user_hash, USAGE_GENERATION_STARTS, 1)
+        return generation_id
+
+    def spend(self, generation_id: str, scenario_id: str) -> bool:
+        """The scenario exists: bind it and spend the credit, atomically. False when the generation was refunded
+        meanwhile (then nothing is bound)."""
+        store = self._store
+        with store.transaction():
+            if not store.settle_generation(generation_id, GENERATION_STATUS_RESERVED, GENERATION_STATUS_SPENT):
+                return False
+            store.add_generation_scenario(scenario_id, generation_id)
+        return True
+
+    def refund(self, generation_id: str) -> bool:
+        """Give the credit back; False when it was spent or refunded already."""
+        refunded = self._store.settle_generation(
+            generation_id, GENERATION_STATUS_RESERVED, GENERATION_STATUS_REFUNDED)
+        if refunded:
+            logger.info("Generation %s refunded", generation_id)
+        return refunded
+
+    def refund_leftovers(self) -> int:
+        """At API start: every generation still reserved belonged to a job of the previous process."""
+        return self._store.settle_all_generations(GENERATION_STATUS_RESERVED, GENERATION_STATUS_REFUNDED)
+
+    def generation_of(self, account: Account, scenario_id: str) -> Optional[str]:
+        """The spent generation of a free account that ``scenario_id`` belongs to (404 when it is not theirs);
+        None for a member."""
+        if not account.free:
+            return None
+        row = self._store.find_scenario_generation(account.user_hash or "", scenario_id, GENERATION_STATUS_SPENT)
+        if row is None:
+            raise ApiError(404, _UNKNOWN_SCENARIO, API_ERROR_NOT_FOUND)
+        return row["id"]
+
+    def link_scenario(self, generation_id: str, scenario_id: str) -> None:
+        """A duplicated scenario joins the generation of the one it copies."""
+        self._store.add_generation_scenario(scenario_id, generation_id)
+
+    # ── what one generation uses ─────────────────────────────────────────
+    def start_step(self, account: Account, scenario_id: str, counter: str) -> Optional[str]:
+        """Count one run of a step (foley, speech, orchestrate) of the scenario's generation; returns its id, None for
+        a member."""
+        if not account.free:
+            return None
+        with self._store.transaction():
+            generation_id = self.generation_of(account, scenario_id)
+            self.charge(generation_id, counter, 1)
+        return generation_id
+
+    def charge(self, generation_id: str, counter: str, amount: int) -> None:
+        """Count ``amount`` more; 403 "generation_limit" (and nothing counted) past the cap."""
+        if not self._store.add_to_generation(generation_id, counter, amount, _cap(counter)):
+            raise _generation_limit()
+
+    def give_back(self, generation_id: str, counter: str, amount: int) -> None:
+        self._store.add_to_generation(generation_id, counter, -amount)
+
+    # ── daily totals ─────────────────────────────────────────────────────
+    def record(self, account: Account, key: str, amount: int) -> None:
+        """Add to the user's daily total of ``key`` (sounds, speech lines)."""
+        self._record(self._day(), account.user_hash, key, amount)
+
+    def use_tool(self, account: Account) -> None:
+        day = self._day()
+        if not account.free:
+            self._record(day, account.user_hash, USAGE_AUDIO_TOOLS, 1)
+            return
+        store = self._store
+        with store.transaction():
+            if store.get_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS) >= FREE_AUDIO_TOOLS_PER_DAY:
+                raise _daily_limit("You have used the audio tools as often as a free account may today. "
+                                   "Try again tomorrow.")
+            store.add_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS, 1)
+
+    def _record(self, day: str, user_hash: Optional[str], key: str, amount: int) -> None:
+        if not user_hash or not amount:
+            return
+        try:
+            self._store.add_daily_usage(day, user_hash, key, amount)
+        except sqlite3.Error as exc:  # a total is not worth refusing a request over
+            logger.warning("Could not record the daily %s of %s: %s", key, user_hash, exc)
+
+    # ── what the account page shows ──────────────────────────────────────
+    def allowance(self, account: Account) -> Optional[dict]:
+        """``{used, limit, running}`` of a free account; None for a member."""
+        if not account.free or not account.user_hash:
+            return None
+        counts = self._store.count_generations(account.user_hash)
+        user = self._store.get_user(account.user_hash) or {}
+        reserved = counts.get(GENERATION_STATUS_RESERVED, 0)
+        return {
+            "used": reserved + counts.get(GENERATION_STATUS_SPENT, 0),
+            "limit": FREE_GENERATIONS + int(user.get("extra_generations") or 0),
+            "running": reserved > 0,
+        }

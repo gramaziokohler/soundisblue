@@ -8,6 +8,9 @@ POST /api/generate-tts
   each Gemini call waits on the shared RPM limiter (services/rate_limiter.py)
   and runs in a threadpool (services/tts_job.py) so it can't stall the event
   loop.
+
+  A free account speaks only within a scene generation (``scenario_id``): the default model, lines cut to
+  FREE_TTS_LINE_MAX_CHARS and counted per generation (services/generation_credits.py).
 """
 from __future__ import annotations
 
@@ -18,6 +21,9 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 
+from services.api_errors import ApiError
+from services.generation_credits import GenerationCredits
+from services.plan_service import account_of
 from services.tts_service import TTSService
 from services.tts_job import (
     TtsCancelled,
@@ -35,6 +41,10 @@ from services.io_jobs import start_io_job, run_blocking
 from services.paths import user_sounds_dir
 from models.schemas import TTSGenerationRequest, JobEnqueueResponse
 from config.constants import (
+    API_ERROR_MEMBERS_ONLY,
+    FREE_TTS_LINE_MAX_CHARS,
+    GENERATION_COUNTER_SPEECH_LINES,
+    USAGE_SPEECH_LINES,
     GENERATED_SOUND_URL_PREFIX,
     TTS_AVAILABLE_MODELS,
     DEFAULT_TTS_MODEL,
@@ -46,11 +56,13 @@ from config.constants import (
 router = APIRouter()
 
 tts_service = None
+_credits: GenerationCredits | None = None
 
 
-def init_tts_router(service: TTSService):
-    global tts_service
+def init_tts_router(service: TTSService, credits: GenerationCredits):
+    global tts_service, _credits
     tts_service = service
+    _credits = credits
 
 
 @router.post("/api/generate-tts", response_model=JobEnqueueResponse)
@@ -63,7 +75,15 @@ async def generate_tts(request: TTSGenerationRequest, req: Request):
     if not session_id:
         raise HTTPException(status_code=400, detail="No session cookie")
 
+    account = account_of(req)
     tts_model = request.tts_model or DEFAULT_TTS_MODEL
+    generation_id = None
+    if account.free:
+        if not request.scenario_id:
+            raise ApiError(403, "Speech outside a generated scene is part of full accounts.", API_ERROR_MEMBERS_ONLY)
+        generation_id = await asyncio.to_thread(_credits.generation_of, account, request.scenario_id)
+        tts_model = DEFAULT_TTS_MODEL
+        valid_texts = [{**t, "text": t["text"].strip()[:FREE_TTS_LINE_MAX_CHARS]} for t in valid_texts]
     if tts_model not in TTS_AVAILABLE_MODELS:
         raise HTTPException(status_code=400, detail=f"Unknown TTS model: {tts_model}")
 
@@ -227,5 +247,15 @@ async def generate_tts(request: TTSGenerationRequest, req: Request):
         await job_store.set_progress(job_id, 98, "Finalizing...", partial=completed_sounds)
         await job_store.complete(job_id, completed_sounds)
 
-    job_id = await start_io_job(JOB_TYPE_TTS, session_id, _run)
+    # Lines of a job that later fails are not given back (services/generation_credits.py).
+    if generation_id is not None:
+        await asyncio.to_thread(_credits.charge, generation_id, GENERATION_COUNTER_SPEECH_LINES, len(valid_texts))
+    try:
+        job_id = await start_io_job(JOB_TYPE_TTS, session_id, _run)
+    except BaseException:
+        if generation_id is not None:
+            await asyncio.to_thread(_credits.give_back, generation_id, GENERATION_COUNTER_SPEECH_LINES,
+                                    len(valid_texts))
+        raise
+    await asyncio.to_thread(_credits.record, account, USAGE_SPEECH_LINES, len(valid_texts))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)

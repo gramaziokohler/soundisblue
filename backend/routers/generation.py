@@ -4,24 +4,34 @@ Text / LLM generation endpoints.
 Prompt streaming (generate-prompts-stream) still uses SSE.
 Agent jobs (analyze-3dmodel, scenarist, foley, speech, orchestrate) enqueue
 as IO jobs -- poll GET /api/jobs/{id} for thought-summary progress.
+
+A free account generates scenes on credits (services/generation_credits.py): the scenarist reserves one and spends
+it once its scenario exists (else refunds it); foley, speech and orchestrate need a scenario of the caller's own spent
+generation and are counted per generation. Free requests run the default models, with the prompt and the reference
+images cut to the free limits. Members are not counted.
 """
 from __future__ import annotations
 
+import asyncio
+import functools
 import json
 import re as _re
 import traceback
 import uuid
 from pathlib import Path
+from typing import Awaitable, Callable, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from routers.model_deps import SpaceId
+from services.generation_credits import GenerationCredits
 from services.llm_service import LLMService, LLMCancelled
 from services.paths import analysis_dir
 from services.io_jobs import start_io_job
 from services.job_store import job_store
+from services.plan_service import Account, account_of
 from models.schemas import (
     UnifiedPromptGenerationRequest,
     ScenaristStreamRequest,
@@ -31,7 +41,17 @@ from models.schemas import (
     ScenarioDuplicateResponse,
 )
 from config.constants import (
+    DEFAULT_AUDIO_MODEL,
     DEFAULT_LLM_MODEL,
+    FREE_AGENT_INPUT_MAX_CHARS,
+    FREE_PROMPT_MAX_CHARS,
+    FREE_REFERENCE_IMAGE_MAX_BYTES,
+    FREE_REFERENCE_IMAGES_MAX,
+    GENERATION_COUNTER_FOLEY,
+    GENERATION_COUNTER_ORCHESTRATE,
+    GENERATION_COUNTER_SPEECH,
+    REFERENCE_IMAGE_MAX_BYTES,
+    REFERENCE_IMAGES_USED,
     JOB_TYPE_LLM,
     LLM_PROGRESS_THINKING_MIN,
     LLM_PROGRESS_THINKING_MAX,
@@ -51,11 +71,64 @@ router = APIRouter()
 
 # Injected by main.py
 llm_service = None
+_credits: Optional[GenerationCredits] = None
 
 
-def init_generation_router(service: LLMService):
-    global llm_service
+def init_generation_router(service: LLMService, credits: GenerationCredits):
+    global llm_service, _credits
     llm_service = service
+    _credits = credits
+
+
+def _cut(text: str | None, max_chars: int) -> str | None:
+    return text[:max_chars] if text else text
+
+
+def _reference_images(images: list[str] | None, account: Account) -> list[str]:
+    """The reference images the agents get: the first REFERENCE_IMAGES_USED (they read no more; fewer for a free
+    account), each within the size limit (413). Sizes are those of the decoded data URI."""
+    count = min(REFERENCE_IMAGES_USED, FREE_REFERENCE_IMAGES_MAX) if account.free else REFERENCE_IMAGES_USED
+    max_bytes = FREE_REFERENCE_IMAGE_MAX_BYTES if account.free else REFERENCE_IMAGE_MAX_BYTES
+    kept = list(images or [])[:count]
+    for image in kept:
+        if len(image.split(",", 1)[-1]) * 3 // 4 > max_bytes:
+            raise HTTPException(status_code=413,
+                                detail=f"A reference image is larger than {max_bytes / 1024**2:.0f} MB.")
+    return kept
+
+
+def _check_agent_input(data: dict | None, label: str, account: Account) -> None:
+    """A free account's scene data sent to an agent stays within FREE_AGENT_INPUT_MAX_CHARS (413)."""
+    if account.free and data is not None and len(json.dumps(data)) > FREE_AGENT_INPUT_MAX_CHARS:
+        raise HTTPException(status_code=413, detail=f"The {label} is too large for a free account.")
+
+
+def _step_give_back(generation_id: str | None, counter: str) -> Callable[[], object] | None:
+    return functools.partial(_credits.give_back, generation_id, counter, 1) if generation_id else None
+
+
+async def _start_counted(
+    space_id: str, run: Callable[[str], Awaitable[bool]], give_back: Callable[[], object] | None
+) -> str:
+    """Start an agent job. ``run`` returns True once it completed the job; ``give_back`` (blocking, None for a member)
+    undoes a free account's count exactly once: when the job ends without completing (failure, cancel, no result,
+    an exception), or when it never starts."""
+    if give_back is None:
+        return await start_io_job(JOB_TYPE_LLM, space_id, run)
+
+    async def counted(job_id: str) -> None:
+        completed = False
+        try:
+            completed = await run(job_id)
+        finally:
+            if not completed:
+                await asyncio.to_thread(give_back)
+
+    try:
+        return await start_io_job(JOB_TYPE_LLM, space_id, counted)
+    except BaseException:
+        await asyncio.to_thread(give_back)
+        raise
 
 
 _UUID_RE = _re.compile(r"^[0-9a-f-]+$")
@@ -237,13 +310,15 @@ def _load_json_id_file(space_id: str, prefix: str, file_id: str, label: str) -> 
 
 
 @router.post("/api/scenarios/{scenario_id}/duplicate", response_model=ScenarioDuplicateResponse)
-def duplicate_scenario(scenario_id: str, space_id: SpaceId):
+def duplicate_scenario(scenario_id: str, space_id: SpaceId, http_request: Request):
     """Clone a scenario file under a new id (a duplicated sound scene).
 
     The copy gets its own id so re-running foley / orchestration on one scene
-    never groups with — or overwrites — the other scene's sounds.
+    never groups with — or overwrites — the other scene's sounds. A free account's copy belongs to the same
+    generation as the original (whose caps it shares).
     """
     scenario_data = _load_json_id_file(space_id, "scenarios", scenario_id, "scenario_id")
+    generation_id = _credits.generation_of(account_of(http_request), scenario_id)
     new_id = str(uuid.uuid4())
     out_file = analysis_dir(space_id) / f"scenarios_{new_id}.json"
     try:
@@ -252,6 +327,8 @@ def duplicate_scenario(scenario_id: str, space_id: SpaceId):
     except Exception:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail="Failed to duplicate scenario")
+    if generation_id is not None:
+        _credits.link_scenario(generation_id, new_id)
     return ScenarioDuplicateResponse(scenario_id=new_id)
 
 
@@ -514,18 +591,26 @@ async def update_analysis_object(
 
 
 @router.post("/api/scenarist", response_model=JobEnqueueResponse)
-async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId):
-    """Enqueue scenarist agent. Poll GET /api/jobs/{job_id} for thought progress."""
+async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_request: Request):
+    """Enqueue scenarist agent. Poll GET /api/jobs/{job_id} for thought progress.
+
+    A free account's scene reserves a generation (403 "no_credits", 409 "generation_running", 429 "daily_limit"),
+    spent when the scenario exists, before the job reports it; refunded when the job ends otherwise."""
+    account = account_of(http_request)
+    screenshots = _reference_images(request.screenshots, account)
     furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box)
     user_context = request.user_context
     llm_model = request.llm_model
+    if account.free:
+        user_context = _cut(user_context, FREE_PROMPT_MAX_CHARS)
+        llm_model = DEFAULT_LLM_MODEL
     duration = request.duration
     people_count = request.people_count
     likeliness = request.likeliness
     liveliness = request.liveliness
-    screenshots = list(request.screenshots or [])
+    generation_id = await asyncio.to_thread(_credits.reserve, account)
 
-    async def _run(job_id: str) -> None:
+    async def _run(job_id: str) -> bool:
         partial: dict = {"kind": "scenarist", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Imagining usage scenarios…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
@@ -549,7 +634,7 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId):
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Scenarist failed")
-                    return
+                    return False
                 if etype == "done":
                     done = event
                     continue
@@ -558,33 +643,46 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId):
                     await job_store.set_progress(job_id, 90, "Writing JSON…", partial=partial)
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return
+            return False
 
-        if not done:
+        scenario_id = (done or {}).get("scenario_id")
+        if not done or (generation_id is not None and not scenario_id):
             await job_store.fail(job_id, "Scenarist produced no result")
-            return
+            return False
+        # The credit is spent before anyone can read the scenario: a cancel that won the race refunded it.
+        if generation_id is not None and not await asyncio.to_thread(_credits.spend, generation_id, scenario_id):
+            await job_store.mark_cancelled(job_id)
+            return False
         result = done.get("result") or {}
         payload = {
             "kind": "scenarist",
-            "scenario_id": done.get("scenario_id"),
+            "scenario_id": scenario_id,
             **result,
         }
         await job_store.complete(job_id, payload)
+        return True
 
-    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
+    give_back = functools.partial(_credits.refund, generation_id) if generation_id else None
+    job_id = await _start_counted(space_id, _run, give_back)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
 @router.post("/api/foley-artist", response_model=JobEnqueueResponse)
-async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
+async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_request: Request):
     """Enqueue foley artist. Poll GET /api/jobs/{job_id} for thought progress."""
+    account = account_of(http_request)
     scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
     furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box, scenario_data)
     sound_detail = request.sound_detail
     liveliness = request.liveliness
     llm_model = request.llm_model
+    audio_model = request.audio_model
+    if account.free:
+        llm_model, audio_model = DEFAULT_LLM_MODEL, DEFAULT_AUDIO_MODEL
+    generation_id = await asyncio.to_thread(
+        _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_FOLEY)
 
-    async def _run(job_id: str) -> None:
+    async def _run(job_id: str) -> bool:
         partial: dict = {"kind": "foley", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Crafting foley prompts…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
@@ -596,7 +694,7 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
                 furniture_list=furniture_list,
                 sound_detail=sound_detail,
                 liveliness=liveliness,
-                audio_model=request.audio_model,
+                audio_model=audio_model,
                 llm_model=llm_model,
                 on_progress=on_progress,
             )
@@ -606,7 +704,7 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Foley artist failed")
-                    return
+                    return False
                 if etype == "done":
                     done = event
                     continue
@@ -619,11 +717,11 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return
+            return False
 
         if not done:
             await job_store.fail(job_id, "Foley artist produced no result")
-            return
+            return False
         sounds = (done.get("result") or {}).get("sounds") or partial.get("items") or []
         title = ((scenario_data.get("scenarios") or [{}])[0].get("title")) or "Scenario"
         payload = {
@@ -635,21 +733,25 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId):
             "crowd": (done.get("result") or {}).get("crowd"),
         }
         await job_store.complete(job_id, payload)
+        return True
 
-    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
+    job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_FOLEY))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
 @router.post("/api/speech-agent", response_model=JobEnqueueResponse)
-async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId):
+async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId, http_request: Request):
     """Enqueue speech agent. Poll GET /api/jobs/{job_id} for thought progress."""
+    account = account_of(http_request)
     scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
     furniture_list = _load_furniture_list(space_id, request.analysis_id, request.bounding_box, scenario_data)
-    llm_model = request.llm_model
-    language = request.language
+    llm_model = DEFAULT_LLM_MODEL if account.free else request.llm_model
+    language = _cut(request.language, FREE_PROMPT_MAX_CHARS) if account.free else request.language
     liveliness = request.liveliness
+    generation_id = await asyncio.to_thread(
+        _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_SPEECH)
 
-    async def _run(job_id: str) -> None:
+    async def _run(job_id: str) -> bool:
         partial: dict = {"kind": "speech", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Writing dialogue…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
@@ -670,7 +772,7 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId):
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Speech agent failed")
-                    return
+                    return False
                 if etype == "done":
                     done = event
                     continue
@@ -683,11 +785,11 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId):
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return
+            return False
 
         if not done:
             await job_store.fail(job_id, "Speech agent produced no result")
-            return
+            return False
         speeches = (done.get("result") or {}).get("speeches") or partial.get("items") or []
         payload = {
             "kind": "speech",
@@ -695,8 +797,9 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId):
             "speeches": speeches,
         }
         await job_store.complete(job_id, payload)
+        return True
 
-    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
+    job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_SPEECH))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
@@ -715,8 +818,11 @@ class OrchestrateRequest(BaseModel):
 
 
 @router.post("/api/orchestrate", response_model=JobEnqueueResponse)
-async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
+async def orchestrate(request: OrchestrateRequest, space_id: SpaceId, http_request: Request):
     """Enqueue orchestrate agent. Poll GET /api/jobs/{job_id} for thought progress."""
+    account = account_of(http_request)
+    _check_agent_input(request.foley_data, "foley data", account)
+    _check_agent_input(request.speech_data, "speech data", account)
     scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
     if request.foley_data is not None:
         foley_data = request.foley_data
@@ -731,8 +837,13 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
             raise HTTPException(status_code=400, detail="Invalid speech_id")
         speech_data = _load_json_id_file(space_id, "speech", request.speech_id, "speech_id")
     llm_model = request.llm_model
+    edit_instruction = request.edit_instruction
+    if account.free:
+        llm_model, edit_instruction = DEFAULT_LLM_MODEL, _cut(edit_instruction, FREE_PROMPT_MAX_CHARS)
+    generation_id = await asyncio.to_thread(
+        _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_ORCHESTRATE)
 
-    async def _run(job_id: str) -> None:
+    async def _run(job_id: str) -> bool:
         partial: dict = {"kind": "orchestrate", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Orchestrating timeline…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
@@ -746,7 +857,7 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
                 llm_model=llm_model,
                 on_progress=on_progress,
                 mode=request.mode,
-                edit_instruction=request.edit_instruction,
+                edit_instruction=edit_instruction,
             )
             async for event in stream:
                 if await job_store.is_cancel_requested(job_id):
@@ -754,7 +865,7 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Orchestrate failed")
-                    return
+                    return False
                 if etype == "done":
                     done = event
                     continue
@@ -768,11 +879,11 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return
+            return False
 
         if not done:
             await job_store.fail(job_id, "Orchestrate produced no result")
-            return
+            return False
         playlist = (done.get("result") or {}).get("playlist") or partial.get("items") or []
         payload = {
             "kind": "orchestrate",
@@ -780,6 +891,7 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId):
             "playlist": playlist,
         }
         await job_store.complete(job_id, payload)
+        return True
 
-    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
+    job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_ORCHESTRATE))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)

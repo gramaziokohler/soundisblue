@@ -8,6 +8,9 @@ The janitor removes what is 24 h old.
 
 State changes of one upload happen one at a time, under a lock of this process: the API runs as one process
 (deploy/PRODUCTION.md).
+
+Import is for members only: ``start``, ``complete`` and ``reimport`` take the caller's plan and refuse any other
+(403 "members_only"), whichever route calls them.
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from pathlib import Path
 from typing import AsyncIterator, Optional
 from weakref import WeakValueDictionary
 
+from config.access_policy import Feature
 from config.constants import (
     ATOMIC_JSON_RESULT_RETRIES,
     JOB_STATUS_QUEUED,
@@ -45,6 +49,7 @@ from services.metadata_store import MetadataStore, new_project_id
 from services.model_store import ModelStore
 from services.model_versions import ProjectNotFoundError
 from services.paths import space_uploads_dir, upload_dir, upload_model_path, upload_project_path
+from services.plan_service import require_member
 from services.project_service import set_import_options
 from utils.atomic_json import replace_file, write_json
 
@@ -202,7 +207,8 @@ class UploadSessions:
         self._jobs = jobs
         self._locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
-    def start(self, space_id: str, request: UploadStartRequest) -> UploadStatusResponse:
+    def start(self, space_id: str, request: UploadStartRequest, plan: Optional[str]) -> UploadStatusResponse:
+        require_member(plan, Feature.IMPORT)
         extensions, max_bytes = _ACCEPTED[request.kind]
         file_name = _display_name(request.file_name)
         if Path(file_name).suffix.lower() not in extensions:
@@ -241,9 +247,10 @@ class UploadSessions:
         async with self._lock(upload_id):
             return await asyncio.to_thread(self._store_part, space_id, upload_id, n, content)
 
-    async def complete(self, space_id: str, upload_id: str) -> UploadCompleteResponse:
+    async def complete(self, space_id: str, upload_id: str, plan: Optional[str]) -> UploadCompleteResponse:
         """Join the parts and queue the import, in a new project when none was named or the file is a project file.
         After ``needs_space`` or a failed job the same call queues the job again."""
+        require_member(plan, Feature.IMPORT)
         async with self._lock(upload_id):
             upload = await asyncio.to_thread(self._load, space_id, upload_id)
             if upload.job_id and await self._is_active(upload.job_id):
@@ -264,12 +271,15 @@ class UploadSessions:
                 raise UploadConflictError("This upload is being imported. Cancel the import first.")
             await asyncio.to_thread(self._remove, upload)
 
-    async def reimport(self, space_id: str, project_id: str, options: dict) -> ModelReimportResponse:
+    async def reimport(
+        self, space_id: str, project_id: str, options: dict, plan: Optional[str]
+    ) -> ModelReimportResponse:
         """Import the project's kept file again as a new version, read with ``options`` (the given ones of
         ``import_units`` and ``import_up_axis``), which later uploads keep. From here on it is an upload like any
         other, whose parts have all arrived."""
+        require_member(plan, Feature.IMPORT)
         upload_id = await asyncio.to_thread(self._stage_kept_source, space_id, project_id, options)
-        job = await self.complete(space_id, upload_id)
+        job = await self.complete(space_id, upload_id, plan)
         return ModelReimportResponse(upload_id=upload_id, **job.model_dump())
 
     # ── steps ────────────────────────────────────────────────────────────

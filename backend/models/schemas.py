@@ -44,6 +44,8 @@ from config.constants import SCENE_LIVELINESS_LEVELS
 from config.constants import SCENARIO_DEFAULT_DURATION_S
 from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
+from config.constants import ELEVENLABS_DEFAULT_PROMPT_INFLUENCE
+from config.constants import ELEVENLABS_TEXT_MAX_CHARS
 from config.constants import FOLEY_SOUND_DETAIL_LEVELS
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_ANGLE_DEG
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_AREA_RATIO
@@ -83,6 +85,9 @@ class SoundGenerationRequest(BaseModel):
     trim_silence: bool = False
     audio_model: str = DEFAULT_AUDIO_MODEL
     base_dbfs: float = DEFAULT_DBFS
+    # The scene generation the sounds belong to (a scenario id it made): required of a free account, whose sounds
+    # are counted per generation (services/generation_credits.py); ignored for members.
+    scenario_id: str | None = None
 
 
 class DeleteGeneratedSoundsRequest(BaseModel):
@@ -1409,6 +1414,8 @@ class TTSGenerationRequest(BaseModel):
     url_prefix: str = "/static/sounds/generated/tts"
     language: Optional[str] = None
     tts_model: Optional[str] = None
+    # As SoundGenerationRequest.scenario_id: required of a free account, whose speech lines are counted.
+    scenario_id: Optional[str] = None
 
 
 class TTSDialect(BaseModel):
@@ -1863,6 +1870,7 @@ class TokenUpdateRequest(BaseModel):
     google_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
+    elevenlabs_api_key: Optional[str] = None
 
 
 class TokenStatusResponse(BaseModel):
@@ -1870,6 +1878,7 @@ class TokenStatusResponse(BaseModel):
     google_api_key_set: bool
     openai_api_key_set: bool
     anthropic_api_key_set: bool
+    elevenlabs_api_key_set: bool = False
     can_edit: bool
 
 
@@ -1877,6 +1886,13 @@ class AuthConfigResponse(BaseModel):
     """GET /api/public/auth-config: how the browser signs in. Public: the publishable key is public by design."""
     auth_mode: str  # "cloudflare" | "clerk" | "dev"
     clerk_publishable_key: Optional[str] = None  # set in clerk mode only
+
+
+class GenerationAllowance(BaseModel):
+    """A free account's scene generations (services/generation_credits.py)."""
+    used: int  # reserved + spent
+    limit: int  # FREE_GENERATIONS + granted ones
+    running: bool  # one is being generated now
 
 
 class CurrentUser(BaseModel):
@@ -1889,3 +1905,13 @@ class CurrentUser(BaseModel):
     is_admin: bool = False
     auth_mode: str = ""  # "cloudflare" | "clerk" | "dev"
     terms_accepted: bool = False
+    generations: Optional[GenerationAllowance] = None  # free accounts only; null for members
+
+
+class ElevenLabsSoundEffectRequest(BaseModel):
+    """POST /api/elevenlabs/sound-effects (services/elevenlabs_service.py): the browser's former SDK request."""
+    text: str = Field(..., min_length=1, max_length=ELEVENLABS_TEXT_MAX_CHARS)
+    # Seconds; sent to ElevenLabs only within ELEVENLABS_DURATION_MIN_S..MAX_S, else the model picks the length.
+    duration_seconds: Optional[float] = None
+    loop: bool = False
+    prompt_influence: float = Field(ELEVENLABS_DEFAULT_PROMPT_INFLUENCE, ge=0.0, le=1.0)

@@ -28,6 +28,11 @@ from typing import Iterator, Optional
 
 from config.constants import (
     APP_DB_PATH,
+    GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_FOLEY,
+    GENERATION_COUNTER_ORCHESTRATE,
+    GENERATION_COUNTER_SPEECH,
+    GENERATION_COUNTER_SPEECH_LINES,
     PLAN_FREE,
     PLAN_MEMBER,
     PROJECT_ID_BYTES,
@@ -287,6 +292,38 @@ CREATE TABLE IF NOT EXISTS project_shares (
     revoked_at    TEXT
 );
 
+-- Scene generations of free accounts (services/generation_credits.py): one row per POST /api/scenarist, 'reserved'
+-- until its scenario exists ('spent') or it ends otherwise ('refunded'); the counts are what its steps used.
+CREATE TABLE IF NOT EXISTS generations (
+    id                TEXT PRIMARY KEY,
+    user_hash         TEXT NOT NULL,
+    status            TEXT NOT NULL,       -- 'reserved' | 'spent' | 'refunded'
+    created_at        TEXT NOT NULL,
+    settled_at        TEXT,
+    foley_runs        INTEGER DEFAULT 0,
+    speech_runs       INTEGER DEFAULT 0,
+    orchestrate_runs  INTEGER DEFAULT 0,
+    clips             INTEGER DEFAULT 0,
+    speech_lines      INTEGER DEFAULT 0
+);
+
+-- Which generation a scenario belongs to (its own, or the one of the scenario it was duplicated from).
+CREATE TABLE IF NOT EXISTS generation_scenarios (
+    scenario_id    TEXT PRIMARY KEY,
+    generation_id  TEXT NOT NULL
+);
+
+-- Daily counters by UTC day: scope is a user_hash, or 'all' for the whole app.
+CREATE TABLE IF NOT EXISTS daily_usage (
+    day    TEXT NOT NULL,
+    scope  TEXT NOT NULL,
+    key    TEXT NOT NULL,
+    count  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, scope, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_generations_user ON generations(user_hash, status);
+CREATE INDEX IF NOT EXISTS idx_generations_status ON generations(status);
 CREATE INDEX IF NOT EXISTS idx_projects_space ON projects(space_id);
 CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_hash);
@@ -302,6 +339,12 @@ CREATE INDEX IF NOT EXISTS idx_model_workspaces_ws ON model_workspaces(workspace
 CREATE INDEX IF NOT EXISTS idx_blob_refs_ws ON blob_refs(workspace_id, model_id);
 CREATE INDEX IF NOT EXISTS idx_model_shares_ws ON model_shares(workspace_id, model_id);
 """
+
+
+_GENERATION_COUNTERS = frozenset({
+    GENERATION_COUNTER_FOLEY, GENERATION_COUNTER_SPEECH, GENERATION_COUNTER_ORCHESTRATE, GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_SPEECH_LINES,
+})
 
 
 def new_project_id() -> str:
@@ -551,6 +594,72 @@ class MetadataStore:
     def purge_expired_auth_sessions(self, now: int) -> int:
         return self._execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(now),))
 
+    # ── scene generations (services/generation_credits.py) ──────────────
+    def count_generations(self, user_hash: str) -> dict[str, int]:
+        """The user's generations by status."""
+        rows = self._query(
+            "SELECT status, COUNT(*) AS n FROM generations WHERE user_hash = ? GROUP BY status", (user_hash,)
+        )
+        return {r["status"]: int(r["n"]) for r in rows}
+
+    def create_generation(self, generation_id: str, user_hash: str, status: str) -> None:
+        """Inside the transaction() that checked the user may start one."""
+        self._execute_in_transaction(
+            "INSERT INTO generations (id, user_hash, status, created_at) VALUES (?, ?, ?, ?)",
+            (generation_id, user_hash, status, _now()),
+        )
+
+    def settle_generation(self, generation_id: str, from_status: str, to_status: str) -> bool:
+        """Move a generation from ``from_status`` to ``to_status``; False when it is not in ``from_status`` (any more):
+        of two settlements racing, exactly one changes the row."""
+        return self._execute(
+            "UPDATE generations SET status = ?, settled_at = ? WHERE id = ? AND status = ?",
+            (to_status, _now(), generation_id, from_status),
+        ) > 0
+
+    def settle_all_generations(self, from_status: str, to_status: str) -> int:
+        return self._execute(
+            "UPDATE generations SET status = ?, settled_at = ? WHERE status = ?", (to_status, _now(), from_status)
+        )
+
+    def add_generation_scenario(self, scenario_id: str, generation_id: str) -> None:
+        self._execute(
+            "INSERT OR IGNORE INTO generation_scenarios (scenario_id, generation_id) VALUES (?, ?)",
+            (scenario_id, generation_id),
+        )
+
+    def find_scenario_generation(self, user_hash: str, scenario_id: str, status: str) -> Optional[dict]:
+        """The generation of ``status`` that ``scenario_id`` belongs to, if it is the user's."""
+        rows = self._query(
+            "SELECT g.* FROM generation_scenarios s JOIN generations g ON g.id = s.generation_id "
+            "WHERE s.scenario_id = ? AND g.user_hash = ? AND g.status = ?",
+            (scenario_id, user_hash, status),
+        )
+        return dict(rows[0]) if rows else None
+
+    def add_to_generation(self, generation_id: str, column: str, amount: int, cap: Optional[int] = None) -> bool:
+        """Add ``amount`` (may be negative; never below 0) to a counted column, only while the result stays within
+        ``cap``: the check and the change are one statement. False when nothing changed."""
+        if column not in _GENERATION_COUNTERS:
+            raise ValueError(f"not a counted column of a generation: {column}")
+        sql = f"UPDATE generations SET {column} = MAX(0, COALESCE({column}, 0) + ?) WHERE id = ?"
+        params: tuple = (amount, generation_id)
+        if cap is not None:
+            sql += f" AND COALESCE({column}, 0) + ? <= ?"
+            params += (amount, cap)
+        return self._execute(sql, params) > 0
+
+    def get_daily_usage(self, day: str, scope: str, key: str) -> int:
+        rows = self._query("SELECT count FROM daily_usage WHERE day = ? AND scope = ? AND key = ?", (day, scope, key))
+        return int(rows[0]["count"]) if rows else 0
+
+    def add_daily_usage(self, day: str, scope: str, key: str, amount: int) -> None:
+        self._execute(
+            "INSERT INTO daily_usage (day, scope, key, count) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(day, scope, key) DO UPDATE SET count = count + excluded.count",
+            (day, scope, key, amount),
+        )
+
     # ── projects ─────────────────────────────────────────────────────────
     def create_project(
         self, space_id: str, name: str, *, project_id: Optional[str] = None, save_revision: int = 0,
@@ -617,6 +726,10 @@ class MetadataStore:
             for table in ("project_shares", "project_revisions", "projects"):
                 self._execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
             return row
+
+    def count_projects(self, space_id: str) -> int:
+        rows = self._query("SELECT COUNT(*) AS n FROM projects WHERE space_id = ?", (space_id,))
+        return int(rows[0]["n"])
 
     def space_model_bytes(self, space_id: str) -> int:
         """Model storage used by the space, over all its projects."""

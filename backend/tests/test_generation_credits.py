@@ -1,0 +1,300 @@
+"""The free plan's scene generations (services/generation_credits.py): reserving a credit, spending or refunding it
+exactly once, who may use a scenario, the caps of one generation and the daily caps. Members are never counted, but
+their daily totals are recorded."""
+
+import sqlite3
+import threading
+from datetime import datetime, timezone
+
+import pytest
+
+from config.constants import (
+    FREE_CLIPS_PER_GENERATION,
+    FREE_GENERATIONS,
+    FREE_STEP_RUNS,
+    GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_FOLEY,
+    GENERATION_COUNTER_SPEECH_LINES,
+    PLAN_FREE,
+    PLAN_MEMBER,
+)
+from services import generation_credits as credits_module
+from services.api_errors import ApiError
+from services.generation_credits import GenerationCredits
+from services.metadata_store import MetadataStore
+from services.plan_service import Account
+
+DAY = datetime(2026, 12, 16, 12, tzinfo=timezone.utc).timestamp()
+SECONDS_PER_DAY = 24 * 3600
+
+
+class Env:
+    def __init__(self, path):
+        self.path = str(path)
+        self.store = MetadataStore(self.path)
+        self.store.init_db()
+        self.clock = [DAY]
+        self.credits = GenerationCredits(self.store, clock=lambda: self.clock[0])
+
+    def user(self, email: str, plan: str = PLAN_FREE) -> Account:
+        row = self.store.create_user(email, None, plan=plan)
+        return Account(user_hash=row["user_hash"], plan=plan)
+
+    def rows(self, sql, params=()):
+        with sqlite3.connect(self.path) as con:
+            rows = con.execute(sql, params).fetchall()
+        con.close()
+        return rows
+
+    def generation(self, account: Account, scenario_id: str) -> str:
+        """A spent generation of ``account`` that made ``scenario_id``."""
+        generation_id = self.credits.reserve(account)
+        assert self.credits.spend(generation_id, scenario_id)
+        return generation_id
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Env(tmp_path / "app.db")
+
+
+def refusal(call) -> ApiError:
+    with pytest.raises(ApiError) as info:
+        call()
+    return info.value
+
+
+# ── reserving ────────────────────────────────────────────────────────────
+def test_a_free_user_has_three_generations_then_none(env):
+    alice = env.user("alice@example.com")
+    for n in range(FREE_GENERATIONS):
+        env.generation(alice, f"scenario-{n}")
+    error = refusal(lambda: env.credits.reserve(alice))
+    assert error.status_code == 403 and error.code == "no_credits"
+    assert env.credits.allowance(alice) == {"used": FREE_GENERATIONS, "limit": FREE_GENERATIONS, "running": False}
+
+
+def test_granted_generations_are_read_from_the_database(env):
+    alice = env.user("alice@example.com")
+    for n in range(FREE_GENERATIONS):
+        env.generation(alice, f"scenario-{n}")
+    env.store._execute("UPDATE users SET extra_generations = 2 WHERE user_hash = ?", (alice.user_hash,))
+    assert env.credits.reserve(alice)
+    assert env.credits.allowance(alice) == {"used": FREE_GENERATIONS + 1, "limit": FREE_GENERATIONS + 2,
+                                            "running": True}
+
+
+def test_only_one_generation_runs_at_a_time(env):
+    alice = env.user("alice@example.com")
+    env.credits.reserve(alice)
+    error = refusal(lambda: env.credits.reserve(alice))
+    assert error.status_code == 409 and error.code == "generation_running"
+
+
+def test_a_refunded_generation_gives_its_credit_back(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.credits.reserve(alice)
+    assert env.credits.refund(generation_id)
+    assert env.credits.allowance(alice)["used"] == 0
+    assert env.credits.reserve(alice)
+
+
+def test_starts_per_day_count_refunded_ones_so_cancel_loops_end(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_STARTS_PER_DAY", 2)
+    alice = env.user("alice@example.com")
+    for _ in range(2):
+        env.credits.refund(env.credits.reserve(alice))
+    error = refusal(lambda: env.credits.reserve(alice))
+    assert error.status_code == 429 and error.code == "daily_limit"
+    env.clock[0] += SECONDS_PER_DAY  # a new UTC day
+    assert env.credits.reserve(alice)
+
+
+def test_all_free_users_together_have_a_daily_cap(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS_PER_DAY_ALL", 2)
+    users = [env.user(f"user{n}@example.com") for n in range(3)]
+    env.credits.reserve(users[0])
+    env.credits.reserve(users[1])
+    error = refusal(lambda: env.credits.reserve(users[2]))
+    assert error.status_code == 429 and error.code == "daily_limit"
+    member = env.user("member@example.com", PLAN_MEMBER)
+    assert env.credits.reserve(member) is None  # members are never counted, nor refused
+
+
+def _race(stores, account, attempts):
+    results, errors = [], []
+    barrier = threading.Barrier(attempts)
+
+    def one(store):
+        credits = GenerationCredits(store, clock=lambda: DAY)
+        barrier.wait()
+        try:
+            results.append(credits.reserve(account))
+        except ApiError as exc:
+            errors.append(exc.code)
+
+    threads = [threading.Thread(target=one, args=(stores[n % len(stores)],)) for n in range(attempts)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results, errors
+
+
+@pytest.mark.parametrize("processes", [1, 2])
+def test_parallel_requests_for_the_last_credit_get_it_once(env, processes):
+    """Threads of one process (one store), and two processes (two stores on one file)."""
+    alice = env.user("alice@example.com")
+    for n in range(FREE_GENERATIONS - 1):
+        env.generation(alice, f"scenario-{n}")
+    stores = [env.store] + [MetadataStore(env.path) for _ in range(processes - 1)]
+    results, errors = _race(stores, alice, 8)
+    assert len(results) == 1 and results[0]
+    assert set(errors) <= {"generation_running", "no_credits"} and len(errors) == 7
+    assert env.rows("SELECT COUNT(*) FROM generations WHERE status != 'refunded'") == [(FREE_GENERATIONS,)]
+
+
+# ── spending and refunding exactly once ─────────────────────────────────
+def test_spending_binds_the_scenario_and_a_late_refund_changes_nothing(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.credits.reserve(alice)
+    assert env.credits.spend(generation_id, "scenario-1")
+    assert not env.credits.refund(generation_id)
+    assert not env.credits.spend(generation_id, "scenario-2")
+    assert env.rows("SELECT status FROM generations") == [("spent",)]
+    assert env.rows("SELECT scenario_id, generation_id FROM generation_scenarios") == [("scenario-1", generation_id)]
+
+
+def test_a_refunded_generation_cannot_be_spent_afterwards(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.credits.reserve(alice)
+    assert env.credits.refund(generation_id)
+    assert not env.credits.refund(generation_id)
+    assert not env.credits.spend(generation_id, "scenario-1")
+    assert env.rows("SELECT * FROM generation_scenarios") == []
+
+
+def test_a_cancel_racing_the_success_settles_once(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_STARTS_PER_DAY", 100)
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS_PER_DAY_ALL", 100)
+    alice = env.user("alice@example.com")
+    for _ in range(20):
+        generation_id = env.credits.reserve(alice)
+        barrier = threading.Barrier(2)
+        outcome = {}
+
+        def spend():
+            barrier.wait()
+            outcome["spent"] = env.credits.spend(generation_id, f"scenario-{generation_id}")
+
+        def refund():
+            barrier.wait()
+            outcome["refunded"] = GenerationCredits(MetadataStore(env.path)).refund(generation_id)
+
+        threads = [threading.Thread(target=spend), threading.Thread(target=refund)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert outcome["spent"] != outcome["refunded"]
+        bound = env.rows("SELECT COUNT(*) FROM generation_scenarios WHERE generation_id = ?", (generation_id,))
+        assert bound == [(1 if outcome["spent"] else 0,)]
+        if outcome["spent"]:
+            env.store._execute("UPDATE generations SET status = 'refunded' WHERE id = ?", (generation_id,))
+
+
+def test_a_restart_refunds_every_generation_still_reserved(env):
+    alice, bob = env.user("alice@example.com"), env.user("bob@example.com")
+    spent = env.generation(alice, "scenario-1")
+    running = env.credits.reserve(alice)
+    other = env.credits.reserve(bob)
+    assert env.credits.refund_leftovers() == 2
+    statuses = dict(env.rows("SELECT id, status FROM generations"))
+    assert statuses == {spent: "spent", running: "refunded", other: "refunded"}
+    assert env.rows("SELECT COUNT(*) FROM generations WHERE settled_at IS NULL") == [(0,)]
+
+
+# ── whose scenario ───────────────────────────────────────────────────────
+def test_a_scenario_belongs_to_the_spent_generation_of_its_user(env):
+    alice, bob = env.user("alice@example.com"), env.user("bob@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    assert env.credits.generation_of(alice, "scenario-a") == generation_id
+    for account, scenario in ((bob, "scenario-a"), (alice, "scenario-unknown")):
+        error = refusal(lambda: env.credits.generation_of(account, scenario))
+        assert error.status_code == 404 and error.detail == "scenario_id not found"
+
+
+def test_a_duplicated_scenario_joins_the_same_generation(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    env.credits.link_scenario(generation_id, "scenario-copy")
+    assert env.credits.generation_of(alice, "scenario-copy") == generation_id
+    env.credits.start_step(alice, "scenario-copy", GENERATION_COUNTER_FOLEY)
+    assert env.rows("SELECT foley_runs FROM generations") == [(1,)]
+
+
+def test_members_have_no_generation_to_check(env):
+    member = env.user("member@example.com", PLAN_MEMBER)
+    assert env.credits.generation_of(member, "anything") is None
+    assert env.credits.start_step(member, "anything", GENERATION_COUNTER_FOLEY) is None
+    assert env.credits.allowance(member) is None
+
+
+# ── caps of one generation ───────────────────────────────────────────────
+def test_each_step_runs_at_most_three_times_and_a_failed_run_gives_its_count_back(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    for _ in range(FREE_STEP_RUNS):
+        assert env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY) == generation_id
+    error = refusal(lambda: env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY))
+    assert error.status_code == 403 and error.code == "generation_limit"
+    env.credits.give_back(generation_id, GENERATION_COUNTER_FOLEY, 1)
+    assert env.credits.start_step(alice, "scenario-a", GENERATION_COUNTER_FOLEY) == generation_id
+    assert env.rows("SELECT foley_runs FROM generations") == [(FREE_STEP_RUNS,)]
+
+
+def test_clips_and_speech_lines_are_capped_per_generation(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    env.credits.charge(generation_id, GENERATION_COUNTER_CLIPS, FREE_CLIPS_PER_GENERATION - 1)
+    error = refusal(lambda: env.credits.charge(generation_id, GENERATION_COUNTER_CLIPS, 2))
+    assert error.status_code == 403 and error.code == "generation_limit"
+    env.credits.charge(generation_id, GENERATION_COUNTER_CLIPS, 1)
+    env.credits.give_back(generation_id, GENERATION_COUNTER_CLIPS, 10)
+    env.credits.charge(generation_id, GENERATION_COUNTER_SPEECH_LINES, 3)
+    assert env.rows("SELECT clips, speech_lines FROM generations") == [(FREE_CLIPS_PER_GENERATION - 10, 3)]
+
+
+def test_an_unknown_counter_is_refused(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.generation(alice, "scenario-a")
+    with pytest.raises(ValueError):
+        env.credits.charge(generation_id, "status", 1)
+
+
+# ── daily totals ─────────────────────────────────────────────────────────
+def test_audio_tools_are_capped_per_day_for_free_users_and_recorded_for_members(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_AUDIO_TOOLS_PER_DAY", 2)
+    alice = env.user("alice@example.com")
+    member = env.user("member@example.com", PLAN_MEMBER)
+    env.credits.use_tool(alice)
+    env.credits.use_tool(alice)
+    error = refusal(lambda: env.credits.use_tool(alice))
+    assert error.status_code == 429 and error.code == "daily_limit"
+    for _ in range(5):
+        env.credits.use_tool(member)
+    usage = dict(((scope, key), count) for scope, key, count in env.rows(
+        "SELECT scope, key, count FROM daily_usage WHERE day = '2026-12-16'"))
+    assert usage[(alice.user_hash, "audio_tools")] == 2
+    assert usage[(member.user_hash, "audio_tools")] == 5
+    env.clock[0] += SECONDS_PER_DAY
+    env.credits.use_tool(alice)
+
+
+def test_a_members_generation_is_recorded_not_counted(env):
+    member = env.user("member@example.com", PLAN_MEMBER)
+    for _ in range(FREE_GENERATIONS + 2):
+        assert env.credits.reserve(member) is None
+    assert env.rows("SELECT * FROM generations") == []
+    assert env.rows("SELECT scope, key, count FROM daily_usage") == [(member.user_hash, "generation_starts",
+                                                                       FREE_GENERATIONS + 2)]

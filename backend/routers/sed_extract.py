@@ -12,18 +12,19 @@ import shutil
 import traceback
 import uuid
 import soundfile as sf
-import librosa
 from pathlib import Path
 from typing import Annotated
 from fastapi import APIRouter, Query, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from utils.audio_processing import ensure_mono
+from utils.audio_guard import read_mono
+from services.audio_decode import run_decode
 from services.paths import GENERATED_SOUNDS_PARENT, project_dir, user_sounds_dir
 from config.constants import (
     AUDIO_UPLOAD_MAX_BYTES,
     GENERATED_SOUND_URL_PREFIX,
     PROJECT_AUDIO_SUBDIR,
     PROJECT_ID_PATTERN,
+    SED_EXTRACT_SEGMENTS_MAX,
     TEMP_UPLOADS_DIR,
 )
 from routers.model_deps import SpaceId, capped_form, form_file, form_value
@@ -96,6 +97,12 @@ async def extract_sed_segments(req: Request, space_id: SpaceId):
                 segments_list = json.loads(segments_json)
             except json.JSONDecodeError:
                 raise HTTPException(status_code=400, detail="Invalid segments_json")
+            if not isinstance(segments_list, list) or not all(isinstance(s, dict) for s in segments_list):
+                raise HTTPException(status_code=400, detail="Invalid segments_json")
+            # Every segment is calibrated: one request may not ask for more than the interface ever sends
+            if sum(len(s.get("detection_segments") or []) for s in segments_list) > SED_EXTRACT_SEGMENTS_MAX:
+                raise HTTPException(status_code=400,
+                                    detail=f"At most {SED_EXTRACT_SEGMENTS_MAX} segments can be extracted at once.")
             # Only the extension of the client's name: the name itself could lead out of the folder.
             source_path = os.path.join(
                 TEMP_UPLOADS_DIR, f"sed_source_{run_token}{Path(file.filename or '').suffix}"
@@ -103,12 +110,9 @@ async def extract_sed_segments(req: Request, space_id: SpaceId):
             with open(source_path, "wb") as f_out:
                 await run_in_threadpool(shutil.copyfileobj, file.file, f_out)
 
-        # Read audio once for slicing — librosa handles formats libsndfile
-        # cannot decode (m4a/aac/mp3), and returns mono float in [-1, 1]
-        audio_np, sample_rate = await run_in_threadpool(
-            librosa.load, source_path, sr=None, mono=True
-        )
-        audio_np = ensure_mono(audio_np)
+        # Read audio once for slicing: mono float in [-1, 1], formats libsndfile cannot decode (m4a/aac) through
+        # ffmpeg, and 413 above the decode limits (utils/audio_guard.py)
+        audio_np, sample_rate = await run_decode(read_mono, source_path)
         total_samples = audio_np.shape[0]
 
         output_sounds = []
@@ -145,7 +149,7 @@ async def extract_sed_segments(req: Request, space_id: SpaceId):
                 out_filename = f"sed_{safe_name}_{seg_idx}_{run_token}.wav"
                 out_path = os.path.join(str(seg_out_dir), out_filename)
                 try:
-                    await run_in_threadpool(
+                    await run_decode(
                         _audio_service.calibrate_audio_file,
                         input_path=temp_seg_path,
                         output_path=out_path,
@@ -212,8 +216,6 @@ async def delete_sed_segment(
     candidates = [Path(GENERATED_SOUNDS_PARENT) / space_id / filename]
     if project_id:
         candidates.append(project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR / filename)
-    # Legacy global root (extractions before the folders per user).
-    candidates.append(Path(GENERATED_SOUNDS_PARENT) / filename)
 
     removed: list[str] = []
     for candidate in candidates:

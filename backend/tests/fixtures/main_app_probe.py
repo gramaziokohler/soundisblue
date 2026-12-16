@@ -7,6 +7,7 @@ into the environment, injects services into the routers and loads the model libr
 the other tests of the session.
 """
 
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -35,9 +36,20 @@ def _filled(path: str) -> str:
     return "/".join("1" if part.startswith("{") else part for part in path.split("/"))
 
 
+# A route that reads its body itself, past FastAPI's parameters (and so past its default limits)
+_OWN_BODY_READERS = ("capped_form(", "capped_body(", ".stream()", ".body()", ".form()")
+
+
+def _body(route: APIRoute) -> str | None:
+    """How the route reads a body: "own" (by itself), "params" (FastAPI's body parameters) or None."""
+    if any(reader in inspect.getsource(route.endpoint) for reader in _OWN_BODY_READERS):
+        return "own"
+    return "params" if route.body_field is not None else None
+
+
 def _routes() -> list[dict]:
     return [
-        {"method": method, "path": route.path,
+        {"method": method, "path": route.path, "body": _body(route),
          "checked": plan_service.enforce_access in [d.call for d in route.dependant.dependencies]}
         for route in main.app.routes if isinstance(route, APIRoute) for method in sorted(route.methods)
     ]
@@ -62,6 +74,7 @@ def _as_free_account(folder: str) -> dict:
         metadata = _use_store(patch, folder)
         patch.setattr(auth, "_service", AuthSessionService(metadata))
         patch.setattr(auth, "_exchange_limiter", ClientRateLimiter(1000, 100_000, 60))
+        patch.setattr(auth, "_subject_limiter", ClientRateLimiter(1000, 100_000, 60))
         browser = TestClient(main.app, base_url="https://testserver", headers={"origin": ORIGIN})
         token = clerk.token("user_free", "sess_free")
         plan = browser.post("/api/auth/session", headers={"Authorization": f"Bearer {token}"}).json().get("plan")
@@ -92,7 +105,8 @@ def _as_dev_member(folder: str) -> dict:
 def main_probe(report_path: str) -> None:
     """The databases go beside the report, in the test's own temporary folder."""
     folder = Path(report_path).parent
-    report = {"routes": _routes(), "free": _as_free_account(str(folder / "free")),
+    report = {"routes": _routes(), "middleware": [m.cls.__name__ for m in main.app.user_middleware],
+              "free": _as_free_account(str(folder / "free")),
               "dev": _as_dev_member(str(folder / "dev"))}
     Path(report_path).write_text(json.dumps(report), encoding="utf-8")
 

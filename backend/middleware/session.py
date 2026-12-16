@@ -8,13 +8,17 @@ The login mode (``access_service.auth_mode``) decides who the caller is:
   something (not GET/HEAD/OPTIONS) needs an ``Origin`` in ``CLERK_AUTHORIZED_PARTIES`` (403 "bad_origin"), and a
   signed-in user's changes are rate limited (429 "rate_limited"; saving the scene, upload parts and mesh reads are
   not counted). Open without a session: /api/healthz, /api/public/…, and POST /api/auth/session, /api/auth/logout,
-  /api/webhooks/clerk; a path matches exactly or by whole segments ("/api/publicity" is not public).
+  /api/webhooks/clerk; a path matches exactly or by whole segments ("/api/publicity" is not public). A served session
+  is checked with Clerk again now and then, behind the request (``auth_session_service.recheck_later``).
 * ``cloudflare`` and ``dev`` (as before accounts existed):
   1. If Cloudflare Access is configured, verify the Access JWT and use its verified ``email`` as the identity. An
      allowlisted service token + ``X-Loadtest-User`` header maps to a synthetic load-test user instead
      (see ``LOADTEST_SERVICE_TOKEN_IDS``).
   2. Else if ``AUTH_DEV_BYPASS`` is set, use ``DEV_USER_EMAIL`` (local dev).
   3. Else an anonymous user, ``anon+<token>@local``, named by the ``soundisblue_session`` cookie.
+  AUTH_MODE unset without Access (an implicit dev mode) answers this computer only: anything else gets 403
+  "not_local" (``utils/client_address.request_is_local``); AUTH_MODE=dev, set on purpose, serves other devices.
+  The Clerk webhook path gets no identity in these modes either (its signature is its credential).
 
 Every user has one private space (``users.space_id``: random, so it cannot be guessed from the email).
 ``request.state.session_id`` is that space id: the folder of the user's files, the owner of their jobs and the scope
@@ -29,6 +33,8 @@ Media (/static, /project-files): in clerk and cloudflare modes they need the ide
 (``middleware/static_files.py``) serve a file only to the space it belongs to. Resolving a media request never writes:
 an unknown anonymous cookie gets no user. In dev mode they stay open, because the dev frontend fetches them from
 another port without the cookie.
+
+``still_signed_in`` asks again, for a response that lasts (the event stream), whether its caller may still be served.
 
 The database is off the hot path: the first request of a user looks the ids up in a thread, later ones find them in
 memory (``_KnownUsers``, and the session cache of ``auth_session_service``), so a writer holding the store's lock
@@ -48,6 +54,7 @@ from starlette.responses import JSONResponse
 from config.constants import (
     API_ERROR_BAD_ORIGIN,
     API_ERROR_IDENTITY_UNAVAILABLE,
+    API_ERROR_NOT_LOCAL,
     API_ERROR_RATE_LIMITED,
     API_ERROR_SIGNED_OUT,
     AUTH_COOKIE,
@@ -78,12 +85,19 @@ from config.constants import (
     USER_CHANGE_RATE_PER_USER,
     USER_STATUS_ACTIVE,
 )
-from services.access_service import auth_mode, cf_configured, extract_email, extract_loadtest_email
+from services.access_service import auth_mode, cf_configured, extract_email, extract_loadtest_email, implicit_dev_mode
 from services.api_errors import api_error_response
-from services.auth_session_service import account_changes, refusal_for, refusal_for_status, resolve_session
+from services.auth_session_service import (
+    account_changes,
+    recheck_later,
+    refusal_for,
+    refusal_for_status,
+    resolve_session,
+)
 from services.clerk_service import authorized_parties
 from services.metadata_store import MetadataStore, metadata_store
 from services.rate_limiter import ClientRateLimiter
+from utils.client_address import request_is_local
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +221,23 @@ async def _identify(email: str, display_name: str | None = None,
     return ids
 
 
+async def still_signed_in(request) -> bool:
+    """For a response that lasts (the event stream): may the caller of ``request`` still be served? Its session or
+    account is read again through the caches (no database read unless something changed), and must still name the
+    same space and be active. A lookup that fails answers True: a busy database ends no stream."""
+    space_id = getattr(request.state, "session_id", "")
+    try:
+        if auth_mode() == AUTH_MODE_CLERK:
+            user = await resolve_session(metadata_store, request.cookies.get(AUTH_COOKIE))
+            return user is not None and user.space_id == space_id and refusal_for(user) is None
+        email = getattr(request.state, "user_email", None)
+        ids = await _identify(email, create=False) if email else None
+        return ids is not None and ids[1] == space_id and refusal_for_status(ids[2]) is None
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.warning("Could not check a long response's caller again: %s", exc)
+        return True
+
+
 def _unavailable() -> JSONResponse:
     return api_error_response(
         503, "The server could not check who you are. Try again in a moment.", API_ERROR_IDENTITY_UNAVAILABLE)
@@ -223,19 +254,27 @@ class SessionMiddleware(BaseHTTPMiddleware):
         if mode == AUTH_MODE_CLERK:
             return await self._clerk(request, call_next)
 
+        if implicit_dev_mode() and not request_is_local(request):
+            return api_error_response(
+                403, "This server runs in local development mode and answers this computer only. Set AUTH_MODE=dev "
+                "to test from other devices.", API_ERROR_NOT_LOCAL)
+
         path = request.scope.get("path", "")
         media = _is_media(path)
         # Liveness probe (the local supervisor) and public share routes: no identity, no DB, no cookie. Media too in
         # dev mode (see the module docstring).
-        if path == HEALTHZ_PATH or _under(path, PUBLIC_API_PREFIX) or (media and mode == AUTH_MODE_DEV):
+        # Clerk's webhook carries its own credential (the Svix signature) in every mode: no identity, no cookie.
+        if (path == HEALTHZ_PATH or path == CLERK_WEBHOOK_PATH or _under(path, PUBLIC_API_PREFIX)
+                or (media and mode == AUTH_MODE_DEV)):
             _no_identity(request)
             return await call_next(request)
 
         email = None
         access_email = None
         if cf_configured():
-            access_email = extract_email(request)
-            email = access_email or extract_loadtest_email(request)
+            # In a thread: verifying may download the team's keys (services/jwks_cache.py)
+            access_email = await asyncio.to_thread(extract_email, request)
+            email = access_email or await asyncio.to_thread(extract_loadtest_email, request)
             if not email:
                 # Diagnostic: Cloudflare is configured but this request carried
                 # no verifiable Access token (missing/expired/rotated/clock-skew
@@ -306,6 +345,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         refusal = refusal_for(user)
         if refusal is not None:
             return api_error_response(refusal.status_code, str(refusal.detail), refusal.code)
+        recheck_later(metadata_store, user)  # asks Clerk again now and then, behind this request
         if _change_counted(method, path) and not _user_limiter.allow(user.user_hash):
             return api_error_response(
                 429, "Too many changes in a short time. Wait a moment, then try again.", API_ERROR_RATE_LIMITED)

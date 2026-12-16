@@ -130,7 +130,7 @@ class ShareImportReport:
 
     @property
     def urls(self) -> tuple[str, str]:
-        return f"/share/{self.share_id}", f"/?project={self.project_id}"
+        return f"/share/{self.share_id}", f"/app?project={self.project_id}"
 
 
 # ── the old tables ───────────────────────────────────────────────────────

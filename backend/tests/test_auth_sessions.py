@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 import middleware.session as session
 from config import constants
 from routers import auth, clerk_webhooks
-from services import auth_session_service
+from services import auth_session_service, clerk_service
 from services.api_errors import ApiError, api_error_handler
 from services.auth_session_service import AuthSessionService
 from services.clerk_service import ClerkSession
@@ -37,6 +37,8 @@ class Env:
         monkeypatch.setattr(auth_session_service, "_clock", lambda: self.clock[0])
         monkeypatch.setattr(session, "_user_limiter", ClientRateLimiter(1000, 100_000, 60))
         monkeypatch.setattr(auth, "_exchange_limiter", ClientRateLimiter(1000, 100_000, 60))
+        monkeypatch.setattr(auth, "_subject_limiter", ClientRateLimiter(1000, 100_000, 60))
+        monkeypatch.setattr(auth, "_failed_limiter", ClientRateLimiter(1000, 100_000, 60))
         self.metadata = MetadataStore(str(path))
         self.metadata.init_db()
         for module in (session, auth):
@@ -425,6 +427,25 @@ def test_the_exchange_is_limited_per_client(env, monkeypatch):
     assert response.status_code == 429 and code(response) == "rate_limited"
 
 
+def test_a_class_behind_one_address_can_sign_in_but_one_login_cannot_hammer(env, monkeypatch):
+    """300 a minute per address (a school behind one network), 20 per Clerk user once the token verified."""
+    assert constants.AUTH_EXCHANGE_RATE_PER_CLIENT == 300 and constants.AUTH_EXCHANGE_RATE_PER_SUBJECT == 20
+    monkeypatch.setattr(auth, "_subject_limiter", ClientRateLimiter(2, 1000, 60))
+    assert [env.sign_in(env.browser()).status_code for _ in range(3)] == [200, 200, 429]
+    env.clerk.add_user("user_bob", "bob@example.com")
+    assert env.sign_in(env.browser(), "user_bob").status_code == 200
+
+
+def test_failed_exchanges_from_one_address_are_limited(env, monkeypatch):
+    assert constants.AUTH_EXCHANGE_FAILED_PER_CLIENT == 60
+    monkeypatch.setattr(auth, "_failed_limiter", ClientRateLimiter(2, 1000, 60))
+    forged = new_rsa_key()
+    bad = [env.sign_in(env.browser(), key=forged).status_code for _ in range(2)]
+    assert bad == [401, 401]
+    refused = env.sign_in(env.browser())  # even a good token, from that address, for the rest of the minute
+    assert refused.status_code == 429 and code(refused) == "rate_limited"
+
+
 # ── /api/me and the terms ────────────────────────────────────────────────
 def test_me_tells_the_account_but_not_the_space(env):
     browser = env.signed_in()
@@ -467,3 +488,57 @@ def test_outside_clerk_mode_there_is_no_exchange(env, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "dev")
     response = env.sign_in(env.browser())
     assert response.status_code == 404
+
+
+# ── Clerk is asked again, now and then ──────────────────────────────────
+def _until(check, timeout_s: float = 3.0) -> bool:
+    import time as _time
+
+    end = _time.monotonic() + timeout_s
+    while _time.monotonic() < end:
+        if check():
+            return True
+        _time.sleep(0.02)
+    return False
+
+
+def test_a_session_clerk_ended_is_removed_at_the_next_check(env, monkeypatch):
+    asked = []
+    fetch = env.clerk.fetch_session
+
+    async def counting(session_id):
+        asked.append(session_id)
+        return await fetch(session_id)
+
+    monkeypatch.setattr(clerk_service, "fetch_session", counting)
+    with env.browser() as browser:
+        assert env.sign_in(browser).status_code == 200
+        asked.clear()
+        env.clerk.sessions["sess_alice"] = ClerkSession(user_id="user_alice", status="revoked")
+        assert browser.get("/who").status_code == 200  # checked at sign-in: not asked again so soon
+        assert asked == []
+        env.clock[0] += constants.AUTH_SESSION_RECHECK_S + 1
+        assert browser.get("/who").status_code == 200  # the check runs behind the request, never delaying it
+        assert _until(lambda: env.rows("SELECT * FROM auth_sessions") == [])
+        assert asked == ["sess_alice"]
+        assert browser.get("/who").status_code == 401
+
+
+def test_while_clerk_is_down_a_check_changes_nothing(env):
+    with env.browser() as browser:
+        assert env.sign_in(browser).status_code == 200
+        env.clerk.unavailable = True
+        env.clock[0] += constants.AUTH_SESSION_RECHECK_S + 1
+        assert browser.get("/who").status_code == 200
+        assert not _until(lambda: env.rows("SELECT * FROM auth_sessions") == [], timeout_s=0.3)
+        assert browser.get("/who").status_code == 200
+
+
+def test_starting_in_another_mode_ends_every_login_session(env):
+    assert env.service.note_auth_mode("clerk") == 0
+    env.signed_in()
+    assert env.service.note_auth_mode("clerk") == 0  # the same mode: nothing ends
+    assert len(env.rows("SELECT * FROM auth_sessions")) == 1
+    assert env.service.note_auth_mode("cloudflare") == 1
+    assert env.rows("SELECT * FROM auth_sessions") == []
+    assert env.rows("SELECT value FROM app_settings WHERE key = 'auth_mode'") == [("cloudflare",)]

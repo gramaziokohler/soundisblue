@@ -6,6 +6,7 @@
 import torch
 import numpy as np
 import librosa
+from utils.audio_guard import read_audio
 from utils.loudness import calibrate_loudness
 from config.constants import (
     AUDIO_SAMPLE_RATE,
@@ -364,9 +365,7 @@ def compute_noise_trim_region_from_file(file_path: str) -> tuple[float, float] |
     Convenience wrapper around :func:`compute_noise_trim_region` for files that
     were already written (generation, calibration, reprocessing).
     """
-    import soundfile as sf
-
-    audio_np, sample_rate = sf.read(file_path)
+    audio_np, sample_rate = read_audio(file_path)
     return compute_noise_trim_region(audio_np, sample_rate)
 
 
@@ -459,9 +458,7 @@ def compute_loop_region_from_file(file_path: str) -> dict | None:
     Convenience wrapper around :func:`compute_loop_region` mirroring
     :func:`compute_noise_trim_region_from_file`.
     """
-    import soundfile as sf
-
-    audio_np, sample_rate = sf.read(file_path)
+    audio_np, sample_rate = read_audio(file_path)
     return compute_loop_region(audio_np, sample_rate)
 
 

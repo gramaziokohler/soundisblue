@@ -247,14 +247,14 @@ def test_blocking_takes_effect_at_once_hides_shares_and_cancels_queued_jobs(env)
     assert visitor.get(f"/api/public/share/{share_id}").status_code == 200
 
 
-def test_blocking_leaves_a_running_job_alone(env):
+def test_blocking_stops_a_running_job_too(env):
     root = env.browser("root")
     env.browser("alice")
     space = env.user("alice")["space_id"]
     job_id = env.redis(env.jobs.enqueue(JOB_TYPE_SOUND, space, {}))
     env.redis(env.jobs.redis.hset(job_key(job_id), "status", JOB_STATUS_RUNNING))
     root.patch(f"/api/admin/users/{env.user('alice')['user_hash']}", json={"status": "blocked"})
-    assert env.redis(env.jobs.get(job_id)).status == JOB_STATUS_RUNNING
+    assert env.redis(env.jobs.redis.hget(job_key(job_id), "cancel_requested")) == "1"  # its worker stops it
 
 
 def test_every_change_is_written_to_the_admin_log(env):

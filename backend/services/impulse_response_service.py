@@ -19,6 +19,7 @@ from config.constants import (
     AUDIO_SAMPLE_RATE
 )
 from models.schemas import ImpulseResponseMetadata, IRFormat
+from utils.audio_guard import read_audio
 from utils.ir_band_limit import detect_band_limit_hz
 from utils.ir_filename import ir_file_stem
 from utils.resampling import resample_to
@@ -151,7 +152,7 @@ class ImpulseResponseService:
             Tuple of (metadata, output_file_path)
         """
         # Read audio file
-        audio_data, sample_rate = sf.read(file_path, always_2d=True)
+        audio_data, sample_rate = read_audio(file_path, always_2d=True)
         original_channels = audio_data.shape[1]
         
         # Transpose to (channels, samples) format
@@ -289,7 +290,7 @@ class ImpulseResponseService:
                 if cached is not None and cached[0] == mtime:
                     _, peak_amplitude, band_limit_hz = cached
                 else:
-                    ir_samples, _ = sf.read(filepath, always_2d=True)
+                    ir_samples, _ = read_audio(filepath, always_2d=True)
                     peak_amplitude = self._compute_peak(ir_samples)
                     band_limit_hz = detect_band_limit_hz(ir_samples[:, 0], sample_rate)
                     self._peak_cache[filepath] = (mtime, peak_amplitude, band_limit_hz)

@@ -112,6 +112,17 @@ class ClientRateLimiter:
         while stamps and now - stamps[0] >= self.window_s:
             stamps.popleft()
 
+    def full(self, client: str) -> bool:
+        """True when ``allow(client)`` would refuse now; counts nothing (a limit on failures checks it first and
+        counts only the failures)."""
+        with self._lock:
+            now = self._clock()
+            self._prune(self._all, now)
+            stamps = self._clients.get(client)
+            if stamps is not None:
+                self._prune(stamps, now)
+            return len(self._all) >= self.overall or (stamps is not None and len(stamps) >= self.per_client)
+
     def allow(self, client: str) -> bool:
         with self._lock:
             now = self._clock()

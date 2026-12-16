@@ -41,3 +41,13 @@ def redis_for_child_processes(monkeypatch):
     yield server
     server.shutdown()
     server.server_close()
+
+
+@pytest.fixture(autouse=True)
+def _test_clients_are_local(monkeypatch):
+    """A TestClient's peer is "testclient" and its host "testserver": in the implicit dev mode (AUTH_MODE unset, no
+    Cloudflare Access) the middleware would refuse them as not local. tests/test_implicit_dev_mode.py puts the real
+    check back."""
+    import middleware.session as session
+
+    monkeypatch.setattr(session, "request_is_local", lambda request: True)

@@ -14,18 +14,22 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
+from services.audio_decode import run_decode
 from services.job_store import job_store
+from utils.audio_guard import check_header
 from services.paths import project_file_from_url, user_sounds_dir
 from routers.model_deps import SpaceId
+from utils.safe_path import file_in
 from models.schemas import LoopAnalysisRequest, JobEnqueueResponse
-from config.constants import GENERATED_SOUNDS_DIR, JOB_TYPE_LOOP
+from config.constants import JOB_TYPE_LOOP
 
 router = APIRouter()
 
 
 def _resolve_audio_path(sound_url: str, space_id: str) -> str:
     """Resolve a sound URL to a disk path: a sound saved with one of the caller's projects
-    (/project-files/…), else the generated one of that name (/static/sounds/generated/<space_id>/<file>.wav).
+    (/project-files/…), else the generated one of that name (/static/sounds/generated/<space_id>/<file>.wav). Never a
+    file outside the caller's space (the shared root of older builds is not searched).
     """
     filename = os.path.basename(sound_url)
     if not filename:
@@ -34,8 +38,8 @@ def _resolve_audio_path(sound_url: str, space_id: str) -> str:
     candidates: list[str] = []
     if saved := project_file_from_url(sound_url, space_id):
         candidates.append(str(saved))
-    candidates.append(str(user_sounds_dir(space_id) / filename))
-    candidates.append(os.path.join(GENERATED_SOUNDS_DIR, filename))
+    if own := file_in(user_sounds_dir(space_id), filename):
+        candidates.append(str(own))
 
     for path in candidates:
         if os.path.exists(path):
@@ -49,6 +53,7 @@ async def analyze_loop(request: LoopAnalysisRequest, space_id: SpaceId):
     analysis_id = str(uuid.uuid4())
 
     audio_path = _resolve_audio_path(request.sound_url, space_id)
+    await run_decode(check_header, audio_path)  # 413 now for a file above the decode limits
 
     payload = {
         "variant": "loop",

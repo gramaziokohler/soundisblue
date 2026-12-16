@@ -5,7 +5,9 @@ them after 24 h. A save copies those the scene refers to into ``data/projects/<s
 back what the running session reads from ``temp/``.
 
 ``folder`` is always the project's folder (``services.paths.project_dir``). Names come from the client: one that is not
-a plain file name is never used, it counts as missing.
+a plain file name is never used, it counts as missing. A file is copied only when its space may read it, the rule of
+the /static mount (``services/media_access.py``), in every login mode: its own generated sounds and impulse
+responses, and solver IRs of runs it owns. Never a file of a shared folder or of another space.
 """
 
 import logging
@@ -31,13 +33,13 @@ from config.constants import (
     TEMP_STATIC_DIR,
 )
 from models.schemas import SoundscapeData
-from services.paths import GENERATED_SOUNDS_PARENT, analysis_dir, project_file_from_url, user_sounds_dir
+from services.media_access import solver_ir_allowed, static_file_allowed
+from services.paths import analysis_dir, project_file_from_url, user_sounds_dir
 from utils.safe_path import is_plain_name
 
 logger = logging.getLogger(__name__)
 
 ANALYSIS_SUBDIR = "analysis"
-_TTS_SUBDIR = "tts"
 _AUDIO_KEYS = ("audio_filename", "persisted_audio_filename")
 
 
@@ -92,21 +94,24 @@ def _audio_name(url: str) -> str:
 
 
 def _audio_source(url: str, space_id: str) -> Optional[Path]:
-    """File behind a sound URL: under ``/static``, in one of the caller's own projects, or, when the file is not
-    where the URL says, the generated sound of that name. Never a file of another space."""
+    """File behind a sound URL: under ``/static`` when the space may read it there, in one of the caller's own
+    projects, or, when the file is not where the URL says, the space's generated sound of that name. Never a file of
+    another space."""
     name = _audio_name(url)
     if url.startswith("blob:") or not is_plain_name(name):
         return None
     url_path = urlparse(url).path
     candidates = []
     if url_path.startswith(f"{STATIC_MOUNT_PATH}/"):
-        static = Path(TEMP_STATIC_DIR).resolve()
-        direct = (static / unquote(url_path[len(STATIC_MOUNT_PATH) + 1:])).resolve()
-        if direct.is_relative_to(static):
-            candidates.append(direct)
+        relative = unquote(url_path[len(STATIC_MOUNT_PATH) + 1:])
+        if static_file_allowed(relative, space_id):
+            static = Path(TEMP_STATIC_DIR).resolve()
+            direct = (static / relative).resolve()
+            if direct.is_relative_to(static):
+                candidates.append(direct)
     elif own := project_file_from_url(url, space_id):
         candidates.append(own)
-    candidates += [user_sounds_dir(space_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name]
+    candidates.append(user_sounds_dir(space_id) / name)
     return next((c for c in candidates if c.is_file()), None)
 
 
@@ -163,8 +168,8 @@ def recover_audio(folder: Path, scene: SoundscapeData, space_id: str) -> list[st
             dest = folder / PROJECT_AUDIO_SUBDIR / name
             if dest.is_file():
                 return None
-            sources = (user_sounds_dir(space_id) / name, Path(GENERATED_SOUNDS_PARENT) / _TTS_SUBDIR / name)
-            if any(source.is_file() and _copy(source, dest) for source in sources):
+            source = user_sounds_dir(space_id) / name
+            if source.is_file() and _copy(source, dest):
                 return None
         missing[name] = None
         return ""
@@ -179,11 +184,14 @@ def _ir_library_dir(space_id: str) -> Path:
 
 
 def copy_irs(folder: Path, urls: Iterable[str], space_id: str) -> int:
-    """Copy impulse responses from the user's library or the solvers' output into the project."""
-    roots = (_ir_library_dir(space_id), Path(IMPULSE_RESPONSE_DIR), Path(PYROOMACOUSTICS_RIR_DIR), Path(PFFDTD_RIR_DIR))
+    """Copy impulse responses from the user's library, or from the solvers' output for runs the space owns, into the
+    project."""
     copied = 0
     for url in urls:
         name = os.path.basename(url)
+        roots = [_ir_library_dir(space_id)]
+        if is_plain_name(name) and solver_ir_allowed(name, space_id):
+            roots += [Path(PYROOMACOUSTICS_RIR_DIR), Path(PFFDTD_RIR_DIR)]
         source = next((r / name for r in roots if (r / name).is_file()), None) if is_plain_name(name) else None
         if source is None:
             logger.warning("IR source not found: %s", name)

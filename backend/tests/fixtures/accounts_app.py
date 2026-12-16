@@ -42,6 +42,8 @@ class AccountsApp:
             monkeypatch.setattr(module, "metadata_store", self.metadata)
         monkeypatch.setattr(session, "_user_limiter", ClientRateLimiter(10_000, 100_000, 60))
         monkeypatch.setattr(auth, "_exchange_limiter", ClientRateLimiter(10_000, 100_000, 60))
+        monkeypatch.setattr(auth, "_subject_limiter", ClientRateLimiter(10_000, 100_000, 60))
+        monkeypatch.setattr(auth, "_failed_limiter", ClientRateLimiter(10_000, 100_000, 60))
         self.credits = GenerationCredits(self.metadata)
         for module in (auth, plan_service):
             monkeypatch.setattr(module, "_credits", self.credits)

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -75,6 +76,8 @@ from services.progress_lanes import WaveRuns, with_lanes
 from utils.atomic_json import write_json, write_progress_json
 from utils.geometry import seeds_from_pairs
 from utils.pffdtd_grid import oblique_area_fraction, pffdtd_precision, plan_grid
+
+logger = logging.getLogger(__name__)
 from utils.run_timing import solve_started, solve_time_s
 
 # progress bands of the whole job (pipeline progress is mapped into the middle band)
@@ -97,15 +100,19 @@ def _write_progress(progress_file: str, value: float, status: str, partial: Opti
 
 
 def pffdtd_available() -> Optional[str]:
-    """None if the solver can run here, else a human-readable reason."""
+    """None if the solver can run here, else a reason the user may read (it goes into answers): never a server path.
+    The details for the administrator are in the log (setup: deploy/README.md section 0.2)."""
     if not PFFDTD_PYTHON or not Path(PFFDTD_PYTHON).exists():
-        return "PFFDTD_PYTHON is not set to the soundisblue-pffdtd python.exe (see deploy/README.md)"
+        logger.info("PFFDTD unavailable: PFFDTD_PYTHON is not the soundisblue-pffdtd python.exe")
+        return "The wave solver is not set up on this server (its Python environment is missing)."
     if not Path(PFFDTD_ENGINE_EXE).exists():
-        return f"PFFDTD engine not built ({PFFDTD_ENGINE_EXE}); run backend/pffdtd_backend/c_cuda/build_engine.ps1"
+        logger.info("PFFDTD unavailable: engine not built at %s (build_engine.ps1)", PFFDTD_ENGINE_EXE)
+        return "The wave solver is not set up on this server (its engine is not built)."
     stat = Path(PFFDTD_ENGINE_EXE).stat()
     if not _engine_opens_extra_file(PFFDTD_ENGINE_EXE, stat.st_mtime_ns, stat.st_size):
-        return (f"PFFDTD engine is out of date (it does not read {PFFDTD_EXTRA_FILE}); "
-                "rebuild it with backend/pffdtd_backend/c_cuda/build_engine.ps1")
+        logger.info("PFFDTD unavailable: the engine at %s does not read %s; rebuild it (build_engine.ps1)",
+                    PFFDTD_ENGINE_EXE, PFFDTD_EXTRA_FILE)
+        return "The wave solver engine on this server is out of date and must be rebuilt."
     return None
 
 

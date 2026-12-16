@@ -63,8 +63,9 @@ Login is **Clerk**. Sessions, accounts, plans and limits are ours, in the FastAP
   1. `POST /api/scenarist` reserves one credit in one `BEGIN IMMEDIATE` transaction, so parallel requests cannot
      overspend. It is refused while the user has a generation running (409 `generation_running`), when reserved and
      spent credits reach the limit (403 `no_credits`), and past the daily caps (429 `daily_limit`).
-  2. When the scenario exists, its id is bound to the generation and the credit is spent. If the scenario fails, is
-     cancelled or has no result, or the API restarts, the credit is refunded. Of spend and refund exactly one wins.
+  2. When the scenario exists, its id is bound to the generation and the credit is spent. If the scenario fails, the
+     API restarts, or the job is cancelled before its model call started (or later without producing a scenario), the
+     credit is refunded; a cancel after that keeps it spent. Of spend and refund exactly one wins.
   3. Foley, speech, orchestrate, sounds and TTS must name a scenario of a spent generation of the same user (anything
      else answers 404). They run at most 3 times per step, make at most 60 clips and 60 speech lines, and stay under the
      maximum durations. A failed run can be retried without a new credit. The generation id is saved with the scene, so
@@ -77,6 +78,13 @@ Login is **Clerk**. Sessions, accounts, plans and limits are ours, in the FastAP
 - **Administrators pass two checks.** The account's verified email must be in `ADMIN_EMAILS`. When Cloudflare Access is
   configured, the request must also carry a valid Access login whose email is in `ADMIN_EMAILS`. Access stays on
   `/admin` and `/api/admin` after the switch; it is the second lock, not the way users log in.
+
+**Changed during the security review (2026-12-16).** A cancelled generation or step is refunded only when it was
+cancelled before its model call started (the scenarist also when it produced no scenario); daily starts are never given
+back. Each space holds at most 1 GiB of media on the free plan and 50 GiB as a member (403 `storage_limit`; a save of a
+full space keeps the scene and says `media_skipped`). A deleted account that was blocked or had used free generations
+leaves the SHA-256 of its email for 12 months, so that signing up again does not reset either. Blocking also stops the
+account's running jobs and ends its event streams.
 
 ## Alternatives considered
 

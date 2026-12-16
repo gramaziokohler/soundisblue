@@ -68,6 +68,16 @@ def static_file_allowed(path: str, space_id: str) -> bool:
     return False
 
 
+def solver_ir_allowed(name: str, space_id: str) -> bool:
+    """May the space read the solver IR ``name`` (pyroomacoustics or PFFDTD output): a space that ran or loaded the
+    simulation its name starts with."""
+    for pattern in _SOLVER_IRS.values():
+        match = pattern.match(name or "")
+        if match:
+            return simulation_owners.owns(match.group(1), space_id)
+    return False
+
+
 def project_file_allowed(path: str, space_id: str) -> bool:
     """May the space read ``path`` (relative to the projects folder)? Only files in its own space folder."""
     parts = _parts(path)

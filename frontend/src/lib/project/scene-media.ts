@@ -24,10 +24,31 @@ interface UploadedMedia {
 
 /** HTTP statuses of a refusal another try cannot fix: 413 the file is too large, 507 the server's disk is nearly full. */
 const REFUSAL_STATUSES = new Set([413, 507]);
+/** `code` of the 403 when the account's space is full (backend API_ERROR_STORAGE_LIMIT). */
+const STORAGE_LIMIT_CODE = 'storage_limit';
 
 /** The server's text of a refusal that another try cannot fix. */
 function refusalOf(error: unknown): string | undefined {
-  return error instanceof ApiError && error.status !== null && REFUSAL_STATUSES.has(error.status) ? error.message : undefined;
+  if (!(error instanceof ApiError)) return undefined;
+  const permanent = (error.status !== null && REFUSAL_STATUSES.has(error.status)) || error.code === STORAGE_LIMIT_CODE;
+  return permanent ? error.message : undefined;
+}
+
+/**
+ * `notice(projectId, skipped)` after each save: calls `show` when a save of a project skipped its media (the space is
+ * full), once, until a save of it keeps them again. Autosave runs every few seconds: the notice must not.
+ */
+export function createMediaSkippedNotice(show: () => void): (projectId: string, skipped: boolean) => void {
+  let shownFor: string | null = null;
+  return (projectId, skipped) => {
+    if (!skipped) {
+      if (shownFor === projectId) shownFor = null;
+      return;
+    }
+    if (shownFor === projectId) return;
+    shownFor = projectId;
+    show();
+  };
 }
 
 /** Library and uploaded sounds. */

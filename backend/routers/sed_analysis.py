@@ -17,7 +17,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from routers.model_deps import SpaceId, capped_form, form_file, form_value
+from services.audio_decode import run_decode
 from services.job_store import job_store
+from utils.audio_guard import check_header
 from models.schemas import JobEnqueueResponse
 from config.constants import (
     AUDIO_UPLOAD_MAX_BYTES,
@@ -52,6 +54,11 @@ async def analyze_sound_events(req: Request, space_id: SpaceId):
         except OSError:
             traceback.print_exc()
             raise HTTPException(status_code=500, detail="Failed to save uploaded file")
+    try:
+        await run_decode(check_header, audio_path)  # 413 now for a file above the decode limits
+    except HTTPException:
+        os.remove(audio_path)
+        raise
 
     payload = {
         "variant": "sed",

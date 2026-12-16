@@ -13,6 +13,7 @@ from middleware.static_files import OwnedStaticFiles, ProjectMediaFiles
 from services import access_service, simulation_owners
 from services.api_errors import ApiError, api_error_handler
 from services.metadata_store import MetadataStore
+from services.rate_limiter import ClientRateLimiter
 from tests.fixtures.clerk import ORIGIN, FakeClerk
 from routers import auth
 from services.auth_session_service import AuthSessionService
@@ -37,6 +38,8 @@ class Media:
         if mode == "clerk":
             self.clerk = FakeClerk().install(monkeypatch)
             monkeypatch.setattr(auth, "_service", AuthSessionService(self.metadata))
+            # The same two people sign in for every case: the per-login limit of a real server is not under test here
+            monkeypatch.setattr(auth, "_subject_limiter", ClientRateLimiter(10_000, 100_000, 60))
         if mode == "cloudflare":
             def claims(token):
                 kind, _, value = token.partition(":")

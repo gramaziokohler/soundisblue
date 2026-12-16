@@ -40,6 +40,7 @@ from config.constants import (
     DEFAULT_DBFS,
     AUDIO_SAMPLE_RATE,
 )
+from utils.audio_guard import read_audio
 from utils.loudness import calibrate_loudness
 from utils.resampling import resample_to
 
@@ -140,7 +141,7 @@ class StableAudioService:
     def _load_audio(path: str):
         """Load a WAV/FLAC/OGG file into the (sample_rate, float32 [samples, channels]) tuple
         expected by StableAudioModel.generate."""
-        data, sr = sf.read(path, dtype="float32", always_2d=True)
+        data, sr = read_audio(path, dtype="float32", always_2d=True)
         if data.shape[1] > 2:
             data = data[:, :2]
         return sr, np.ascontiguousarray(data)

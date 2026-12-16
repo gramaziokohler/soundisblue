@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildScenePayload, sceneFingerprint } from '@/lib/project/scene-payload';
-import { uploadSceneMedia } from '@/lib/project/scene-media';
+import { createMediaSkippedNotice, uploadSceneMedia } from '@/lib/project/scene-media';
 import { createSceneSaver, type SceneSaver } from '@/lib/project/scene-saver';
 import { apiService } from '@/services/api';
 import {
@@ -35,13 +35,16 @@ const SCENE_STORES = [
   useShareConfigStore,
 ] as const;
 
+const noticeMediaSkipped = createMediaSkippedNotice(() => notifyError(SCENE_SAVE.MEDIA_SKIPPED, 'warning'));
+
 async function sendScene(projectId: string, baseRevision: number) {
   const { filenames, isComplete, refusal } = await uploadSceneMedia(projectId);
   // The uploads take time: never write what another project holds by now into this one.
   if (useModelStore.getState().project?.project_id !== projectId) throw new Error('The project was closed.');
   const payload = buildScenePayload(filenames);
   const fingerprint = sceneFingerprint(); // of this very moment: later edits are saved by the next save
-  const { save_revision } = await apiService.saveScene(projectId, payload, baseRevision);
+  const { save_revision, media_skipped } = await apiService.saveScene(projectId, payload, baseRevision);
+  noticeMediaSkipped(projectId, media_skipped);
   if (!isComplete) notifyError(refusal ?? SCENE_SAVE.MEDIA_MISSING, 'warning');
   // With a file missing on the server, the scene stays unsaved: the next save tries the file again.
   return { saveRevision: save_revision, fingerprint: isComplete ? fingerprint : null };

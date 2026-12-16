@@ -13,6 +13,10 @@ from config.constants import CA_DIFFRACTION_DEFAULT
 from config.constants import CA_RAY_ENERGY_THRESHOLD_DB_DEFAULT
 from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
+from config.constants import DELETE_SOUNDS_MAX
+from config.constants import GENERATE_SOUNDS_MAX
+from config.constants import SCENE_SAVE_REFERENCES_MAX
+from config.constants import TTS_TEXTS_MAX
 from config.constants import MESH_HASH_PATTERN
 from config.constants import MODEL_FILE_NAME_MAX_CHARS
 from config.constants import MODEL_MANIFEST_FORMAT
@@ -89,7 +93,7 @@ from pydantic import model_validator
 
 
 class SoundGenerationRequest(BaseModel):
-    sounds: list[dict]
+    sounds: list[dict] = Field(max_length=GENERATE_SOUNDS_MAX)
     bounding_box: dict | None = None
     apply_denoising: bool = False
     trim_silence: bool = False
@@ -107,7 +111,7 @@ class DeleteGeneratedSoundsRequest(BaseModel):
     foley/speech prompts would otherwise dedup to the existing files on disk.
     """
 
-    urls: list[str] = []
+    urls: list[str] = Field(default_factory=list, max_length=DELETE_SOUNDS_MAX)
 
 
 # ─── Unified job store (Redis) ─────────────────────────────────────────────────
@@ -844,11 +848,12 @@ class SoundscapeData(BaseModel):
 class SceneSaveRequest(BaseModel):
     """Body of PUT /api/projects/{project_id}/scene"""
     soundscape_data: SoundscapeData
-    audio_urls: list[str] = []  # Audio file URLs to copy
-    ir_urls: list[str] = []  # IR file URLs to copy
-    analysis_ids: list[str] = []  # Analysis result IDs to persist
-    scenario_ids: list[str] = []  # Scenario IDs to persist
-    directivity_ids: list[str] = []  # Library directivities whose balloon files to copy
+    audio_urls: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Audio files to copy
+    ir_urls: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # IR files to copy
+    analysis_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Analyses to keep
+    scenario_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Scenarios to keep
+    # Library directivities whose balloon files to copy
+    directivity_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # The project's save_revision this scene is based on; 409 when another tab has saved since
     base_revision: int = Field(ge=0)
 
@@ -857,6 +862,9 @@ class SceneSaveResponse(BaseModel):
     save_revision: int
     audio_files_copied: int
     ir_files_copied: int
+    # The space is full (services/media_quota.py): the scene JSON is saved, its new media are not copied into the
+    # project, so they vanish with temp/ after 24 h unless room is made. The interface says so once.
+    media_skipped: bool = False
 
 
 class SceneLoadResponse(BaseModel):
@@ -1430,7 +1438,7 @@ class ScenarioDuplicateResponse(BaseModel):
 # ============================================================================
 
 class TTSGenerationRequest(BaseModel):
-    texts: list[dict]
+    texts: list[dict] = Field(max_length=TTS_TEXTS_MAX)
     output_dir: str = "./temp/static/sounds/generated/tts"
     url_prefix: str = "/static/sounds/generated/tts"
     language: Optional[str] = None

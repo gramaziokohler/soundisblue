@@ -18,8 +18,11 @@ from config.constants import (
     API_ERROR_RATE_LIMITED,
     API_ERROR_SIGNED_OUT,
     AUTH_COOKIE,
+    AUTH_EXCHANGE_FAILED_GLOBAL,
+    AUTH_EXCHANGE_FAILED_PER_CLIENT,
     AUTH_EXCHANGE_RATE_GLOBAL,
     AUTH_EXCHANGE_RATE_PER_CLIENT,
+    AUTH_EXCHANGE_RATE_PER_SUBJECT,
     AUTH_MODE_CLERK,
     AUTH_RATE_MAX_CLIENTS,
     AUTH_RATE_WINDOW_S,
@@ -51,6 +54,21 @@ _exchange_limiter = ClientRateLimiter(
     window_s=AUTH_RATE_WINDOW_S,
     max_clients=AUTH_RATE_MAX_CLIENTS,
 )
+# Per Clerk user, once its token verified: one login cannot hammer Clerk's API through us.
+_subject_limiter = ClientRateLimiter(
+    per_client=AUTH_EXCHANGE_RATE_PER_SUBJECT,
+    overall=AUTH_EXCHANGE_RATE_GLOBAL,
+    window_s=AUTH_RATE_WINDOW_S,
+    max_clients=AUTH_RATE_MAX_CLIENTS,
+)
+# Failed exchanges (a token that does not verify, a session Clerk ended, a refused account) per address.
+_failed_limiter = ClientRateLimiter(
+    per_client=AUTH_EXCHANGE_FAILED_PER_CLIENT,
+    overall=AUTH_EXCHANGE_FAILED_GLOBAL,
+    window_s=AUTH_RATE_WINDOW_S,
+    max_clients=AUTH_RATE_MAX_CLIENTS,
+)
+_FAILED_EXCHANGE_STATUSES = (401, 403, 409)  # the caller's doing; 503 (Clerk down) and 429 are not counted
 _BEARER = "bearer "
 
 
@@ -136,18 +154,25 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     """Exchange a Clerk session token for our session cookie (clerk mode only; 404 otherwise).
 
     401 "signed_out" for a missing or invalid token, 403 "email_unverified", 409 "email_in_use", 403 "blocked" /
-    "deleting", 429 "rate_limited" (per client address), 503 "login_unavailable".
+    "deleting", 429 "rate_limited" (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk
+    user, and an address past AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges), 503 "login_unavailable".
     """
     if auth_mode() != AUTH_MODE_CLERK:
         raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
     service = _sessions()
-    if not _exchange_limiter.allow(client_ip(request)):
+    address = client_ip(request)
+    if _failed_limiter.full(address) or not _exchange_limiter.allow(address):
         raise ApiError(429, "Too many sign-in attempts. Wait a minute, then try again.", API_ERROR_RATE_LIMITED)
     header = request.headers.get("authorization") or ""
     bearer = header[len(_BEARER):].strip() if header.lower().startswith(_BEARER) else ""
-    if not bearer:
-        raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
-    token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE))
+    try:
+        if not bearer:
+            raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+        token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE), _subject_limiter.allow)
+    except ApiError as exc:
+        if exc.status_code in _FAILED_EXCHANGE_STATUSES:
+            _failed_limiter.allow(address)  # counts the failure
+        raise
     response.set_cookie(
         AUTH_COOKIE,
         token,

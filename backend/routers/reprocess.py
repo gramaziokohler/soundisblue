@@ -1,13 +1,14 @@
 """Router for POST /api/reprocess-sounds: re-applies or removes denoising and silence trimming on saved sounds."""
 
 from fastapi import APIRouter, HTTPException
-from fastapi.concurrency import run_in_threadpool
+from services.audio_decode import run_decode
 from services.audio_service import AudioService
 from services.paths import project_file_from_url, user_sounds_dir
 from routers.model_deps import SpaceId
 from utils.audio_processing import compute_noise_trim_region_from_file
 from utils.safe_path import file_in
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from config.constants import REPROCESS_SOUNDS_MAX
 import os
 import traceback
 
@@ -22,7 +23,7 @@ def init_reprocess_router(service: AudioService):
 
 
 class ReprocessRequest(BaseModel):
-    sound_urls: list[str]
+    sound_urls: list[str] = Field(max_length=REPROCESS_SOUNDS_MAX)  # each one is decoded
     apply_denoising: bool
     trim_silence: bool = False
 
@@ -49,14 +50,12 @@ async def reprocess_sounds(request: ReprocessRequest, space_id: SpaceId):
             file_path = str(path)
 
             try:
-                await run_in_threadpool(
-                    audio_service.reprocess_audio_file, file_path, request.apply_denoising
-                )
+                await run_decode(audio_service.reprocess_audio_file, file_path, request.apply_denoising)
                 if request.trim_silence:
-                    reprocessed_trims[url] = await run_in_threadpool(
-                        compute_noise_trim_region_from_file, file_path
-                    )
+                    reprocessed_trims[url] = await run_decode(compute_noise_trim_region_from_file, file_path)
                 reprocessed_sounds.append(url)
+            except HTTPException:
+                raise  # 413: above the decode limits
             except Exception as e:
                 print(f"Error reprocessing {filename}: {str(e)}")
                 continue
@@ -68,6 +67,8 @@ async def reprocess_sounds(request: ReprocessRequest, space_id: SpaceId):
             "noise_trims": reprocessed_trims,
         }
 
+    except HTTPException:
+        raise
     except Exception:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail="Error reprocessing sounds")

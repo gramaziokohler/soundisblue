@@ -11,6 +11,7 @@ import numpy as np
 import librosa
 import warnings
 from typing import Tuple, Optional
+from utils.audio_guard import AudioTooLargeError, read_mono
 from config.constants import (
     TARGET_SAMPLE_RATE,
     DETECTION_THRESHOLD,  # noqa: F401  (re-exported: services/sed_service.py imports it from here)
@@ -31,7 +32,7 @@ def load_audio(file_path: str, target_sr: int = TARGET_SAMPLE_RATE) -> Tuple[Opt
         tuple: (waveform as numpy array, sample rate) or (None, None) on error
 
     Technical details:
-        - Uses librosa.load() which automatically converts to mono and resamples
+        - Decodes within the limits of utils/audio_guard.py (mono, the file's own rate), then resamples
         - Returns normalized float32 array with values in [-1.0, 1.0]
         - Handles various formats: wav, mp3, flac, ogg, m4a
 
@@ -39,10 +40,8 @@ def load_audio(file_path: str, target_sr: int = TARGET_SAMPLE_RATE) -> Tuple[Opt
         Exception: If audio file is corrupted, has invalid format, or cannot be loaded
     """
     try:
-        # Load audio with librosa
-        # - sr=None: Keep original sample rate
-        # - mono=True: Convert stereo to mono by averaging channels
-        waveform, sr_orig = librosa.load(file_path, sr=None, mono=True)
+        # Mono at the file's own rate, refused above the decode limits (an audio bomb)
+        waveform, sr_orig = read_mono(file_path)
 
         # Validate loaded audio
         if waveform is None or len(waveform) == 0:
@@ -63,6 +62,8 @@ def load_audio(file_path: str, target_sr: int = TARGET_SAMPLE_RATE) -> Tuple[Opt
 
         return waveform, target_sr
 
+    except AudioTooLargeError:
+        raise  # its text tells the user why (services/sed_service.py reports it)
     except FileNotFoundError:
         print(f"ERROR: Audio file not found: {file_path}")
         return None, None

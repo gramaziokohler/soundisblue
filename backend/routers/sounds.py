@@ -33,6 +33,7 @@ from starlette.datastructures import UploadFile as FormFile
 
 from routers.model_deps import SpaceId, capped_form, form_file, form_value, number_or_400
 from services.api_errors import ApiError
+from services.audio_decode import run_decode
 from services.audio_service import AudioService
 from services.generation_credits import GenerationCredits
 from services.job_store import job_store, GpuQueueFullError
@@ -492,7 +493,7 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
         filename = f"calibrated_{uuid.uuid4().hex}_{int(dbfs)}dBFS.wav"
         output_path = str(out_dir / filename)
 
-        await run_in_threadpool(
+        await run_decode(  # 413 "too_large" above the decode limits (utils/audio_guard.py)
             audio_service.calibrate_audio_file,
             tmp_input,
             output_path,
@@ -503,9 +504,7 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
 
         response: dict = {"url": f"{GENERATED_SOUND_URL_PREFIX}/{space_id}/{filename}"}
         if trim_silence:
-            response["noise_trim"] = await run_in_threadpool(
-                compute_noise_trim_region_from_file, output_path
-            )
+            response["noise_trim"] = await run_decode(compute_noise_trim_region_from_file, output_path)
         return response
 
     except HTTPException:
@@ -553,7 +552,7 @@ async def post_process_audio(req: Request, space_id: SpaceId):
         out_dir.mkdir(parents=True, exist_ok=True)
         filename = f"fx_process_{uuid.uuid4().hex}.wav"
 
-        await run_in_threadpool(
+        await run_decode(  # 413 "too_large" above the decode limits (utils/audio_guard.py)
             audio_service.apply_post_effects_file,
             tmp_input,
             str(out_dir / filename),

@@ -3694,6 +3694,9 @@ export const SCENE_SAVE = {
   FLUSH_ATTEMPTS: 2,
   FAILED: 'The project could not be saved',
   MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
+  /** The save answered `media_skipped`: the account's space is full (backend services/media_quota.py). */
+  MEDIA_SKIPPED:
+    'The scene is saved, but new sounds are not kept: your space is full. Delete projects to make room, or the new sounds are lost after 24 hours.',
   CONFLICT_TITLE: 'This project was saved somewhere else',
   CONFLICT_TEXT:
     'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',

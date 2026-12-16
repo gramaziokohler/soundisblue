@@ -1375,6 +1375,26 @@ SCENE_AUDIO_MAX_BYTES = 64 * 1024**2
 # response upload, the whole request. Checked while the body streams in (routers/model_deps.capped_form).
 AUDIO_UPLOAD_MAX_BYTES = 90 * 1024**2
 IR_UPLOAD_MAX_BYTES = 90 * 1024**2
+# Decoding an uploaded or user-named audio file (utils/audio_guard.py): a few hundred KB of FLAC can hold hours of
+# silence, so the header is checked first and the decode is cut off at these limits (413 "too_large"). Well above what
+# the interface makes (clips of seconds to minutes, IRs of up to 16 channels and seconds): 20 minutes, 64 channels
+# (7th-order ambisonics), 384 kHz, 60 million samples over all channels (480 MB as float64, about twice that while it is put together).
+AUDIO_DECODE_MAX_SECONDS = float(os.environ.get("AUDIO_DECODE_MAX_SECONDS", str(20 * 60)))
+AUDIO_DECODE_MAX_CHANNELS = int(os.environ.get("AUDIO_DECODE_MAX_CHANNELS", "64"))
+AUDIO_DECODE_MAX_SAMPLE_RATE = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLE_RATE", "384000"))
+AUDIO_DECODE_MAX_SAMPLES = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLES", "60000000"))
+AUDIO_DECODE_BLOCK_FRAMES = 65536  # frames decoded at a time, so a file whose header lies is cut off early
+# Decodes running at once in the API process (calibrate, post-process, reprocess, SED extraction, IR upload); the
+# others wait their turn (services/audio_decode.py).
+AUDIO_DECODE_MAX_PARALLEL = int(os.environ.get("AUDIO_DECODE_MAX_PARALLEL", "2"))
+# Lists in a request whose every item costs work (a decode, a clip, a speech line, a file copy): far above what the
+# interface sends (the variants of one card, the sounds of one scene), so that one request cannot hold the server.
+REPROCESS_SOUNDS_MAX = int(os.environ.get("REPROCESS_SOUNDS_MAX", "200"))
+SED_EXTRACT_SEGMENTS_MAX = int(os.environ.get("SED_EXTRACT_SEGMENTS_MAX", "500"))  # all detection segments together
+GENERATE_SOUNDS_MAX = int(os.environ.get("GENERATE_SOUNDS_MAX", "500"))  # sound configs of POST /api/generate-sounds
+TTS_TEXTS_MAX = int(os.environ.get("TTS_TEXTS_MAX", "500"))  # lines of POST /api/generate-tts
+DELETE_SOUNDS_MAX = int(os.environ.get("DELETE_SOUNDS_MAX", "2000"))  # POST /api/delete-generated-sounds
+SCENE_SAVE_REFERENCES_MAX = int(os.environ.get("SCENE_SAVE_REFERENCES_MAX", "10000"))  # each list of a scene save
 # Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
 PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
@@ -1399,6 +1419,10 @@ PROJECT_EVENTS_CHANNEL_PREFIX = "project-events:"
 PROJECT_EVENTS_HEARTBEAT_S = 15
 PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
 PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
+# Open streams: per user (a few tabs; the browser opens one per open project) and for the whole server (each one holds
+# a Redis subscription); 429 "rate_limited" beyond, and the browser tries again later with growing delays.
+PROJECT_EVENTS_STREAMS_PER_USER = int(os.environ.get("PROJECT_EVENTS_STREAMS_PER_USER", "6"))
+PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "500"))
 PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
 PROJECT_EVENT_REVISION = "model.revision"  # the head moved
 
@@ -1756,6 +1780,14 @@ AUTH_PROVIDER_CLERK = "clerk"  # user_identities.provider
 CLERK_JWKS_PATH = "/.well-known/jwks.json"
 CLERK_JWKS_CACHE_TTL_S = 3600
 CLERK_JWKS_TIMEOUT_S = 10
+# Signing keys of Clerk and Cloudflare Access (services/jwks_cache.py): kept CLERK_JWKS_CACHE_TTL_S /
+# CF_ACCESS_JWKS_CACHE_TTL_S; a token naming a key id the set lacks makes at most one download per issuer in this
+# interval, and the id is remembered as unknown (briefly, a bounded number), so random ids cannot make every request
+# download the keys.
+JWKS_MIN_DOWNLOAD_INTERVAL_S = 30.0
+JWKS_UNKNOWN_KID_TTL_S = 30.0
+JWKS_UNKNOWN_KIDS_MAX = 1000
+CF_ACCESS_JWKS_TIMEOUT_S = 10
 CLERK_JWT_ALGORITHMS = ["RS256"]  # never an HMAC algorithm: the key is public
 CLERK_JWT_LEEWAY_S = 10
 CLERK_JWT_REQUIRED_CLAIMS = ["exp", "nbf", "iat", "iss", "sub", "sid"]
@@ -1778,6 +1810,11 @@ AUTH_SESSION_MAX_AGE_S = 12 * 60 * 60
 # process; a change made by another process (a script) is seen after at most this long.
 AUTH_SESSION_CACHE_TTL_S = 30.0
 AUTH_SESSION_CACHE_MAX = 10_000
+# A login session is checked with Clerk again (GET /v1/sessions/{id}) at most this often, behind a request and never
+# delaying it: one Clerk ended (revoked from another device, expired) is removed; Clerk not answering changes nothing.
+AUTH_SESSION_RECHECK_S = float(os.environ.get("AUTH_SESSION_RECHECK_S", str(15 * 60)))
+AUTH_SESSION_RECHECKS_RUNNING_MAX = 32  # checks in flight at once; beyond, the next request of a session asks again
+APP_SETTING_AUTH_MODE = "auth_mode"  # app_settings: the mode of the last start (another one ends every login session)
 AUTH_SESSION_PATH = "/api/auth/session"
 AUTH_LOGOUT_PATH = "/api/auth/logout"
 CLERK_WEBHOOK_PATH = "/api/webhooks/clerk"
@@ -1943,6 +1980,10 @@ ELEVENLABS_MAX_RESPONSE_BYTES = 32 * 1024**2
 # Clerk webhooks (routers/clerk_webhooks.py): Svix signatures, "v1,<base64 HMAC-SHA256>" of "<id>.<timestamp>.<body>".
 CLERK_WEBHOOK_MAX_BYTES = 256 * 1024
 CLERK_WEBHOOK_TOLERANCE_S = 300
+# Deliveries already processed (by svix-id), acknowledged again without running: a signed delivery stays valid for the
+# tolerance on either side of its timestamp, so it is remembered twice that long, at most this many.
+CLERK_WEBHOOK_SEEN_KEEP_S = 2 * CLERK_WEBHOOK_TOLERANCE_S
+CLERK_WEBHOOK_SEEN_MAX = 10_000
 SVIX_ID_HEADER = "svix-id"
 SVIX_TIMESTAMP_HEADER = "svix-timestamp"
 SVIX_SIGNATURE_HEADER = "svix-signature"
@@ -1951,8 +1992,13 @@ SVIX_SIGNATURE_VERSION = "v1"
 
 # Rate limits (services/rate_limiter.ClientRateLimiter, 429 "rate_limited"). Per client address before login, per
 # user after it. Saving the scene (every 3 s), model upload parts and mesh reads are never counted.
-AUTH_EXCHANGE_RATE_PER_CLIENT = 30
-AUTH_EXCHANGE_RATE_GLOBAL = 600
+# Sign-in exchanges: 300 a minute per address (a class signs in behind one network address), 20 per Clerk user once
+# its token verified, and an address with 60 failed exchanges in a minute is refused for the rest of it.
+AUTH_EXCHANGE_RATE_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_CLIENT", "300"))
+AUTH_EXCHANGE_RATE_GLOBAL = int(os.environ.get("AUTH_EXCHANGE_RATE_GLOBAL", "1200"))
+AUTH_EXCHANGE_RATE_PER_SUBJECT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_SUBJECT", "20"))
+AUTH_EXCHANGE_FAILED_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_FAILED_PER_CLIENT", "60"))
+AUTH_EXCHANGE_FAILED_GLOBAL = int(os.environ.get("AUTH_EXCHANGE_FAILED_GLOBAL", "1200"))
 CLERK_WEBHOOK_RATE_PER_CLIENT = 300
 CLERK_WEBHOOK_RATE_GLOBAL = 1200
 USER_CHANGE_RATE_PER_USER = 300
@@ -1979,6 +2025,7 @@ API_ERROR_BAD_EVENT = "bad_event"
 API_ERROR_TOO_LARGE = "too_large"
 API_ERROR_NOT_FOUND = "not_found"
 API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
+API_ERROR_NOT_LOCAL = "not_local"  # implicit dev mode: a request that is not from this computer
 # The free plan (config/access_policy.py, services/generation_credits.py)
 API_ERROR_MEMBERS_ONLY = "members_only"
 API_ERROR_NO_CREDITS = "no_credits"
@@ -2088,9 +2135,18 @@ APP_DB_PATH = str(BACKEND_DIR / "data" / "app.db")
 # Durable: rows in app.db (`bug_reports`), screenshots under data/ — never temp/.
 BUG_REPORTS_DIR = BACKEND_DIR / "data" / "bug_reports"
 BUG_REPORT_MAX_DESCRIPTION_CHARS = 5000
-BUG_REPORT_MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024
+# A JPEG of the window at pixel ratio 1, quality 0.8 (frontend BUG_REPORT): about 3 MB on a 5K screen at most.
+BUG_REPORT_MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 BUG_REPORT_MAX_CONTEXT_BYTES = 256 * 1024
 BUG_REPORT_SCREENSHOT_BASENAME = "screenshot"
+# Reports per sender (its account, or its address without one), counted in this process only: an anonymous report
+# counts too, though nothing of its sender is stored. 429 "rate_limited" above. Also refused (503) when the server's
+# disk is down to its reserve (MODEL_DISK_MIN_FREE_GB), like every other upload.
+BUG_REPORTS_PER_MINUTE = int(os.environ.get("BUG_REPORTS_PER_MINUTE", "3"))
+BUG_REPORTS_PER_DAY = int(os.environ.get("BUG_REPORTS_PER_DAY", "10"))
+BUG_REPORTS_ALL_PER_MINUTE = int(os.environ.get("BUG_REPORTS_ALL_PER_MINUTE", "60"))  # every sender together
+BUG_REPORTS_ALL_PER_DAY = int(os.environ.get("BUG_REPORTS_ALL_PER_DAY", "2000"))
+BUG_REPORTS_DAY_S = 24 * 60 * 60.0
 
 # ============================================================================
 # Client diagnostics (routers/client_diagnostics.py, services/client_diagnostics_service.py)
@@ -2109,6 +2165,24 @@ CLIENT_DIAGNOSTICS_RATE_GLOBAL = 300
 CLIENT_DIAGNOSTICS_RATE_WINDOW_S = 60.0
 CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS = 10_000  # clients remembered; the oldest are forgotten beyond this
 CLIENT_IP_HEADER = "CF-Connecting-IP"  # set by Cloudflare at its edge, replacing what the visitor sent
+# AUTH_MODE unset without Cloudflare Access (an implicit dev mode) answers this computer only (utils/client_address.
+# request_is_local): a loopback peer, one of these Host names (port aside), and none of the headers Cloudflare adds.
+LOCAL_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]"})
+CLOUDFLARE_REQUEST_HEADERS = ("cf-ray", "cf-connecting-ip")
+# Bigger details of a diagnostic event are replaced by a marker (nested deeper than this, or with more values).
+CLIENT_DIAGNOSTICS_MAX_DETAILS_DEPTH = 8
+CLIENT_DIAGNOSTICS_MAX_DETAILS_ITEMS = 2000
+CLIENT_DIAGNOSTICS_MAX_BODY_BYTES = 64 * 1024  # the whole request: the fields above and their JSON
+
+# ============================================================================
+# Request bodies (config/body_limits.py, middleware/body_limit.py): 413 "too_large" above the limit of the route
+# ============================================================================
+# Every request: a declared Content-Length above the limit is refused before the app runs, a body without one is cut
+# off while it streams in. Routes that need more are listed in config/body_limits.py with the reason. nginx's
+# client_max_body_size must be at least the largest of them that the tunnel lets through (deploy/PRODUCTION.md).
+BODY_LIMIT_PUBLIC_BYTES = int(os.environ.get("BODY_LIMIT_PUBLIC_BYTES", str(1024**2)))  # /api/public/*
+BODY_LIMIT_DEFAULT_BYTES = int(os.environ.get("BODY_LIMIT_DEFAULT_BYTES", str(16 * 1024**2)))  # JSON routes
+BODY_LIMIT_MESH_HASH_BYTES = 64  # one hash of a mesh request in JSON (32 hex characters, quotes, comma), rounded up
 
 # ============================================================================
 # Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)

@@ -18,6 +18,10 @@ one of the same email (``account_tombstones``, written by ``mark_for_deletion``)
 (else 401 "signed_out"), because a token lives 60 s and one of a session revoked seconds ago still verifies. When
 Clerk cannot be asked, nobody signs in (503 "login_unavailable").
 
+``recheck_later`` asks Clerk again about a session, at most every AUTH_SESSION_RECHECK_S, in a task of its own that
+never delays the request: a session Clerk ended is removed (and so refused from then on), and Clerk not answering
+changes nothing. ``note_auth_mode`` ends every login session when the API starts in another mode than the last time.
+
 ``resolve_session`` is what the middleware reads on every request. It keeps recent sessions in memory; every change
 made through this module (logout, a webhook, blocking) clears them at once in this process, and the entries expire
 after ``AUTH_SESSION_CACHE_TTL_S`` for changes made elsewhere. A change that lands while a row is being read wins:
@@ -42,12 +46,17 @@ from config.constants import (
     API_ERROR_EMAIL_IN_USE,
     API_ERROR_EMAIL_UNVERIFIED,
     API_ERROR_LOGIN_UNAVAILABLE,
+    API_ERROR_RATE_LIMITED,
     API_ERROR_SIGNED_OUT,
+    APP_SETTING_AUTH_MODE,
     AUTH_PROVIDER_CLERK,
     AUTH_SESSION_CACHE_MAX,
     AUTH_SESSION_CACHE_TTL_S,
     AUTH_SESSION_MAX_AGE_S,
+    AUTH_SESSION_RECHECK_S,
+    AUTH_SESSION_RECHECKS_RUNNING_MAX,
     AUTH_SESSION_TOKEN_BYTES,
+    CLERK_SESSION_STATUS_ACTIVE,
     PLAN_FREE,
     RESERVED_EMAIL_SUFFIXES,
     USER_STATUS_ACTIVE,
@@ -87,6 +96,8 @@ class SignedInUser:
     status: str
     expires_at: int
     auth_time: Optional[int]  # Unix seconds of the login's first factor; None: unknown
+    token_hash: str = ""
+    provider_session_id: Optional[str] = None  # the Clerk session it was made from
 
     def auth_age_s(self) -> Optional[int]:
         """Seconds since the login's first factor; None when unknown (never "fresh")."""
@@ -158,6 +169,7 @@ def _signed_in(row: Mapping[str, Any]) -> Optional[SignedInUser]:
     return SignedInUser(
         user_hash=row["user_hash"], space_id=row["space_id"], email=row["email"], plan=row["plan"],
         status=row["status"], expires_at=int(row["expires_at"]), auth_time=row["auth_time"],
+        token_hash=row["token_hash"], provider_session_id=row.get("provider_session_id"),
     )
 
 
@@ -179,6 +191,62 @@ async def resolve_session(store: MetadataStore, token: Optional[str]) -> Optiona
         _cache.drop(token_hash)
         return None
     return user
+
+
+class _Rechecks:
+    """When each session was last checked with Clerk (by token hash), the least recent forgotten first, and the checks
+    running now. Only the event loop's thread uses it."""
+
+    def __init__(self) -> None:
+        self._checked: OrderedDict[str, float] = OrderedDict()
+        self._running: set[asyncio.Task] = set()
+
+    def checked(self, token_hash: str, now: float) -> None:
+        self._checked[token_hash] = now
+        self._checked.move_to_end(token_hash)
+        while len(self._checked) > AUTH_SESSION_CACHE_MAX:
+            self._checked.popitem(last=False)
+
+    def due(self, token_hash: str, now: float) -> bool:
+        last = self._checked.get(token_hash)
+        return (last is None or now - last >= AUTH_SESSION_RECHECK_S) and len(self._running) < (
+            AUTH_SESSION_RECHECKS_RUNNING_MAX)
+
+    def run(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
+
+_rechecks = _Rechecks()
+
+
+def recheck_later(store: MetadataStore, user: SignedInUser) -> None:
+    """Ask Clerk about the user's session behind this request, when it is due; returns at once (event loop only)."""
+    if not user.provider_session_id or not user.token_hash:
+        return
+    now = _clock()
+    if not _rechecks.due(user.token_hash, now):
+        return
+    _rechecks.checked(user.token_hash, now)
+    _rechecks.run(_recheck(store, user.provider_session_id))
+
+
+async def _recheck(store: MetadataStore, provider_session_id: str) -> None:
+    try:
+        session = await clerk_service.fetch_session(provider_session_id)
+    except (clerk_service.ClerkUnavailable, ValueError) as exc:
+        logger.info("A login session could not be checked with Clerk (%s); it stays", exc)
+        return
+    if session is not None and session.status == CLERK_SESSION_STATUS_ACTIVE:
+        return
+    try:
+        ended = await asyncio.to_thread(store.delete_auth_sessions_of_provider_session, provider_session_id)
+    except Exception as exc:  # noqa: BLE001 - a background task: logged, tried again at the next check
+        logger.warning("A login session Clerk ended could not be removed: %s", exc)
+        return
+    forget_cached_sessions()
+    logger.info("Removed %d login session(s) whose Clerk session ended", ended)
 
 
 def refusal_for_status(status: Optional[str]) -> Optional[ApiError]:
@@ -271,7 +339,7 @@ class AuthSessionService:
             store.set_user_display_name(user["user_hash"], clerk_user.display_name)
 
     def refresh_from_clerk(self, subject: str, clerk_user: ClerkUser) -> bool:
-        """A ``user.updated`` event: refresh the linked account; False when no account has this login."""
+        """Refresh the linked account with the user as Clerk holds it; False when no account has this login."""
         with self._store.transaction():
             user = self._store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
             if user is None:
@@ -322,13 +390,31 @@ class AuthSessionService:
         forget_cached_sessions()
         return ended
 
+    def note_auth_mode(self, mode: str) -> int:
+        """At start-up: record the login mode; when it differs from the last start's, end every login session (a
+        cookie made under one mode is no proof under another). Returns how many ended."""
+        store = self._store
+        with store.transaction():
+            previous = store.get_setting(APP_SETTING_AUTH_MODE)
+            ended = store.delete_all_auth_sessions() if previous is not None and previous != mode else 0
+            store.set_setting(APP_SETTING_AUTH_MODE, mode)
+        if ended:
+            forget_cached_sessions()
+            logger.info("The login mode changed from %s to %s: ended %d login session(s)", previous, mode, ended)
+        return ended
+
     # ── sessions ─────────────────────────────────────────────────────────
-    async def sign_in(self, bearer: str, old_token: Optional[str]) -> tuple[str, dict]:
+    async def sign_in(self, bearer: str, old_token: Optional[str],
+                      allow_subject: Optional[Callable[[str], bool]] = None) -> tuple[str, dict]:
         """Exchange a Clerk session token for a new session cookie value; returns it with the user's row.
-        The browser's previous session (``old_token``) ends. Raises ApiError."""
+        The browser's previous session (``old_token``) ends. ``allow_subject(clerk user id)``: False refuses the
+        exchange with 429 once the token verified, before Clerk is asked anything. Raises ApiError."""
         claims = await asyncio.to_thread(clerk_service.verify_token, bearer)
         if claims is None:
             raise ApiError(401, "Your login could not be checked. Sign in again.", API_ERROR_SIGNED_OUT)
+        if allow_subject is not None and not allow_subject(claims.subject):
+            raise ApiError(429, "Too many sign-ins for this account. Wait a minute, then try again.",
+                           API_ERROR_RATE_LIMITED)
         try:
             session = await clerk_service.fetch_session(claims.session_id)
             clerk_user = await clerk_service.fetch_user(claims.subject)
@@ -355,6 +441,7 @@ class AuthSessionService:
                                 now, auth_time, hash_token(old_token) if old_token else None)
         if old_token:
             _cache.drop(hash_token(old_token))
+        _rechecks.checked(hash_token(token), _clock())  # Clerk was asked just now
         return token, user
 
     def _replace_session(self, token_hash: str, user_hash: str, provider_session_id: str, now: int,
@@ -380,12 +467,16 @@ class AuthSessionService:
     # ── webhooks ─────────────────────────────────────────────────────────
     async def handle_clerk_event(self, event_type: object, data: object) -> None:
         """Apply one verified Clerk event. Every handler can run twice (Svix retries) without harm; unknown events
-        and events about unknown users change nothing."""
+        and events about unknown users change nothing. ``user.updated`` only says that something changed: the user
+        is read from Clerk (raises ClerkUnavailable when Clerk does not answer, so the delivery is retried)."""
         if not isinstance(event_type, str) or not isinstance(data, Mapping):
             return
         subject = data.get("id")
         if event_type == "user.updated" and clerk_service.valid_subject(subject):
-            await asyncio.to_thread(self.refresh_from_clerk, subject, clerk_service.user_from_payload(data))
+            known = await asyncio.to_thread(self._store.get_user_by_identity, AUTH_PROVIDER_CLERK, subject)
+            clerk_user = await clerk_service.fetch_user(subject) if known is not None else None
+            if clerk_user is not None:  # None: Clerk no longer knows the user, whose deletion event follows
+                await asyncio.to_thread(self.refresh_from_clerk, subject, clerk_user)
         elif event_type == "user.deleted" and clerk_service.valid_subject(subject):
             user_hash = await asyncio.to_thread(self.begin_account_deletion, subject)
             if user_hash is not None and self._on_deletion is not None:

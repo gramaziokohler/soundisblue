@@ -8,12 +8,15 @@ email and no custom login flow is needed.
 
 Requires ``PyJWT[crypto]``. When Cloudflare is not configured this module
 returns ``None`` (the caller falls back to the anonymous session cookie), so
-local development without Cloudflare keeps working.
+local development without Cloudflare keeps working. Verifying may download the
+team's keys (services/jwks_cache.py: at most one download per interval, whatever
+key id a token names), so the middleware calls ``extract_email`` in a thread.
 """
 
 import logging
 import os
 import re
+import sys
 import threading
 from typing import Optional
 
@@ -30,6 +33,7 @@ from config.constants import (
     CF_ACCESS_JWT_HEADER,
     CF_ACCESS_JWT_LEEWAY_S,
     CF_ACCESS_JWKS_CACHE_TTL_S,
+    CF_ACCESS_JWKS_TIMEOUT_S,
     CF_ACCESS_TEAM_DOMAIN,
     DEV_USER_EMAIL,
     LOADTEST_EMAIL_DOMAIN,
@@ -38,15 +42,14 @@ from config.constants import (
     LOADTEST_USER_ID_PATTERN,
 )
 from services import clerk_service
+from services.jwks_cache import KeySet
 
 try:  # PyJWT is optional at import time so the app still boots without it.
     import jwt
-    from jwt import PyJWKClient
 
     _JWT_AVAILABLE = True
 except Exception:  # pragma: no cover - exercised only when the dep is missing
     jwt = None  # type: ignore[assignment]
-    PyJWKClient = None  # type: ignore[assignment]
     _JWT_AVAILABLE = False
 
 
@@ -78,6 +81,12 @@ def auth_mode() -> str:
     return raw
 
 
+def implicit_dev_mode() -> bool:
+    """AUTH_MODE unset and Cloudflare Access not configured: dev mode nobody chose. It serves this computer only
+    (middleware/session.py answers 403 "not_local" to anything else); AUTH_MODE=dev serves other devices too."""
+    return not os.environ.get(AUTH_MODE_ENV, "").strip() and not cf_configured()
+
+
 def check_auth_config() -> str:
     """The mode the API runs in; raises RuntimeError (the API does not start) when its settings are wrong.
 
@@ -95,7 +104,19 @@ def check_auth_config() -> str:
             f"{AUTH_MODE_ENV}=dev while CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set: dev mode lets anyone change "
             f"the server's API keys. Use {AUTH_MODE_ENV}=cloudflare (or unset it), or remove the Access settings."
         )
+    if implicit_dev_mode():
+        print(f"[auth] {AUTH_MODE_ENV} is not set and Cloudflare Access is not configured: local development mode, "
+              f"which answers requests of this computer only (http://localhost). Set {AUTH_MODE_ENV}=dev to test from "
+              f"other devices, or {AUTH_MODE_ENV}=clerk / cloudflare for a public server.", file=sys.stderr, flush=True)
     return mode
+
+
+def api_docs_settings() -> dict[str, Optional[str]]:
+    """FastAPI's interactive docs and schema (/docs, /redoc, /openapi.json): served in dev mode only, because they
+    list every route to anyone who asks. The keyword arguments of ``FastAPI(...)`` for the mode the API starts in."""
+    if auth_mode() == AUTH_MODE_DEV:
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
 
 
 def _admin(email: Optional[str]) -> bool:
@@ -132,21 +153,13 @@ def may_change_api_keys(request) -> bool:
     return is_admin(request)
 
 
-def _get_jwks_client():
+def _get_jwks_client() -> KeySet:
     global _jwks_client
     if _jwks_client is None:
         with _jwks_lock:
             if _jwks_client is None:
-                certs_url = f"https://{CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs"
-                try:
-                    _jwks_client = PyJWKClient(
-                        certs_url,
-                        cache_keys=True,
-                        lifespan=CF_ACCESS_JWKS_CACHE_TTL_S,
-                    )
-                except TypeError:
-                    # Older PyJWT without the `lifespan` kwarg.
-                    _jwks_client = PyJWKClient(certs_url, cache_keys=True)
+                _jwks_client = KeySet(f"https://{CF_ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs",
+                                      CF_ACCESS_JWKS_CACHE_TTL_S, CF_ACCESS_JWKS_TIMEOUT_S)
     return _jwks_client
 
 
@@ -163,7 +176,7 @@ def _verify_cf_claims(token: str) -> Optional[dict]:
         return None
 
     try:
-        signing_key = _get_jwks_client().get_signing_key_from_jwt(token)
+        signing_key = _get_jwks_client().signing_key(token)
         return jwt.decode(
             token,
             signing_key.key,

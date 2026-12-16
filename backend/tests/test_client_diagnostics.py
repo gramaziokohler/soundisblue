@@ -17,11 +17,16 @@ def log_path(tmp_path, monkeypatch):
     return path
 
 
-@pytest.fixture
-def client():
+def _app() -> FastAPI:
     app = FastAPI()
     app.include_router(client_diagnostics.router)
-    return TestClient(app)
+    return app
+
+
+@pytest.fixture
+def client():
+    """Behind nginx or the tunnel: the peer is this computer, which sets CF-Connecting-IP."""
+    return TestClient(_app(), client=("127.0.0.1", 50000))
 
 
 def _event(**overrides):
@@ -96,3 +101,31 @@ def test_the_limiter_forgets_the_oldest_clients_beyond_its_size():
     limiter = ClientRateLimiter(per_client=1, overall=100, window_s=60, max_clients=2)
     assert limiter.allow("a") and limiter.allow("b") and limiter.allow("c")
     assert len(limiter._clients) == 2
+
+
+def test_a_visitor_reaching_the_server_directly_cannot_choose_its_address(log_path, monkeypatch):
+    from services.rate_limiter import ClientRateLimiter
+
+    monkeypatch.setattr(client_diagnostics, "_limiter", ClientRateLimiter(per_client=2, overall=100, window_s=60))
+    direct = TestClient(_app(), client=("203.0.113.9", 50000))
+    url = "/api/public/client-diagnostics"
+    codes = [direct.post(url, json=_event(), headers={"CF-Connecting-IP": f"10.0.0.{i}"}).status_code
+             for i in range(3)]
+    assert codes == [204, 204, 429]
+
+
+def _nested(depth: int) -> dict:
+    node: dict = {"leaf": 1}
+    for _ in range(depth):
+        node = {"child": node}
+    return node
+
+
+def test_details_nested_too_deep_or_too_many_are_replaced_by_a_marker(client, log_path):
+    url = "/api/public/client-diagnostics"
+    assert client.post(url, json=_event(details=_nested(200))).status_code == 204
+    assert client.post(url, json=_event(details={"values": list(range(5000))})).status_code == 204
+    assert client.post(url, json=_event(details=_nested(3))).status_code == 204
+    lines = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert lines[0]["details"]["truncated"] is True and lines[1]["details"]["truncated"] is True
+    assert lines[2]["details"] == _nested(3)

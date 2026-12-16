@@ -49,12 +49,61 @@ def test_a_deleted_clerk_user_is_marked_deleting_and_signed_out(env):
 
 
 def test_an_updated_user_gets_the_new_verified_email_and_name(env):
+    """What Clerk holds now counts, fetched from Clerk; the event only says that something changed."""
     user_hash = env.signed_in().get("/who").json()["user_hash"]
+    env.clerk.add_user("user_alice", "alice@new.example.com", name="Al Ice")
     send(env, "user.updated", clerk_user_payload("user_alice", "alice@new.example.com", first="Al", last="Ice"))
     user = env.metadata.get_user(user_hash)
     assert (user["email"], user["display_name"]) == ("alice@new.example.com", "Al Ice")
+    env.clerk.add_user("user_alice", "unverified@example.com", verified=False)
     send(env, "user.updated", clerk_user_payload("user_alice", "unverified@example.com", status="unverified"))
     assert env.metadata.get_user(user_hash)["email"] == "alice@new.example.com"
+
+
+def test_an_updated_user_is_read_from_clerk_not_from_the_event(env):
+    user_hash = env.signed_in().get("/who").json()["user_hash"]
+    assert send(env, "user.updated", clerk_user_payload("user_alice", "mallory@example.com")).status_code == 204
+    assert env.metadata.get_user(user_hash)["email"] == ALICE  # Clerk still says alice
+
+
+def test_while_clerk_is_down_an_update_answers_503_so_that_svix_retries(env):
+    user_hash = env.signed_in().get("/who").json()["user_hash"]
+    env.clerk.add_user("user_alice", "alice@new.example.com")
+    env.clerk.unavailable = True
+    body, headers = webhook("user.updated", clerk_user_payload("user_alice", "alice@new.example.com"))
+    first = env.browser(origin=None).post(constants.CLERK_WEBHOOK_PATH, content=body, headers=headers)
+    assert first.status_code == 503
+    env.clerk.unavailable = False
+    retry = env.browser(origin=None).post(constants.CLERK_WEBHOOK_PATH, content=body, headers=headers)
+    assert retry.status_code == 204  # the failed delivery was not remembered as done
+    assert env.metadata.get_user(user_hash)["email"] == "alice@new.example.com"
+
+
+def test_a_delivery_already_processed_is_acknowledged_without_running_again(env, monkeypatch):
+    calls = []
+    original = env.service.handle_clerk_event
+
+    async def spy(event_type, data):
+        calls.append(event_type)
+        await original(event_type, data)
+
+    monkeypatch.setattr(env.service, "handle_clerk_event", spy)
+    body, headers = webhook("session.revoked", {"id": "sess_alice"})
+    for _ in range(3):
+        response = env.browser(origin=None).post(constants.CLERK_WEBHOOK_PATH, content=body, headers=headers)
+        assert response.status_code == 204
+    assert calls == ["session.revoked"]
+
+
+def test_processed_deliveries_are_remembered_for_a_bounded_time_and_number(monkeypatch):
+    now = [0.0]
+    seen = clerk_webhooks._Deliveries(max_entries=3, keep_s=10.0, clock=lambda: now[0])
+    for msg in ("a", "b", "c", "d"):
+        seen.done(msg)
+    assert not seen.processed("a") and seen.processed("d")
+    now[0] = 11.0
+    assert not seen.processed("d")
+    assert constants.CLERK_WEBHOOK_SEEN_KEEP_S == 2 * constants.CLERK_WEBHOOK_TOLERANCE_S
 
 
 def test_events_of_unknown_users_and_of_unknown_types_change_nothing(env):

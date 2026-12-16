@@ -50,6 +50,27 @@ def test_every_route_runs_the_access_check(probe):
     assert [r["path"] for r in probe["routes"] if not r["checked"]] == []
 
 
+def test_every_route_with_a_body_has_a_size_limit(probe):
+    """config/body_limits.py: a route that reads its body itself needs an entry (the default would cut it off below
+    its own cap without anyone deciding); every other one has the default; every entry names a route."""
+    from config.body_limits import BODY_LIMITS, body_limit
+
+    with_body = [r for r in probe["routes"] if r["body"]]
+    assert all(body_limit(r["method"], r["path"]) > 0 for r in with_body)
+    listed = {(e.method, e.path) for e in BODY_LIMITS}
+    assert sorted((r["method"], r["path"]) for r in with_body if r["body"] == "own"
+                  and (r["method"], r["path"]) not in listed) == []
+    present = {(r["method"], r["path"]) for r in probe["routes"]}
+    assert sorted(listed - present) == []
+
+
+def test_the_body_limit_sees_every_request_before_the_identity(probe):
+    """Inside CORS (so the browser can read a refusal), outside everything that may read a body."""
+    order = probe["middleware"]  # outermost first
+    assert order.index("BodyLimitMiddleware") < order.index("SessionMiddleware")
+    assert order[0] in ("CORSMiddleware", "BodyLimitMiddleware")
+
+
 def test_an_unlisted_change_counts_as_members_only_and_an_unlisted_read_as_signed_in():
     assert rule_for("POST", "/api/not-in-the-table").level is Level.MEMBER
     assert rule_for("DELETE", None).level is Level.MEMBER

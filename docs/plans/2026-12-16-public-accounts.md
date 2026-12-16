@@ -161,6 +161,13 @@ I work through these without stopping. Larger steps go to subagents as `devflow:
 - **Not covered without your Clerk keys:** real sign-in. I test against a fake issuer and give you a short live checklist:
   sign up, 3 generations then refusal, locked import, share in a private window, delete account.
 
+**Note 2026-12-16, decisions changed during review:** credits come back on a cancel only before the model call started
+(the scenarist also without a scenario); media are capped per space (1 GiB free, 50 GiB member: 403 `storage_limit`,
+and a save of a full space reports `media_skipped`); a deleted blocked or used free account leaves its email's SHA-256
+for 12 months; blocking stops running jobs and ends event streams; request bodies, audio decodes, event streams, bug
+reports and sign-in exchanges have limits (`deploy/PRODUCTION.md` § Startup errors and refusals); an unset `AUTH_MODE`
+without Access serves this computer only.
+
 ## What only you can do
 
 None of this blocks the build; all of it blocks going public.

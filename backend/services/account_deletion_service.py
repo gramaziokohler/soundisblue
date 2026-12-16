@@ -136,7 +136,7 @@ FINAL_ROW_RULES: tuple[RowRule, ...] = (
     RowRule("users", "DELETE FROM users WHERE user_hash = :user_hash"),
 )
 # Tables that hold nothing of a user (legacy content tables keyed by workspace and model ids).
-NO_USER_DATA_TABLES = frozenset({"blobs", "blob_refs", "model_workspace", "model_workspaces"})
+NO_USER_DATA_TABLES = frozenset({"blobs", "blob_refs", "model_workspace", "model_workspaces", "app_settings"})
 # Tables kept after a deletion on purpose: account_tombstones holds the email's SHA-256 only, for
 # ACCOUNT_TOMBSTONE_RETENTION_DAYS (the privacy page says so).
 KEPT_AFTER_DELETION_TABLES = frozenset({"account_tombstones"})

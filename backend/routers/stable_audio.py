@@ -13,6 +13,7 @@ worker process (workers/sa3_runner.py, --role sa3).
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import traceback
@@ -21,6 +22,8 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 
 from routers.model_deps import capped_form, form_file, form_value
+from services.audio_decode import run_decode
+from utils.audio_guard import check_header
 from services.job_store import job_store, GpuQueueFullError
 from services.paths import user_sounds_dir
 from models.schemas import JobEnqueueResponse
@@ -106,6 +109,7 @@ async def stable_audio_transform(req: Request):
             dbfs=form_value(form, "dbfs", float, DEFAULT_DBFS),
         )
         source = await audio.read()
+    await run_decode(check_header, io.BytesIO(source))  # 413 now for a file above the decode limits
     return await _enqueue_transform(req, source, **fields)
 
 

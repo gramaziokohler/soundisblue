@@ -3,7 +3,8 @@
 * ``verify_token``: a Clerk session token (a 60 s RS256 JWT) is checked against the instance's JWKS
   (``CLERK_ISSUER`` + ``/.well-known/jwks.json``): signature with RS256 only, exact issuer, ``exp``/``nbf``/``iat``
   with ``CLERK_JWT_LEEWAY_S``, ``azp`` (the page that asked for it) in ``CLERK_AUTHORIZED_PARTIES``, no pending
-  session task. It blocks on the JWKS download the first time: call it in a thread.
+  session task. It may block on a JWKS download (services/jwks_cache.py: at most one per interval, whatever key id a
+  token names): call it in a thread.
 * ``fetch_user`` / ``delete_user``: Clerk's Backend API with ``CLERK_SECRET_KEY``. Only a *verified* primary email
   counts as the user's email.
 * ``fetch_session``: the session a token names, as Clerk holds it now (its user, and whether it is still active): a
@@ -31,7 +32,6 @@ from urllib.parse import urlsplit
 
 import httpx
 import jwt
-from jwt import PyJWKClient
 
 from config.constants import (
     CLERK_API_BASE_URL,
@@ -61,6 +61,7 @@ from config.constants import (
     SVIX_SIGNATURE_VERSION,
     SVIX_TIMESTAMP_HEADER,
 )
+from services.jwks_cache import KeySet
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,8 @@ _USER_ID = re.compile(CLERK_USER_ID_PATTERN)
 _SESSION_ID = re.compile(CLERK_SESSION_ID_PATTERN)
 _SVIX_ID_MAX_CHARS = 256
 
-# One JWKS client per issuer: it keeps the keys for CLERK_JWKS_CACHE_TTL_S.
-_jwks_clients: dict[str, PyJWKClient] = {}
+# One key set per issuer: it keeps the keys for CLERK_JWKS_CACHE_TTL_S.
+_jwks_clients: dict[str, KeySet] = {}
 _jwks_lock = threading.Lock()
 
 
@@ -158,14 +159,12 @@ def valid_session_id(session_id: object) -> bool:
 
 
 # ── session tokens ───────────────────────────────────────────────────────
-def _jwks_client(iss: str) -> PyJWKClient:
+def _jwks_client(iss: str) -> KeySet:
     with _jwks_lock:
         client = _jwks_clients.get(iss)
         if client is None:
-            client = _jwks_clients[iss] = PyJWKClient(
-                f"{iss.rstrip('/')}{CLERK_JWKS_PATH}", cache_keys=True, lifespan=CLERK_JWKS_CACHE_TTL_S,
-                timeout=CLERK_JWKS_TIMEOUT_S,
-            )
+            client = _jwks_clients[iss] = KeySet(
+                f"{iss.rstrip('/')}{CLERK_JWKS_PATH}", CLERK_JWKS_CACHE_TTL_S, CLERK_JWKS_TIMEOUT_S)
         return client
 
 
@@ -185,7 +184,7 @@ def verify_token(token: str) -> Optional[ClerkClaims]:
     try:
         if jwt.get_unverified_header(token).get("alg") not in CLERK_JWT_ALGORITHMS:
             return None
-        signing_key = _jwks_client(iss).get_signing_key_from_jwt(token)
+        signing_key = _jwks_client(iss).signing_key(token)
         claims = jwt.decode(
             token,
             signing_key.key,

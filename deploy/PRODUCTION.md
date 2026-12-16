@@ -189,7 +189,7 @@ redirect), media files answer only to their owner, and the ElevenLabs key is rea
 | --- | --- | --- |
 | `cloudflare` | The Access JWT. Without a valid one the request is an anonymous member unless `CF_ACCESS_REQUIRE=true` (then 401). | Unset, and `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` are set |
 | `clerk` | Our cookie `soundisblue_auth`, made from a Clerk login. No cookie: 401, never an anonymous user. | `AUTH_MODE=clerk` |
-| `dev` | The dev bypass or an anonymous cookie. The API refuses to start in this mode while Access is configured. | Unset, and no Access settings |
+| `dev` | The dev bypass or an anonymous cookie. The API refuses to start in this mode while Access is configured. Left unset (no `AUTH_MODE`, no Access), it answers this computer only: another device, another host name than `localhost` / `127.0.0.1` / `[::1]`, or a request through Cloudflare gets 403 `not_local`. The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) exist in this mode only. | Unset and no Access settings (this computer only), or `AUTH_MODE=dev` (LAN tests) |
 
 ### Environment variables
 
@@ -229,6 +229,19 @@ last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, bec
 | `FREE_REFERENCE_IMAGES_MAX` | 3 | Reference images per request |
 | `FREE_CLIP_MAX_DURATION_S`, `FREE_SEED_COPIES_MAX`, `FREE_REFERENCE_IMAGE_MAX_BYTES` | the general maxima | Clip length, copies per prompt, image size |
 | `FREE_QUEUE_MAX_WAIT_S` | 900 | After this wait a free GPU job goes before the members' queue (once between two members' jobs) |
+| `FREE_MEDIA_MAX_BYTES`, `MEDIA_STORAGE_LIMIT_BYTES` | 1 GiB, 50 GiB | Media of one space (projects, generated sounds, impulse responses), free and member. Beyond: 403 `storage_limit`; a save keeps the scene but not its new sounds, and the app says so once |
+
+Limits for everyone (same file; `soundisblue restart api` after a change):
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `BODY_LIMIT_DEFAULT_BYTES`, `BODY_LIMIT_PUBLIC_BYTES` | 16 MB, 1 MB | Request body of a JSON route, and of `/api/public/*`. Larger routes are listed in `backend/config/body_limits.py` with the reason (largest: directivity files 400 MB, audio uploads 90 MB, scene save 80 MB). 413 `too_large` |
+| `AUDIO_DECODE_MAX_SECONDS`, `AUDIO_DECODE_MAX_CHANNELS`, `AUDIO_DECODE_MAX_SAMPLE_RATE`, `AUDIO_DECODE_MAX_SAMPLES` | 20 min, 64, 384 kHz, 60 million | An uploaded or named sound or IR the server decodes (a small FLAC can expand to gigabytes). 413 `too_large` |
+| `AUDIO_DECODE_MAX_PARALLEL` | 2 | Decodes at once in the API process; the others wait |
+| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL` | 6, 500 | Open project tabs (event streams) per user and in all. 429 `rate_limited`; the tab tries again later |
+| `BUG_REPORTS_PER_MINUTE`, `BUG_REPORTS_PER_DAY` | 3, 10 | Bug reports per sender (anonymous ones too, without storing who). 429; 503 when the disk is down to its reserve |
+| `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address |
+| `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
 
 Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
 chat, custom voices, single prompts outside a scene, sound-library search or ElevenLabs; they run the default
@@ -380,8 +393,9 @@ What happens to accounts and data:
   listed first, with their message. The change applies from their next request.
 - **Give a person more generations.** Same screen, "extra generations" (0 to 1000), added to `FREE_GENERATIONS`.
 - **Block or unblock.** Same screen, status `blocked` or `active`. A blocked account is refused with 403 `blocked`, its
-  queued jobs are cancelled (a running one finishes) and its share links stop working until it is unblocked. You cannot
-  block or demote your own account.
+  jobs are cancelled (queued ones at once, running ones are told to stop), its open project tabs lose their event
+  stream within a second, and its share links stop working until it is unblocked. You cannot block or demote your own
+  account.
 - **Reports of shared projects.** `/admin`, Reports (open ones first). Closing a report can also revoke the link for
   good: that project can no longer be shared (403 `share_blocked`). Reports store no identity of the visitor.
 - **Everything an administrator changes** is written to the `admin_log` table of `app.db` (who, what, which account) and
@@ -390,7 +404,9 @@ What happens to accounts and data:
   `user.deleted` event: the account is refused at once, and its jobs, share links, folders, Gemini voices, Redis keys and
   database rows are removed in the background, then the Clerk user. If a stage fails the account stays `deleting` and is
   retried at every API start and hourly; its email cannot sign up again until then. Look for `Deleting account` in the
-  API log. Backups keep the data until their retention ends.
+  API log. Backups keep the data until their retention ends. When the account was blocked or had used free
+  generations, the SHA-256 of its email stays for 12 months (`ACCOUNT_TOMBSTONE_RETENTION_DAYS`): signing up again
+  with that email starts blocked, or with the generations already used.
 - **Change a limit.** Edit the variable (table above) in `.env.local`, `soundisblue restart api`.
 - **Where to read what happened.** `C:\soundisblue\logs\SoundIsBlueApi.err.log`; the files are appended across
   restarts, so check the time of a line.
@@ -408,6 +424,9 @@ The API stops at start, naming the setting but never its value:
 | `CLERK_WEBHOOK_SECRET is not a Svix signing secret` | Not a `whsec_…` value | Copy it again from the endpoint |
 | `AUTH_MODE=dev while CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set` | Dev mode would let anyone change the API keys | Use `cloudflare` or remove the line |
 
+A start in another `AUTH_MODE` than the last one ends every login session (`[auth] the login mode changed` in the log):
+people sign in again.
+
 Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 
 | Code (HTTP) | Meaning | What to do |
@@ -415,7 +434,11 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `signed_out` (401) | No valid session: expired after 12 hours, signed out, revoked at Clerk, or the exchange failed | The page signs in again by itself. A loop usually means `CLERK_ISSUER` or `CLERK_AUTHORIZED_PARTIES` is wrong |
 | `bad_origin` (403) | A request that changes something came from an origin not in `CLERK_AUTHORIZED_PARTIES` | Add the exact origin the person used |
 | `blocked`, `deleting` (403) | An administrator blocked the account, or its deletion is under way | `/admin`, or wait for the deletion |
-| `rate_limited` (429) | More than 300 changes in 60 s for a user, 30 sign-in attempts in 60 s for one address, or too many reports | Wait a minute (an hour for reports) |
+| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 6 open project tabs for a user (500 in all); more than 3 bug reports a minute or 10 a day; too many share reports | Wait a minute (an hour for share reports, a day for bug reports) |
+| `too_large` (413) | A request body above its route's limit (`backend/config/body_limits.py`), or a sound or IR above the decode limits | The text says the limit; use a shorter file |
+| `storage_limit` (403) | The space holds all the media its plan allows | Delete projects, or change the plan |
+| `not_local` (403) | `AUTH_MODE` is unset without Access: the API answers this computer only | Set `AUTH_MODE` (`clerk` in production) |
+| `upstream_error` (503, webhook) | Clerk did not answer while a `user.updated` event was applied | Nothing: Svix delivers it again |
 | `email_unverified` (403) | Clerk holds no verified primary email for the user | Require email verification in Clerk |
 | `email_in_use` (409) | The verified email belongs to an account already tied to another Clerk user | Decide by hand which login is the person's |
 | `login_unavailable` (503) | Clerk's Backend API did not answer as expected, or `CLERK_SECRET_KEY` is wrong | Check Clerk's status and the key |
@@ -439,9 +462,12 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
   project. Uploads are refused while the data disk has less than `MODEL_DISK_MIN_FREE_GB` (20 GB) free: check the
   disk against the number of users before a deploy that adds users. A file is at most 500 MB, sent in parts of at
   most 16 MiB.
-- **Outside the repo (nginx, `C:\soundisblue\`).** The reverse proxy must accept request bodies of at least one part
-  on `/api/uploads` (`client_max_body_size`), must not buffer `GET /api/projects/<id>/events` (server-sent events;
-  the API sends `X-Accel-Buffering: no`), and must route the `/project-files` mount of the API like `/static`.
+- **Outside the repo (nginx, `C:\soundisblue\`).** The API refuses every body above its route's limit itself, with a
+  JSON 413 the app can show (`backend/config/body_limits.py`). Set nginx's `client_max_body_size` to the tunnel's own
+  cap, `100m`, for the whole API: lower, people get nginx's HTML 413 instead of the text (audio uploads take 90 MB, a
+  scene save up to 80 MB, model parts 16 MiB); higher changes nothing, the tunnel refuses first. nginx must not buffer
+  `GET /api/projects/<id>/events` (server-sent events; the API sends `X-Accel-Buffering: no`), and must route the
+  `/project-files` mount of the API like `/static`.
   `deploy/` does not hold these files: read them, and ask the user to change them.
 - **Not read any more.** The code ignores `SPECKLE_TOKEN`, `SPECKLE_SHARE_TOKEN`, `SPECKLE_PROJECT_NAME` and the
   `STUDY_*` variables, and the Redis keys `config:speckle_token` and `speckle:legacy_version:*`. They can be removed

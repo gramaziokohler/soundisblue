@@ -107,6 +107,14 @@ CREATE TABLE IF NOT EXISTS user_identities (
     UNIQUE (provider, user_hash)
 );
 
+-- Facts of the server itself, by key: the login mode of the last start ("auth_mode": a start in another mode ends
+-- every login session, services/auth_session_service.note_auth_mode). No user data.
+CREATE TABLE IF NOT EXISTS app_settings (
+    key           TEXT PRIMARY KEY,
+    value         TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+
 -- Our login sessions (AUTH_MODE=clerk, services/auth_session_service.py): only the SHA-256 of the cookie is kept.
 -- expires_at and auth_time are Unix seconds; auth_time (the login's first factor) is NULL when unknown.
 CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -671,6 +679,21 @@ class MetadataStore:
 
     def purge_expired_auth_sessions(self, now: int) -> int:
         return self._execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(now),))
+
+    def delete_all_auth_sessions(self) -> int:
+        return self._execute("DELETE FROM auth_sessions")
+
+    # ── settings of the server (app_settings) ───────────────────────────
+    def get_setting(self, key: str) -> Optional[str]:
+        rows = self._query("SELECT value FROM app_settings WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (key, value, _now()),
+        )
 
     # ── scene generations (services/generation_credits.py) ──────────────
     def count_generations(self, user_hash: str) -> dict[str, int]:

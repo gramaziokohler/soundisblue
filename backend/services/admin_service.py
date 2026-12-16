@@ -5,8 +5,9 @@ shared projects. Routes: routers/admin.py (level ADMIN in config/access_policy.p
   empties the identity cache of the cloudflare mode (middleware/session.py).
 * An administrator cannot block or demote their own account (409 "own_account"); an account being deleted cannot be
   changed (409 "deleting").
-* Blocking cancels the account's queued jobs (a running one finishes) and hides its share links (``resolve_share``
-  reads the owner's status) until it is unblocked.
+* Blocking cancels the account's jobs (queued ones at once, running ones are told to stop), ends its event streams
+  (they check the account again when the caches are cleared, services/project_events.py) and hides its share links
+  (``resolve_share`` reads the owner's status) until it is unblocked.
 * Closing a report may revoke its link for good: ``project_shares.blocked_at`` keeps the project from being shared
   again (403 "share_blocked", services/share_service.py).
 * Every change is written to ``admin_log`` (who, what, which account or link, old and new value) and to the log.
@@ -127,7 +128,7 @@ class AdminService:
         row, blocked = await asyncio.to_thread(self._apply, admin_hash, user_id, change)
         forget_cached_sessions()  # the next request reads the account again
         if blocked:
-            await self._cancel_queued(row["space_id"], user_id)
+            await self._cancel_jobs(row["space_id"], user_id)
         listed = await asyncio.to_thread(self._store.admin_users, "", None, 1, user_id)
         return _admin_user(listed[0])
 
@@ -159,13 +160,13 @@ class AdminService:
                 self._log(admin_hash, "extra_generations", user_id, str(old_extra), str(change.extra_generations))
         return user, blocked
 
-    async def _cancel_queued(self, space_id: Optional[str], user_id: str) -> None:
+    async def _cancel_jobs(self, space_id: Optional[str], user_id: str) -> None:
         if not space_id:
             return
         try:
-            await self._jobs.cancel_space_jobs(space_id, running=False)
+            await self._jobs.cancel_space_jobs(space_id, running=True)
         except (RedisError, OSError) as exc:  # the account is blocked anyway; its jobs expire in the queue
-            logger.warning("Could not cancel the queued jobs of blocked account %s: %s", user_id, exc)
+            logger.warning("Could not cancel the jobs of blocked account %s: %s", user_id, exc)
 
     def close_report(self, admin_hash: str, report_id: str, revoke_share: bool) -> None:
         """Close a report (404 when unknown); with ``revoke_share`` also revoke its link and keep the project from

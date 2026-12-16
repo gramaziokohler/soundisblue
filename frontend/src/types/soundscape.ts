@@ -386,6 +386,8 @@ export interface SceneSaveResponse {
   save_revision: number;
   audio_files_copied: number;
   ir_files_copied: number;
+  /** The space is full: the scene is saved, but its new sounds were not kept in the project (gone after 24 h). */
+  media_skipped: boolean;
 }
 
 /** Response from GET /api/projects/{project_id}/scene */

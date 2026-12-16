@@ -40,7 +40,6 @@ class Env:
             folder.mkdir(parents=True)
         monkeypatch.setattr(paths, "PROJECTS_DATA_DIR", str(self.projects))
         monkeypatch.setattr(paths, "GENERATED_SOUNDS_PARENT", str(self.generated))
-        monkeypatch.setattr(files, "GENERATED_SOUNDS_PARENT", str(self.generated))
         monkeypatch.setattr(files, "TEMP_STATIC_DIR", str(self.static))
         monkeypatch.setattr(files, "IMPULSE_RESPONSE_DIR", str(self.irs))
         monkeypatch.setattr(files, "PYROOMACOUSTICS_RIR_DIR", str(root / "pyroom_rir"))
@@ -128,7 +127,7 @@ def test_a_scene_comes_back_as_it_was_saved(env):
 
     saved = user.save(pid, scene, audio_urls=[url])
     assert saved.status_code == 200
-    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 0}
+    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 0, "media_skipped": False}
 
     loaded = user.load(pid).json()
     data = loaded["soundscape_data"]
@@ -286,7 +285,7 @@ def test_a_save_copies_the_media_the_scene_needs(env):
         analysis_ids=["a1"], scenario_ids=["s1"], directivity_ids=["dir_x"],
     )
 
-    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 1}
+    assert saved.json() == {"save_revision": 1, "audio_files_copied": 1, "ir_files_copied": 1, "media_skipped": False}
     kept = {p.relative_to(user.folder(pid)).as_posix() for p in user.folder(pid).rglob("*") if p.is_file()}
     assert kept == {
         "soundscape.json", "audio/hum 1.wav", "ir_files/seat.wav",
@@ -674,3 +673,75 @@ def test_scenes_that_cannot_be_sent_change_nothing(env):
     assert send(user, source, source).status_code == 400
     assert send(user, target, source, base_revision=0).status_code == 400  # nothing saved yet to send
     assert user.load(target).json()["save_revision"] == 0
+
+
+# ── a save copies only the caller's own files ────────────────────────────
+RUN_V = "11111111-2222-4333-8444-555555555555"
+RUN_T = "66666666-7777-4888-9999-aaaaaaaaaaaa"
+
+
+def _kept(user, pid) -> set[str]:
+    return {p.relative_to(user.folder(pid)).as_posix() for p in user.folder(pid).rglob("*") if p.is_file()}
+
+
+def test_a_save_never_copies_a_sound_of_another_space_named_by_its_static_url(env):
+    victim, thief = env.user("victim"), env.client
+    url = victim.generated("secret.wav", b"RIFF-victim")
+    pid = thief.project()
+
+    assert thief.save(pid, audio_urls=[url]).json()["audio_files_copied"] == 0
+    assert "audio/secret.wav" not in _kept(thief, pid)
+    # The same name in the caller's own folder is what a save copies
+    own = thief.generated("secret.wav", b"RIFF-own")
+    assert thief.save(pid, base_revision=1, audio_urls=[own]).json()["audio_files_copied"] == 1
+    assert (thief.folder(pid) / "audio" / "secret.wav").read_bytes() == b"RIFF-own"
+
+
+def test_a_save_never_copies_from_the_shared_folders(env):
+    thief = env.client
+    (env.generated / "tts").mkdir(parents=True)
+    (env.generated / "tts" / "line.wav").write_bytes(b"RIFF-shared")
+    (env.irs / "hall.wav").write_bytes(b"IR-shared")
+    pid = thief.project()
+
+    saved = thief.save(pid, audio_urls=["/static/sounds/generated/tts/line.wav", "line.wav"],
+                       ir_urls=["/static/impulse_responses/hall.wav"]).json()
+    assert saved["audio_files_copied"] == 0 and saved["ir_files_copied"] == 0
+    assert _kept(thief, pid) == {"soundscape.json"}
+
+
+def test_a_save_copies_solver_irs_only_of_the_callers_runs(env):
+    victim, thief = env.user("victim"), env.client
+    rir = env.root / "pyroom_rir"
+    rir.mkdir()
+    (rir / f"sim_{RUN_V}_src_0_rcv_0.wav").write_bytes(b"IR-victim")
+    (rir / f"sim_{RUN_T}_src_0_rcv_0.wav").write_bytes(b"IR-own")
+    simulation_owners.claim(RUN_V, victim.space_id)
+    simulation_owners.claim(RUN_T, thief.space_id)
+    pid = thief.project()
+
+    saved = thief.save(pid, ir_urls=[f"/static/pyroomacoustics_rir/sim_{RUN_V}_src_0_rcv_0.wav",
+                                     f"/static/pyroomacoustics_rir/sim_{RUN_T}_src_0_rcv_0.wav"]).json()
+    assert saved["ir_files_copied"] == 1
+    assert _kept(thief, pid) == {"soundscape.json", f"ir_files/sim_{RUN_T}_src_0_rcv_0.wav"}
+
+
+def test_a_load_recovers_only_the_callers_own_sounds(env):
+    thief = env.client
+    (env.generated / "tts").mkdir(parents=True)
+    (env.generated / "tts" / "line.wav").write_bytes(b"RIFF-shared")
+    pid = thief.project()
+    thief.save(pid, scene_of(sound_events=[event(audio_filename="line.wav")]))
+
+    assert thief.load(pid).json()["missing_audio_filenames"] == ["line.wav"]
+
+
+def test_a_full_space_saves_the_scene_and_says_that_its_media_were_skipped(env, monkeypatch):
+    from services.media_quota import media_quota
+
+    user = env.client
+    pid = user.project()
+    monkeypatch.setattr(media_quota, "has_room", lambda space_id, plan: False)
+    saved = user.save(pid, audio_urls=[user.generated("hum.wav")]).json()
+    assert saved == {"save_revision": 1, "audio_files_copied": 0, "ir_files_copied": 0, "media_skipped": True}
+    assert _kept(user, pid) == {"soundscape.json"}

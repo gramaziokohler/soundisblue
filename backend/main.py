@@ -35,6 +35,7 @@ configure_utf8_stdio()
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from middleware.body_limit import BodyLimitMiddleware
 from middleware.session import SessionMiddleware
 from middleware.static_files import OwnedStaticFiles, ProjectMediaFiles
 # Import services
@@ -45,7 +46,7 @@ from services.impulse_response_service import ImpulseResponseService
 from services.tts_service import TTSService
 from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
-from services.access_service import check_auth_config
+from services.access_service import api_docs_settings, check_auth_config
 from services.account_deletion_service import AccountDeletionService
 from services.admin_service import AdminService
 from services.api_errors import ApiError, api_error_handler
@@ -289,6 +290,10 @@ async def lifespan(app: FastAPI):
     # Metadata store (users, projects, …). Durable, so initialize before
     # the middleware starts resolving identities.
     metadata_store.init_db()
+    # A login cookie made under another mode proves nothing under this one: a start in another mode ends them all.
+    ended = await asyncio.to_thread(auth_session_service.note_auth_mode, _AUTH_MODE)
+    if ended:
+        print(f"[auth] the login mode changed: ended {ended} login session(s)")
     # Scene generations still reserved belonged to agent jobs of the previous process, which died with it.
     refunded = await asyncio.to_thread(generation_credits.refund_leftovers)
     if refunded:
@@ -317,8 +322,9 @@ async def lifespan(app: FastAPI):
     await job_store.close()
 
 
-# Launch the API. Every route first runs the access check of config/access_policy.py (services/plan_service.py).
-app = FastAPI(lifespan=lifespan, dependencies=[Depends(enforce_access)])
+# Launch the API. Every route first runs the access check of config/access_policy.py (services/plan_service.py). The
+# interactive docs and the schema exist in dev mode only (services/access_service.api_docs_settings).
+app = FastAPI(lifespan=lifespan, dependencies=[Depends(enforce_access)], **api_docs_settings())
 
 # Generated sounds, impulse responses and solver IRs under temp/static. One mount serves all of them, so every file
 # goes through the owner check (middleware/static_files.py). The sub-mounts /static/impulse_responses,
@@ -330,6 +336,10 @@ app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DI
 
 # --- Session Middleware (before CORS) ---
 app.add_middleware(SessionMiddleware)
+
+# --- Body size limit of every route (config/body_limits.py): outside everything that reads a body, inside CORS only, so
+# that the browser can read the 413 ---
+app.add_middleware(BodyLimitMiddleware)
 
 # --- Build CORS origins from environment ---
 cors_origins: list[str]

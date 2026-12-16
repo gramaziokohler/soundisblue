@@ -124,7 +124,8 @@ class ProjectSceneService:
         self.check_revision(space_id, project_id, request.base_revision)
         # Copied before the transaction, which must stay short. Files only add up: if the save turns out to be
         # stale after all, they are extra copies that no scene refers to.
-        if media_quota.has_room(space_id, plan):
+        media_skipped = not media_quota.has_room(space_id, plan)
+        if not media_skipped:
             with files.counting_copies() as copied:
                 audio, irs = self._copy_media(space_id, project_id, user_hash, request)
             media_quota.added(space_id, copied.nbytes)
@@ -135,7 +136,8 @@ class ProjectSceneService:
         revision = self.write(space_id, project_id, request.soundscape_data, request.base_revision)
         # Only now that the scene which no longer refers to them is the saved one.
         drop_other_grids(project_dir(space_id, project_id), _simulation_ids(request.soundscape_data))
-        return SceneSaveResponse(save_revision=revision, audio_files_copied=audio, ir_files_copied=irs)
+        return SceneSaveResponse(save_revision=revision, audio_files_copied=audio, ir_files_copied=irs,
+                                 media_skipped=media_skipped)
 
     def check_revision(self, space_id: str, project_id: str, base_revision: int) -> dict:
         """The project's row, if ``base_revision`` is its last save."""

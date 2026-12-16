@@ -18,9 +18,7 @@ from config.constants import (
     API_ERROR_RATE_LIMITED,
     API_ERROR_SIGNED_OUT,
     AUTH_COOKIE,
-    AUTH_EXCHANGE_FAILED_GLOBAL,
     AUTH_EXCHANGE_FAILED_PER_CLIENT,
-    AUTH_EXCHANGE_RATE_GLOBAL,
     AUTH_EXCHANGE_RATE_PER_CLIENT,
     AUTH_EXCHANGE_RATE_PER_SUBJECT,
     AUTH_MODE_CLERK,
@@ -48,23 +46,24 @@ _service: Optional[AuthSessionService] = None
 _credits: Optional[GenerationCredits] = None
 _deletion: Optional[AccountDeletionService] = None
 _admin: Optional[AdminService] = None
+# Each limit counts for its own address or Clerk user only: one over all addresses would let anyone lock everybody out.
 _exchange_limiter = ClientRateLimiter(
     per_client=AUTH_EXCHANGE_RATE_PER_CLIENT,
-    overall=AUTH_EXCHANGE_RATE_GLOBAL,
+    overall=None,
     window_s=AUTH_RATE_WINDOW_S,
     max_clients=AUTH_RATE_MAX_CLIENTS,
 )
 # Per Clerk user, once its token verified: one login cannot hammer Clerk's API through us.
 _subject_limiter = ClientRateLimiter(
     per_client=AUTH_EXCHANGE_RATE_PER_SUBJECT,
-    overall=AUTH_EXCHANGE_RATE_GLOBAL,
+    overall=None,
     window_s=AUTH_RATE_WINDOW_S,
     max_clients=AUTH_RATE_MAX_CLIENTS,
 )
 # Failed exchanges (a token that does not verify, a session Clerk ended, a refused account) per address.
 _failed_limiter = ClientRateLimiter(
     per_client=AUTH_EXCHANGE_FAILED_PER_CLIENT,
-    overall=AUTH_EXCHANGE_FAILED_GLOBAL,
+    overall=None,
     window_s=AUTH_RATE_WINDOW_S,
     max_clients=AUTH_RATE_MAX_CLIENTS,
 )
@@ -155,7 +154,8 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
 
     401 "signed_out" for a missing or invalid token, 403 "email_unverified", 409 "email_in_use", 403 "blocked" /
     "deleting", 429 "rate_limited" (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk
-    user, and an address past AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges), 503 "login_unavailable".
+    user, and an address past AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges; no limit over all addresses; an IPv6
+    address counts as its /64), 503 "login_unavailable".
     """
     if auth_mode() != AUTH_MODE_CLERK:
         raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)

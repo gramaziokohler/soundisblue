@@ -53,7 +53,7 @@ async def analyze_loop(request: LoopAnalysisRequest, space_id: SpaceId):
     analysis_id = str(uuid.uuid4())
 
     audio_path = _resolve_audio_path(request.sound_url, space_id)
-    await run_decode(check_header, audio_path)  # 413 now for a file above the decode limits
+    await run_decode(space_id, check_header, audio_path)  # 413 now for a file above the decode limits
 
     payload = {
         "variant": "loop",

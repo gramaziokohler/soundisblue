@@ -1384,12 +1384,16 @@ AUDIO_DECODE_MAX_CHANNELS = int(os.environ.get("AUDIO_DECODE_MAX_CHANNELS", "64"
 AUDIO_DECODE_MAX_SAMPLE_RATE = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLE_RATE", "384000"))
 AUDIO_DECODE_MAX_SAMPLES = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLES", "60000000"))
 AUDIO_DECODE_BLOCK_FRAMES = 65536  # frames decoded at a time, so a file whose header lies is cut off early
-# Decodes running at once in the API process (calibrate, post-process, reprocess, SED extraction, IR upload); the
-# others wait their turn (services/audio_decode.py).
+# Decodes running at once in the API process (calibrate, post-process, reprocess, SED extraction, IR upload), one per
+# user; the others wait their turn, users in turn (services/audio_decode.py). A user with this many decodes waiting
+# already is refused (429 "rate_limited").
 AUDIO_DECODE_MAX_PARALLEL = int(os.environ.get("AUDIO_DECODE_MAX_PARALLEL", "2"))
+AUDIO_DECODE_QUEUE_PER_USER = int(os.environ.get("AUDIO_DECODE_QUEUE_PER_USER", "4"))
 # Lists in a request whose every item costs work (a decode, a clip, a speech line, a file copy): far above what the
 # interface sends (the variants of one card, the sounds of one scene), so that one request cannot hold the server.
-REPROCESS_SOUNDS_MAX = int(os.environ.get("REPROCESS_SOUNDS_MAX", "200"))
+# Reprocess: different sounds of one request (duplicates dropped; the interface sends larger lists in parts, frontend
+# REPROCESS_BATCH_SIZE), each one use of a free account's FREE_AUDIO_TOOLS_PER_DAY.
+REPROCESS_SOUNDS_MAX = int(os.environ.get("REPROCESS_SOUNDS_MAX", "50"))
 SED_EXTRACT_SEGMENTS_MAX = int(os.environ.get("SED_EXTRACT_SEGMENTS_MAX", "500"))  # all detection segments together
 GENERATE_SOUNDS_MAX = int(os.environ.get("GENERATE_SOUNDS_MAX", "500"))  # sound configs of POST /api/generate-sounds
 TTS_TEXTS_MAX = int(os.environ.get("TTS_TEXTS_MAX", "500"))  # lines of POST /api/generate-tts
@@ -1419,10 +1423,15 @@ PROJECT_EVENTS_CHANNEL_PREFIX = "project-events:"
 PROJECT_EVENTS_HEARTBEAT_S = 15
 PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
 PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
-# Open streams: per user (a few tabs; the browser opens one per open project) and for the whole server (each one holds
-# a Redis subscription); 429 "rate_limited" beyond, and the browser tries again later with growing delays.
+# Open streams: per user (a few tabs; the browser opens one per open project), for the whole server, and of that for
+# all free accounts together (members keep the rest); 429 "rate_limited" beyond, and the browser tries again later with
+# growing delays. All streams of the process share one Redis pub/sub connection, so each costs one socket: the API's
+# Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector loop, whose
+# select() takes at most 512 sockets).
 PROJECT_EVENTS_STREAMS_PER_USER = int(os.environ.get("PROJECT_EVENTS_STREAMS_PER_USER", "6"))
-PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "500"))
+PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "2000"))
+PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "1000"))
+PROJECT_EVENTS_QUEUE_MAX = 100  # messages waiting for one stream; a stream that does not read ends instead
 PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
 PROJECT_EVENT_REVISION = "model.revision"  # the head moved
 
@@ -1853,6 +1862,10 @@ MEDIA_STORAGE_LIMIT_BYTES = int(os.environ.get("MEDIA_STORAGE_LIMIT_BYTES", str(
 MEDIA_USAGE_CACHE_TTL_S = float(os.environ.get("MEDIA_USAGE_CACHE_TTL_S", "600"))
 # Largest scene JSON a save writes (413 above). The largest seen on the dev PC is 4.2 MB (simulation results inside).
 SCENE_JSON_MAX_BYTES = int(os.environ.get("SCENE_JSON_MAX_BYTES", str(64 * 1024**2)))
+# The body of a scene save (PUT /api/projects/{id}/scene), as the browser sends it (compact JSON). The largest real one
+# is 1.3 MB (the 4.2 MB scene above); a parse and save cost up to about 18 times the body (tests/test_json_body_guard.py),
+# so 16 MB keeps one save under 300 MB.
+SCENE_SAVE_MAX_BODY_BYTES = int(os.environ.get("SCENE_SAVE_MAX_BODY_BYTES", str(16 * 1024**2)))
 # What a free request may ask for (cut down on the server; the interface's defaults are well below):
 FREE_CLIP_MAX_DURATION_S = float(os.environ.get("FREE_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
 FREE_SEED_COPIES_MAX = int(os.environ.get("FREE_SEED_COPIES_MAX", str(MAX_SEED_COPIES)))
@@ -1880,6 +1893,12 @@ SOUND_GUIDANCE_MAX = float(os.environ.get("SOUND_GUIDANCE_MAX", "20"))
 SOUND_CLIP_MIN_DURATION_S = 0.1
 SOUND_CLIP_MAX_DURATION_S = float(os.environ.get("SOUND_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
 SOUND_DURATION_PADDING_MAX_S = float(os.environ.get("SOUND_DURATION_PADDING_MAX_S", "30"))
+# The multipliers of a clip plan, checked for every sound before anything is built (400 outside): copies of one sound
+# (the interface offers 1-MAX_SEED_COPIES), the clips of one request, and the texts every clip of a sound repeats in
+# the job's payload (prompt, negative prompt, display name).
+SOUND_SEED_COPIES_MAX = int(os.environ.get("SOUND_SEED_COPIES_MAX", str(2 * MAX_SEED_COPIES)))
+SOUND_CLIPS_PER_REQUEST_MAX = int(os.environ.get("SOUND_CLIPS_PER_REQUEST_MAX", "1000"))
+SOUND_TEXT_MAX_CHARS = int(os.environ.get("SOUND_TEXT_MAX_CHARS", "4000"))
 REGENERATION_TOKEN_MAX_CHARS = 32  # a free sound's "_regeneration_ts" (a Date.now() value), kept for its file name hash
 # Everyone: the agents read the first REFERENCE_IMAGES_USED images (services/llm_service.py), and an image larger
 # than a scene may save (SCENE_IMAGE_MAX_BYTES) has no use.
@@ -1993,12 +2012,11 @@ SVIX_SIGNATURE_VERSION = "v1"
 # Rate limits (services/rate_limiter.ClientRateLimiter, 429 "rate_limited"). Per client address before login, per
 # user after it. Saving the scene (every 3 s), model upload parts and mesh reads are never counted.
 # Sign-in exchanges: 300 a minute per address (a class signs in behind one network address), 20 per Clerk user once
-# its token verified, and an address with 60 failed exchanges in a minute is refused for the rest of it.
+# its token verified, and an address with 60 failed exchanges in a minute is refused for the rest of it. No limit over
+# all addresses: an attacker could use it up for everybody (failures cost him nothing).
 AUTH_EXCHANGE_RATE_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_CLIENT", "300"))
-AUTH_EXCHANGE_RATE_GLOBAL = int(os.environ.get("AUTH_EXCHANGE_RATE_GLOBAL", "1200"))
 AUTH_EXCHANGE_RATE_PER_SUBJECT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_SUBJECT", "20"))
 AUTH_EXCHANGE_FAILED_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_FAILED_PER_CLIENT", "60"))
-AUTH_EXCHANGE_FAILED_GLOBAL = int(os.environ.get("AUTH_EXCHANGE_FAILED_GLOBAL", "1200"))
 CLERK_WEBHOOK_RATE_PER_CLIENT = 300
 CLERK_WEBHOOK_RATE_GLOBAL = 1200
 USER_CHANGE_RATE_PER_USER = 300
@@ -2023,6 +2041,7 @@ API_ERROR_LOGIN_UNAVAILABLE = "login_unavailable"
 API_ERROR_BAD_SIGNATURE = "bad_signature"
 API_ERROR_BAD_EVENT = "bad_event"
 API_ERROR_TOO_LARGE = "too_large"
+API_ERROR_TIMEOUT = "timeout"  # a request body that took too long to arrive
 API_ERROR_NOT_FOUND = "not_found"
 API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
 API_ERROR_NOT_LOCAL = "not_local"  # implicit dev mode: a request that is not from this computer
@@ -2140,12 +2159,13 @@ BUG_REPORT_MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 BUG_REPORT_MAX_CONTEXT_BYTES = 256 * 1024
 BUG_REPORT_SCREENSHOT_BASENAME = "screenshot"
 # Reports per sender (its account, or its address without one), counted in this process only: an anonymous report
-# counts too, though nothing of its sender is stored. 429 "rate_limited" above. Also refused (503) when the server's
-# disk is down to its reserve (MODEL_DISK_MIN_FREE_GB), like every other upload.
+# counts too, though nothing of its sender is stored. 429 "rate_limited" above. No limit over all senders (one sender
+# could use it up for everybody). Anonymous reports: at most BUG_REPORTS_OPEN_PER_ADDRESS still open per address (an
+# IPv6 one by its /64), known to this process only. Also refused (503) when the server's disk is down to its reserve
+# (MODEL_DISK_MIN_FREE_GB), like every other upload.
 BUG_REPORTS_PER_MINUTE = int(os.environ.get("BUG_REPORTS_PER_MINUTE", "3"))
 BUG_REPORTS_PER_DAY = int(os.environ.get("BUG_REPORTS_PER_DAY", "10"))
-BUG_REPORTS_ALL_PER_MINUTE = int(os.environ.get("BUG_REPORTS_ALL_PER_MINUTE", "60"))  # every sender together
-BUG_REPORTS_ALL_PER_DAY = int(os.environ.get("BUG_REPORTS_ALL_PER_DAY", "2000"))
+BUG_REPORTS_OPEN_PER_ADDRESS = int(os.environ.get("BUG_REPORTS_OPEN_PER_ADDRESS", "5"))
 BUG_REPORTS_DAY_S = 24 * 60 * 60.0
 
 # ============================================================================
@@ -2165,6 +2185,7 @@ CLIENT_DIAGNOSTICS_RATE_GLOBAL = 300
 CLIENT_DIAGNOSTICS_RATE_WINDOW_S = 60.0
 CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS = 10_000  # clients remembered; the oldest are forgotten beyond this
 CLIENT_IP_HEADER = "CF-Connecting-IP"  # set by Cloudflare at its edge, replacing what the visitor sent
+CLIENT_IPV6_PREFIX = 64  # an IPv6 client is counted by its /64 network (utils/client_address.client_ip)
 # AUTH_MODE unset without Cloudflare Access (an implicit dev mode) answers this computer only (utils/client_address.
 # request_is_local): a loopback peer, one of these Host names (port aside), and none of the headers Cloudflare adds.
 LOCAL_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]"})
@@ -2181,8 +2202,33 @@ CLIENT_DIAGNOSTICS_MAX_BODY_BYTES = 64 * 1024  # the whole request: the fields a
 # off while it streams in. Routes that need more are listed in config/body_limits.py with the reason. nginx's
 # client_max_body_size must be at least the largest of them that the tunnel lets through (deploy/PRODUCTION.md).
 BODY_LIMIT_PUBLIC_BYTES = int(os.environ.get("BODY_LIMIT_PUBLIC_BYTES", str(1024**2)))  # /api/public/*
-BODY_LIMIT_DEFAULT_BYTES = int(os.environ.get("BODY_LIMIT_DEFAULT_BYTES", str(16 * 1024**2)))  # JSON routes
+# JSON routes. The largest list they take is 4 x MODEL_MAX_OBJECTS region ids (Rhino GUIDs: about 8 MB); text that
+# needs 4 bytes a character in memory costs about 10 times the body to parse, so 12 MB stays under 150 MB.
+BODY_LIMIT_DEFAULT_BYTES = int(os.environ.get("BODY_LIMIT_DEFAULT_BYTES", str(12 * 1024**2)))
 BODY_LIMIT_MESH_HASH_BYTES = 64  # one hash of a mesh request in JSON (32 hex characters, quotes, comma), rounded up
+# JSON bodies (middleware/body_limit.JsonBodyGuard, utils/json_shape.py): before anything parses one, its structure
+# characters ('[', '{', ','; those in strings count too) and its nesting are counted in the raw bytes; 413 "too_large"
+# above the route's cap. Parsing costs memory per value, not per byte: 23 MB of small nested lists took 1.2 GB. The
+# largest real scene (dev PC, 2026-12-16): 4.2 MB, 106,480 structure characters, depth 11; the scene's cap is about 9
+# times that. The default covers the largest lists other routes accept: 4 x MODEL_MAX_OBJECTS region ids plus
+# MODEL_MAX_OBJECTS layers, mesh hashes and objects of an analysis.
+JSON_STRUCTURE_MAX_SCENE = int(os.environ.get("JSON_STRUCTURE_MAX_SCENE", "1000000"))
+JSON_STRUCTURE_MAX_DEFAULT = int(os.environ.get("JSON_STRUCTURE_MAX_DEFAULT", "400000"))
+JSON_DEPTH_MAX = int(os.environ.get("JSON_DEPTH_MAX", "64"))
+# Bytes of JSON bodies being read and handled at once in the API process (each costs a few times its size while it is
+# parsed); beyond, requests wait their turn, one user after the other, instead of being refused.
+JSON_PARSE_BUDGET_BYTES = int(os.environ.get("JSON_PARSE_BUDGET_BYTES", str(128 * 1024**2)))
+# A body is received before it takes anything of that budget, so that a slow client holds up nobody else: each user (or
+# address) may have this many bodies arriving at once, and each one this long to arrive (408 after it).
+JSON_BODIES_ARRIVING_PER_USER = int(os.environ.get("JSON_BODIES_ARRIVING_PER_USER", "8"))
+JSON_BODY_TIMEOUT_S = float(os.environ.get("JSON_BODY_TIMEOUT_S", "120"))
+JSON_GUARD_INLINE_BYTES = 64 * 1024  # a larger body is measured in a thread, off the event loop
+# One scene save per user at a time (tabs of one user); a second one waits this long for it, then 429 "rate_limited",
+# and the frontend's saver tries again quietly (frontend SCENE_SAVE.BUSY_RETRY_*).
+SCENE_SAVE_WAIT_S = float(os.environ.get("SCENE_SAVE_WAIT_S", "5"))
+# A validation error (422) answers its first few problems, without the input they were found in.
+VALIDATION_ERRORS_MAX = 20
+VALIDATION_TEXT_MAX_CHARS = 200
 
 # ============================================================================
 # Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)

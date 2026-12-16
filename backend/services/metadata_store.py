@@ -1007,6 +1007,14 @@ class MetadataStore:
         )
         return dict(self._query("SELECT * FROM bug_reports WHERE id = ?", (report_id,))[0])
 
+    def open_bug_reports(self, report_ids: list[str]) -> set[str]:
+        """Those of ``report_ids`` that are still open."""
+        if not report_ids:
+            return set()
+        marks = ",".join("?" * len(report_ids))
+        rows = self._query(f"SELECT id FROM bug_reports WHERE status = 'open' AND id IN ({marks})", tuple(report_ids))
+        return {r["id"] for r in rows}
+
     def list_bug_reports(self, limit: int = 50, status: Optional[str] = None) -> list[dict]:
         """Most recent bug reports first, optionally filtered by status."""
         if status:

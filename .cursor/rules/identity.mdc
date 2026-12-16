@@ -21,8 +21,9 @@ invites. Every user has one private space, and nothing is shared except read-onl
   changes something and has none is refused to free accounts and fails `tests/test_access_policy.py`. Imports, simulations
   and tools that cost money are `MEMBER`. Branches with new routes must add theirs (`feat/rhino-live-sync`, PR 101: member only).
 - A new table or folder that holds a user's data goes into the registry of `services/account_deletion_service.py`.
-- A route with a body over 16 MB (1 MB under `/api/public`), or that reads its body itself, needs an entry in
-  `config/body_limits.py`; uploaded audio is decoded only through `utils/audio_guard.py`.
+- A route with a body over 12 MB (1 MB under `/api/public`), or that reads its body itself, needs an entry in
+  `config/body_limits.py` (`upload=True` for files; any other body is checked as JSON). No limit may be shared by all
+  users in a way one of them can use up; uploaded audio is decoded only through `utils/audio_guard.py`.
 - `AUTH_MODE` unset without Cloudflare Access serves this computer only (403 `not_local`); LAN tests set `AUTH_MODE=dev`.
 - `/static` and `/project-files` serve a file only to its owner (`services/media_access.py`), except in dev mode; a save
   copies only what that rule allows, in every mode. The space id may appear in the owner's media addresses and nowhere else in a response, and never in a share payload.

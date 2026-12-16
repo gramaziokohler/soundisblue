@@ -446,6 +446,28 @@ def test_failed_exchanges_from_one_address_are_limited(env, monkeypatch):
     assert refused.status_code == 429 and code(refused) == "rate_limited"
 
 
+def test_no_sign_in_limit_is_shared_by_all_addresses():
+    """Before a token is verified nothing counts over all addresses, so a flood from many addresses (or failures, of
+    which an attacker makes as many as he likes) never locks anyone else out; after it, per Clerk user only."""
+    for limiter in (auth._exchange_limiter, auth._failed_limiter, auth._subject_limiter):
+        assert limiter.overall is None
+    assert auth._exchange_limiter.per_client == constants.AUTH_EXCHANGE_RATE_PER_CLIENT == 300
+    assert auth._failed_limiter.per_client == constants.AUTH_EXCHANGE_FAILED_PER_CLIENT == 60
+    assert auth._subject_limiter.per_client == constants.AUTH_EXCHANGE_RATE_PER_SUBJECT == 20
+    failed = ClientRateLimiter(per_client=2, overall=None, window_s=60)
+    for n in range(5000):
+        failed.allow(f"198.51.{n // 256}.{n % 256}")
+    assert not failed.full("203.0.113.9") and failed.allow("203.0.113.9")
+
+
+def test_a_flood_of_failures_from_other_addresses_leaves_a_good_sign_in_alone(env, monkeypatch):
+    monkeypatch.setattr(auth, "_failed_limiter", ClientRateLimiter(1, None, 60))
+    monkeypatch.setattr(auth, "_exchange_limiter", ClientRateLimiter(1000, None, 60))
+    for n in range(50):
+        auth._failed_limiter.allow(f"198.51.100.{n}")  # failures of others
+    assert env.sign_in(env.browser()).status_code == 200
+
+
 # ── /api/me and the terms ────────────────────────────────────────────────
 def test_me_tells_the_account_but_not_the_space(env):
     browser = env.signed_in()

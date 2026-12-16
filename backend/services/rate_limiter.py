@@ -86,21 +86,22 @@ class ClientRateLimiter:
     """Sliding-window cap per client, plus one over all clients, for a route that answers 429 instead of waiting.
 
     ``allow(client)`` counts the request and returns True while the client is under ``per_client`` and everyone
-    together under ``overall`` within ``window_s``; a refused request is not counted. At most ``max_clients`` clients
-    are remembered (the least recently seen are forgotten), so a flood of new addresses cannot grow memory. In this
-    process only, like ``RpmLimiter``.
+    together under ``overall`` within ``window_s``; a refused request is not counted. ``overall=None``: no limit over
+    all clients, for a route where an attacker could use one up for everybody (sign-in, before the token is verified).
+    At most ``max_clients`` clients are remembered (the least recently seen are forgotten), so a flood of new addresses
+    cannot grow memory. In this process only, like ``RpmLimiter``.
     """
 
     def __init__(
         self,
         per_client: int,
-        overall: int,
+        overall: Optional[int],
         window_s: float,
         max_clients: int = 10_000,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.per_client = max(1, per_client)
-        self.overall = max(1, overall)
+        self.overall = None if overall is None else max(1, overall)
         self.window_s = window_s
         self.max_clients = max(1, max_clients)
         self._clock = clock
@@ -121,7 +122,10 @@ class ClientRateLimiter:
             stamps = self._clients.get(client)
             if stamps is not None:
                 self._prune(stamps, now)
-            return len(self._all) >= self.overall or (stamps is not None and len(stamps) >= self.per_client)
+            return self._all_full() or (stamps is not None and len(stamps) >= self.per_client)
+
+    def _all_full(self) -> bool:
+        return self.overall is not None and len(self._all) >= self.overall
 
     def allow(self, client: str) -> bool:
         with self._lock:
@@ -135,8 +139,9 @@ class ClientRateLimiter:
             else:
                 self._clients.move_to_end(client)
             self._prune(stamps, now)
-            if len(stamps) >= self.per_client or len(self._all) >= self.overall:
+            if len(stamps) >= self.per_client or self._all_full():
                 return False
             stamps.append(now)
-            self._all.append(now)
+            if self.overall is not None:
+                self._all.append(now)
             return True

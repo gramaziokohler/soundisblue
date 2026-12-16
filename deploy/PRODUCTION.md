@@ -235,12 +235,18 @@ Limits for everyone (same file; `soundisblue restart api` after a change):
 
 | Variable | Default | What it limits |
 | --- | --- | --- |
-| `BODY_LIMIT_DEFAULT_BYTES`, `BODY_LIMIT_PUBLIC_BYTES` | 16 MB, 1 MB | Request body of a JSON route, and of `/api/public/*`. Larger routes are listed in `backend/config/body_limits.py` with the reason (largest: directivity files 400 MB, audio uploads 90 MB, scene save 80 MB). 413 `too_large` |
+| `BODY_LIMIT_DEFAULT_BYTES`, `BODY_LIMIT_PUBLIC_BYTES` | 12 MB, 1 MB | Request body of a JSON route, and of `/api/public/*`. Other routes are listed in `backend/config/body_limits.py` with the reason (largest: directivity files 400 MB, audio uploads 90 MB, agent requests with 3 images 76 MB). 413 `too_large` |
+| `SCENE_SAVE_MAX_BODY_BYTES`, `SCENE_SAVE_WAIT_S` | 16 MB, 5 s | Body of a scene save (the largest real one is 1.3 MB). One save per user at a time: a second one waits, then 429 `rate_limited`, and the app tries again quietly |
+| `JSON_STRUCTURE_MAX_SCENE`, `JSON_STRUCTURE_MAX_DEFAULT`, `JSON_DEPTH_MAX` | 1,000,000, 400,000, 64 | `[`, `{` and `,` of a JSON body (scene save, other routes) and its nesting, counted before it is parsed (parsing costs memory per value). 413 `too_large` |
+| `JSON_PARSE_BUDGET_BYTES` | 128 MB | JSON bodies being handled at once in the API; beyond, requests wait their turn, user after user (never refused for it) |
+| `JSON_BODIES_ARRIVING_PER_USER`, `JSON_BODY_TIMEOUT_S` | 8, 120 s | Request bodies of one user (or address) arriving at once, and how long one may take to arrive. 408 `timeout` |
+| `SOUND_SEED_COPIES_MAX`, `SOUND_CLIPS_PER_REQUEST_MAX`, `SOUND_TEXT_MAX_CHARS` | 10, 1000, 4000 | Copies of one generated sound, clips of one request, length of a prompt, for members too. 400 |
 | `AUDIO_DECODE_MAX_SECONDS`, `AUDIO_DECODE_MAX_CHANNELS`, `AUDIO_DECODE_MAX_SAMPLE_RATE`, `AUDIO_DECODE_MAX_SAMPLES` | 20 min, 64, 384 kHz, 60 million | An uploaded or named sound or IR the server decodes (a small FLAC can expand to gigabytes). 413 `too_large` |
-| `AUDIO_DECODE_MAX_PARALLEL` | 2 | Decodes at once in the API process; the others wait |
-| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL` | 6, 500 | Open project tabs (event streams) per user and in all. 429 `rate_limited`; the tab tries again later |
-| `BUG_REPORTS_PER_MINUTE`, `BUG_REPORTS_PER_DAY` | 3, 10 | Bug reports per sender (anonymous ones too, without storing who). 429; 503 when the disk is down to its reserve |
-| `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address |
+| `AUDIO_DECODE_MAX_PARALLEL`, `AUDIO_DECODE_QUEUE_PER_USER` | 2, 4 | Decodes at once in the API process, one per user; the others wait, users in turn. A user with 4 waiting: 429 `rate_limited` |
+| `REPROCESS_SOUNDS_MAX` | 50 | Different sounds of one reprocess request (the app sends more in parts); each is one audio-tool use of a free account |
+| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL`, `PROJECT_EVENTS_STREAMS_FREE_TOTAL` | 6, 2000, 1000 | Open project tabs (event streams) per user, in all, and of all free accounts together. 429 `rate_limited`; the tab tries again later. All streams share one Redis connection. nginx must carry them (below) |
+| `BUG_REPORTS_PER_MINUTE`, `BUG_REPORTS_PER_DAY`, `BUG_REPORTS_OPEN_PER_ADDRESS` | 3, 10, 5 | Bug reports per sender (anonymous ones too, without storing who), and anonymous reports still open per address. No limit over all senders. 429; 503 when the disk is down to its reserve |
+| `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address; no limit over all addresses. An IPv6 address counts as its /64 in every per-address limit |
 | `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
 
 Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
@@ -312,6 +318,16 @@ Changing API keys from Settings follows the same rule. `/api/tokens` is not behi
 administrator needs the Access cookie in the browser: open `/admin` once first (assumption: the browser sends
 `CF_Authorization` to every path of the host; not tested). A key typed in Settings lives in the API process until the
 next restart; put it in `.env.local` to keep it.
+
+### Before the merge
+
+1. Add `ELEVENLABS_API_KEY` to `.env.local` (the old `NEXT_PUBLIC_ELEVENLABS_API_KEY` is no longer read).
+2. Look at the largest saved scenes. A save may be 16 MB as the browser sends it, about 50 MB as the indented file on disk.
+   If one is close to that, set `SCENE_SAVE_MAX_BODY_BYTES` higher in `.env.local` first, or its owner cannot save:
+
+   ```
+   Get-ChildItem backend\data\projects -Recurse -Filter soundscape.json | Sort-Object Length -Descending | Select-Object -First 5 @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
+   ```
 
 ### The switch
 
@@ -434,8 +450,8 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `signed_out` (401) | No valid session: expired after 12 hours, signed out, revoked at Clerk, or the exchange failed | The page signs in again by itself. A loop usually means `CLERK_ISSUER` or `CLERK_AUTHORIZED_PARTIES` is wrong |
 | `bad_origin` (403) | A request that changes something came from an origin not in `CLERK_AUTHORIZED_PARTIES` | Add the exact origin the person used |
 | `blocked`, `deleting` (403) | An administrator blocked the account, or its deletion is under way | `/admin`, or wait for the deletion |
-| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 6 open project tabs for a user (500 in all); more than 3 bug reports a minute or 10 a day; too many share reports | Wait a minute (an hour for share reports, a day for bug reports) |
-| `too_large` (413) | A request body above its route's limit (`backend/config/body_limits.py`), or a sound or IR above the decode limits | The text says the limit; use a shorter file |
+| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 6 open project tabs for a user (2000 in all, 1000 for free accounts); more than 3 bug reports a minute or 10 a day, or 5 open anonymous ones from one address; too many share reports; a second scene save of a user that waited 5 s for the first (the app retries by itself); more than 4 sounds of a user waiting to be decoded | Wait a minute (an hour for share reports, a day for bug reports) |
+| `too_large` (413) | A request body above its route's limit (`backend/config/body_limits.py`), a JSON body with too many items or nested too deeply, or a sound or IR above the decode limits | The text says the limit; use a shorter file |
 | `storage_limit` (403) | The space holds all the media its plan allows | Delete projects, or change the plan |
 | `not_local` (403) | `AUTH_MODE` is unset without Access: the API answers this computer only | Set `AUTH_MODE` (`clerk` in production) |
 | `upstream_error` (503, webhook) | Clerk did not answer while a `user.updated` event was applied | Nothing: Svix delivers it again |
@@ -464,8 +480,13 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
   most 16 MiB.
 - **Outside the repo (nginx, `C:\soundisblue\`).** The API refuses every body above its route's limit itself, with a
   JSON 413 the app can show (`backend/config/body_limits.py`). Set nginx's `client_max_body_size` to the tunnel's own
-  cap, `100m`, for the whole API: lower, people get nginx's HTML 413 instead of the text (audio uploads take 90 MB, a
-  scene save up to 80 MB, model parts 16 MiB); higher changes nothing, the tunnel refuses first. nginx must not buffer
+  cap, `100m`, for the whole API: lower, people get nginx's HTML 413 instead of the text (audio uploads take 90 MB,
+  agent requests with images 76 MB, model parts 16 MiB); higher changes nothing, the tunnel refuses first. Every open
+  project tab holds an event stream through nginx (two nginx connections each): `worker_connections` must hold
+  `PROJECT_EVENTS_STREAMS_TOTAL` streams plus the other requests, and nginx for Windows serves at most 1024 connections
+  per worker, so check the config and lower `PROJECT_EVENTS_STREAMS_TOTAL` (and the free share) to what it carries.
+  The API must run without `--reload`/`--workers` (uvicorn then uses the Proactor event loop, which has no 512-socket
+  `select()` limit). nginx must not buffer
   `GET /api/projects/<id>/events` (server-sent events; the API sends `X-Accel-Buffering: no`), and must route the
   `/project-files` mount of the API like `/static`.
   `deploy/` does not hold these files: read them, and ask the user to change them.

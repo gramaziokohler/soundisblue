@@ -139,12 +139,12 @@ class SceneTransferService:
         analyses = {name: path for name in package_analysis_files(package)
                     if (path := _existing(source_dir / ANALYSIS_SUBDIR, name))}
         incoming = sum(path.stat().st_size for path in [*copies.values(), *analyses.values()])
-        media_quota.check(space_id, plan, incoming)
-        for name, path in copies.items():
-            _copy_new(path, target_dir / PROJECT_AUDIO_SUBDIR / name)
-        for name, path in analyses.items():
-            _copy_new(path, target_dir / ANALYSIS_SUBDIR / name)
-        media_quota.added(space_id, incoming)
+        with media_quota.check(space_id, plan, incoming) as room:  # released if a copy fails
+            for name, path in copies.items():
+                _copy_new(path, target_dir / PROJECT_AUDIO_SUBDIR / name)
+            for name, path in analyses.items():
+                _copy_new(path, target_dir / ANALYSIS_SUBDIR / name)
+            room.done(incoming)
         self._scenes.write(space_id, target_id, merged, revision)
 
         logger.info("Sent %d scene(s) from project %s to %s", len(numbers), source_id, target_id)

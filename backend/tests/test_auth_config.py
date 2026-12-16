@@ -165,6 +165,20 @@ def test_the_forwarded_address_counts_only_behind_a_local_proxy(peer, header, ex
     assert client_ip(SimpleNamespace(client=SimpleNamespace(host=peer), headers=headers)) == expected
 
 
+@pytest.mark.parametrize("peer, header, expected", [
+    ("2001:db8:1:2:aaaa::1", None, "2001:db8:1:2::/64"),
+    ("2001:db8:1:2:bbbb:cccc:dddd:eeee", None, "2001:db8:1:2::/64"),  # the same client: it owns the /64
+    ("2001:db8:1:3::1", None, "2001:db8:1:3::/64"),
+    ("::1", "2001:db8:9:9:1:2:3:4", "2001:db8:9:9::/64"),
+    ("::ffff:203.0.113.9", None, "203.0.113.9"),
+    ("127.0.0.1", "203.0.113.9", "203.0.113.9"),
+])
+def test_an_ipv6_client_is_counted_by_its_64_network(peer, header, expected):
+    """A client owns at least a /64: counted per address, it could change address for every request."""
+    headers = {constants.CLIENT_IP_HEADER: header} if header else {}
+    assert client_ip(SimpleNamespace(client=SimpleNamespace(host=peer), headers=headers)) == expected
+
+
 # ── the users table ──────────────────────────────────────────────────────
 OLD_USERS = """CREATE TABLE users (user_hash TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT,
 created_at TEXT NOT NULL, space_id TEXT)"""

@@ -34,8 +34,9 @@ from utils.console import configure_utf8_stdio
 configure_utf8_stdio()
 
 from fastapi import Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from middleware.body_limit import BodyLimitMiddleware
+from middleware.body_limit import BodyLimitMiddleware, JsonBodyGuard
 from middleware.session import SessionMiddleware
 from middleware.static_files import OwnedStaticFiles, ProjectMediaFiles
 # Import services
@@ -49,7 +50,7 @@ from services.io_jobs import sweep_orphaned_io_jobs
 from services.access_service import api_docs_settings, check_auth_config
 from services.account_deletion_service import AccountDeletionService
 from services.admin_service import AdminService
-from services.api_errors import ApiError, api_error_handler
+from services.api_errors import ApiError, api_error_handler, cap_validation_errors, validation_error_handler
 from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
 from services.generation_credits import GenerationCredits, settle_stale_reservations
@@ -334,6 +335,10 @@ app.mount(STATIC_MOUNT_PATH, OwnedStaticFiles(directory=STATIC_FILES_DIRECTORY),
 # Saved media of projects
 app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DIR), name="project_files")
 
+# --- What a JSON body may hold, checked before it is parsed (middleware/body_limit.py): inside the identity, so a
+# refused caller is never read, and requests wait their turn per user ---
+app.add_middleware(JsonBodyGuard)
+
 # --- Session Middleware (before CORS) ---
 app.add_middleware(SessionMiddleware)
 
@@ -364,6 +369,9 @@ app.add_middleware(
 
 # Refusals with a code ({"detail", "code"}, services/api_errors.py)
 app.add_exception_handler(ApiError, api_error_handler)
+# Validation errors without the input they were found in, and many of them as one (services/api_errors.py)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+cap_validation_errors()
 
 # --- Include Routers ---
 app.include_router(auth.router)

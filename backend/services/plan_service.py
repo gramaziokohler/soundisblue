@@ -54,7 +54,7 @@ class Account:
 
 
 class _ToolUse(Protocol):
-    def use_tool(self, account: Account) -> None: ...
+    def use_tool(self, account: Account, uses: int = 1) -> None: ...
 
 
 _credits: Optional[_ToolUse] = None  # services/generation_credits.GenerationCredits, set by main.py
@@ -116,7 +116,14 @@ async def enforce_access(request: Request) -> None:
         await _count_tool_use(account)
 
 
-async def _count_tool_use(account: Account) -> None:
+async def count_tool_uses(request: Request, uses: int) -> None:
+    """``uses`` more uses of the audio tools by the caller, for a route that does several at once (one is counted by
+    the access check already)."""
+    if uses > 0:
+        await _count_tool_use(account_of(request), uses)
+
+
+async def _count_tool_use(account: Account, uses: int = 1) -> None:
     """A free account's daily allowance of audio tools (429 "daily_limit" past it); a member's use is recorded only,
     and a failure to record it never refuses a member."""
     if _credits is None:
@@ -125,7 +132,7 @@ async def _count_tool_use(account: Account) -> None:
                            API_ERROR_IDENTITY_UNAVAILABLE)
         return
     try:
-        await asyncio.to_thread(_credits.use_tool, account)
+        await asyncio.to_thread(_credits.use_tool, account, uses)
     except ApiError:
         raise
     except Exception as exc:  # noqa: BLE001 - a free account is refused, a member served

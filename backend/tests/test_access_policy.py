@@ -69,6 +69,8 @@ def test_the_body_limit_sees_every_request_before_the_identity(probe):
     order = probe["middleware"]  # outermost first
     assert order.index("BodyLimitMiddleware") < order.index("SessionMiddleware")
     assert order[0] in ("CORSMiddleware", "BodyLimitMiddleware")
+    # What a JSON body holds is read only for a caller the identity let through, before any route parses it
+    assert order.index("SessionMiddleware") < order.index("JsonBodyGuard") == len(order) - 1
 
 
 def test_an_unlisted_change_counts_as_members_only_and_an_unlisted_read_as_signed_in():

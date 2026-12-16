@@ -156,10 +156,11 @@ class ProjectSceneService:
         tmp = folder / f"{SOUNDSCAPE_JSON_FILENAME}.{uuid.uuid4().hex}.tmp"
         try:
             scene.model_name = self.project(space_id, project_id)["name"]
-            encoded = json.dumps(scene.model_dump(), indent=2, ensure_ascii=False).encode("utf-8")
-            if len(encoded) > SCENE_JSON_MAX_BYTES:
+            # Streamed to the file: the indented text of a large scene is millions of pieces, never held at once.
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(scene.model_dump(), f, indent=2, ensure_ascii=False)
+            if tmp.stat().st_size > SCENE_JSON_MAX_BYTES:
                 raise SceneTooLargeError()
-            tmp.write_bytes(encoded)
             with self._metadata.transaction():
                 self.check_revision(space_id, project_id, base_revision)
                 revision = self._metadata.advance_save_revision(space_id, project_id)
@@ -208,12 +209,12 @@ class ProjectSceneService:
         self.project(space_id, project_id)
         size = content.seek(0, 2)
         content.seek(0)
-        media_quota.check(space_id, plan, size)
-        folder = project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / name, "wb") as f:
-            shutil.copyfileobj(content, f)
-        media_quota.added(space_id, size)
+        with media_quota.check(space_id, plan, size) as room:  # released if the write fails
+            folder = project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR
+            folder.mkdir(parents=True, exist_ok=True)
+            with open(folder / name, "wb") as f:
+                shutil.copyfileobj(content, f)
+            room.done(size)
         return name
 
     # ── stats ────────────────────────────────────────────────────────────

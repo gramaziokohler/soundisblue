@@ -241,17 +241,19 @@ class GenerationCredits:
         """Add to the user's daily total of ``key`` (sounds, speech lines)."""
         self._record(self._day(), account.user_hash, key, amount)
 
-    def use_tool(self, account: Account) -> None:
+    def use_tool(self, account: Account, uses: int = 1) -> None:
+        """Count ``uses`` uses of the audio tools; a free account past its daily allowance gets 429 "daily_limit" and
+        nothing is counted."""
         day = self._day()
         if not account.free:
-            self._record(day, account.user_hash, USAGE_AUDIO_TOOLS, 1)
+            self._record(day, account.user_hash, USAGE_AUDIO_TOOLS, uses)
             return
         store = self._store
         with store.transaction():
-            if store.get_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS) >= FREE_AUDIO_TOOLS_PER_DAY:
+            if store.get_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS) + uses > FREE_AUDIO_TOOLS_PER_DAY:
                 raise _daily_limit("You have used the audio tools as often as a free account may today. "
                                    "Try again tomorrow.")
-            store.add_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS, 1)
+            store.add_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS, uses)
 
     def _record(self, day: str, user_hash: Optional[str], key: str, amount: int) -> None:
         if not user_hash or not amount:

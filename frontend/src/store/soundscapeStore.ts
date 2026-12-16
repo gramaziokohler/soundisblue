@@ -61,6 +61,7 @@ import {
   SOUND_GEN_CONCURRENCY,
 } from '@/utils/constants';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { reprocessBatches } from '@/utils/reprocessBatches';
 import { loadAudioFile, revokeAudioUrl } from '@/lib/audio/utils/audio-upload';
 import { parseTriggerExpression } from '@/lib/audio/utils/trigger-ref';
 import { createSoundEventFromUpload, generatedEventFieldsFromConfig } from '@/utils/event-factory';
@@ -3314,16 +3315,20 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           if (!soundscapeData || soundscapeData.length === 0) return;
 
           try {
-            const soundUrls = soundscapeData.map((s: any) => s.url);
-            const response = await backendFetch(`${API_BASE_URL}/api/reprocess-sounds`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ sound_urls: soundUrls, apply_denoising: applyDenoising, trim_silence: trimSilence }),
-            });
-
-            if (!response.ok) {
-              const err = await response.json();
-              throw new Error(err.detail || 'Failed to reprocess sounds');
+            // Each sound once, in parts the server accepts (backend REPROCESS_SOUNDS_MAX)
+            const noiseTrims: Record<string, unknown> = {};
+            for (const soundUrls of reprocessBatches(soundscapeData.map((s: any) => s.url))) {
+              const response = await backendFetch(`${API_BASE_URL}/api/reprocess-sounds`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sound_urls: soundUrls, apply_denoising: applyDenoising, trim_silence: trimSilence }),
+              });
+              if (!response.ok) {
+                const err = await response.json();
+                throw new Error(err.detail || 'Failed to reprocess sounds');
+              }
+              const data = await response.json();
+              if (data?.noise_trims && typeof data.noise_trims === 'object') Object.assign(noiseTrims, data.noise_trims);
             }
 
             const timestamp = Date.now();
@@ -3335,15 +3340,11 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
 
             // Re-apply backend-detected trim regions (the files were rewritten by reprocessing,
             // so their noise boundaries may have shifted).
-            const data = await response.json();
-            const noiseTrims = data?.noise_trims;
-            if (noiseTrims && typeof noiseTrims === 'object') {
-              const trimEvents = Object.entries(noiseTrims).map(([url, nt]) => {
-                const ev = soundscapeData.find((s: any) => s.url === url);
-                return ev ? { id: ev.id, noise_trim: nt } : null;
-              }).filter(Boolean);
-              applyTrimRegions(trimEvents);
-            }
+            const trimEvents = Object.entries(noiseTrims).map(([url, nt]) => {
+              const ev = soundscapeData.find((s: any) => s.url === url);
+              return ev ? { id: ev.id, noise_trim: nt } : null;
+            }).filter(Boolean);
+            applyTrimRegions(trimEvents);
           } catch (error) {
             const msg = error instanceof Error ? error.message : 'Failed to reprocess sounds';
             set(

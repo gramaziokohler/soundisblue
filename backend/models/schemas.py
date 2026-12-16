@@ -792,22 +792,25 @@ class SoundscapeData(BaseModel):
     model_revision: Optional[int] = None
     created_at: str = ""  # ISO datetime
     global_settings: SoundscapeGlobalSettings = SoundscapeGlobalSettings()
-    sound_configs: list[SoundscapeSoundConfig] = []
-    sound_events: list[SoundscapeSoundEvent] = []
+    # Each list of items holds at most SCENE_SAVE_REFERENCES_MAX of them (checked before its items are built: one item
+    # with defaults costs about a kilobyte, so a body of empty items must not make millions).
+    sound_configs: list[SoundscapeSoundConfig] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
+    sound_events: list[SoundscapeSoundEvent] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Simulation persistence (all optional, backward-compatible)
-    receivers: list[SoundscapeReceiver] = []
-    grid_listeners: list[SoundscapeGridListener] = []
+    receivers: list[SoundscapeReceiver] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
+    grid_listeners: list[SoundscapeGridListener] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     selected_receiver_id: Optional[str] = None
-    simulation_configs: list[SoundscapeSimulationConfig] = []
+    simulation_configs: list[SoundscapeSimulationConfig] = Field(default_factory=list,
+                                                                 max_length=SCENE_SAVE_REFERENCES_MAX)
     active_simulation_index: Optional[int] = None
     # Live acoustic region of the model (survives refresh / re-open)
     acoustic_region: Optional[SoundscapeAcousticSelection] = None
     # Read-only snapshot of the owner's custom materials assigned in this soundscape,
     # so collaborators resolve names/colours and can re-run simulations.
-    custom_materials: list[CustomMaterial] = []
+    custom_materials: list[CustomMaterial] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Read-only snapshot of the library directivities assigned to sounds of this
     # soundscape (their balloons are copied into <model>/directivities/ on save).
-    directivities: list[DirectivityRecord] = []
+    directivities: list[DirectivityRecord] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Analysis state persistence
     analysis_state: Optional[dict] = None
     # Resonance audio persistence

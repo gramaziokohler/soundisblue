@@ -93,3 +93,31 @@ def test_a_full_disk_refuses_the_report(env, monkeypatch):
 def test_the_screenshot_cap_fits_what_the_interface_sends():
     """A JPEG of the window at pixel ratio 1 and quality 0.8 (frontend BUG_REPORT): a few MB at most, even on 5K."""
     assert constants.BUG_REPORT_MAX_SCREENSHOT_BYTES <= 4 * 1024 * 1024
+
+
+def test_no_limit_is_shared_by_all_senders():
+    """A limit over every sender would let one sender (with many accounts or addresses) block everybody's reports."""
+    for limiter in (bug_reports._per_minute, bug_reports._per_day):
+        assert limiter.overall is None
+    assert not hasattr(constants, "BUG_REPORTS_ALL_PER_DAY") and not hasattr(constants, "BUG_REPORTS_ALL_PER_MINUTE")
+
+
+def test_anonymous_reports_keep_a_few_open_per_address(env, monkeypatch):
+    """Nothing of an anonymous sender is stored, so its account cannot be counted: its address (in memory only) can,
+    by the reports of it that are still open."""
+    monkeypatch.setattr(bug_reports, "_per_minute", ClientRateLimiter(1000, None, 60.0))
+    monkeypatch.setattr(bug_reports, "_per_day", ClientRateLimiter(1000, None, 86400.0))
+    monkeypatch.setattr(bug_reports, "BUG_REPORTS_OPEN_PER_ADDRESS", 2)
+    monkeypatch.setattr(bug_reports, "_anonymous_open", bug_reports.OpenReports())
+    assert [report(env, user=f"u{n}", anonymous=True).status_code for n in range(3)] == [200, 200, 429]
+    assert report(env, user="u9").status_code == 200  # a named report is counted per account
+    con = sqlite3.connect(env.db)
+    try:
+        con.execute("UPDATE bug_reports SET status = 'closed' WHERE user_hash IS NULL AND rowid = "
+                    "(SELECT MIN(rowid) FROM bug_reports WHERE user_hash IS NULL)")
+        con.commit()
+    finally:
+        con.close()
+    assert report(env, user="u5", anonymous=True).status_code == 200  # one was handled: room again
+    assert set(rows(env)) == {(None, None, None), ("u9", "u9@example.com", "space-u9")}
+    assert constants.BUG_REPORTS_OPEN_PER_ADDRESS >= 1

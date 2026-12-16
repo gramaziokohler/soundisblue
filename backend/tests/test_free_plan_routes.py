@@ -755,3 +755,50 @@ def test_deleting_generated_sounds_drops_the_cached_media_sum(env):
                         json={"urls": [f"/static/sounds/generated/{space}/a.wav"]})
     assert response.json() == {"deleted": 1}
     assert media_quota.used(space) == 0
+
+
+# ── multipliers of the clip plans, for everyone ──────────────────────────
+@pytest.mark.parametrize("model", [AUDIO_MODEL_SA3, AUDIO_MODEL_TANGOFLUX])
+@pytest.mark.parametrize("copies", [10**9, 0, -1, 2.5, "3", True, None])
+def test_everyone_has_a_hard_range_of_copies(env, model, copies):
+    """A member's seed_copies used to multiply the plan unchecked: 10**9 copies were built in memory."""
+    env.user("mia", PLAN_MEMBER)
+    body = {"sounds": [{"prompt": "door", "seed_copies": copies}], "audio_model": model}
+    response = env.post("mia", "/api/generate-sounds", json=body)
+    assert response.status_code == 400, response.text
+    assert "seed_copies" in response.json()["detail"]
+
+
+def test_the_texts_and_the_clips_of_a_request_have_hard_limits(env, monkeypatch):
+    from config import constants
+
+    env.user("mia", PLAN_MEMBER)
+    long = env.post("mia", "/api/generate-sounds", json={
+        "sounds": [{"prompt": "x" * (constants.SOUND_TEXT_MAX_CHARS + 1)}]})
+    assert long.status_code == 400 and "prompt" in long.json()["detail"]
+    too_many = env.post("mia", "/api/generate-sounds", json={"sounds": _sounds(
+        constants.SOUND_CLIPS_PER_REQUEST_MAX // constants.SOUND_SEED_COPIES_MAX + 1,
+        seed_copies=constants.SOUND_SEED_COPIES_MAX)})
+    assert too_many.status_code == 400 and "clips" in too_many.json()["detail"]
+    assert constants.SOUND_SEED_COPIES_MAX >= FREE_SEED_COPIES_MAX
+
+
+def test_the_clip_plan_is_built_off_the_event_loop(env, monkeypatch):
+    import threading
+
+    env.user("mia", PLAN_MEMBER)
+    threads = []
+    build = sounds._build_clip_plan
+    monkeypatch.setattr(sounds, "_build_clip_plan",
+                        lambda *args: threads.append(threading.current_thread().name) or build(*args))
+    loop_thread = []
+
+    @env.app.get("/loop-thread")
+    async def where() -> dict:
+        loop_thread.append(threading.current_thread().name)
+        return {}
+
+    env.client.get("/loop-thread", headers={"x-user": "mia"})
+    assert env.post("mia", "/api/generate-sounds", json={
+        "sounds": _sounds(1), "audio_model": AUDIO_MODEL_TANGOFLUX}).status_code == 200
+    assert threads and threads[0] != loop_thread[0]

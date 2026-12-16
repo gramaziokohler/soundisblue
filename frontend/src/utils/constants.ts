@@ -3687,11 +3687,19 @@ export const LOCAL_PROJECT = {
 } as const;
 
 /** Saving the open project's scene (`lib/project/scene-saver.ts`). */
+/** Sounds per POST /api/reprocess-sounds (backend REPROCESS_SOUNDS_MAX); a longer list is sent in parts. */
+export const REPROCESS_BATCH_SIZE = 50;
+
 export const SCENE_SAVE = {
   /** Autosave waits this long after the last change. */
   AUTOSAVE_DELAY_MS: 3000,
   /** Saves tried when the content keeps changing while everything must be on the server. */
   FLUSH_ATTEMPTS: 2,
+  /** 429 of a save: another save of this user is still on the server (backend SCENE_SAVE_WAIT_S). */
+  BUSY_STATUS: 429,
+  /** Quiet retries of a save the server was too busy for, and the wait before each. */
+  BUSY_RETRY_ATTEMPTS: 3,
+  BUSY_RETRY_DELAY_MS: 2000,
   FAILED: 'The project could not be saved',
   MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
   /** The save answered `media_skipped`: the account's space is full (backend services/media_quota.py). */

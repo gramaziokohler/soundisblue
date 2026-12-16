@@ -55,7 +55,7 @@ async def analyze_sound_events(req: Request, space_id: SpaceId):
             traceback.print_exc()
             raise HTTPException(status_code=500, detail="Failed to save uploaded file")
     try:
-        await run_decode(check_header, audio_path)  # 413 now for a file above the decode limits
+        await run_decode(space_id, check_header, audio_path)  # 413 now for a file above the decode limits
     except HTTPException:
         os.remove(audio_path)
         raise

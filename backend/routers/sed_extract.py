@@ -112,7 +112,7 @@ async def extract_sed_segments(req: Request, space_id: SpaceId):
 
         # Read audio once for slicing: mono float in [-1, 1], formats libsndfile cannot decode (m4a/aac) through
         # ffmpeg, and 413 above the decode limits (utils/audio_guard.py)
-        audio_np, sample_rate = await run_decode(read_mono, source_path)
+        audio_np, sample_rate = await run_decode(space_id, read_mono, source_path)
         total_samples = audio_np.shape[0]
 
         output_sounds = []
@@ -149,7 +149,7 @@ async def extract_sed_segments(req: Request, space_id: SpaceId):
                 out_filename = f"sed_{safe_name}_{seg_idx}_{run_token}.wav"
                 out_path = os.path.join(str(seg_out_dir), out_filename)
                 try:
-                    await run_decode(
+                    await run_decode(space_id,
                         _audio_service.calibrate_audio_file,
                         input_path=temp_seg_path,
                         output_path=out_path,

@@ -13,7 +13,7 @@ from config.constants import (
     BODY_LIMIT_DEFAULT_BYTES,
     BODY_LIMIT_PUBLIC_BYTES,
     MODEL_UPLOAD_PART_BYTES,
-    SCENE_JSON_MAX_BYTES,
+    SCENE_SAVE_MAX_BODY_BYTES,
 )
 from middleware.body_limit import BodyLimitMiddleware
 from services.api_errors import ApiError, api_error_handler
@@ -28,7 +28,7 @@ def test_limits_by_route():
     assert body_limit("POST", "/api/public/client-diagnostics") <= BODY_LIMIT_PUBLIC_BYTES
     assert body_limit("GET", "/api/public/share/abc") == BODY_LIMIT_PUBLIC_BYTES
     assert body_limit("POST", "/api/projects") == BODY_LIMIT_DEFAULT_BYTES
-    assert body_limit("PUT", "/api/projects/0123456789abcdef/scene") >= SCENE_JSON_MAX_BYTES
+    assert body_limit("PUT", "/api/projects/0123456789abcdef/scene") == SCENE_SAVE_MAX_BODY_BYTES
     assert body_limit("PUT", "/api/uploads/abc/parts/3") == MODEL_UPLOAD_PART_BYTES
     # A parameter is one segment: nothing longer matches an entry by accident
     assert body_limit("PUT", "/api/projects/a/b/scene") == BODY_LIMIT_DEFAULT_BYTES

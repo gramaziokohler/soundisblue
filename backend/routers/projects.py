@@ -197,13 +197,14 @@ async def project_event_stream(project_id: str, request: Request, space_id: Spac
     """Server-sent events: ``model.head`` (ModelHeadEvent) at once, then ``model.revision`` (ModelRevisionEvent)
     whenever the head moves; a comment every 15 s keeps proxies from closing the connection.
 
-    429 "rate_limited" past PROJECT_EVENTS_STREAMS_PER_USER open streams of the user (or the server's total). The
+    429 "rate_limited" past PROJECT_EVENTS_STREAMS_PER_USER open streams of the user (or the server's total, or the
+    share of all free accounts). The
     stream ends when its caller may no longer be served (signed out, blocked, being deleted): services/project_events.py.
     """
     read_head = partial(_service.head, space_id, project_id)
     await in_thread(read_head)  # 404 before the stream starts
     try:
-        lease = _events.lease(getattr(request.state, "user_hash", None) or space_id)
+        lease = _events.lease(getattr(request.state, "user_hash", None) or space_id, free=account_of(request).free)
     except StreamLimitError as exc:
         raise ApiError(429, str(exc), API_ERROR_RATE_LIMITED) from None
     return StreamingResponse(

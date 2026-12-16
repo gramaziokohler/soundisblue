@@ -92,7 +92,7 @@ async def upload_impulse_response(req: Request, space_id: SpaceId):
                 await run_in_threadpool(shutil.copyfileobj, file.file, tmp_file)
 
         # Process IR file (into the caller's space); measuring it is CPU work, off the event loop
-        metadata, output_path = await run_decode(  # 413 "too_large" above the decode limits
+        metadata, output_path = await run_decode(space_id,  # 413 "too_large" above the decode limits
             ir_service.process_ir_file, tmp_path, name, space_id, known_metrics, measure,
         )
         return metadata

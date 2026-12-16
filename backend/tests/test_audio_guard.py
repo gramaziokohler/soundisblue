@@ -95,7 +95,7 @@ def test_the_api_runs_decodes_a_few_at_a_time_and_answers_413(tmp_path):
     path = _flac(tmp_path / "long.flac", 30)
 
     async def run():
-        return await audio_decode.run_decode(audio_guard.read_audio, path, limits=SMALL)
+        return await audio_decode.run_decode("space", audio_guard.read_audio, path, limits=SMALL)
 
     with pytest.raises(ApiError) as caught:
         asyncio.run(run())

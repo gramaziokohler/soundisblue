@@ -109,7 +109,8 @@ async def stable_audio_transform(req: Request):
             dbfs=form_value(form, "dbfs", float, DEFAULT_DBFS),
         )
         source = await audio.read()
-    await run_decode(check_header, io.BytesIO(source))  # 413 now for a file above the decode limits
+    # 413 now for a file above the decode limits
+    await run_decode(getattr(req.state, "session_id", ""), check_header, io.BytesIO(source))
     return await _enqueue_transform(req, source, **fields)
 
 

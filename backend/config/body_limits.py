@@ -5,11 +5,17 @@ A route that needs another one is listed below with the reason, computed from th
 reads its body itself (``capped_form``, ``capped_body``, ``request.stream()``) must be listed, which
 tests/test_access_policy.py checks on the real app. The route's own cap still applies inside this one.
 
+Every body but a file upload (``upload=True``: multipart files, model parts, never parsed as JSON) is a JSON body,
+whatever its content type says, and also has a cap on its structure characters (``max_structure``, else
+JSON_STRUCTURE_MAX_DEFAULT) and its nesting (JSON_DEPTH_MAX), checked by ``middleware/body_limit.JsonBodyGuard``
+before anything parses it. ``one_per_user``: one such request of a user at a time.
+
 ``path`` is the route as declared: a ``{parameter}`` stands for one path segment.
 """
 
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 from config.constants import (
     AUDIO_UPLOAD_MAX_BYTES,
@@ -22,6 +28,8 @@ from config.constants import (
     CLIENT_DIAGNOSTICS_MAX_BODY_BYTES,
     DIRECTIVITY_MAX_UPLOAD_BYTES,
     IR_UPLOAD_MAX_BYTES,
+    JSON_STRUCTURE_MAX_DEFAULT,
+    JSON_STRUCTURE_MAX_SCENE,
     MODEL_MAX_OBJECTS,
     MODEL_UPLOAD_PART_BYTES,
     PUBLIC_API_PREFIX,
@@ -29,7 +37,7 @@ from config.constants import (
     REFERENCE_IMAGES_USED,
     SCENE_AUDIO_MAX_BYTES,
     SCENE_IMAGE_MAX_BYTES,
-    SCENE_JSON_MAX_BYTES,
+    SCENE_SAVE_MAX_BODY_BYTES,
     SHARE_REPORT_MAX_BODY_BYTES,
 )
 
@@ -44,29 +52,45 @@ class BodyLimit:
     path: str
     max_bytes: int
     reason: str
+    upload: bool = False
+    max_structure: Optional[int] = None
+    one_per_user: bool = False
+
+
+@dataclass(frozen=True)
+class JsonRule:
+    """What JsonBodyGuard checks of a JSON body."""
+    max_bytes: int
+    max_structure: int
+    one_per_user: bool
 
 
 BODY_LIMITS: tuple[BodyLimit, ...] = (
     # Projects
-    BodyLimit("PUT", "/api/projects/{project_id}/scene", SCENE_JSON_MAX_BYTES + BODY_LIMIT_DEFAULT_BYTES,
-              "the scene JSON (SCENE_JSON_MAX_BYTES) plus the lists of files the save copies"),
+    BodyLimit("PUT", "/api/projects/{project_id}/scene", SCENE_SAVE_MAX_BODY_BYTES,
+              "the scene as the browser sends it (compact JSON), plus the lists of files the save copies",
+              max_structure=JSON_STRUCTURE_MAX_SCENE, one_per_user=True),
     BodyLimit("PUT", "/api/uploads/{upload_id}/parts/{n}", MODEL_UPLOAD_PART_BYTES,
-              "one part of a chunked model or project-file upload"),
+              "one part of a chunked model or project-file upload", upload=True),
     BodyLimit("POST", "/api/projects/{project_id}/scene/audio", SCENE_AUDIO_MAX_BYTES,
-              "a sound kept with the project (multipart, capped_form)"),
+              "a sound kept with the project (multipart, capped_form)", upload=True),
     BodyLimit("POST", "/api/projects/{project_id}/scene/image", SCENE_IMAGE_MAX_BYTES,
-              "a reference image kept with the project (multipart, capped_form)"),
+              "a reference image kept with the project (multipart, capped_form)", upload=True),
     # Audio tools (multipart, capped_form)
-    BodyLimit("POST", "/api/calibrate-audio", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound to calibrate"),
-    BodyLimit("POST", "/api/audio/post-process", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound for the FX panel"),
-    BodyLimit("POST", "/api/analyze-sound-events", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound for SED"),
-    BodyLimit("POST", "/api/extract-sed-segments", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound to cut into segments"),
-    BodyLimit("POST", "/api/stable-audio/transform", AUDIO_UPLOAD_MAX_BYTES, "the source clip of a transform"),
-    BodyLimit("POST", "/api/impulse-responses/upload", IR_UPLOAD_MAX_BYTES, "an uploaded impulse response"),
+    BodyLimit("POST", "/api/calibrate-audio", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound to calibrate", upload=True),
+    BodyLimit("POST", "/api/audio/post-process", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound for the FX panel",
+              upload=True),
+    BodyLimit("POST", "/api/analyze-sound-events", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound for SED", upload=True),
+    BodyLimit("POST", "/api/extract-sed-segments", AUDIO_UPLOAD_MAX_BYTES, "an uploaded sound to cut into segments",
+              upload=True),
+    BodyLimit("POST", "/api/stable-audio/transform", AUDIO_UPLOAD_MAX_BYTES, "the source clip of a transform",
+              upload=True),
+    BodyLimit("POST", "/api/impulse-responses/upload", IR_UPLOAD_MAX_BYTES, "an uploaded impulse response",
+              upload=True),
     BodyLimit("POST", "/api/me/directivities/inspect", DIRECTIVITY_MAX_UPLOAD_BYTES,
-              "a measured directivity file (SOFA and others) to inspect"),
+              "a measured directivity file (SOFA and others) to inspect", upload=True),
     BodyLimit("POST", "/api/me/directivities/import", DIRECTIVITY_MAX_UPLOAD_BYTES,
-              "a measured directivity file to import"),
+              "a measured directivity file to import", upload=True),
     # Agents that read reference images (data URIs in the JSON)
     BodyLimit("POST", "/api/analyze-3dmodel", _IMAGES, "the model's objects plus REFERENCE_IMAGES_USED screenshots"),
     BodyLimit("POST", "/api/scenarist", _IMAGES, "the scene request plus REFERENCE_IMAGES_USED reference images"),
@@ -89,18 +113,34 @@ def _pattern(path: str) -> re.Pattern:
     return re.compile("^" + "/".join(parts) + "$")
 
 
-def _compile(limits: tuple[BodyLimit, ...]) -> tuple[tuple[str, re.Pattern, int], ...]:
-    return tuple((entry.method, _pattern(entry.path), entry.max_bytes) for entry in limits)
+def _compile(limits: tuple[BodyLimit, ...]) -> tuple[tuple[str, re.Pattern, BodyLimit], ...]:
+    return tuple((entry.method, _pattern(entry.path), entry) for entry in limits)
 
 
 _table = _compile(BODY_LIMITS)
 
 
+def _entry(method: str, path: str) -> Optional[BodyLimit]:
+    for entry_method, pattern, entry in _table:
+        if entry_method == method and pattern.match(path):
+            return entry
+    return None
+
+
 def body_limit(method: str, path: str) -> int:
     """Bytes the body of this request may have."""
-    for entry_method, pattern, max_bytes in _table:
-        if entry_method == method and pattern.match(path):
-            return max_bytes
+    entry = _entry(method, path)
+    if entry is not None:
+        return entry.max_bytes
     if path == PUBLIC_API_PREFIX or path.startswith(PUBLIC_API_PREFIX + "/"):
         return BODY_LIMIT_PUBLIC_BYTES
     return BODY_LIMIT_DEFAULT_BYTES
+
+
+def json_rule(method: str, path: str) -> Optional[JsonRule]:
+    """What a JSON body of this request may hold; None for a file upload, which nothing parses as JSON."""
+    entry = _entry(method, path)
+    if entry is not None and entry.upload:
+        return None
+    max_structure = entry.max_structure if entry is not None and entry.max_structure else JSON_STRUCTURE_MAX_DEFAULT
+    return JsonRule(body_limit(method, path), max_structure, entry is not None and entry.one_per_user)

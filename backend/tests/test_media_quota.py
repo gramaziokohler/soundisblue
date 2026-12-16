@@ -86,6 +86,64 @@ def test_check_refuses_what_does_not_fit_with_a_text_about_deleting_projects(env
     assert "Delete projects" in info.value.detail
 
 
+def test_check_reserves_the_room_until_the_write_settles(env, monkeypatch):
+    """Two uploads that each fit, but not together, cannot both pass the check before either is written."""
+    space = env.client.space_id
+    quota = MediaQuota()
+    limit_to(monkeypatch, 100)
+    first = quota.check(space, PLAN_MEMBER, 60)
+    with pytest.raises(ApiError):
+        quota.check(space, PLAN_MEMBER, 60)
+    first.release()  # the write failed: its room is free again
+    second = quota.check(space, PLAN_MEMBER, 60)
+    second.done(10)  # it wrote less than it reserved
+    assert quota.used(space) == 10
+    quota.check(space, PLAN_MEMBER, 90).release()
+    with pytest.raises(ApiError):
+        quota.check(space, PLAN_MEMBER, 91)
+
+
+def test_parallel_checks_never_pass_together(env, monkeypatch):
+    import threading
+
+    space = env.client.space_id
+    quota = MediaQuota()
+    limit_to(monkeypatch, 100)
+    passed, start = [], threading.Barrier(8)
+
+    def upload():
+        start.wait()
+        try:
+            passed.append(quota.check(space, PLAN_MEMBER, 30))
+        except ApiError:
+            pass
+
+    threads = [threading.Thread(target=upload) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(passed) == 3
+
+
+def test_a_failed_scene_upload_gives_its_room_back(env, monkeypatch):
+    user = env.client
+    pid = user.project()
+    limit_to(monkeypatch, 15)
+    copy = scene_module.shutil.copyfileobj
+
+    def broken(*_args, **_kwargs):
+        raise OSError("disk error")
+
+    monkeypatch.setattr(scene_module.shutil, "copyfileobj", broken)
+    with pytest.raises(OSError):
+        user.http.post(f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"}, files={"audio": ("a.wav", b"x" * 10)})
+    monkeypatch.setattr(scene_module.shutil, "copyfileobj", copy)
+    stored = user.http.post(f"/api/projects/{pid}/scene/audio", data={"sound_id": "s"},
+                            files={"audio": ("a.wav", b"x" * 10)})
+    assert stored.status_code == 200
+
+
 # ── at the routes ────────────────────────────────────────────────────────
 def test_a_scene_upload_that_does_not_fit_is_refused_and_not_stored(env, monkeypatch):
     user = env.client

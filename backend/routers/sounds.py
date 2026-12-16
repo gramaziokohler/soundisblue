@@ -14,7 +14,10 @@ POST /api/generate-sounds
   (services/generation_credits.py), the job in the free queue, behind every members' job.
 
   Everyone: the clip plans hold hard limits on steps, guidance, duration and Stable Audio 3's padding
-  (SOUND_*_MIN/MAX), and refuse a number that is not finite, with 400.
+  (SOUND_*_MIN/MAX), and refuse a number that is not finite, with 400. Their multipliers are checked for every sound
+  before anything is built (``_check_multipliers``): copies (whole, 1 to SOUND_SEED_COPIES_MAX), the clips of the
+  request (SOUND_CLIPS_PER_REQUEST_MAX) and the texts each clip repeats (SOUND_TEXT_MAX_CHARS). The plan itself is
+  built in a thread.
 """
 from __future__ import annotations
 
@@ -63,6 +66,9 @@ from config.constants import (
     REGENERATION_TOKEN_MAX_CHARS,
     SOUND_CLIP_MAX_DURATION_S,
     SOUND_CLIP_MIN_DURATION_S,
+    SOUND_CLIPS_PER_REQUEST_MAX,
+    SOUND_SEED_COPIES_MAX,
+    SOUND_TEXT_MAX_CHARS,
     SOUND_DURATION_PADDING_MAX_S,
     SOUND_GUIDANCE_MAX,
     SOUND_GUIDANCE_MIN,
@@ -144,6 +150,28 @@ def _limited(cfg: dict, key: str, default, low: float, high: float):
     return value
 
 
+def _copies(cfg: dict) -> int:
+    """``seed_copies``: a whole number from 1 to SOUND_SEED_COPIES_MAX (BadNumber else)."""
+    value = cfg.get("seed_copies", DEFAULT_SEED_COPIES)
+    number = within(value, 1, SOUND_SEED_COPIES_MAX, "seed_copies")
+    if number != int(number):
+        raise BadNumber("seed_copies must be a whole number")
+    return int(number)
+
+
+def _check_multipliers(sound_configs: list[dict]) -> None:
+    """Before a plan is built: every sound's copies and texts, and the clips of the whole request (BadNumber)."""
+    clips = 0
+    for cfg in sound_configs:
+        for key in ("prompt", "negative_prompt", "display_name"):
+            text = cfg.get(key)
+            if text is not None and (not isinstance(text, str) or len(text) > SOUND_TEXT_MAX_CHARS):
+                raise BadNumber(f"{key} must be a text of at most {SOUND_TEXT_MAX_CHARS} characters")
+        clips += _copies(cfg)
+    if clips > SOUND_CLIPS_PER_REQUEST_MAX:
+        raise BadNumber(f"A request may generate at most {SOUND_CLIPS_PER_REQUEST_MAX} clips")
+
+
 def _clip_duration(cfg: dict):
     duration = cfg.get("duration_seconds") or cfg.get("duration", DEFAULT_DURATION_SECONDS)
     within(duration, SOUND_CLIP_MIN_DURATION_S, SOUND_CLIP_MAX_DURATION_S, "duration")
@@ -210,7 +238,7 @@ def _build_clip_plan(sound_configs: list[dict], apply_denoising: bool, audio_mod
             continue
         duration = _clip_duration(cfg)
         guidance_scale = _limited(cfg, "guidance_scale", DEFAULT_GUIDANCE_SCALE, SOUND_GUIDANCE_MIN, SOUND_GUIDANCE_MAX)
-        seed_copies = cfg.get("seed_copies", DEFAULT_SEED_COPIES)
+        seed_copies = _copies(cfg)
         steps = _limited(cfg, "steps", DEFAULT_DIFFUSION_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
         dbfs = _level(cfg, calibration_dbfs)
         interval_seconds = _interval(cfg)
@@ -280,7 +308,7 @@ def _build_sa3_clip_plan(sound_configs: list[dict], base_dbfs: float | None) -> 
         # 25 steps / 0.9 guidance.
         cfg_scale = _limited(cfg, "guidance_scale", STABLE_AUDIO_DEFAULT_GUIDANCE, SOUND_GUIDANCE_MIN,
                              SOUND_GUIDANCE_MAX)
-        seed_copies = cfg.get("seed_copies", DEFAULT_SEED_COPIES)
+        seed_copies = _copies(cfg)
         steps = _limited(cfg, "steps", STABLE_AUDIO_DEFAULT_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
         dbfs = _level(cfg, calibration_dbfs)
         interval_seconds = _interval(cfg)
@@ -349,7 +377,7 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
     """
     account = account_of(http_request)
     try:
-        ml_configs = [s for s in request.sounds if s.get("prompt", "").strip()]
+        ml_configs = [s for s in request.sounds if isinstance(s.get("prompt"), str) and s["prompt"].strip()]
         if not ml_configs:
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
         generation_id = await _free_generation(account, request.scenario_id)
@@ -365,8 +393,9 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
         sounds_out.mkdir(parents=True, exist_ok=True)
         url_prefix = f"{GENERATED_SOUND_URL_PREFIX}/{space_id}"
 
+        _check_multipliers(ml_configs)
         if audio_model == AUDIO_MODEL_SA3:
-            clips = _build_sa3_clip_plan(ml_configs, base_dbfs)
+            clips = await asyncio.to_thread(_build_sa3_clip_plan, ml_configs, base_dbfs)
             job_type = JOB_TYPE_SA3
         else:
             if audio_model != AUDIO_MODEL_TANGOFLUX:
@@ -374,7 +403,8 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
                 # normalise the name so the cache key and the job payload say what was generated.
                 print(f"Unknown audio model {audio_model!r}: generating with {AUDIO_MODEL_TANGOFLUX}")
                 audio_model = AUDIO_MODEL_TANGOFLUX
-            clips = _build_clip_plan(ml_configs, request.apply_denoising, audio_model, base_dbfs)
+            clips = await asyncio.to_thread(_build_clip_plan, ml_configs, request.apply_denoising, audio_model,
+                                            base_dbfs)
             job_type = JOB_TYPE_SOUND
         if not clips:
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
@@ -493,7 +523,7 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
         filename = f"calibrated_{uuid.uuid4().hex}_{int(dbfs)}dBFS.wav"
         output_path = str(out_dir / filename)
 
-        await run_decode(  # 413 "too_large" above the decode limits (utils/audio_guard.py)
+        await run_decode(space_id,  # 413 "too_large" above the decode limits (utils/audio_guard.py)
             audio_service.calibrate_audio_file,
             tmp_input,
             output_path,
@@ -504,7 +534,7 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
 
         response: dict = {"url": f"{GENERATED_SOUND_URL_PREFIX}/{space_id}/{filename}"}
         if trim_silence:
-            response["noise_trim"] = await run_decode(compute_noise_trim_region_from_file, output_path)
+            response["noise_trim"] = await run_decode(space_id, compute_noise_trim_region_from_file, output_path)
         return response
 
     except HTTPException:
@@ -552,7 +582,7 @@ async def post_process_audio(req: Request, space_id: SpaceId):
         out_dir.mkdir(parents=True, exist_ok=True)
         filename = f"fx_process_{uuid.uuid4().hex}.wav"
 
-        await run_decode(  # 413 "too_large" above the decode limits (utils/audio_guard.py)
+        await run_decode(space_id,  # 413 "too_large" above the decode limits (utils/audio_guard.py)
             audio_service.apply_post_effects_file,
             tmp_input,
             str(out_dir / filename),

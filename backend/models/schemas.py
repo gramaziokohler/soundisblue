@@ -1872,6 +1872,19 @@ class StorageFreeResponse(BaseModel):
     freed_bytes: int
 
 
+class AnechoicSound(BaseModel):
+    """One anechoic sample recording a user can pick as a single sound source."""
+    id: str
+    label: str
+    duration_s: float
+    licence: str
+    credit: str
+
+
+class AnechoicSoundList(BaseModel):
+    sounds: list[AnechoicSound]
+
+
 class TokenUpdateRequest(BaseModel):
     """``POST /api/tokens``: a key to set; an empty string removes it, null leaves it as it is."""
     google_api_key: Optional[str] = None

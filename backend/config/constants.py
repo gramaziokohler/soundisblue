@@ -1334,6 +1334,26 @@ SOUNDSCAPE_DATA_DIR = str(BACKEND_DIR / "data" / "soundscapes")
 SOUNDSCAPE_JSON_FILENAME = "soundscape.json"
 
 # ============================================================================
+# Anechoic sample sounds (single sound source in the Simple composer)
+# ============================================================================
+# Recordings shipped in the compas_acoustics package, copied here at startup (backend/data/ is gitignored).
+ANECHOIC_SOUNDS_DIR = str(BACKEND_DIR / "data" / "anechoic_sounds")
+ANECHOIC_SOUNDS_PACKAGE = "compas_acoustics"
+ANECHOIC_SOUNDS_PACKAGE_FOLDER = "anechoic_soundfiles_library"
+ANECHOIC_SOUNDS_README = "README.md"
+ANECHOIC_SOUND_EXTENSION = ".wav"
+ANECHOIC_SOUND_MEDIA_TYPE = "audio/wav"
+ANECHOIC_SOUND_DURATION_DECIMALS = 1
+# Display order of the list; licences and credits come from the package README.
+ANECHOIC_SOUND_CATALOGUE = (
+    {"id": "viola", "label": "Viola", "licence": "CC BY 4.0", "credit": "OpenAIR, University of York"},
+    {"id": "female_speech", "label": "Female speech", "licence": "CC BY-NC 4.0", "credit": "EARS dataset"},
+    {"id": "male_speech", "label": "Male speech", "licence": "CC BY-NC 4.0", "credit": "EARS dataset"},
+    {"id": "guitar", "label": "Guitar", "licence": "CC BY-SA 3.0", "credit": "TH K\u00f6ln Audio Group"},
+    {"id": "castanets", "label": "Castanets", "licence": "CC0", "credit": "Matthias Frank, IEM Graz"},
+)
+
+# ============================================================================
 # Local models (docs/plans/2026-12-14-local-models.md)
 # ============================================================================
 # One folder per project: <space_id>/<project_id>/ (layout in services/paths.py).

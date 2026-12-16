@@ -6,6 +6,13 @@
  */
 
 import type { SEDAudioInfo } from "@/types";
+import { AUDIO_FILE_EXTENSIONS } from "@/utils/constants";
+
+/** True for a file the browser reports as audio, or one with a known audio extension. */
+export function isAudioFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  return file.type.startsWith("audio/") || AUDIO_FILE_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
 
 /**
  * Result from audio file upload

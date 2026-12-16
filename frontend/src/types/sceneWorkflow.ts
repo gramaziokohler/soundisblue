@@ -83,6 +83,23 @@ export interface SceneProgress {
   orchestrating: boolean;
 }
 
+/** What the composer creates: an AI-generated scene, or recordings placed as sound sources. */
+export type ComposerMode = 'scene' | 'source';
+
+/** An anechoic recording offered as a sound source (`GET /api/anechoic-sounds`). */
+export interface AnechoicSound {
+  id: string;
+  label: string;
+  duration_s: number;
+  licence: string;
+  credit: string;
+}
+
+/** A sound picked in the composer's single source mode: a built-in recording or the user's own file. */
+export type SourceSoundChoice =
+  | { kind: 'sample'; id: string; sample: AnechoicSound }
+  | { kind: 'file'; id: string; file: File };
+
 /** One sound scene (a usage card with its sound children) shown as a bubble. */
 export interface SoundScene {
   usageIndex: number;

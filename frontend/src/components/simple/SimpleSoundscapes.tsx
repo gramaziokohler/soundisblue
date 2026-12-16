@@ -11,7 +11,7 @@ import { BubbleScrollColumn } from '@/components/ui/BubbleScrollColumn';
 import { ContextMenu } from '@/components/ui/ContextMenu';
 import { SoundGenerationSection } from '@/components/layout/sidebar/SoundGenerationSection';
 import { buildSoundGenerationSectionProps } from '@/components/layout/sidebar/soundSectionProps';
-import { ScenePromptComposer } from './ScenePromptComposer';
+import { SceneComposer } from './SceneComposer';
 import { SceneFootnote } from './SceneFootnote';
 import { SceneSettingsSummary } from './SceneSettingsSummary';
 import { SceneWorkflowActions, SceneWorkflowDetail } from './SceneWorkflowDetail';
@@ -28,6 +28,7 @@ import { useSoundFocusReveal } from '@/hooks/useSoundFocusReveal';
 import { useSceneBubbleMenu, type SceneRenameProps } from '@/hooks/useSceneBubbleMenu';
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
 import { createMoveIndexMapper } from '@/utils/cardIndexRemap';
+import { createSourceScene } from '@/utils/createSourceScene';
 import {
   useAnalysisStore,
   useCardFlowStore,
@@ -36,7 +37,7 @@ import {
   useUIStore,
 } from '@/store';
 import type { SidebarProps } from '@/types/components';
-import type { SceneProgress, SoundScene } from '@/types/sceneWorkflow';
+import type { SceneProgress, SoundScene, SourceSoundChoice } from '@/types/sceneWorkflow';
 import { useHomeComposerStore } from '@/store/homeComposerStore';
 import { SCENE_EDIT, SIMPLE_MODE } from '@/utils/constants';
 import { SceneEditChat } from '@/components/sceneEdit/SceneEditChat';
@@ -315,6 +316,14 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
     setPanel({ kind: 'workflow', usageIndex });
   }, [startScene]);
 
+  // Single source mode: the recordings become sources of a new scene, shown in its scene panel.
+  const handleSubmitSources = useCallback(async (choices: SourceSoundChoice[]) => {
+    const usageIndex = await createSourceScene(choices);
+    if (usageIndex === null) return;
+    setComposerMounted(false);
+    setPanel({ kind: 'scene', usageIndex });
+  }, []);
+
   const removeScene = useCallback((usageIndex: number) => {
     // Scenes are independent: removing one (even while it or others run) stops
     // only its own jobs. Removal re-keys every usage-index link (scene runs,
@@ -426,7 +435,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
             id={COMPOSER_PANEL_ID}
           style={{ position: 'fixed', left: PANEL_LEFT, top: COLUMN_TOP }}
           >
-            <ScenePromptComposer onSubmit={handleSubmit} onClose={closePanel} />
+            <SceneComposer onSubmit={handleSubmit} onSubmitSources={handleSubmitSources} onClose={closePanel} />
           </BubblePanel>
         </div>
       )}

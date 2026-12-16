@@ -24,6 +24,7 @@ def read_model(path: str, options: Optional[ImportOptions] = None) -> ImportResu
         result = _read_mesh_file(path, file_type)
     if not result.objects:
         raise ModelImportError(_nothing_usable(result))
+    result.finish_materials()
     result.to_metres_z_up(options or ImportOptions())
     return result
 

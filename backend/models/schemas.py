@@ -41,7 +41,6 @@ from config.constants import DEFAULT_FOLEY_SOUND_DETAIL
 from config.constants import DEFAULT_SCENE_LIVELINESS
 from config.constants import SCENE_LIVELINESS_LEVELS
 from config.constants import SCENARIO_DEFAULT_DURATION_S
-from config.constants import CROWD_CATALOG_MAX_NAMES
 from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
 from config.constants import FOLEY_SOUND_DETAIL_LEVELS
@@ -1099,11 +1098,10 @@ class FoleySoundEvent(BaseModel):
 class FoleyCrowdChoice(BaseModel):
     """Crowd voices for people present but not talking (foley rule 15).
 
-    Both fields are required (no defaults) so the structured-output schema forces
-    the LLM to answer: with optional fields Gemini often returned an empty choice.
+    The field is required (no default) so the structured-output schema forces the
+    LLM to answer: with an optional field Gemini often returned an empty choice.
     """
-    catalogName: str   # exact name from the catalogue "crowds" category; "" = use `prompt`
-    prompt: str        # Text-to-Audio fallback when no catalogue sound fits
+    prompt: str        # Text-to-Audio prompt of the indistinct voices (generated, never a catalogue sound)
 
 
 class FoleyOutput(BaseModel):
@@ -1111,7 +1109,7 @@ class FoleyOutput(BaseModel):
     sounds: list[FoleySoundEvent]
     # The frontend adds it as a background card only when more people are present than speak.
     # Required, not Optional: an optional field lets the LLM answer "crowd": null, which
-    # silently dropped the catalogue pick (the bed then fell back to Text-to-Audio).
+    # silently dropped the agent's prompt (the bed then fell back to a generic one).
     crowd: FoleyCrowdChoice
 
 
@@ -1122,6 +1120,9 @@ class SpeechEntry(BaseModel):
     id: str                  # snake_case identifier, e.g. speech_01
     timestamps: list[str]    # starting positions in MM:SS format
     character: str
+    # "female" | "male": the person's gender. Required so the agent states it; code
+    # then swaps a name whose voice has the other gender (utils/speech_characters.py).
+    gender: str
     script: str              # "CharacterName: line1; line2"
     position: list[float] = []  # [x,y,z] mouth-height position within the room
     # Sustained delivery of the whole block ("whispering", "shouting across the room");
@@ -1360,9 +1361,6 @@ class FoleyArtistRequest(BaseModel):
     bounding_box: dict | None = None
     # Scene atmosphere: off-screen venue sources and recurrence rates.
     liveliness: str = DEFAULT_SCENE_LIVELINESS
-    # Sound names of the catalogue's "crowds" category — the agent picks the crowd
-    # voices from them (foley rule 15). Empty = it writes a Text-to-Audio prompt.
-    crowd_catalog: list[str] = Field(default_factory=list, max_length=CROWD_CATALOG_MAX_NAMES)
     # Text-to-audio model the scene will be generated with. "elevenlabs" makes the
     # agent write layered ElevenLabs-style prompts; anything else, short captions.
     audio_model: str | None = None

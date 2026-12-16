@@ -574,7 +574,6 @@ async def foley_artist(request: FoleyArtistRequest, req: Request):
     furniture_list = _load_furniture_list(request.analysis_id, request.bounding_box, scenario_data)
     sound_detail = request.sound_detail
     liveliness = request.liveliness
-    crowd_catalog = list(request.crowd_catalog)
     llm_model = request.llm_model
 
     async def _run(job_id: str) -> None:
@@ -588,7 +587,6 @@ async def foley_artist(request: FoleyArtistRequest, req: Request):
                 furniture_list=furniture_list,
                 sound_detail=sound_detail,
                 liveliness=liveliness,
-                crowd_catalog=crowd_catalog,
                 audio_model=request.audio_model,
                 llm_model=llm_model,
                 on_progress=on_progress,

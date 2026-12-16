@@ -213,15 +213,6 @@ RECURRENCE_FIRST_OFFSET_FACTOR = 0.6   # irregular: first occurrence up to this 
 RECURRENCE_DEFAULT_DURATION_S = 2.0  # one occurrence's length when the entry gives none
 SCENARIO_DEFAULT_DURATION_S = 150    # scene length when a request / scenario gives none
 
-# Crowd voices (foley rule 15): the agent picks a recording from the sound
-# catalogue's "crowds" category (names sent by the frontend) before falling back
-# to a generated prompt. Preferred names per kind of scene:
-CROWD_CATALOG_PREFERENCES = {
-    "lively": "Crowd Talking",
-    "quiet": "Voices Murmur",
-    "outdoor": "Voices On Street Accent",
-}
-CROWD_CATALOG_MAX_NAMES = 40          # names quoted in the prompt (and accepted per request)
 
 # Virtual room extents used to anchor scenario sound positions when no context
 # model (3D layout analysis) is available. Speckle Z-up: X = width, Y = depth,
@@ -508,6 +499,19 @@ TTS_VOICE_CHARACTERS = {
 }
 # Allowed character names the speech agent may assign (the TTS voice labels).
 TTS_CHARACTER_NAMES = list(TTS_VOICE_CHARACTERS.keys())
+# Gender of each classic voice (Google's prebuilt voice list). The speech agent
+# picks a name of the person's gender, and a regional/custom voice swap keeps it,
+# even when the live voice library is unreachable (services/tts_voice_service.py).
+TTS_VOICE_GENDER_FEMALE = "female"
+TTS_VOICE_GENDER_MALE = "male"
+TTS_FEMALE_VOICES = frozenset({
+    "Kore", "Leda", "Achernar", "Aoede", "Autonoe", "Callirrhoe", "Despina",
+    "Erinome", "Gacrux", "Laomedeia", "Pulcherrima", "Sulafat", "Vindemiatrix", "Zephyr",
+})
+TTS_VOICE_GENDERS = {
+    voice: (TTS_VOICE_GENDER_FEMALE if voice in TTS_FEMALE_VOICES else TTS_VOICE_GENDER_MALE)
+    for voice in TTS_AVAILABLE_VOICES
+}
 # Scene edit chat (routers/scene_edit.py, services/scene_edit_service.py).
 # Mirrored in frontend/src/utils/constants.ts SCENE_EDIT.
 SCENE_EDIT_INSTRUCTION_MAX_CHARS = 2000      # user message length sent to the agents
@@ -539,8 +543,6 @@ TTS_CLASSIC_VOICE_ACCENT = "General American"
 # Babel display-name locales used to match free text ("Swiss German",
 # "Schweizerdeutsch", "suisse allemand") to a BCP-47 tag.
 TTS_LANGUAGE_NAME_LOCALES = ("en", "de", "fr", "it")
-TTS_VOICE_GENDER_FEMALE = "female"
-TTS_VOICE_GENDER_MALE = "male"
 TTS_CUSTOM_VOICE_GENDERS = (TTS_VOICE_GENDER_FEMALE, TTS_VOICE_GENDER_MALE)
 TTS_CUSTOM_VOICE_TYPE = "prompted"
 TTS_CUSTOM_VOICE_DISPLAY_NAME_MAX = 64

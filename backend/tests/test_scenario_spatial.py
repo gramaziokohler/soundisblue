@@ -111,16 +111,13 @@ def test_scenario_and_foley_prompts_carry_the_realism_rules():
     assert "SPECIFIC, nameable noise sources" in foley and "distant motorcycle" in foley
 
 
-def test_foley_prompt_picks_crowd_voices_from_the_catalogue():
+def test_foley_prompt_generates_crowd_voices():
+    """Crowd voices are a Text-to-Audio prompt, never a catalogue recording."""
     svc = _service()
-    _, with_list = svc._build_foley_prompts(
-        "{}", "{}", "balanced", crowd_catalog=["Crowd Talking", "Voices Murmur", "Team Cheer"],
-    )
-    assert "CROWD VOICES" in with_list and '"Voices Murmur"' in with_list and '"Team Cheer"' in with_list
-    assert "Voices On Street Accent" in with_list  # outdoor preference
-    _, without = svc._build_foley_prompts("{}", "{}", "balanced")
-    assert "(none available)" in without
-    assert FoleyArtistRequest(scenario_id="s", crowd_catalog=["Crowd Talking"]).crowd_catalog == ["Crowd Talking"]
+    _, foley = svc._build_foley_prompts("{}", "{}", "balanced")
+    assert "CROWD VOICES" in foley and "Text-to-Audio prompt of indistinct voices" in foley
+    assert "catalogName" not in foley and "catalogue" not in foley.lower()
+    assert "crowd_catalog" not in FoleyArtistRequest.model_fields
 
 
 def test_foley_schema_forces_a_crowd_choice():
@@ -131,7 +128,7 @@ def test_foley_schema_forces_a_crowd_choice():
     assert "crowd" in schema["required"]
     assert "anyOf" not in schema["properties"]["crowd"]  # no null branch
     choice = schema["$defs"]["FoleyCrowdChoice"]
-    assert set(choice["required"]) == {"catalogName", "prompt"}
+    assert set(choice["required"]) == {"prompt"}
 
 
 def test_speech_prompt_scales_social_density():

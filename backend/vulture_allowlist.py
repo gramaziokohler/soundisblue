@@ -145,7 +145,6 @@ audio_files_copied
 auto_detected
 boundingBox
 bounding_volume_m3
-catalogName
 channel_ordering
 color_theme
 config_id

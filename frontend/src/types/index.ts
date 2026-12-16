@@ -220,7 +220,7 @@ export interface CatalogSoundSelection {
 
 // ─── Job persistence types ────────────────────────────────────────────────────
 
-export type JobType = 'sound' | 'tts' | 'sed' | 'pyroom' | 'pffdtd' | 'llm' | 'loop';
+export type JobType = 'sound' | 'tts' | 'sed' | 'pyroom' | 'pffdtd' | 'llm' | 'loop' | 'simulation_import';
 
 export interface JobRecord {
   jobId: string;
@@ -353,6 +353,7 @@ export type {
   ModelReimportRequest,
   ModelReimportResponse,
 } from './project';
+export type { SimulationImportResult } from './simulationBundle';
 export type {
   ModelRevisionImpactReport,
   ModelRevisionImpactRequest,

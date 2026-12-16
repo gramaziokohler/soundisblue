@@ -49,6 +49,9 @@ import type { ActiveJob } from '@/services/api';
 import type { PffdtdSimulationConfig, PyroomAcousticsSimulationConfig } from '@/types/acoustics';
 import type { PffdtdJobPartial } from '@/types/pffdtd';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
+import { applySimulationImport } from '@/lib/acoustics/apply-simulation-import';
+import { notifyError } from '@/store/errorsStore';
+import type { SimulationImportResult } from '@/types/simulationBundle';
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -545,6 +548,9 @@ function resetJobState(jobType: JobType, record: JobRecord, error?: string | nul
     }
     case 'llm':
       break;
+    case 'simulation_import':
+      if (error) notifyError(`The simulation could not be imported: ${error}`);
+      break;
   }
 }
 
@@ -648,7 +654,19 @@ async function processCompletedJob(
       break;
     case 'llm':
       break;
+    case 'simulation_import':
+      await recoverSimulationImport(result as SimulationImportResult | null);
+      break;
   }
+}
+
+/** A simulation import that ended while the page was away: its card, listeners and sound cards, and its warnings. */
+async function recoverSimulationImport(result: SimulationImportResult | null): Promise<void> {
+  if (!result) return;
+  const outcome = await applySimulationImport(result);
+  if (!outcome.applied) return;
+  notifyError(`The simulation ${result.bundle.name || result.file_name} is imported.`, 'info');
+  for (const warning of outcome.warnings) notifyError(warning, 'warning');
 }
 
 /**

@@ -36,6 +36,12 @@ export interface CardTypeOption {
   disabledTooltip?: string;
   /** Help card shown on hover of an enabled option (the type's doc entry). */
   help?: HoverHelp;
+  /**
+   * An entry that does something else than adding a card, e.g. opens an import dialog: called in place of
+   * `onAddItem(type)`. `key` then tells it apart from the card entry of the same `type`.
+   */
+  onSelect?: () => void;
+  key?: string;
 }
 
 export interface CardSectionProps<TItem extends CardBaseConfig> {
@@ -369,8 +375,9 @@ export function CardSection<TItem extends CardBaseConfig>({
     }
   }, [showTypeSelector]);
 
-  const handleTypeSelect = useCallback((type: CardType) => {
-    onAddItem(type);
+  const handleTypeSelect = useCallback((option: CardTypeOption) => {
+    if (option.onSelect) option.onSelect();
+    else onAddItem(option.type);
     setShowTypeSelector(false);
   }, [onAddItem]);
 
@@ -430,9 +437,9 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
-                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
+                    <OptionalHoverTip key={option.key ?? option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
+                      onClick={() => option.enabled ? handleTypeSelect(option) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
                         option.enabled
@@ -529,9 +536,9 @@ export function CardSection<TItem extends CardBaseConfig>({
                   const isLast = idx === availableTypes.length - 1;
                   const roundedClass = isFirst && isLast ? 'rounded-lg' : isFirst ? 'rounded-t-lg' : isLast ? 'rounded-b-lg' : '';
                   return (
-                    <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
+                    <OptionalHoverTip key={option.key ?? option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
+                      onClick={() => option.enabled ? handleTypeSelect(option) : null}
                       disabled={!option.enabled}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
                         option.enabled

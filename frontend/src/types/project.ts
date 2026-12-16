@@ -47,7 +47,8 @@ export interface ProjectRevisionInfo {
 }
 
 export interface UploadStartRequest {
-  kind: 'model' | 'project';
+  /** `simulation`: a compas_acoustics simulation bundle (.zip) for `project_id`, which it requires. */
+  kind: 'model' | 'project' | 'simulation';
   file_name: string;
   size: number;
   /** Left out: `complete` creates a project named after the file. */

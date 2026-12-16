@@ -1559,6 +1559,37 @@ PROJECT_SCENE_FOLDERS = {
     DIRECTIVITY_SOUNDSCAPE_SUBDIR: (0, (".npz",)),
     GRID_HEATMAP_SAVED_DIRNAME: (1, (".npz", ".json")),
 }
+# ─── Simulation bundles (docs/plans/2026-12-15-simulation-exchange.md, "The bundle format") ──────────────────────
+# A finished simulation exported by compas_acoustics (simulation.json + irs/<source>__<receiver>.wav and its .json
+# sidecar), uploaded as a .zip and read by services/simulation_import.py into the IR folder of a project.
+SIMULATION_BUNDLE_EXTENSIONS = (".zip",)
+SIMULATION_BUNDLE_FORMAT = "compas_acoustics.simulation"
+SIMULATION_BUNDLE_VERSIONS = (1,)                 # `version` values this app reads
+SIMULATION_BUNDLE_MANIFEST = "simulation.json"
+SIMULATION_BUNDLE_IR_FOLDER = "irs"
+SIMULATION_BUNDLE_MAX_BYTES = 1024**3             # the .zip
+SIMULATION_BUNDLE_MAX_UNPACKED_BYTES = 2 * 1024**3  # every entry that is read, together
+SIMULATION_BUNDLE_MAX_ENTRIES = 10_000
+SIMULATION_BUNDLE_MAX_JSON_BYTES = 16 * 1024**2  # simulation.json or one IR sidecar
+# The ZIP's list of entries, which is read into memory at once. Zip bombs: no entry is unpacked beyond the size it
+# announces, and all of them together stay below MAX_UNPACKED_BYTES (no ratio test: a silent response, whose pair has
+# no sound path, compresses better than any file of a project).
+SIMULATION_BUNDLE_MAX_DIRECTORY_BYTES = 4 * 1024**2
+SIMULATION_BUNDLE_CHUNK_BYTES = 1024**2
+SIMULATION_BUNDLE_MAX_PAIRS = 2_000              # responses
+SIMULATION_BUNDLE_MAX_POINTS = 500               # sources, and receivers
+SIMULATION_BUNDLE_MAX_OBJECTS = 100_000
+SIMULATION_BUNDLE_MAX_MATERIALS = 1_000
+SIMULATION_BUNDLE_MAX_BANDS = 32                 # values per coefficient list
+SIMULATION_BUNDLE_TEXT_MAX_CHARS = 256           # one id, name or other text of simulation.json
+SIMULATION_BUNDLE_ACN = "acn"                    # the only ambisonic channel order read
+SIMULATION_BUNDLE_SN3D, SIMULATION_BUNDLE_N3D = "sn3d", "n3d"  # N3D is converted to the app's SN3D
+SIMULATION_BUNDLE_CA_PACKAGE_SCALE = "package"   # sidecar generation.scale of a response at compas_acoustics' level
+SIMULATION_IMPORT_FILE_PREFIX = "simimport_"     # IR files: simimport_<import id start>_<receiver>_<source>.wav
+SIMULATION_IMPORT_ID_CHARS = 8
+SIMULATION_IMPORT_NAME_MAX_CHARS = 64            # source and receiver ids as file name parts
+SIMULATION_IMPORT_WARNINGS_MAX = 50
+
 # Where an imported simulation ran when that revision is not in the project. Never a real revision and, unlike 0, not
 # falsy in the browser, where a missing value means "unknown, not outdated".
 MODEL_REVISION_NOT_IN_PROJECT = -1
@@ -1580,6 +1611,7 @@ JOB_TYPE_DIRECTIVITY_PRESET_BUILD = "directivity_preset_build"  # measured prese
 JOB_TYPE_MODEL_IMPORT = "model_import"  # uploaded model file -> mesh blobs + manifest (CPU queue)
 JOB_TYPE_PROJECT_EXPORT = "project_export"  # project folder -> .sibproj (CPU queue)
 JOB_TYPE_PROJECT_IMPORT = "project_import"  # uploaded .sibproj -> new project (CPU queue)
+JOB_TYPE_SIMULATION_IMPORT = "simulation_import"  # uploaded simulation bundle (.zip) -> IRs of a project (CPU queue)
 
 # IO job types (asyncio.create_task in the API process — no queue, no worker)
 JOB_TYPE_TTS = "tts"
@@ -1613,6 +1645,7 @@ JOB_TYPE_QUEUE = {
     JOB_TYPE_MODEL_IMPORT: QUEUE_CPU_LIGHT,
     JOB_TYPE_PROJECT_EXPORT: QUEUE_CPU_LIGHT,
     JOB_TYPE_PROJECT_IMPORT: QUEUE_CPU_LIGHT,
+    JOB_TYPE_SIMULATION_IMPORT: QUEUE_CPU_LIGHT,
 }
 CPU_LIGHT_SLOTS = int(os.environ.get("CPU_LIGHT_SLOTS", "2"))
 

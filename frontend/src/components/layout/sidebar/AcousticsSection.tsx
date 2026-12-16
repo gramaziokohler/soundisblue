@@ -28,6 +28,7 @@ import { hybridRoomForRun, lastRunSchroederHz } from '@/lib/acoustics/hybrid';
 import { settingsForWaveOption } from '@/lib/acoustics/hybrid-wave-fit';
 import type { HybridWaveOption } from '@/types/acoustics';
 import { resolveEngine } from '@/lib/acoustics/geometric-engine';
+import { openSimulationImport } from '@/lib/acoustics/simulation-import-dialog';
 import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '@/types/acoustics';
 import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, useHasOpenModel, useModelStore } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
@@ -1491,6 +1492,15 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         : hybridUnavailableReason ?? undefined,
     },
     { type: 'import-irs', label: CARD_TYPE_LABELS['import-irs'], enabled: true, help: docHelp('simulation.import-irs') },
+    // Not a card type: opens the import dialog, whose job makes a completed geometric card (SimulationImportHost).
+    ...(canEdit ? [{
+      type: 'pyroomacoustics' as const,
+      key: 'import-simulation',
+      label: 'Import simulation (.zip)',
+      enabled: !isSandbox,
+      disabledTooltip: 'Importing a simulation needs a project. Load a model from the Home stage first.',
+      onSelect: () => openSimulationImport(),
+    }] : []),
   ];
 
   const header = (
@@ -2766,7 +2776,7 @@ function AcousticsBubbles({
           title="Add simulation"
           items={availableTypes
             .filter((t) => t.enabled !== false)
-            .map((t) => ({ key: t.type, label: t.label, onClick: () => onAddItem(t.type) }))}
+            .map((t) => ({ key: t.key ?? t.type, label: t.label, onClick: () => (t.onSelect ? t.onSelect() : onAddItem(t.type)) }))}
           onClose={() => setAddMenu(null)}
         />
       )}

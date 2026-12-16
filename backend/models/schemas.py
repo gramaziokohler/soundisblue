@@ -1216,7 +1216,12 @@ class SceneEditOp(BaseModel):
     does not use keep their defaults. Sound cards are addressed by snapshot
     refs ("S1"), sounds added earlier in the same plan by their ``new_ref``
     ("N1"), analysis objects by "O1" refs.
+
+    ``position`` is required in the JSON schema (the key, not a value): left optional,
+    Gemini skipped it on add_sound / add_speaker and every new sound was dropped.
     """
+    model_config = ConfigDict(json_schema_extra=lambda schema: schema["required"].append("position"))
+
     op: SceneEditOpName
     targets: list[str] = []          # sound refs the op applies to
     new_ref: str = ""                # add_sound / add_speaker: ref later ops may use
@@ -1230,7 +1235,10 @@ class SceneEditOp(BaseModel):
     count: int | None = None         # set_density (occurrences) / set_variants (copies)
     interval_s: float | None = None  # set_density
     seconds: float | None = None     # set_scene_duration
-    position: list[float] = []       # move / add_*: [x, y, z] (m) chosen by the agent
+    position: list[float] = Field(   # move / add_*: [x, y, z] (m) chosen by the agent
+        default=[],
+        description="[x, y, z] in metres; required for add_sound, add_speaker and move, [] otherwise",
+    )
     preset: str = ""                 # set_directivity: preset id from the snapshot
     yaw_deg: float | None = None     # set_directivity
     name: str = ""                   # add_sound: short sound name

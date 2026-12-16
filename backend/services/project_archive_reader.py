@@ -371,7 +371,7 @@ def _read_meshes(
     except ValueError:
         raise ProjectArchiveError(_DAMAGED.format("a mesh")) from None
     try:
-        check_content(manifest.layers, manifest.objects, counts)
+        check_content(manifest.layers, manifest.objects, counts, manifest.materials)
     except ValueError:
         raise ProjectArchiveError(_BAD_MODEL) from None
     return blobs
@@ -380,8 +380,8 @@ def _read_meshes(
 def _converted(manifest: ModelManifest, header: ProjectArchiveHeader) -> ConvertedModel:
     return ConvertedModel(
         source=manifest.source.model_copy(update={"kind": "import"}), import_units=header.import_units,
-        import_up_axis=header.import_up_axis, layers=manifest.layers, objects=manifest.objects, derived_ids=False,
-        warnings=manifest.warnings, n_skipped=manifest.stats.n_skipped)
+        import_up_axis=header.import_up_axis, layers=manifest.layers, objects=manifest.objects,
+        materials=manifest.materials, derived_ids=False, warnings=manifest.warnings, n_skipped=manifest.stats.n_skipped)
 
 
 # ── scene ────────────────────────────────────────────────────────────────

@@ -119,6 +119,9 @@
 
   /* Viewer background in the Sounds (dark lighting) view mode — black in both themes */
   --color-scene-dark-bg: #000000;
+  /* The viewer's own surface grey (@speckle/viewer null material, 0x7f7f7f): Acoustics view paints objects that
+     carry an imported render material but no acoustic material with it, so they look as without one */
+  --color-scene-default-surface: #7f7f7f;
   /* Elevation shadows */
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);

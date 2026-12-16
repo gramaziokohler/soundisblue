@@ -532,7 +532,7 @@ the branch that goes to `master` without the plugin. Verified on the dev PC: Rhi
 | --- | --- | --- |
 | P6.1 | Backend `/api/plugin/*`: pairing code, device token (`plugin_tokens`), bearer auth for that prefix only, the model routes of the protocol above, delta push → `ModelStore.commit`, live-session heartbeat | — |
 | P6.2 | Browser: "Connect Rhino" dialog with the code, device list and revoke, "Live from Rhino" notice, ask before an upload while a session is live | P6.1 |
-| P6.3 | `rhino-plugin/` (C#, net7.0, Rhino 8): connect command, change tracking, meshing, SBM1 hashing identical to the import, push on idle, 409 reconcile | protocol of P6.1 |
+| P6.3 | `rhino-plugin/` (C#, net7.0, Rhino 8): connect command, change tracking, meshing, SBM1 hashing identical to the import, push on idle, 409 reconcile; render materials (`materials`, `material`) as the import resolves them (`docs/plans/2026-12-16-rhino-render-materials.md`) | protocol of P6.1 |
 | P6.4 | End to end on the dev PC: edit in Rhino, see it in the browser; 50 consecutive updates with the graphics memory peak (moved here from S5.3) | P6.2, P6.3 |
 
 Left out of the prototype, required before production: Yak package and `rhino-plugin.yml`, the Cloudflare Access

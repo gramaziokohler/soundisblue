@@ -7,12 +7,13 @@ import numpy as np
 
 from config.constants import (
     MODEL_DEFAULT_LAYER,
+    MODEL_MAX_MATERIALS,
     MODEL_MAX_OBJECTS,
     MODEL_MAX_TRIANGLES,
     MODEL_UNITLESS_METRE_MAX_EXTENT,
     MODEL_UNITS_TO_M,
 )
-from models.schemas import ModelLayer, ModelWarning
+from models.schemas import ModelLayer, ModelMaterial, ModelWarning
 from services.model_import.stable_ids import layer_id
 
 
@@ -39,6 +40,7 @@ class ImportedObject:
     triangles: np.ndarray  # uint32 (m, 3)
     source_type: str
     visible: bool = True
+    material: Optional[str] = None  # id in ImportResult.materials; None: no render material
 
 
 @dataclass
@@ -49,10 +51,12 @@ class ImportResult:
     scale_to_m: float = 1.0
     layers: list[ModelLayer] = field(default_factory=list)
     objects: list[ImportedObject] = field(default_factory=list)
+    materials: list[ModelMaterial] = field(default_factory=list)  # those the objects use, in order of first use
     warnings: list[ModelWarning] = field(default_factory=list)
     n_skipped: int = 0
     n_triangles: int = 0
     _derived_layers: dict[str, str] = field(default_factory=dict)
+    _material_ids: set[str] = field(default_factory=set)
 
     def layer_for(self, path: str = MODEL_DEFAULT_LAYER) -> str:
         """Id of the top-level layer of this name, added when it is new (formats without layer ids)."""
@@ -68,9 +72,10 @@ class ImportResult:
 
     def add(
         self, object_id: Optional[str], name: str, layer: str, positions: np.ndarray, triangles: np.ndarray,
-        source_type: str, visible: bool = True,
+        source_type: str, visible: bool = True, material: Optional[ModelMaterial] = None,
     ) -> None:
-        """Add an object without its degenerate triangles, or a warning when none is left."""
+        """Add an object without its degenerate triangles, or a warning when none is left. ``material`` joins
+        ``materials`` with the first object that is added with it; of two with one id, the first stays."""
         positions, triangles, n_invalid = clean_mesh(positions, triangles)
         what = (object_id, name, layer, source_type)
         if n_invalid:
@@ -82,7 +87,15 @@ class ImportResult:
         self.n_triangles += len(triangles)
         check_limit(self.n_triangles, MODEL_MAX_TRIANGLES, "triangle")
         check_limit(len(self.objects) + 1, MODEL_MAX_OBJECTS, "object")
-        self.objects.append(ImportedObject(object_id, name, layer, positions, triangles, source_type, visible))
+        if material is not None and material.id not in self._material_ids:
+            if len(self.materials) >= MODEL_MAX_MATERIALS:  # the object keeps the viewer's grey
+                self.warn("materials_limited", *what, skipped=False)
+                material = None
+            else:
+                self._material_ids.add(material.id)
+                self.materials.append(material)
+        self.objects.append(ImportedObject(
+            object_id, name, layer, positions, triangles, source_type, visible, material.id if material else None))
 
     def to_metres_z_up(self, options: ImportOptions) -> None:
         self.units = options.units or self.units or _guess_units(self.objects)

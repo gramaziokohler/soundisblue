@@ -146,7 +146,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `converted.py` — A read model as ``ModelStore.commit`` takes it, and its copy on disk while it waits for storage space.
 - `normalize.py` — What the model readers share: the per-object result, its limits, and the units, axis and triangle rules.
 - `obj_stl_reader.py` — .obj and .stl readers.
-- `rhino3dm_reader.py` — .3dm reader: the render meshes stored in the file, with blocks expanded.
+- `rhino3dm_reader.py` — .3dm reader: the render meshes stored in the file, with blocks expanded, and their render materials.
 - `stable_ids.py` — Object, block member and layer ids (the rules are part of the format: ``docs/reference/model-format.md``).
 - `trimesh_reader.py` — .ply / .glb reader on top of trimesh.
 
@@ -873,6 +873,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `pending-subtrees.ts` — Keeps subtrees invisible while they load, so a swap never draws the old and the new copy of a bucket together.
 - `project-events.ts` — Connection to a project's event stream (plan §2.7), without React: reconnects with backoff and hands on only the newest head of a burst.
 - `reconcile-entity-links.ts` — Keep the sounds with their objects after a version of the model has loaded: a sound linked to an object that moved moves along, one whose o…
+- `render-material.ts` — Render materials of a manifest, resolved per object and shaped for the viewer.
 - `start-hidden.ts` — Which objects of a new revision start hidden, because the source file hides them or their layer.
 - `tree-source.ts` — Which tree do the readers of the model hierarchy walk?
 - `upload-resume.ts` — What to do with a model upload that stopped, from the state the store keeps of it (plan §2.13).

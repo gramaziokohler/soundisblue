@@ -31,7 +31,7 @@ def convert(result: ImportResult, file_name: str, options: ImportOptions) -> tup
             kind="upload", file_name=file_name, format=Path(file_name).suffix.lower().lstrip("."), units=result.units,
             scale_to_m=result.scale_to_m, up_axis=result.up_axis),
         import_units=options.units, import_up_axis=options.up_axis, layers=result.layers, objects=objects,
-        derived_ids=derived_ids, warnings=result.warnings, n_skipped=result.n_skipped)
+        materials=result.materials, derived_ids=derived_ids, warnings=result.warnings, n_skipped=result.n_skipped)
     return model, blobs
 
 
@@ -42,7 +42,8 @@ def _convert_object(obj: ImportedObject, blobs: dict[str, bytes]) -> ModelObject
     bbox = [*obj.positions.min(axis=0).tolist(), *obj.positions.max(axis=0).tolist()]
     return ModelObject(
         id=obj.id or "", name=obj.name, layer=obj.layer, mesh=name, n_vertices=len(obj.positions),
-        n_triangles=len(obj.triangles), bbox=bbox, source_type=obj.source_type, visible=obj.visible)
+        n_triangles=len(obj.triangles), bbox=bbox, source_type=obj.source_type, visible=obj.visible,
+        material=obj.material)
 
 
 def objects_with_ids(model: ConvertedModel, head: Optional[ModelManifest]) -> list[ModelObject]:

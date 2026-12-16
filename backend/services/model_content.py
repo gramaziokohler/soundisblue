@@ -2,7 +2,8 @@
 
 from typing import Mapping, Sequence
 
-from models.schemas import ModelLayer, ModelObject
+from config.constants import MODEL_MAX_MATERIALS
+from models.schemas import ModelLayer, ModelMaterial, ModelObject
 from services.model_files import ModelFiles
 from services.model_versions import live_rows
 from utils.model_mesh import blob_size, decode, mesh_hash
@@ -51,17 +52,27 @@ def check_blobs(blobs: Mapping[str, bytes]) -> dict[str, tuple[int, int]]:
 
 
 def check_content(
-    layers: Sequence[ModelLayer], objects: Sequence[ModelObject], counts: dict[str, tuple[int, int]]
+    layers: Sequence[ModelLayer],
+    objects: Sequence[ModelObject],
+    counts: dict[str, tuple[int, int]],
+    materials: Sequence[ModelMaterial] = (),
 ) -> None:
     layer_ids = {layer.id for layer in layers}
     if len(layer_ids) != len(layers):
         raise ValueError("a layer id is used twice")
     if len({o.id for o in objects}) != len(objects):
         raise ValueError("an object id is used twice")
+    material_ids = {m.id for m in materials}
+    if len(material_ids) != len(materials):
+        raise ValueError("a material id is used twice")
+    if len(materials) > MODEL_MAX_MATERIALS:
+        raise ValueError(f"{len(materials)} materials, more than the limit of {MODEL_MAX_MATERIALS}")
     counts = dict(counts)
     for o in objects:
         if o.layer not in layer_ids:
             raise ValueError(f"object {o.id} is on an unknown layer: {o.layer}")
+        if o.material is not None and o.material not in material_ids:
+            raise ValueError(f"object {o.id} has an unknown material: {o.material}")
         announced = (o.n_vertices, o.n_triangles)
         if counts.setdefault(o.mesh, announced) != announced:
             raise ValueError(f"object {o.id}: vertex and triangle counts do not match its mesh")

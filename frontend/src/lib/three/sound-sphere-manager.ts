@@ -1106,6 +1106,7 @@ export class SoundSphereManager {
 
       const text = trimDisplayName((mesh.userData.soundEvent?.display_name as string) || id);
       const existing = this.labelSprites.get(id);
+      if (existing) this.wireSphereLabel(existing, mesh);
       // Pending placeholders (pre-generation) have a frozen label: while the
       // card is pending its title may still be edited, but the 3D label must
       // not update. When the sound is generated the pending event is replaced
@@ -1121,16 +1122,27 @@ export class SoundSphereManager {
         if (pending) clearTimeout(pending);
         this.labelUpdateTimers.set(id, setTimeout(() => {
           this.labelUpdateTimers.delete(id);
-          this.recreateLabelSprite(id, text, mesh.position);
+          this.recreateLabelSprite(id, text, mesh);
         }, OBJECT_LABEL.LABEL_UPDATE_DEBOUNCE_MS));
         continue;
       }
 
-      this.recreateLabelSprite(id, text, mesh.position);
+      this.recreateLabelSprite(id, text, mesh);
     }
   }
 
-  private recreateLabelSprite(id: string, text: string, position: THREE.Vector3): void {
+  /**
+   * Make a sphere's label a click target for its sphere: a click selects the
+   * sphere (gizmo, card focus) like a click on the sphere itself.
+   */
+  private wireSphereLabel(sprite: THREE.Sprite, mesh: THREE.Mesh): void {
+    sprite.userData.customObjectType = 'sound';
+    sprite.userData.promptKey = mesh.userData.promptKey;
+    sprite.userData.positionKey = mesh.userData.positionKey;
+    sprite.userData.markerTarget = mesh;
+  }
+
+  private recreateLabelSprite(id: string, text: string, mesh: THREE.Mesh): void {
     const existing = this.labelSprites.get(id);
     if (existing) {
       // Redraw the existing canvas/texture in place — no sprite recreation, so
@@ -1139,7 +1151,8 @@ export class SoundSphereManager {
       return;
     }
     const sprite = createSoundLabelSprite(text, { highlighted: this.isSoundHighlighted(id) });
-    sprite.position.copy(position);
+    sprite.position.copy(mesh.position);
+    this.wireSphereLabel(sprite, mesh);
     sprite.visible = this.isLabelShown(id);
     this.soundSpheresGroup.add(sprite);
     this.labelSprites.set(id, sprite);

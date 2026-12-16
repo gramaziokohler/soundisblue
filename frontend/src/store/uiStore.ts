@@ -230,6 +230,13 @@ export interface UIStoreState {
   focusSound: (index: number, source: SoundFocusSource, reveal?: boolean, entityNodeId?: string) => void;
   clearSoundFocus: () => void;
   /**
+   * True after a deselect in the 3D view (click on empty space or another object, Esc): the
+   * sound loses its highlight (yellow sphere / dome / label, gizmo, toolbar) even while its
+   * card stays expanded. The next focus or card expansion clears it. Not persisted.
+   */
+  soundHighlightDismissed: boolean;
+  dismissSoundHighlight: () => void;
+  /**
    * The last listener (receiver / grid point) clicked in the 3D scene. An expanded simulation
    * card scrolls its IR list to that listener's group. Not persisted.
    */
@@ -513,7 +520,7 @@ export const useUIStore = create<UIStoreState>()(
       // ── Sound card interactions ──────────────────────────────────────────────
       expandedSoundCardIndex: null,
       setExpandedSoundCardIndex: (index) =>
-        set({ expandedSoundCardIndex: index }, false, 'ui/setExpandedSoundCardIndex'),
+        set({ expandedSoundCardIndex: index, soundHighlightDismissed: false }, false, 'ui/setExpandedSoundCardIndex'),
       soundEditorSoundId: null,
       setSoundEditorSoundId: (id) =>
         set({ soundEditorSoundId: id }, false, 'ui/setSoundEditorSoundId'),
@@ -553,11 +560,17 @@ export const useUIStore = create<UIStoreState>()(
       soundFocus: null,
       focusSound: (index, source, reveal = false, entityNodeId) =>
         set(
-          (s) => ({ soundFocus: { index, source, reveal, ...(entityNodeId && { entityNodeId }), version: (s.soundFocus?.version ?? 0) + 1 } }),
+          (s) => ({
+            soundFocus: { index, source, reveal, ...(entityNodeId && { entityNodeId }), version: (s.soundFocus?.version ?? 0) + 1 },
+            soundHighlightDismissed: false,
+          }),
           false,
           'ui/focusSound',
         ),
       clearSoundFocus: () => set({ soundFocus: null }, false, 'ui/clearSoundFocus'),
+      soundHighlightDismissed: false,
+      dismissSoundHighlight: () =>
+        set({ soundFocus: null, soundHighlightDismissed: true }, false, 'ui/dismissSoundHighlight'),
       listenerFocus: null,
       focusListener: (id) =>
         set(
@@ -708,6 +721,7 @@ export const useUIStore = create<UIStoreState>()(
         hoveredIRSourceReceiver, activeGradientMap, onDemandGrids, selectedIRId, selectedIRMetadata,
         irRefreshTrigger, refreshBoundingBoxTrigger, roomScale,
         isSavingSoundscape, zoomToSoundCardTrigger, hoveredSoundCardIndex, soundFocus, listenerFocus,
+        soundHighlightDismissed,
         activeSoundParentIndex, isInSoundsStep, showBoundingBox,
         acousticLayerSelectionMode, soundsNavTrigger,
         leftSidebarExpandCommand, sidebarNavCommand, dawDockBottomSpace, bubbleColumnCounts, showLoadModelPanel,
@@ -729,3 +743,10 @@ export const useUIStore = create<UIStoreState>()(
 
 /** The focused sound's card index, or null. */
 export const selectFocusedSoundIndex = (s: UIStoreState): number | null => s.soundFocus?.index ?? null;
+
+/**
+ * The sound shown as selected in the 3D view (yellow, gizmo, link toolbar): the focused
+ * sound, else the expanded card's — none after a deselect in the view.
+ */
+export const selectHighlightedSoundIndex = (s: UIStoreState): number | null =>
+  s.soundHighlightDismissed ? null : (s.soundFocus?.index ?? s.expandedSoundCardIndex);

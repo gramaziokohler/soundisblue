@@ -62,6 +62,7 @@ import { SceneViewModeToolbar } from '@/components/scene/SceneViewModeToolbar';
 import { SceneBottomBar } from '@/components/scene/SceneBottomBar';
 import { SceneContextMenu } from '@/components/scene/SceneContextMenu';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { SoundLinkToolbar } from '@/components/scene/SoundLinkToolbar';
 import { useSceneContextMenu } from '@/components/scene/hooks/useSceneContextMenu';
 import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
 import { SceneTimeline } from '@/components/scene/SceneTimeline';
@@ -185,8 +186,13 @@ interface SpeckleSceneProps {
   /** Go on with a model upload that stopped. */
   onContinueUpload?: () => void;
 
-  /** Start picking a Speckle object for a sound card (review panel "Re-link"). */
+  /** Start picking a Speckle object for a sound card (review panel "Re-link", sound toolbar). */
   onStartLinkingEntity?: (configIndex: number) => void;
+  /** Link the objects picked for `linkingConfigIndex` / leave the picking mode (sound toolbar). */
+  onFinishLinkingEntity?: () => void;
+  onCancelLinkingEntity?: () => void;
+  /** Unlink a sound card from its objects; it becomes a free sphere (sound toolbar). */
+  onClearLinkedEntities?: (configIndex: number) => void;
 
   /** Activate a sound card's scene and expand the card (review panel rows). */
   onRevealSoundInScene?: (configIndex: number) => void;
@@ -221,6 +227,7 @@ export function SpeckleScene({
   onUpdateSoundPosition,
   onSelectSoundCard,
   isLinkingEntity = false,
+  linkingConfigIndex = null,
   onBoundsComputed,
   isLeftSidebarExpanded = true,
   isRightSidebarExpanded = true,
@@ -241,6 +248,9 @@ export function SpeckleScene({
   onSendScenes,
   onContinueUpload,
   onStartLinkingEntity,
+  onFinishLinkingEntity,
+  onCancelLinkingEntity,
+  onClearLinkedEntities,
   onRevealSoundInScene,
   className,
 }: SpeckleSceneProps) {
@@ -1135,6 +1145,18 @@ export function SpeckleScene({
           <ModelNotices onContinueUpload={onContinueUpload} />
           <ModelDialogs />
         </>
+      )}
+      {/* Unlink / Link to object over the selected sound */}
+      {isViewerReady && !isSandbox && (
+        <SoundLinkToolbar
+          soundscapeData={soundscapeData}
+          isLinkingEntity={isLinkingEntity}
+          linkingConfigIndex={linkingConfigIndex}
+          onStartLinking={onStartLinkingEntity}
+          onFinishLinking={onFinishLinkingEntity}
+          onCancelLinking={onCancelLinkingEntity}
+          onUnlink={onClearLinkedEntities}
+        />
       )}
       {canEdit && isViewerReady && !isSandbox && (
         <ModelVersionReviewPanel

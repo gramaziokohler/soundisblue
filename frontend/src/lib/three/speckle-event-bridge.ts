@@ -10,8 +10,10 @@ import type { Viewer, SelectionExtension, SelectionEvent } from '@speckle/viewer
 import { FilteringExtension, CameraController, ObjectLayers, ViewerEvent } from '@speckle/viewer';
 import type { SpeckleSceneAdapter } from './speckle-scene-adapter';
 import type { SpeckleDragHandler } from './speckle-drag-handler';
+import { SurfaceMarkerDirectDrag } from './surface-marker-direct-drag';
+import { isOnLabelChip } from './sound-label-sprite';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useAreaDrawingStore } from '@/store';
+import { useAreaDrawingStore, useUIStore } from '@/store';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { isModelPickingBlocked } from '@/lib/three/speckle-share-view-picking';
 import {
@@ -111,6 +113,8 @@ export class SpeckleEventBridge {
   private boxSelectStartPos: { x: number; y: number } | null = null;
   private boxSelectActive = false;
   private boxSelectEl: HTMLDivElement | null = null;
+  /** Press-and-drag on a surface marker's dome or label (no gizmo handle needed). */
+  private directDrag: SurfaceMarkerDirectDrag;
 
   constructor(
     viewer: Viewer,
@@ -124,6 +128,16 @@ export class SpeckleEventBridge {
     this.cameraController = cameraController;
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
+    this.directDrag = new SurfaceMarkerDirectDrag(
+      viewer.getRenderer().renderer.domElement,
+      () => this.dragHandler,
+      (marker) => {
+        // A drag selects the sound like a click (gizmo, card focus).
+        this.setCustomSelection([marker]);
+        this.scheduleSingleClick({ object: marker, type: 'sound' });
+      },
+      SpeckleEventBridge.DRAG_THRESHOLD_PX,
+    );
 
     // SelectionExtension auto-selects on ViewerEvent.ObjectClicked, which Speckle's
     // internal InputEvent emits from raw pointerdown/pointerup timing on the canvas —
@@ -399,10 +413,25 @@ export class SpeckleEventBridge {
       }
     }
 
-    if (e.button === 0 && !this.isFirstPersonModeActive && !isShareViewActive() && !this.isExclusiveDragTarget(e)) {
-      this.startBoxSelectTracking(e.clientX, e.clientY);
+    if (e.button === 0 && !this.isFirstPersonModeActive && !isShareViewActive()) {
+      const marker = this.surfaceMarkerUnderPointer(e);
+      if (marker) {
+        this.directDrag.arm(marker, e.clientX, e.clientY);
+      } else if (!this.isExclusiveDragTarget(e)) {
+        this.startBoxSelectTracking(e.clientX, e.clientY);
+      }
     }
   };
+
+  /** The surface marker whose dome or label is under a press (not a gizmo handle), if any. */
+  private surfaceMarkerUnderPointer(e: PointerEvent): THREE.Object3D | null {
+    this.updateMouseFromEvent(e);
+    if (this.isClickOnGizmo()) return null;
+    const hit = this.raycastCustomObjects();
+    if (hit?.type !== 'sound') return null;
+    const target = resolveCustomDragTarget(hit.object);
+    return target.userData.isSurfaceMarker === true ? target : null;
+  }
 
   private handlePointerUp = (e: PointerEvent): void => {
     let dragged = false;
@@ -807,6 +836,7 @@ export class SpeckleEventBridge {
       // selectable, a click on them only drops a sound / listener selection.
       // The hit is still reported so a sound-linked object can focus its sound.
       this.clearCustomSelection();
+      useUIStore.getState().dismissSoundHighlight();
       const hitId = this.findVisibleSpeckleHit();
       if (hitId) this.onBlockedModelClicked?.(hitId);
     } else {
@@ -821,9 +851,12 @@ export class SpeckleEventBridge {
       }, 50);
 
       // Clear custom object selection if one was active — Shift/Ctrl+click on a
-      // mesh keeps it (mixed multi-selection).
+      // mesh keeps it (mixed multi-selection). The selected sound loses its
+      // highlight even when its card stays expanded (a linked object clicked
+      // here re-focuses its own sound right after).
       if (!this.lastClickWasShift && !this.lastClickWasCtrl) {
         this.clearCustomSelection();
+        useUIStore.getState().dismissSoundHighlight();
       }
     }
   };
@@ -862,7 +895,8 @@ export class SpeckleEventBridge {
           this.onGridListenerDoubleClicked(customHit.instanceId);
         }
       } else {
-        this.handleDoubleClick(customHit.object);
+        // A label stands for its sound: zoom to the sphere / dome, not the label.
+        this.handleDoubleClick(resolveCustomDragTarget(customHit.object));
       }
     } else if (isShareViewActive()) {
       // Share view: no zoom-to-object on model geometry.
@@ -937,6 +971,7 @@ export class SpeckleEventBridge {
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       this.clearAllSelections();
+      useUIStore.getState().dismissSoundHighlight();
     }
   };
 
@@ -982,26 +1017,36 @@ export class SpeckleEventBridge {
 
     if (intersects.length === 0) return null;
 
+    let nearest: { type: CustomPickType; object: THREE.Object3D; instanceId?: number } | null = null;
     for (const intersect of intersects) {
       // THREE's raycaster ignores `visible` (own and ancestors') — skip hidden hits.
       if (visibleOnly && !isObjectVisible(intersect.object)) continue;
 
       // InstancedMesh grid listener — use instanceId to identify the point
       if ((intersect.object as any).isInstancedMesh && intersect.object.userData.customObjectType === 'grid-receiver') {
-        return { type: 'grid-receiver', object: intersect.object, instanceId: intersect.instanceId };
+        nearest ??= { type: 'grid-receiver', object: intersect.object, instanceId: intersect.instanceId };
+        continue;
       }
+
+      // A label is drawn on top of everything: a hit on its chip wins over a nearer
+      // sphere behind it. A hit on a label's leader or empty corners counts for nothing.
+      const isLabel = intersect.object.userData.isLabel === true;
+      if (isLabel && !isOnLabelChip(intersect.object, intersect.uv)) continue;
 
       let currentObject: THREE.Object3D | null = intersect.object;
       while (currentObject) {
         const objectType = currentObject.userData.customObjectType;
         if (objectType === 'sound' || objectType === 'receiver') {
-          return { type: objectType, object: currentObject };
+          const hit = { type: objectType as CustomPickType, object: currentObject };
+          if (isLabel) return hit;
+          nearest ??= hit;
+          break;
         }
         currentObject = currentObject.parent;
       }
     }
 
-    return null;
+    return nearest;
   }
 
   private handleDoubleClick(object: THREE.Object3D): void {
@@ -1250,6 +1295,7 @@ export class SpeckleEventBridge {
     }
     window.removeEventListener('pointermove', this.onBoxSelectPointerMove);
     window.removeEventListener('pointerup', this.onBoxSelectPointerUp);
+    this.directDrag.dispose();
     this.removeBoxSelectOverlay();
     this.boxSelectStartPos = null;
     this.boxSelectActive = false;

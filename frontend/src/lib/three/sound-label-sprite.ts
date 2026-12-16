@@ -12,6 +12,21 @@ export interface SoundLabelOptions {
   highlighted?: boolean;
 }
 
+/** The chip's rectangle in a sound label's texture coordinates (u right, v up, 0..1). */
+interface ChipUv {
+  uMin: number;
+  uMax: number;
+  vMin: number;
+  vMax: number;
+}
+
+interface ChipLayout {
+  width: number;
+  height: number;
+  chipHeight: number;
+  chipUv: ChipUv;
+}
+
 function cssColor(token: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
 }
@@ -19,14 +34,15 @@ function cssColor(token: string): string {
 /**
  * Draw a sound label: a leader line from the canvas's bottom-left corner (the
  * anchor on the sound) up to a pill holding a speaker disc and the name.
- * @returns Logical canvas size and the chip's height (the label's unit height).
+ * @returns Logical canvas size, the chip's height (the label's unit height) and the
+ *   chip's rectangle in texture coordinates (u right, v up, 0..1).
  */
 function renderSoundChipCanvas(
   canvas: HTMLCanvasElement,
   renderScale: number,
   text: string,
   options: Required<SoundLabelOptions>,
-): { width: number; height: number; chipHeight: number } {
+): ChipLayout {
   const ctx = canvas.getContext('2d')!;
   const font = `${SOUND_LABEL.FONT_WEIGHT} ${OBJECT_LABEL.FONT_SIZE}px sans-serif`;
   ctx.font = font;
@@ -100,12 +116,22 @@ function renderSoundChipCanvas(
   ctx.textAlign = 'left';
   ctx.fillText(text, cx + iconD / 2 + SOUND_LABEL.ICON_TEXT_GAP, midY);
 
-  return { width: logicalW, height: logicalH, chipHeight: chipH };
+  return {
+    width: logicalW,
+    height: logicalH,
+    chipHeight: chipH,
+    chipUv: {
+      uMin: chipX / logicalW,
+      uMax: (chipX + chipW) / logicalW,
+      vMin: (logicalH - midY - chipH / 2) / logicalH,
+      vMax: (logicalH - midY + chipH / 2) / logicalH,
+    },
+  };
 }
 
 function applySoundChipLayout(
   sprite: THREE.Sprite,
-  size: { width: number; height: number; chipHeight: number },
+  size: ChipLayout,
   text: string,
   options: Required<SoundLabelOptions>,
 ): void {
@@ -114,6 +140,19 @@ function applySoundChipLayout(
   sprite.userData.heightRatio = size.height / size.chipHeight;
   sprite.userData.labelText = text;
   sprite.userData.soundLabel = options;
+  sprite.userData.chipUv = size.chipUv;
+}
+
+/**
+ * Whether a raycast hit on a label sprite landed on something clickable: for a
+ * sound label, its chip (not the leader or the empty corners of the sprite);
+ * any other label counts as a hit everywhere.
+ * @param uv - The hit's texture coordinates (`Intersection.uv` of a sprite).
+ */
+export function isOnLabelChip(sprite: THREE.Object3D, uv: THREE.Vector2 | undefined): boolean {
+  const chip = sprite.userData.chipUv as ChipUv | undefined;
+  if (!chip || !uv) return true;
+  return uv.x >= chip.uMin && uv.x <= chip.uMax && uv.y >= chip.vMin && uv.y <= chip.vMax;
 }
 
 function resolveSoundLabelOptions(

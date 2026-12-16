@@ -47,6 +47,12 @@ import { GumballRotationArcs, GUMBALL_AXIS_VECTORS, type GumballAxis } from './g
 import { attachTranslateClickPrompt } from './gumball-translate-prompt';
 import { resolveOrientationTarget } from './audio-object-orientation';
 import { selectionPivot } from './gumball-selection-bounds';
+import {
+  isSurfaceMarker,
+  magnetMarkerToSurface,
+  snapMarkerUnderCursor,
+  SurfaceMarkerTether,
+} from './surface-marker-snap';
 
 /**
  * SpeckleDragHandler class
@@ -73,6 +79,9 @@ export class SpeckleDragHandler {
   private selectionHighlight: CustomSelectionHighlight | null = null;
   private isDragging: boolean = false;
   private justFinishedDragging: boolean = false;
+  /** Surface marker moved by pressing on its dome / label (no gizmo handle). */
+  private directDragTarget: THREE.Object3D | null = null;
+  private tether: SurfaceMarkerTether | null = null;
 
   // Callbacks
   private onDragStartCallback: ((objects: THREE.Object3D[]) => void) | null = null;
@@ -105,6 +114,7 @@ export class SpeckleDragHandler {
     this.dummyAnchor.layers.set(ObjectLayers.PROPS);
     this.viewer.getRenderer().scene.add(this.dummyAnchor);
     this.selectionHighlight = new CustomSelectionHighlight(this.viewer.getRenderer().scene);
+    this.tether = new SurfaceMarkerTether(this.viewer.getRenderer().scene);
     this.initGizmo();
   }
 
@@ -131,6 +141,8 @@ export class SpeckleDragHandler {
         }
       } else {
         this.setCameraEnabledAfterDrag(true);
+        // The ghost rejoins its dome: the next frame's anchor sync re-centres the gizmo.
+        this.tether?.hide();
 
         this.justFinishedDragging = true;
         setTimeout(() => {
@@ -220,15 +232,15 @@ export class SpeckleDragHandler {
 
   /**
    * Move one object to a position computed by the rotation arcs. A surface marker
-   * is re-snapped onto its surface and stays put when no surface lies there
-   * (same rule as a multi-selection translate).
+   * goes to the closest point of its linked objects (same rule as a
+   * multi-selection translate).
    */
   private placeRotatedObject(object: THREE.Object3D, position: THREE.Vector3): void {
-    const previous = object.position.clone();
-    object.position.copy(position);
-    if (this.isSurfaceMarker(object) && !this.snapMarkerToSurface(object, object.position, false)) {
-      object.position.copy(previous);
+    if (isSurfaceMarker(object)) {
+      magnetMarkerToSurface(this.viewer, object, position);
+      return;
     }
+    object.position.copy(position);
   }
 
   /**
@@ -240,12 +252,14 @@ export class SpeckleDragHandler {
     // Calculate the delta movement
     const anchorPos = this.dummyAnchor.position.clone();
 
-    // Single surface-constrained marker: instead of applying the free gizmo
-    // delta, re-project the marker onto the linked object's surface. The gizmo
-    // stays as the handle; only the snap point drives the object position.
+    // Single surface marker: the gizmo moves freely in 3D (a ghost point) and
+    // the marker jumps to the closest point of its linked objects — a magnet,
+    // shown by a dashed tether from the ghost to the dome.
     const single = this.selectedObjects.length === 1 ? this.selectedObjects[0] : null;
-    if (single && this.isSurfaceMarker(single)) {
-      this.snapMarkerToSurface(single, this.dummyAnchor.position, true);
+    if (single && isSurfaceMarker(single)) {
+      if (magnetMarkerToSurface(this.viewer, single, this.dummyAnchor.position)) {
+        this.tether?.show(this.dummyAnchor.position, single.position);
+      }
       this.lastGizmoPosition.copy(this.dummyAnchor.position);
       if (this.onDragCallback) {
         this.onDragCallback(this.selectedObjects, new THREE.Vector3());
@@ -255,13 +269,13 @@ export class SpeckleDragHandler {
     }
 
     // Apply translation to all selected objects. In a multi-selection, surface
-    // markers follow the delta and are then re-snapped onto their surface; if
-    // no surface lies under the moved point, the marker stays where it was.
+    // markers go to the point of their objects closest to their moved position.
     const delta = anchorPos.clone().sub(this.lastGizmoPosition);
     for (const obj of this.selectedObjects) {
-      obj.position.add(delta);
-      if (this.isSurfaceMarker(obj) && !this.snapMarkerToSurface(obj, obj.position, false)) {
-        obj.position.sub(delta);
+      if (isSurfaceMarker(obj)) {
+        magnetMarkerToSurface(this.viewer, obj, obj.position.clone().add(delta));
+      } else {
+        obj.position.add(delta);
       }
     }
 
@@ -275,111 +289,6 @@ export class SpeckleDragHandler {
 
     // Request render
     this.viewer.requestRender();
-  }
-
-  private isSurfaceMarker(obj: THREE.Object3D): boolean {
-    return obj.userData?.isSurfaceMarker === true;
-  }
-
-  /**
-   * Expand a marker's linked object ids to the render-space ids reported by the
-   * intersection raycaster (`renderView.renderData.id`).
-   *
-   * A linked id is a world-tree host id (e.g. a BIM element with `displayValue`),
-   * which is non-atomic — its geometry lives on descendant display meshes. The
-   * renderer assigns `renderData.id = node.model.id`, so the raycast returns the
-   * descendant mesh ids, never the host id. Comparing the raw linked ids alone
-   * therefore rejects every hit and the marker never moves. Resolving each linked
-   * id through the render tree yields the atomic ids that actually get hit.
-   */
-  private collectAllowedRenderIds(object: THREE.Object3D): Set<string> {
-    const surfaceIds: string[] | undefined = object.userData?.surfaceObjectIds;
-    if (!surfaceIds || surfaceIds.length === 0) return new Set();
-
-    const allowed = new Set<string>(surfaceIds);
-    try {
-      const renderTree: any = (this.viewer.getWorldTree?.() as any)?.getRenderTree?.();
-      if (renderTree?.getRenderViewsForNodeId) {
-        for (const id of surfaceIds) {
-          const rvs: any[] = renderTree.getRenderViewsForNodeId(id) ?? [];
-          for (const rv of rvs) {
-            const renderId = rv?.renderData?.id;
-            if (renderId) allowed.add(renderId);
-            const subtreeId = rv?.renderData?.subtreeId;
-            if (subtreeId) allowed.add(subtreeId);
-          }
-        }
-      }
-    } catch {
-      // Fall back to the raw linked ids.
-    }
-    return allowed;
-  }
-
-  /**
-   * Snap a surface marker to the linked object's surface by raycasting from the
-   * camera through `probe`'s screen position (the gizmo anchor for a single
-   * marker, the marker's own moved position in a multi-selection). Only hits on
-   * the marker's linked object ids are accepted; the marker is oriented to the
-   * hit normal. `moveAnchor` re-centers the gizmo on the snapped marker.
-   * @returns true when a surface hit was applied.
-   */
-  private snapMarkerToSurface(object: THREE.Object3D, probe: THREE.Vector3, moveAnchor: boolean): boolean {
-    const allowed = this.collectAllowedRenderIds(object);
-    if (allowed.size === 0) return false;
-
-    const renderer: any = this.viewer.getRenderer();
-    const camera = renderer.renderingCamera;
-    if (!camera) return false;
-
-    const ndc = probe.clone().project(camera);
-    let hits: any[] = [];
-    try {
-      hits = renderer.intersections.intersect(
-        renderer.scene,
-        camera,
-        new THREE.Vector2(ndc.x, ndc.y),
-        ObjectLayers.STREAM_CONTENT_MESH,
-        false
-      ) || [];
-    } catch {
-      return false;
-    }
-
-    for (const hit of hits) {
-      let rv: any = null;
-      try {
-        const pair = renderer.renderViewFromIntersection?.(hit);
-        rv = pair?.[0];
-      } catch {
-        rv = null;
-      }
-      const objId: string | undefined = rv?.renderData?.id;
-      if (!objId || !allowed.has(objId)) continue;
-
-      const point: THREE.Vector3 = hit.point instanceof THREE.Vector3
-        ? hit.point
-        : new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z);
-
-      let normal = new THREE.Vector3(0, 0, 1);
-      if (hit.face?.normal) {
-        normal = new THREE.Vector3(hit.face.normal.x, hit.face.normal.y, hit.face.normal.z)
-          .transformDirection(hit.object.matrixWorld)
-          .normalize();
-      }
-
-      // Lift slightly off the surface so the marker ring does not z-fight it.
-      object.position.copy(point).addScaledVector(normal, 0.01);
-      object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-      // The dome now follows the real surface normal: keep it over box-based guesses.
-      object.userData.surfaceSnapped = true;
-      if (moveAnchor) {
-        this.dummyAnchor.position.copy(object.position);
-        this.lastGizmoPosition.copy(this.dummyAnchor.position);
-      }
-      return true;
-    }
-    return false;
   }
 
   public selectObjects(objects: THREE.Object3D[]): void {
@@ -401,7 +310,6 @@ export class SpeckleDragHandler {
 
     // Share view: sounds / listeners are never moved — highlight only, no gizmo.
     if (this.transformControls && !isShareViewActive()) {
-      this.configureGizmoAxes(unique);
       this.transformControls.attach(this.dummyAnchor);
     }
     this.rotationArcs?.update();
@@ -412,93 +320,10 @@ export class SpeckleDragHandler {
     return selectionPivot(this.selectedObjects);
   }
 
-  /**
-   * Hide the gizmo axis that is normal to the marker's surface. A large-object
-   * marker is constrained to its object's surface, so the perpendicular handle
-   * has no meaning and only invites the user to pull the light off the surface.
-   * The normal is probed from the actual surface hit (world space) rather than
-   * assumed from a fixed up-axis, so it works regardless of the model's Y/Z
-   * convention. A multi-selection always shows all three axes.
-   */
-  private configureGizmoAxes(objects: THREE.Object3D[]): void {
-    const tc = this.transformControls;
-    if (!tc) return;
-    const object = objects.length === 1 ? objects[0] : null;
-    if (object?.userData?.isSurfaceMarker) {
-      const normal = this.probeSurfaceNormal(object);
-      if (normal) {
-        const ax = Math.abs(normal.x);
-        const ay = Math.abs(normal.y);
-        const az = Math.abs(normal.z);
-        const hide = ax >= ay && ax >= az ? 'x' : ay >= az ? 'y' : 'z';
-        tc.showX = hide !== 'x';
-        tc.showY = hide !== 'y';
-        tc.showZ = hide !== 'z';
-      } else {
-        tc.showX = true;
-        tc.showY = true;
-        tc.showZ = true;
-      }
-    } else {
-      tc.showX = true;
-      tc.showY = true;
-      tc.showZ = true;
-    }
-  }
-
-  /**
-   * Raycast from the camera through the marker and return the surface-normal of
-   * the linked object at that point (world space), or null if not hit.
-   */
-  private probeSurfaceNormal(object: THREE.Object3D): THREE.Vector3 | null {
-    const allowed = this.collectAllowedRenderIds(object);
-    if (allowed.size === 0) return null;
-
-    const renderer: any = this.viewer.getRenderer();
-    const camera = renderer.renderingCamera;
-    if (!camera) return null;
-
-    const ndc = object.position.clone().project(camera);
-    let hits: any[] = [];
-    try {
-      hits = renderer.intersections.intersect(
-        renderer.scene,
-        camera,
-        new THREE.Vector2(ndc.x, ndc.y),
-        ObjectLayers.STREAM_CONTENT_MESH,
-        false
-      ) || [];
-    } catch {
-      return null;
-    }
-
-    for (const hit of hits) {
-      let rv: any = null;
-      try {
-        rv = renderer.renderViewFromIntersection?.(hit)?.[0];
-      } catch {
-        rv = null;
-      }
-      const objId: string | undefined = rv?.renderData?.id;
-      if (!objId || !allowed.has(objId)) continue;
-      if (hit.face?.normal) {
-        return new THREE.Vector3(hit.face.normal.x, hit.face.normal.y, hit.face.normal.z)
-          .transformDirection(hit.object.matrixWorld)
-          .normalize();
-      }
-    }
-    return null;
-  }
-
   public deselectObjects(): void {
     this.selectedObjects = [];
     this.selectionHighlight?.clear();
-    if (this.transformControls) {
-      this.transformControls.showX = true;
-      this.transformControls.showY = true;
-      this.transformControls.showZ = true;
-      this.transformControls.detach();
-    }
+    this.transformControls?.detach();
     this.rotationArcs?.update();
   }
 
@@ -551,7 +376,42 @@ export class SpeckleDragHandler {
   }
 
   public getIsDragging(): boolean {
-    return this.isDragging || (this.rotationArcs?.isDragging() ?? false);
+    return this.isDragging || this.directDragTarget !== null || (this.rotationArcs?.isDragging() ?? false);
+  }
+
+  // ── Direct drag of a surface marker (press on its dome or label, drag) ─────
+
+  /** Start moving a surface marker under the cursor: selects it and freezes the camera. */
+  public beginDirectSurfaceDrag(marker: THREE.Object3D): void {
+    if (!isSurfaceMarker(marker) || isShareViewActive()) return;
+    if (this.selectedObjects.length !== 1 || this.selectedObjects[0] !== marker) this.selectObjects([marker]);
+    this.directDragTarget = marker;
+    this.justFinishedDragging = false;
+    this.setCameraEnabledAfterDrag(false);
+    this.onDragStartCallback?.(this.selectedObjects);
+  }
+
+  /** Move the marker to its linked objects' surface under the cursor (`ndc`); off them it stays. */
+  public moveDirectSurfaceDrag(ndc: THREE.Vector2): void {
+    const marker = this.directDragTarget;
+    if (!marker || !snapMarkerUnderCursor(this.viewer, marker, ndc)) return;
+    this.dummyAnchor.position.copy(marker.position);
+    this.dummyAnchor.updateMatrixWorld();
+    this.lastGizmoPosition.copy(marker.position);
+    this.onDragCallback?.(this.selectedObjects, new THREE.Vector3());
+    this.viewer.requestRender();
+  }
+
+  /** Commit the direct drag like the end of a gizmo drag. */
+  public endDirectSurfaceDrag(): void {
+    if (!this.directDragTarget) return;
+    this.directDragTarget = null;
+    this.setCameraEnabledAfterDrag(true);
+    this.justFinishedDragging = true;
+    setTimeout(() => {
+      this.justFinishedDragging = false;
+    }, 200);
+    this.onDragEndCallback?.(this.selectedObjects, this.dummyAnchor.position.clone());
   }
 
   public getJustFinishedDragging(): boolean {
@@ -581,6 +441,9 @@ export class SpeckleDragHandler {
   public dispose(): void {
     this.deselectObjects();
     this.selectionHighlight = null;
+    this.tether?.dispose();
+    this.tether = null;
+    this.directDragTarget = null;
 
     this.detachTranslatePrompt?.();
     this.detachTranslatePrompt = null;

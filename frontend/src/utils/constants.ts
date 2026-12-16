@@ -120,8 +120,9 @@ export const DARK_MODE = {
   // ---------------------------------------------------------------------------
   /** Linked objects whose AABB max dimension exceeds this (metres) are treated
    *  as surface point sources: a dome glued to the surface instead of a sphere,
-   *  a local patch instead of a whole-object tint, light, surface gumball. */
-  LARGE_ENTITY_THRESHOLD_M: 1.0,
+   *  a local patch instead of a whole-object tint, light, surface gumball.
+   *  0: every linked object with geometry shows its sounds as surface domes. */
+  LARGE_ENTITY_THRESHOLD_M: 0,
   /** Surface marker dome (half sphere along the surface normal), unscaled radius. */
   MARKER_DOME_RADIUS: 0.35,
   /** Tinted patch on the surface around the dome, as a multiple of the dome radius. */
@@ -2075,6 +2076,15 @@ export const OBJECT_LABEL = {
   /** Debounce (ms) before a label sprite is updated after its text changes, so
    *  rapid typing in a sound prompt doesn't re-render label canvases per keystroke. */
   LABEL_UPDATE_DEBOUNCE_MS: 500,
+} as const;
+
+/** Mini toolbar over the selected sound in the 3D view (Link to object / Unlink). */
+export const SOUND_TOOLBAR = {
+  /** Offset (px) from the sound's screen point to the toolbar's bottom-left, clear of its label chip. */
+  OFFSET_X_PX: 18,
+  OFFSET_Y_PX: 62,
+  /** Above the viewer overlays, below dialogs and body-portaled menus. */
+  Z_INDEX: 40,
 } as const;
 
 /** Sound label chip (spheres and linked sounds): a leader line from the sound up to a

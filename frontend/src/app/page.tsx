@@ -2212,6 +2212,9 @@ function HomeContent() {
             onSendScenes={() => setShowSendScenesModal(true)}
             onContinueUpload={() => { void projects.continueUpload(); }}
             onStartLinkingEntity={handleStartLinkingEntity}
+            onFinishLinkingEntity={handleFinishLinkingEntity}
+            onCancelLinkingEntity={handleCancelLinkingEntity}
+            onClearLinkedEntities={handleClearLinkedEntities}
             onRevealSoundInScene={handleRevealSoundInScene}
             // Audio system props
             audioOrchestrator={audioOrchestrator.orchestrator}

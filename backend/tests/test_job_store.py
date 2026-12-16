@@ -360,3 +360,64 @@ def test_reaper_keeps_a_requeued_job_created_long_ago():
         assert (await api.get(job_id)).status == JOB_STATUS_QUEUED
 
     run(body())
+
+
+# ── a cancelled job stays cancelled ───────────────────────────────────────
+def test_a_queued_io_job_cancelled_is_flagged_and_no_late_write_reopens_it():
+    api, _ = make_stores()
+
+    async def body():
+        job_id = await api.enqueue_io("llm", "session-a")
+        assert await api.cancel(job_id)
+        assert await api.is_cancel_requested(job_id)
+        await api.set_progress(job_id, 40, "Generating...")
+        await api.complete(job_id, {"text": "done"})
+        await api.fail(job_id, "late")
+        view = await api.get(job_id)
+        assert view.status == JOB_STATUS_CANCELLED
+        assert view.result is None and view.error is None and view.progress == 0
+
+    run(body())
+
+
+def test_a_worker_never_writes_over_a_cancelled_job():
+    api, worker = make_stores()
+
+    async def body():
+        job_id = await api.enqueue(JOB_TYPE_SOUND, "session-a", {"clips": []})
+        job = worker.lease(["queue:gpu"], timeout=1)
+        worker.mark_cancelled(job.job_id)
+        worker.set_progress(job_id, 50, "Generating sound 2/3")
+        worker.complete(job_id, [{"url": "x"}])
+        worker.fail(job_id, "late")
+        view = await api.get(job_id)
+        assert view.status == JOB_STATUS_CANCELLED
+        assert view.result is None and view.error is None and view.status_text == "Cancelled"
+
+    run(body())
+
+
+def test_a_job_cancelled_between_its_pop_and_its_start_is_not_started():
+    api, worker = make_stores()
+
+    async def body():
+        job_id = await api.enqueue(JOB_TYPE_SOUND, "session-a", {})
+        assert worker.redis.lpop("queue:gpu") == job_id  # the worker's BLPOP took it
+        assert await api.cancel(job_id)  # still 'queued' in its hash
+        assert worker._start(job_id, "queue:gpu") is None
+        assert (await api.get(job_id)).status == JOB_STATUS_CANCELLED
+
+    run(body())
+
+
+def test_late_writes_to_a_forgotten_job_create_nothing():
+    api, worker = make_stores()
+
+    async def body():
+        job_id = await api.enqueue_io("llm", "session-a")
+        await api.redis.delete(job_key(job_id))
+        await api.set_progress(job_id, 10, "x")
+        worker.set_progress(job_id, 10, "x")
+        assert not await api.redis.exists(job_key(job_id))
+
+    run(body())

@@ -51,7 +51,7 @@ from services.admin_service import AdminService
 from services.api_errors import ApiError, api_error_handler
 from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
-from services.generation_credits import GenerationCredits
+from services.generation_credits import GenerationCredits, settle_stale_reservations
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
 from services.model_version_impact_service import ModelVersionImpactService
@@ -234,6 +234,11 @@ async def _job_store_loop() -> None:
             await job_store.reap_once()
         except Exception as exc:
             print(f"[job-reaper] error: {exc}")
+        # Free scene generations still reserved although their job ended or vanished get their credit back.
+        try:
+            await settle_stale_reservations(generation_credits, job_store)
+        except Exception as exc:
+            print(f"[credits] settling stale reservations failed: {exc}")
         await asyncio.sleep(JOB_REAPER_INTERVAL_S)
 
 

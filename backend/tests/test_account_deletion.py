@@ -20,6 +20,7 @@ from services import paths
 from services.account_deletion_service import (
     FINAL_ROW_RULES,
     FOLDER_REGISTRY,
+    KEPT_AFTER_DELETION_TABLES,
     NO_USER_DATA_TABLES,
     ROW_RULES,
     AccountDeletionService,
@@ -191,7 +192,12 @@ def code(response) -> str:
 def test_every_table_is_either_cleared_by_the_deletion_or_holds_nothing_of_a_user(env):
     handled = {rule.table for rule in ROW_RULES + FINAL_ROW_RULES}
     tables = set(env.metadata.table_columns())
-    assert tables - handled - NO_USER_DATA_TABLES == set(), "add the new table to ROW_RULES (or NO_USER_DATA_TABLES)"
+    assert tables - handled - NO_USER_DATA_TABLES - KEPT_AFTER_DELETION_TABLES == set(), \
+        "add the new table to ROW_RULES (or NO_USER_DATA_TABLES)"
+    # Kept on purpose: the email's hash only, so that deleting an account resets neither a block nor the credits.
+    assert KEPT_AFTER_DELETION_TABLES == {"account_tombstones"}
+    assert set(env.metadata.table_columns()["account_tombstones"]) == {
+        "email_hash", "blocked", "generations_used", "extra_generations", "deleted_at"}
     assert handled <= tables
     keyed = {t for t, cols in env.metadata.table_columns().items()
              if {"user_hash", "space_id", "owner_hash", "admin_hash", "user_email", "created_by"} & set(cols)}
@@ -458,3 +464,76 @@ def test_resume_all_takes_up_every_account_left_deleting(env):
     for person in people:
         gone(env, person)
     assert json.dumps(env.rows("SELECT * FROM users")).count("@example.com") == 0
+
+
+# ── what is kept of a deleted account ────────────────────────────────────
+def _email_hash(name: str) -> str:
+    import hashlib
+    return hashlib.sha256(f"{name}@example.com".encode()).hexdigest()
+
+
+def _sign_up_again(env, name: str):
+    """The same email, a new Clerk user."""
+    subject = f"user_{name}again"
+    env.clerk.add_user(subject, f"{name.title()}@Example.com")
+    token = env.clerk.token(subject, f"sess_{name}again")
+    browser = env.anonymous()
+    return browser, browser.post("/api/auth/session", headers={"Authorization": f"Bearer {token}"})
+
+
+def _spend(env, name: str, n: int = 1) -> None:
+    user_hash = env.user(name)["user_hash"]
+    for i in range(n):
+        generation = env.credits.reserve(Account(user_hash=user_hash, plan=PLAN_FREE))
+        env.credits.spend(generation, f"scenario-{name}-{i}")
+
+
+def test_an_account_that_used_nothing_and_was_not_blocked_leaves_nothing(env):
+    env.browser("alice")
+    env.mark("alice")
+    assert env.run("alice") is True
+    assert env.rows("SELECT * FROM account_tombstones") == []
+    _, response = _sign_up_again(env, "alice")
+    assert response.status_code == 200 and env.user("alice")["prior_generations"] == 0
+
+
+def test_free_generations_used_count_for_the_next_account_of_the_email(env):
+    env.browser("alice")
+    _spend(env, "alice", 2)
+    env.metadata.set_user_extra_generations(env.user("alice")["user_hash"], 1)
+    env.mark("alice")
+    assert env.run("alice") is True
+    assert env.rows("SELECT email_hash, blocked, generations_used, extra_generations FROM account_tombstones") == [
+        (_email_hash("alice"), 0, 2, 1)]
+    browser, response = _sign_up_again(env, "alice")
+    assert response.status_code == 200
+    assert env.user("alice")["prior_generations"] == 1  # two used, one of them granted
+    assert browser.get("/api/me").json()["generations"]["used"] == 1
+    assert env.rows("SELECT * FROM account_tombstones") == []  # moved into the new account
+
+
+def test_a_blocked_account_stays_blocked_after_its_deletion_until_an_administrator_unblocks_it(env):
+    env.sessions.on_account_deletion(env.started.append)
+    env.browser("alice")
+    env.sessions.set_user_status(env.user("alice")["user_hash"], "blocked")
+    body, headers = webhook("user.deleted", {"id": "user_alice", "deleted": True})  # Clerk deletes the user
+    assert env.anonymous().post("/api/webhooks/clerk", content=body, headers=headers).status_code == 204
+    assert env.run("alice") is True
+    assert env.rows("SELECT blocked FROM account_tombstones WHERE email_hash = ?", (_email_hash("alice"),)) == [(1,)]
+    _, response = _sign_up_again(env, "alice")
+    assert response.status_code == 403 and code(response) == "blocked"
+    user_id = env.user("alice")["user_hash"]
+    root = env.browser("root")
+    assert root.patch(f"/api/admin/users/{user_id}", json={"status": "active"}).status_code == 200
+    _, response = _sign_up_again(env, "alice")
+    assert response.status_code == 200
+
+
+def test_tombstones_are_purged_after_a_year(env):
+    from datetime import datetime, timedelta, timezone
+    env.metadata.put_account_tombstone("a" * 64, True, 0, 0)
+    env.metadata.put_account_tombstone("b" * 64, False, 2, 0)
+    old = (datetime.now(timezone.utc) - timedelta(days=366)).isoformat()
+    env.rows_write("UPDATE account_tombstones SET deleted_at = ? WHERE email_hash = ?", (old, "a" * 64))
+    asyncio.run(env.deletion.resume_all())
+    assert env.rows("SELECT email_hash FROM account_tombstones") == [("b" * 64,)]

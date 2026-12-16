@@ -6,9 +6,12 @@ Agent jobs (analyze-3dmodel, scenarist, foley, speech, orchestrate) enqueue
 as IO jobs -- poll GET /api/jobs/{id} for thought-summary progress.
 
 A free account generates scenes on credits (services/generation_credits.py): the scenarist reserves one and spends
-it once its scenario exists (else refunds it); foley, speech and orchestrate need a scenario of the caller's own spent
-generation and are counted per generation. Free requests run the default models, with the prompt and the reference
-images cut to the free limits. Members are not counted.
+it once its scenario exists; foley, speech and orchestrate need a scenario of the caller's own spent generation and
+are counted per generation. A credit or count is given back only when the server failed (an error event, an
+exception, no result, FREE_AGENT_JOB_TIMEOUT_S, a restart) or when the job was cancelled before its model call
+started; a step cancelled later keeps its count, and a scene cancelled later without a scenario gets its credit back
+but its partial text is cleared. Free jobs run in the free pool of services/io_jobs.py. Free requests run the default
+models, with the prompt, the numbers and the reference images cut to the free limits. Members are not counted.
 """
 from __future__ import annotations
 
@@ -44,9 +47,15 @@ from config.constants import (
     DEFAULT_AUDIO_MODEL,
     DEFAULT_LLM_MODEL,
     FREE_AGENT_INPUT_MAX_CHARS,
+    FREE_AGENT_JOB_TIMEOUT_S,
     FREE_PROMPT_MAX_CHARS,
     FREE_REFERENCE_IMAGE_MAX_BYTES,
     FREE_REFERENCE_IMAGES_MAX,
+    FREE_SCENARIO_DURATION_MAX_S,
+    FREE_SCENARIO_PEOPLE_MAX,
+    SCENARIO_DURATION_MIN_S,
+    SCENARIO_LIKELINESS_MAX,
+    SCENARIO_LIKELINESS_MIN,
     GENERATION_COUNTER_FOLEY,
     GENERATION_COUNTER_ORCHESTRATE,
     GENERATION_COUNTER_SPEECH,
@@ -64,6 +73,7 @@ from config.constants import (
     ROOM_SOURCE_SCENARIO,
 )
 from utils.llm_errors import llm_error_message
+from utils.request_numbers import clamped
 from utils.safe_path import file_in
 from utils.spatial import scenario_room_bounds
 
@@ -107,25 +117,70 @@ def _step_give_back(generation_id: str | None, counter: str) -> Callable[[], obj
     return functools.partial(_credits.give_back, generation_id, counter, 1) if generation_id else None
 
 
+_TOO_LONG = "This step took too long and was stopped. Try again."
+
+
+class _Run:
+    """What an agent job tells ``_start_counted``: whether its model call started, and whether it completed."""
+
+    def __init__(self) -> None:
+        self.model_started = False
+        self.completed = False
+
+
+async def _model_may_start(job_id: str, run: _Run) -> bool:
+    """Right before the model call: False (the job marked cancelled, nothing spent) when it was cancelled already."""
+    if await job_store.is_cancel_requested(job_id):
+        await job_store.mark_cancelled(job_id)
+        return False
+    run.model_started = True
+    return True
+
+
+async def _cancel_requested(job_id: str) -> bool:
+    try:
+        return await job_store.is_cancel_requested(job_id)
+    except Exception:  # noqa: BLE001 - Redis unreachable: the server failed, the count goes back
+        return False
+
+
 async def _start_counted(
-    space_id: str, run: Callable[[str], Awaitable[bool]], give_back: Callable[[], object] | None
+    space_id: str,
+    run: Callable[[str, _Run], Awaitable[None]],
+    give_back: Callable[[], object] | None,
+    *,
+    scene: bool = False,
 ) -> str:
-    """Start an agent job. ``run`` returns True once it completed the job; ``give_back`` (blocking, None for a member)
-    undoes a free account's count exactly once: when the job ends without completing (failure, cancel, no result,
-    an exception), or when it never starts."""
+    """Start an agent job (``give_back`` None: a member's, run as before). For a free account the job runs in the
+    free pool, at most FREE_AGENT_JOB_TIMEOUT_S, and ``give_back`` (blocking) undoes its count once when it does not
+    complete because the server failed (error, exception, no result, the timeout), when it was cancelled before its
+    model call started, or when it never starts. A step cancelled later keeps its count. ``scene`` (the scenarist):
+    a cancel after the model started gives the credit back too, and clears the job's partial text."""
     if give_back is None:
-        return await start_io_job(JOB_TYPE_LLM, space_id, run)
+        return await start_io_job(JOB_TYPE_LLM, space_id, lambda job_id: run(job_id, _Run()))
 
     async def counted(job_id: str) -> None:
-        completed = False
+        state = _Run()
         try:
-            completed = await run(job_id)
+            async with asyncio.timeout(FREE_AGENT_JOB_TIMEOUT_S) as deadline:
+                await run(job_id, state)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            await job_store.fail(job_id, _TOO_LONG)
         finally:
-            if not completed:
-                await asyncio.to_thread(give_back)
+            if not state.completed:
+                cancelled = await _cancel_requested(job_id)
+                if cancelled and scene:
+                    await job_store.clear_partial(job_id)
+                if not cancelled or not state.model_started or scene:
+                    await asyncio.to_thread(give_back)
+
+    async def not_run(_job_id: str) -> None:
+        await asyncio.to_thread(give_back)
 
     try:
-        return await start_io_job(JOB_TYPE_LLM, space_id, counted)
+        return await start_io_job(JOB_TYPE_LLM, space_id, counted, free=True, not_run=not_run)
     except BaseException:
         await asyncio.to_thread(give_back)
         raise
@@ -607,14 +662,21 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
     duration = request.duration
     people_count = request.people_count
     likeliness = request.likeliness
+    if account.free:  # integers (the schema): cut into the ranges the interface offers
+        duration = int(clamped(duration, SCENARIO_DURATION_MIN_S, FREE_SCENARIO_DURATION_MAX_S, "duration"))
+        if people_count is not None:
+            people_count = int(clamped(people_count, 0, FREE_SCENARIO_PEOPLE_MAX, "people_count"))
+        likeliness = int(clamped(likeliness, SCENARIO_LIKELINESS_MIN, SCENARIO_LIKELINESS_MAX, "likeliness"))
     liveliness = request.liveliness
     generation_id = await asyncio.to_thread(_credits.reserve, account)
 
-    async def _run(job_id: str) -> bool:
+    async def _run(job_id: str, run: _Run) -> None:
         partial: dict = {"kind": "scenarist", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Imagining usage scenarios…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
         done: dict | None = None
+        if not await _model_may_start(job_id, run):
+            return
         try:
             stream = llm_service.stream_scenarist_agent(
                 space_id=space_id,
@@ -629,41 +691,50 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
                 on_progress=on_progress,
             )
             async for event in stream:
-                if await job_store.is_cancel_requested(job_id):
-                    raise LLMCancelled()
                 etype = event.get("type")
-                if etype == "error":
-                    await job_store.fail(job_id, event.get("message") or "Scenarist failed")
-                    return False
-                if etype == "done":
+                if etype == "done":  # the scenario is written: a cancel from now on comes too late
                     done = event
                     continue
+                if await job_store.is_cancel_requested(job_id):
+                    raise LLMCancelled()
+                if etype == "error":
+                    await job_store.fail(job_id, event.get("message") or "Scenarist failed")
+                    return
                 if etype in ("scenario", "event"):
                     partial.setdefault("items", []).append(event)
                     await job_store.set_progress(job_id, 90, "Writing JSON…", partial=partial)
         except LLMCancelled:
-            await job_store.mark_cancelled(job_id)
-            return False
+            if done is None:
+                await job_store.mark_cancelled(job_id)
+                return
 
         scenario_id = (done or {}).get("scenario_id")
         if not done or (generation_id is not None and not scenario_id):
             await job_store.fail(job_id, "Scenarist produced no result")
-            return False
-        # The credit is spent before anyone can read the scenario: a cancel that won the race refunded it.
+            return
+        # The credit is spent before anyone can read the scenario. False: the reservation was settled meanwhile
+        # (settle_stale_reservations), so the scenario is not handed out.
         if generation_id is not None and not await asyncio.to_thread(_credits.spend, generation_id, scenario_id):
             await job_store.mark_cancelled(job_id)
-            return False
+            return
         result = done.get("result") or {}
         payload = {
             "kind": "scenarist",
             "scenario_id": scenario_id,
             **result,
         }
-        await job_store.complete(job_id, payload)
-        return True
+        try:
+            await job_store.complete(job_id, payload)
+        except Exception:
+            if generation_id is not None:  # spent, but nobody can receive the scenario: the credit goes back
+                await asyncio.to_thread(_credits.unspend, generation_id, scenario_id)
+            raise
+        run.completed = True
 
     give_back = functools.partial(_credits.refund, generation_id) if generation_id else None
-    job_id = await _start_counted(space_id, _run, give_back)
+    job_id = await _start_counted(space_id, _run, give_back, scene=True)
+    if generation_id is not None:
+        await asyncio.to_thread(_credits.attach_job, generation_id, job_id)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 
@@ -682,11 +753,13 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_requ
     generation_id = await asyncio.to_thread(
         _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_FOLEY)
 
-    async def _run(job_id: str) -> bool:
+    async def _run(job_id: str, run: _Run) -> None:
         partial: dict = {"kind": "foley", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Crafting foley prompts…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
         done: dict | None = None
+        if not await _model_may_start(job_id, run):
+            return
         try:
             stream = llm_service.stream_foley_artist(
                 space_id=space_id,
@@ -704,7 +777,7 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_requ
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Foley artist failed")
-                    return False
+                    return
                 if etype == "done":
                     done = event
                     continue
@@ -717,11 +790,11 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_requ
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return False
+            return
 
         if not done:
             await job_store.fail(job_id, "Foley artist produced no result")
-            return False
+            return
         sounds = (done.get("result") or {}).get("sounds") or partial.get("items") or []
         title = ((scenario_data.get("scenarios") or [{}])[0].get("title")) or "Scenario"
         payload = {
@@ -732,8 +805,7 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_requ
             # Crowd voices choice (catalogue name or prompt); used by the frontend crowd bed.
             "crowd": (done.get("result") or {}).get("crowd"),
         }
-        await job_store.complete(job_id, payload)
-        return True
+        run.completed = await job_store.complete(job_id, payload)
 
     job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_FOLEY))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
@@ -751,11 +823,13 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId, http_requ
     generation_id = await asyncio.to_thread(
         _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_SPEECH)
 
-    async def _run(job_id: str) -> bool:
+    async def _run(job_id: str, run: _Run) -> None:
         partial: dict = {"kind": "speech", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Writing dialogue…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
         done: dict | None = None
+        if not await _model_may_start(job_id, run):
+            return
         try:
             stream = llm_service.stream_speech_agent(
                 space_id=space_id,
@@ -772,7 +846,7 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId, http_requ
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Speech agent failed")
-                    return False
+                    return
                 if etype == "done":
                     done = event
                     continue
@@ -785,19 +859,18 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId, http_requ
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return False
+            return
 
         if not done:
             await job_store.fail(job_id, "Speech agent produced no result")
-            return False
+            return
         speeches = (done.get("result") or {}).get("speeches") or partial.get("items") or []
         payload = {
             "kind": "speech",
             "speech_id": done.get("speech_id"),
             "speeches": speeches,
         }
-        await job_store.complete(job_id, payload)
-        return True
+        run.completed = await job_store.complete(job_id, payload)
 
     job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_SPEECH))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
@@ -843,11 +916,13 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId, http_reque
     generation_id = await asyncio.to_thread(
         _credits.start_step, account, request.scenario_id, GENERATION_COUNTER_ORCHESTRATE)
 
-    async def _run(job_id: str) -> bool:
+    async def _run(job_id: str, run: _Run) -> None:
         partial: dict = {"kind": "orchestrate", "thinking": "", "phase": "thinking", "items": []}
         await job_store.set_progress(job_id, 5, "Orchestrating timeline…", partial=partial)
         on_progress = _make_on_progress(job_id, partial)
         done: dict | None = None
+        if not await _model_may_start(job_id, run):
+            return
         try:
             stream = llm_service.stream_orchestrate_agent(
                 space_id=space_id,
@@ -865,7 +940,7 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId, http_reque
                 etype = event.get("type")
                 if etype == "error":
                     await job_store.fail(job_id, event.get("message") or "Orchestrate failed")
-                    return False
+                    return
                 if etype == "done":
                     done = event
                     continue
@@ -879,19 +954,18 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId, http_reque
                     )
         except LLMCancelled:
             await job_store.mark_cancelled(job_id)
-            return False
+            return
 
         if not done:
             await job_store.fail(job_id, "Orchestrate produced no result")
-            return False
+            return
         playlist = (done.get("result") or {}).get("playlist") or partial.get("items") or []
         payload = {
             "kind": "orchestrate",
             "orchestrate_id": done.get("orchestrate_id"),
             "playlist": playlist,
         }
-        await job_store.complete(job_id, payload)
-        return True
+        run.completed = await job_store.complete(job_id, payload)
 
     job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_ORCHESTRATE))
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)

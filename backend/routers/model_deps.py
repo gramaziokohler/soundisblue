@@ -21,6 +21,7 @@ from services import model_versions as store_errors
 from services.api_errors import ApiError
 from services import project_exports as export_errors
 from services import upload_sessions as upload_errors
+from utils.request_numbers import BadNumber
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -127,6 +128,14 @@ def form_file(form: FormData, name: str) -> FormFile:
     if not isinstance(value, FormFile):
         raise HTTPException(status_code=422, detail=f"The request needs the file {name}")
     return value
+
+
+def number_or_400(check: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """A check of ``utils/request_numbers.py``; its BadNumber answers 400 with the check's text."""
+    try:
+        return check(*args, **kwargs)
+    except BadNumber as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 def form_value(form: FormData, name: str, kind: type[T], default: T) -> T:

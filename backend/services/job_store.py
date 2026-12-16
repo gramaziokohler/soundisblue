@@ -14,9 +14,16 @@ Design (see .cursor/plans/multi-user_distributed_backend_a4752c5d.plan.md §4.1)
 - Free accounts' GPU jobs (sound, sa3) wait in `<queue>:free`, which a worker
   leases after the members' queue (`lease_queue_keys`): a free job's position
   counts every members' job before it. A free job that has waited longer than
-  FREE_QUEUE_MAX_WAIT_S is taken before the members' queue, at most one such
-  job between two members' jobs (a turn key per members' queue), so members
-  never starve it; its wait is logged when it starts.
+  FREE_QUEUE_MAX_WAIT_S since it was first queued (`first_queued_at`, kept
+  across clip yields and requeues) is taken before the members' queue, at most
+  one such job between two members' jobs (a turn key per members' queue), so
+  members never starve it; it then runs up to FREE_STARVED_CLIPS clips before
+  it yields again (`starved_clips`); its wait is logged when it starts.
+- A cancelled job stays cancelled: cancelling a queued job (IO jobs too) sets
+  `cancel_requested` as well, and set_progress, complete, fail, the start of a
+  leased job and requeue_tail change the hash only while it is not cancelled,
+  each one atomic conditional write (WATCH/MULTI). A hash that is gone (a
+  forgotten space) is never re-created by a late write.
 - `AsyncJobStore` (redis.asyncio) is used by the API process: enqueue, get,
   cancel, pool_depths, and the reaper.
 - `WorkerJobStore` (sync redis) is used by worker processes: lease,
@@ -28,10 +35,11 @@ import json
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import redis as redis_sync
 import redis.asyncio as redis_async
+from redis.exceptions import WatchError
 
 from config.constants import (
     REDIS_URL,
@@ -56,6 +64,7 @@ from config.constants import (
     FREE_QUEUE_MAX_WAIT_S,
     FREE_QUEUE_SUFFIX,
     FREE_QUEUE_TURN_SUFFIX,
+    FREE_STARVED_CLIPS,
     QUEUE_CPU,
     QUEUE_CPU_LIGHT,
     SIM_ACTIVE_KEY,
@@ -151,6 +160,16 @@ def _queue_key_for_type(job_type: str) -> Optional[str]:
     return JOB_TYPE_QUEUE.get(job_type)
 
 
+def _open(data: dict) -> bool:
+    """A job hash a late write may still change: it exists and is not cancelled."""
+    return bool(data) and data.get("status") != JOB_STATUS_CANCELLED
+
+
+def _first_queued(data: dict, now: float) -> float:
+    """When the job was first queued (older hashes: when it was last queued, else created)."""
+    return float(data.get("first_queued_at") or data.get("queued_at") or data.get("created") or now)
+
+
 def _queue_of(data: dict) -> Optional[str]:
     """The list a job waits in: the one stored at enqueue (simulations: their space's list),
     else its type's queue (jobs enqueued before the field existed)."""
@@ -210,6 +229,7 @@ class AsyncJobStore:
             "cancel_requested": "0",
             "queue": queue_key,
             "queued_at": str(now),
+            "first_queued_at": str(now),
         }
 
         pipe = self.redis.pipeline()
@@ -296,7 +316,9 @@ class AsyncJobStore:
             pipe = self.redis.pipeline()
             if queue_key is not None:
                 pipe.lrem(queue_key, 1, job_id)
-            pipe.hset(key, mapping={"status": JOB_STATUS_CANCELLED, "status_text": "Cancelled"})
+            # The flag too: an IO job waiting for its pool's slot, or a job a worker popped meanwhile, checks it.
+            pipe.hset(key, mapping={"status": JOB_STATUS_CANCELLED, "status_text": "Cancelled",
+                                    "cancel_requested": "1"})
             pipe.expire(key, JOB_RESULT_TTL_S)
             if job_type in GPU_LIKE_JOB_TYPES and session_id:
                 pipe.srem(pending_gpu_key(session_id), job_id)
@@ -497,6 +519,7 @@ class AsyncJobStore:
                     "worker_id": "",
                     "queued_at": str(now),
                 })
+                pipe.hdel(key, "starved_clips")  # first_queued_at stays: the wait counts from the first queueing
                 pipe.rpush(queue_key, job_id)
                 pipe.hdel(SIM_ACTIVE_KEY, job_id)
                 if is_sim_queue(queue_key):
@@ -543,35 +566,53 @@ class AsyncJobStore:
         await self.redis.hset(job_key(job_id), mapping=mapping)
         return job_id
 
+    async def _write_unless_cancelled(self, job_id: str, mapping: dict, expire: Optional[int] = None) -> bool:
+        """Write ``mapping`` into the job hash only while it exists and is not cancelled, in one atomic conditional
+        write (WATCH/MULTI: a cancel in between makes it read again). False when nothing was written."""
+        key = job_key(job_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    status = await pipe.hget(key, "status")  # None: the hash is gone
+                    if status is None or status == JOB_STATUS_CANCELLED:
+                        await pipe.unwatch()
+                        return False
+                    pipe.multi()
+                    pipe.hset(key, mapping=mapping)
+                    if expire is not None:
+                        pipe.expire(key, expire)
+                    await pipe.execute()
+                    return True
+                except WatchError:
+                    continue
+
     async def set_progress(self, job_id: str, value: int, text: str, partial: Optional[Any] = None) -> None:
         """Update progress/status_text for an IO job and mark it running
-        (IO jobs never go through lease(), so nothing else sets status)."""
+        (IO jobs never go through lease(), so nothing else sets status). Never reopens a cancelled job."""
         mapping = {"status": JOB_STATUS_RUNNING, "progress": str(value), "status_text": text, "heartbeat": str(time.time())}
         if partial is not None:
             mapping["partial"] = json.dumps(partial)
-        await self.redis.hset(job_key(job_id), mapping=mapping)
+        await self._write_unless_cancelled(job_id, mapping)
 
     async def heartbeat(self, job_id: str) -> None:
         await self.redis.hset(job_key(job_id), "heartbeat", str(time.time()))
 
-    async def complete(self, job_id: str, result: Any) -> None:
-        key = job_key(job_id)
-        await self.redis.hset(key, mapping={
+    async def complete(self, job_id: str, result: Any) -> bool:
+        """Store the result; False (nothing stored) when the job was cancelled meanwhile."""
+        return await self._write_unless_cancelled(job_id, {
             "status": JOB_STATUS_COMPLETED,
             "progress": "100",
             "status_text": "Completed",
             "result": json.dumps(result),
-        })
-        await self.redis.expire(key, JOB_RESULT_TTL_S)
+        }, JOB_RESULT_TTL_S)
 
     async def fail(self, job_id: str, err: str) -> None:
-        key = job_key(job_id)
-        await self.redis.hset(key, mapping={
+        await self._write_unless_cancelled(job_id, {
             "status": JOB_STATUS_ERROR,
             "status_text": "Error",
             "error": err,
-        })
-        await self.redis.expire(key, JOB_RESULT_TTL_S)
+        }, JOB_RESULT_TTL_S)
 
     async def mark_cancelled(self, job_id: str) -> None:
         """Mark an IO job cancelled after the in-process task actually stopped."""
@@ -581,6 +622,15 @@ class AsyncJobStore:
 
     async def is_cancel_requested(self, job_id: str) -> bool:
         return await self.redis.hget(job_key(job_id), "cancel_requested") == "1"
+
+    async def is_cancelled(self, job_id: str) -> bool:
+        """The job may not start: cancelled, asked to stop, or its hash is gone."""
+        status, flag = await self.redis.hmget(job_key(job_id), "status", "cancel_requested")
+        return status is None or status == JOB_STATUS_CANCELLED or flag == "1"
+
+    async def clear_partial(self, job_id: str) -> None:
+        """Forget what a job wrote so far (a cancelled free scenarist's text)."""
+        await self.redis.hset(job_key(job_id), "partial", "")
 
     async def sweep_orphaned_io_jobs(self, job_types: tuple, message: str) -> int:
         """Called once at API startup: any IO job left status=running belonged
@@ -613,6 +663,39 @@ class WorkerJobStore:
 
     def __init__(self, url: str = REDIS_URL, client: Any = None):
         self.redis = client if client is not None else redis_sync.from_url(url, decode_responses=True)
+
+    def _unless_cancelled(self, job_id: str, build: Callable[[Any, dict], None]) -> Optional[list]:
+        """Run the commands ``build(pipe, data)`` queues for the job hash (``data``: the hash as read) only while it
+        exists and is not cancelled, as one atomic conditional write (WATCH/MULTI); their results, or None when
+        nothing was written."""
+        key = job_key(job_id)
+        with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    pipe.watch(key)
+                    data = pipe.hgetall(key)
+                    if not _open(data):
+                        pipe.unwatch()
+                        return None
+                    pipe.multi()
+                    build(pipe, data)
+                    return pipe.execute()
+                except WatchError:
+                    continue
+
+    def _end(self, job_id: str, mapping: dict) -> bool:
+        """Complete or fail a job unless it was cancelled meanwhile; releases its simulation slot and GPU fairness
+        entry."""
+        key = job_key(job_id)
+
+        def build(pipe: Any, data: dict) -> None:
+            pipe.hset(key, mapping=mapping)
+            pipe.expire(key, JOB_RESULT_TTL_S)
+            pipe.hdel(SIM_ACTIVE_KEY, job_id)
+            if data.get("type", "") in GPU_LIKE_JOB_TYPES and data.get("session_id"):
+                pipe.srem(pending_gpu_key(data["session_id"]), job_id)
+
+        return self._unless_cancelled(job_id, build) is not None
 
     def lease(self, queue_keys: list[str], timeout: int = 5) -> Optional[Job]:
         """Block on the given queues (in priority order) for up to `timeout`s.
@@ -656,34 +739,47 @@ class WorkerJobStore:
             head = self.redis.lindex(free_key, 0)
             if head is None:
                 continue
-            queued_at, created = self.redis.hmget(job_key(head), "queued_at", "created")
-            if now - float(queued_at or created or now) <= FREE_QUEUE_MAX_WAIT_S:
+            first, queued_at, created = self.redis.hmget(job_key(head), "first_queued_at", "queued_at", "created")
+            if now - _first_queued({"first_queued_at": first, "queued_at": queued_at, "created": created}, now) \
+                    <= FREE_QUEUE_MAX_WAIT_S:
                 continue
             turn_key = _members_queue(free_key) + FREE_QUEUE_TURN_SUFFIX
             if not self.redis.set(turn_key, "1", nx=True):
                 continue
             job_id = self.redis.lpop(free_key)
-            if job_id is None:  # another worker emptied it meanwhile
+            job = self._start(job_id, free_key) if job_id is not None else None
+            if job is None:  # another worker emptied it meanwhile, or it was cancelled
                 self.redis.delete(turn_key)
                 continue
-            return self._start(job_id, free_key)
+            self.redis.hset(job_key(job_id), "starved_clips", str(FREE_STARVED_CLIPS))
+            return job
         return None
 
-    def _start(self, job_id: str, queue_key: str = "") -> Job:
-        """Mark a job taken off its queue as running and return it."""
+    def _start(self, job_id: str, queue_key: str = "") -> Optional[Job]:
+        """Mark a job taken off its queue as running and return it; None (nothing started) when it was cancelled
+        between the pop and now."""
         key = job_key(job_id)
         now = time.time()
-        attempts = self.redis.hincrby(key, "attempts", 1)
-        self.redis.hset(key, mapping={
-            "status": JOB_STATUS_RUNNING,
-            "status_text": "Starting...",
-            "heartbeat": str(now),
-        })
-        data = self.redis.hgetall(key)
+
+        def build(pipe: Any, _data: dict) -> None:
+            pipe.hincrby(key, "attempts", 1)
+            pipe.hset(key, mapping={
+                "status": JOB_STATUS_RUNNING,
+                "status_text": "Starting...",
+                "heartbeat": str(now),
+            })
+            pipe.hgetall(key)
+
+        results = self._unless_cancelled(job_id, build)
+        if results is None:
+            print(f"[queue] job {job_id} was cancelled before it started")
+            return None
+        attempts, data = int(results[0]), results[2]
         payload = _parse_json_field(data.get("payload", "")) or {}
         if is_free_queue(queue_key):
             queued_at = float(data.get("queued_at") or data.get("created") or now)
-            print(f"[queue] free job {job_id} waited {now - queued_at:.1f}s in {queue_key}")
+            print(f"[queue] free job {job_id} waited {now - queued_at:.1f}s in {queue_key} "
+                  f"({now - _first_queued(data, now):.1f}s since first queued)")
         return Job(
             job_id=job_id,
             type=data.get("type", ""),
@@ -709,44 +805,22 @@ class WorkerJobStore:
         mapping = {"progress": str(value), "status_text": text}
         if partial is not None:
             mapping["partial"] = json.dumps(partial)
-        self.redis.hset(job_key(job_id), mapping=mapping)
+        self._unless_cancelled(job_id, lambda pipe, _data: pipe.hset(job_key(job_id), mapping=mapping))
 
     def complete(self, job_id: str, result: Any) -> None:
-        key = job_key(job_id)
-        data = self.redis.hgetall(key)
-        job_type = data.get("type", "")
-        session_id = data.get("session_id", "")
-
-        pipe = self.redis.pipeline()
-        pipe.hset(key, mapping={
+        self._end(job_id, {
             "status": JOB_STATUS_COMPLETED,
             "progress": "100",
             "status_text": "Completed",
             "result": json.dumps(result),
         })
-        pipe.expire(key, JOB_RESULT_TTL_S)
-        pipe.hdel(SIM_ACTIVE_KEY, job_id)
-        if job_type in GPU_LIKE_JOB_TYPES and session_id:
-            pipe.srem(pending_gpu_key(session_id), job_id)
-        pipe.execute()
 
     def fail(self, job_id: str, err: str) -> None:
-        key = job_key(job_id)
-        data = self.redis.hgetall(key)
-        job_type = data.get("type", "")
-        session_id = data.get("session_id", "")
-
-        pipe = self.redis.pipeline()
-        pipe.hset(key, mapping={
+        self._end(job_id, {
             "status": JOB_STATUS_ERROR,
             "status_text": "Error",
             "error": err,
         })
-        pipe.expire(key, JOB_RESULT_TTL_S)
-        pipe.hdel(SIM_ACTIVE_KEY, job_id)
-        if job_type in GPU_LIKE_JOB_TYPES and session_id:
-            pipe.srem(pending_gpu_key(session_id), job_id)
-        pipe.execute()
 
     def mark_cancelled(self, job_id: str) -> None:
         """Called by a worker once it has actually stopped a running job."""
@@ -787,31 +861,50 @@ class WorkerJobStore:
         """Push the (updated) job back onto the tail of its queue.
 
         Used for clip-level yielding (a multi-clip GPU job re-queues its
-        remainder under the same job_id) and by the reaper.
+        remainder under the same job_id) and by the reaper. ``first_queued_at``
+        stays. A job cancelled meanwhile is not requeued; one asked to stop
+        is marked cancelled instead.
         """
         key = job_key(job_id)
-        data = self.redis.hgetall(key)
-        queue_key = _queue_of(data)
 
-        pipe = self.redis.pipeline()
-        pipe.hset(key, mapping={
-            "status": JOB_STATUS_QUEUED,
-            "status_text": "Queued",
-            "payload": json.dumps(payload),
-            "worker_id": "",
-            "cancel_requested": "0",
-            "queued_at": str(time.time()),
-        })
-        pipe.rpush(queue_key, job_id)
-        pipe.hdel(SIM_ACTIVE_KEY, job_id)
-        if is_sim_queue(queue_key):
-            pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
-        pipe.execute()
+        def build(pipe: Any, data: dict) -> None:
+            if data.get("cancel_requested") == "1":
+                pipe.hset(key, mapping={"status": JOB_STATUS_CANCELLED, "status_text": "Cancelled"})
+                pipe.expire(key, JOB_RESULT_TTL_S)
+                pipe.hdel(SIM_ACTIVE_KEY, job_id)
+                if data.get("type", "") in GPU_LIKE_JOB_TYPES and data.get("session_id"):
+                    pipe.srem(pending_gpu_key(data["session_id"]), job_id)
+                return
+            queue_key = _queue_of(data)
+            pipe.hset(key, mapping={
+                "status": JOB_STATUS_QUEUED,
+                "status_text": "Queued",
+                "payload": json.dumps(payload),
+                "worker_id": "",
+                "cancel_requested": "0",
+                "queued_at": str(time.time()),
+            })
+            pipe.hdel(key, "starved_clips")
+            pipe.rpush(queue_key, job_id)
+            pipe.hdel(SIM_ACTIVE_KEY, job_id)
+            if is_sim_queue(queue_key):
+                pipe.sadd(SIM_SPACES_KEY, queue_key[len(SIM_QUEUE_PREFIX):])
 
-    def others_waiting(self, queue_key: str) -> bool:
-        """Whether a job waits that a running job of ``queue_key`` should yield its slot to (clip-level yielding):
-        one of the same queue, and for a free job also one of the members' queue. A members' job never yields to a
-        free one: the lease would hand it straight back."""
+        self._unless_cancelled(job_id, build)
+
+    def others_waiting(self, queue_key: str, job_id: Optional[str] = None) -> bool:
+        """Whether a job waits that a running job of ``queue_key`` should yield its slot to (clip-level yielding),
+        asked after each clip: one of the same queue, and for a free job also one of the members' queue. A members'
+        job never yields to a free one: the lease would hand it straight back. A free job taken because it waited
+        too long (``job_id``'s ``starved_clips``) yields only after FREE_STARVED_CLIPS clips."""
+        if job_id is not None and is_free_queue(queue_key):
+            key = job_key(job_id)
+            left = self.redis.hget(key, "starved_clips")
+            if left is not None:
+                if int(left) > 1:
+                    self.redis.hincrby(key, "starved_clips", -1)
+                    return False
+                self.redis.hdel(key, "starved_clips")
         queue_keys = [_members_queue(queue_key), queue_key] if is_free_queue(queue_key) else [queue_key]
         return any(self.redis.llen(key) > 0 for key in queue_keys)
 
@@ -857,7 +950,10 @@ class WorkerJobStore:
             if job_id is None:
                 return None
             self.redis.hset(SIM_ACTIVE_KEY, job_id, space)
-            return self._start(job_id)
+            job = self._start(job_id)
+            if job is None:  # cancelled between the pop and the start
+                self.redis.hdel(SIM_ACTIVE_KEY, job_id)
+            return job
         finally:
             if self.redis.get(SIM_LEASE_LOCK_KEY) == token:
                 self.redis.delete(SIM_LEASE_LOCK_KEY)

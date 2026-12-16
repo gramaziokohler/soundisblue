@@ -8,9 +8,13 @@ POST /api/generate-sounds
   routers/jobs.py. Generation itself runs in a resident GPU worker process
   (workers/gpu_runner.py), not a per-request subprocess.
 
-  A free account generates sounds only within a scene generation (``scenario_id``): the default model, durations,
-  copies and prompts cut to the free limits, the clips counted per generation (services/generation_credits.py), the
-  job in the free queue, behind every members' job.
+  A free account generates sounds only within a scene generation (``scenario_id``): each sound is built from the
+  allowed fields only (``_free_config``: prompt, level, duration, copies, position; the model's own settings take
+  their defaults), cut to the free limits; the default model; the clips counted per generation
+  (services/generation_credits.py), the job in the free queue, behind every members' job.
+
+  Everyone: the clip plans hold hard limits on steps, guidance, duration and Stable Audio 3's padding
+  (SOUND_*_MIN/MAX), and refuse a number that is not finite, with 400.
 """
 from __future__ import annotations
 
@@ -27,14 +31,16 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from starlette.datastructures import UploadFile as FormFile
 
-from routers.model_deps import SpaceId, capped_form, form_file, form_value
+from routers.model_deps import SpaceId, capped_form, form_file, form_value, number_or_400
 from services.api_errors import ApiError
 from services.audio_service import AudioService
 from services.generation_credits import GenerationCredits
 from services.job_store import job_store, GpuQueueFullError
+from services.media_quota import media_quota
 from services.plan_service import Account, account_of
 from services.paths import user_sounds_dir
 from utils.audio_processing import compute_noise_trim_region_from_file
+from utils.request_numbers import BadNumber, clamped, finite, within
 from utils.safe_path import file_in
 from models.schemas import (
     SoundGenerationRequest,
@@ -44,10 +50,23 @@ from models.schemas import (
 from config.constants import (
     API_ERROR_MEMBERS_ONLY,
     AUDIO_UPLOAD_MAX_BYTES,
+    DBFS_MAX,
+    DBFS_MIN,
     FREE_CLIP_MAX_DURATION_S,
     FREE_PROMPT_MAX_CHARS,
     FREE_SEED_COPIES_MAX,
     GENERATION_COUNTER_CLIPS,
+    INTERVAL_MAX,
+    NOISE_REDUCTION_STRENGTH_MAX,
+    NOISE_REDUCTION_STRENGTH_MIN,
+    REGENERATION_TOKEN_MAX_CHARS,
+    SOUND_CLIP_MAX_DURATION_S,
+    SOUND_CLIP_MIN_DURATION_S,
+    SOUND_DURATION_PADDING_MAX_S,
+    SOUND_GUIDANCE_MAX,
+    SOUND_GUIDANCE_MIN,
+    SOUND_STEPS_MAX,
+    SOUND_STEPS_MIN,
     USAGE_CLIPS,
     GENERATED_SOUND_URL_PREFIX,
     DEFAULT_DBFS,
@@ -85,26 +104,63 @@ def init_sounds_router(service: AudioService, credits: GenerationCredits):
     _credits = credits
 
 
-def _at_most(value, cap: float, kind: type):
-    """``value`` as ``kind``, no larger than ``cap``; None when it is not a number."""
-    try:
-        return min(kind(value), cap)
-    except (TypeError, ValueError):
-        return None
-
-
 def _free_config(cfg: dict) -> dict:
-    """A free account's sound: prompt, duration and copies within the free limits."""
-    cfg = dict(cfg)
+    """A free account's sound, built from the fields the interface sends that the clip plans read, and nothing else:
+    the model's own settings (steps, guidance, sampler, padding) take their defaults. Texts are cut, numbers must be
+    finite (BadNumber) and are cut to the free limits; a duration below the plan's minimum is refused there."""
+    free: dict = {}
     for key in ("prompt", "negative_prompt", "display_name"):
         if isinstance(cfg.get(key), str):
-            cfg[key] = cfg[key][:FREE_PROMPT_MAX_CHARS]
+            free[key] = cfg[key][:FREE_PROMPT_MAX_CHARS]
     for key in ("duration_seconds", "duration"):
-        if key in cfg:
-            cfg[key] = _at_most(cfg[key], FREE_CLIP_MAX_DURATION_S, float)
-    if "seed_copies" in cfg:
-        cfg["seed_copies"] = max(1, _at_most(cfg["seed_copies"], FREE_SEED_COPIES_MAX, int) or 1)
-    return {k: v for k, v in cfg.items() if v is not None}
+        if cfg.get(key) is not None:
+            free[key] = min(finite(cfg[key], key), FREE_CLIP_MAX_DURATION_S)
+    if cfg.get("seed_copies") is not None:
+        free["seed_copies"] = int(clamped(cfg["seed_copies"], 1, FREE_SEED_COPIES_MAX, "seed_copies"))
+    if cfg.get("dbfs") is not None:
+        free["dbfs"] = clamped(cfg["dbfs"], DBFS_MIN, DBFS_MAX, "dbfs")
+    if cfg.get("interval_seconds") is not None:
+        free["interval_seconds"] = clamped(cfg["interval_seconds"], 0, INTERVAL_MAX, "interval_seconds")
+    if cfg.get("one_shot"):
+        free["one_shot"] = True
+    if cfg.get("_regeneration_ts") is not None:
+        free["_regeneration_ts"] = str(cfg["_regeneration_ts"])[:REGENERATION_TOKEN_MAX_CHARS]
+    entity = cfg.get("entity")
+    position = entity.get("position") if isinstance(entity, dict) else None
+    if isinstance(position, list) and len(position) == 3:
+        free["entity"] = {"position": [finite(v, "position") for v in position]}
+        if isinstance(entity.get("index"), int) and not isinstance(entity.get("index"), bool):
+            free["entity"]["index"] = entity["index"]
+    return free
+
+
+def _limited(cfg: dict, key: str, default, low: float, high: float):
+    """``cfg[key]`` (``default`` when absent), within the hard limits [low, high] (BadNumber outside)."""
+    value = cfg.get(key)
+    if value is None:
+        return default
+    within(value, low, high, key)
+    return value
+
+
+def _clip_duration(cfg: dict):
+    duration = cfg.get("duration_seconds") or cfg.get("duration", DEFAULT_DURATION_SECONDS)
+    within(duration, SOUND_CLIP_MIN_DURATION_S, SOUND_CLIP_MAX_DURATION_S, "duration")
+    return duration
+
+
+def _level(cfg: dict, calibration_dbfs: float):
+    if cfg.get("dbfs") is None:
+        return calibration_dbfs
+    finite(cfg["dbfs"], "dbfs")
+    return cfg["dbfs"]
+
+
+def _interval(cfg: dict):
+    interval = cfg.get("interval_seconds", DEFAULT_INTERVAL_BETWEEN_SOUNDS)
+    if interval is not None:
+        finite(interval, "interval_seconds")
+    return interval
 
 
 async def _give_back_clips(generation_id: str | None, n: int) -> None:
@@ -151,12 +207,12 @@ def _build_clip_plan(sound_configs: list[dict], apply_denoising: bool, audio_mod
         prompt = cfg.get("prompt", "")
         if not prompt:
             continue
-        duration = cfg.get("duration_seconds") or cfg.get("duration", DEFAULT_DURATION_SECONDS)
-        guidance_scale = cfg.get("guidance_scale", DEFAULT_GUIDANCE_SCALE)
+        duration = _clip_duration(cfg)
+        guidance_scale = _limited(cfg, "guidance_scale", DEFAULT_GUIDANCE_SCALE, SOUND_GUIDANCE_MIN, SOUND_GUIDANCE_MAX)
         seed_copies = cfg.get("seed_copies", DEFAULT_SEED_COPIES)
-        steps = cfg.get("steps", DEFAULT_DIFFUSION_STEPS)
-        dbfs = cfg.get("dbfs") if cfg.get("dbfs") is not None else calibration_dbfs
-        interval_seconds = cfg.get("interval_seconds", DEFAULT_INTERVAL_BETWEEN_SOUNDS)
+        steps = _limited(cfg, "steps", DEFAULT_DIFFUSION_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
+        dbfs = _level(cfg, calibration_dbfs)
+        interval_seconds = _interval(cfg)
         negative_prompt = cfg.get("negative_prompt", "")
         display_name = cfg.get("display_name") or prompt
 
@@ -217,19 +273,21 @@ def _build_sa3_clip_plan(sound_configs: list[dict], base_dbfs: float | None) -> 
         prompt = cfg.get("prompt", "")
         if not prompt:
             continue
-        duration = cfg.get("duration_seconds") or cfg.get("duration", DEFAULT_DURATION_SECONDS)
+        duration = _clip_duration(cfg)
         # Stable Audio 3 uses the app-wide diffusion steps (advanced settings) and
         # its own guidance (= CFG scale, 0-1). Falls back to the model defaults at
         # 25 steps / 0.9 guidance.
-        cfg_scale = cfg.get("guidance_scale", STABLE_AUDIO_DEFAULT_GUIDANCE)
+        cfg_scale = _limited(cfg, "guidance_scale", STABLE_AUDIO_DEFAULT_GUIDANCE, SOUND_GUIDANCE_MIN,
+                             SOUND_GUIDANCE_MAX)
         seed_copies = cfg.get("seed_copies", DEFAULT_SEED_COPIES)
-        steps = cfg.get("steps", STABLE_AUDIO_DEFAULT_STEPS)
-        dbfs = cfg.get("dbfs") if cfg.get("dbfs") is not None else calibration_dbfs
-        interval_seconds = cfg.get("interval_seconds", DEFAULT_INTERVAL_BETWEEN_SOUNDS)
+        steps = _limited(cfg, "steps", STABLE_AUDIO_DEFAULT_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
+        dbfs = _level(cfg, calibration_dbfs)
+        interval_seconds = _interval(cfg)
         negative_prompt = cfg.get("negative_prompt", "")
         display_name = cfg.get("display_name") or prompt
         sampler_type = cfg.get("sampler_type", STABLE_AUDIO_DEFAULT_SAMPLER)
-        duration_padding_sec = cfg.get("duration_padding_sec", STABLE_AUDIO_DEFAULT_DURATION_PADDING_S)
+        duration_padding_sec = _limited(cfg, "duration_padding_sec", STABLE_AUDIO_DEFAULT_DURATION_PADDING_S, 0,
+                                        SOUND_DURATION_PADDING_MAX_S)
 
         short_prompt = prompt[:FILENAME_MAX_LENGTH]
         for char in WINDOWS_ILLEGAL_FILENAME_CHARS:
@@ -286,7 +344,7 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
     total} immediately. Poll GET /api/jobs/{job_id} for progress/partials/result.
 
     A free account: 403 "members_only" without ``scenario_id``, 403 "generation_limit" past the clips of one
-    generation.
+    generation. Everyone: 400 for a number outside the hard limits or not finite.
     """
     account = account_of(http_request)
     try:
@@ -295,9 +353,11 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
         generation_id = await _free_generation(account, request.scenario_id)
         audio_model = request.audio_model or DEFAULT_AUDIO_MODEL
+        base_dbfs = finite(request.base_dbfs, "base_dbfs")
         if account.free:
             ml_configs = [_free_config(cfg) for cfg in ml_configs]
             audio_model = DEFAULT_AUDIO_MODEL
+            base_dbfs = clamped(base_dbfs, DBFS_MIN, DBFS_MAX, "base_dbfs")
 
         # The caller's own output folder
         sounds_out = user_sounds_dir(space_id)
@@ -305,7 +365,7 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
         url_prefix = f"{GENERATED_SOUND_URL_PREFIX}/{space_id}"
 
         if audio_model == AUDIO_MODEL_SA3:
-            clips = _build_sa3_clip_plan(ml_configs, request.base_dbfs)
+            clips = _build_sa3_clip_plan(ml_configs, base_dbfs)
             job_type = JOB_TYPE_SA3
         else:
             if audio_model != AUDIO_MODEL_TANGOFLUX:
@@ -313,10 +373,11 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
                 # normalise the name so the cache key and the job payload say what was generated.
                 print(f"Unknown audio model {audio_model!r}: generating with {AUDIO_MODEL_TANGOFLUX}")
                 audio_model = AUDIO_MODEL_TANGOFLUX
-            clips = _build_clip_plan(ml_configs, request.apply_denoising, audio_model, request.base_dbfs)
+            clips = _build_clip_plan(ml_configs, request.apply_denoising, audio_model, base_dbfs)
             job_type = JOB_TYPE_SOUND
         if not clips:
             raise HTTPException(status_code=400, detail="No valid sound prompts provided")
+        await asyncio.to_thread(media_quota.check_room, space_id, account.plan)  # 403 "storage_limit"
         if generation_id is not None:
             await asyncio.to_thread(_credits.charge, generation_id, GENERATION_COUNTER_CLIPS, len(clips))
 
@@ -347,6 +408,8 @@ async def generate_sounds(request: SoundGenerationRequest, space_id: SpaceId, ht
 
     except HTTPException:
         raise
+    except BadNumber as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
         print(f"Sound generation setup error: {traceback.format_exc()}")
         raise HTTPException(status_code=500, detail="Sound generation setup failed")
@@ -371,6 +434,7 @@ def _spool(upload: FormFile) -> str:
 async def cleanup_generated_sounds(space_id: SpaceId):
     try:
         audio_service.cleanup_generated_sounds(output_dir=str(user_sounds_dir(space_id)))
+        media_quota.forget(space_id)
         return {"message": "Cleanup successful"}
     except Exception:
         traceback.print_exc()
@@ -397,6 +461,7 @@ async def delete_generated_sounds(request: DeleteGeneratedSoundsRequest, space_i
                 deleted += 1
         except OSError:
             continue
+    media_quota.forget(space_id)
     return {"deleted": deleted}
 
 
@@ -410,10 +475,14 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
     AUDIO_UPLOAD_MAX_BYTES in all (cut off while it streams in).
     """
     tmp_input = None
+    plan = account_of(req).plan
     try:
+        await asyncio.to_thread(media_quota.check_room, space_id, plan)  # 403 "storage_limit"
         async with capped_form(req, AUDIO_UPLOAD_MAX_BYTES, _too_large()) as form:
             audio = form_file(form, "audio")
-            dbfs = form_value(form, "dbfs", float, DEFAULT_DBFS)
+            dbfs = number_or_400(finite, form_value(form, "dbfs", float, DEFAULT_DBFS), "dbfs")
+            if account_of(req).free:
+                dbfs = clamped(dbfs, DBFS_MIN, DBFS_MAX, "dbfs")
             apply_denoising = form_value(form, "apply_denoising", bool, False)
             trim_silence = form_value(form, "trim_silence", bool, False)
             tmp_input = await run_in_threadpool(_spool, audio)
@@ -430,6 +499,7 @@ async def calibrate_audio(req: Request, space_id: SpaceId):
             target_dbfs=dbfs,
             apply_denoising=apply_denoising,
         )
+        media_quota.added(space_id, os.path.getsize(output_path))
 
         response: dict = {"url": f"{GENERATED_SOUND_URL_PREFIX}/{space_id}/{filename}"}
         if trim_silence:
@@ -464,13 +534,18 @@ async def post_process_audio(req: Request, space_id: SpaceId):
     most AUDIO_UPLOAD_MAX_BYTES in all (cut off while it streams in).
     """
     tmp_input = None
+    plan = account_of(req).plan
     try:
+        await asyncio.to_thread(media_quota.check_room, space_id, plan)  # 403 "storage_limit"
         async with capped_form(req, AUDIO_UPLOAD_MAX_BYTES, _too_large()) as form:
             audio = form_file(form, "audio")
             apply_noise_reduction = form_value(form, "apply_noise_reduction", bool, False)
-            noise_reduction_strength = form_value(
+            noise_reduction_strength = number_or_400(finite, form_value(
                 form, "noise_reduction_strength", float, DENOISING_REDUCTION_STRENGTH
-            )
+            ), "noise_reduction_strength")
+            if account_of(req).free:
+                noise_reduction_strength = clamped(noise_reduction_strength, NOISE_REDUCTION_STRENGTH_MIN,
+                                                   NOISE_REDUCTION_STRENGTH_MAX, "noise_reduction_strength")
             trim_silence = form_value(form, "trim_silence", bool, False)
             tmp_input = await run_in_threadpool(_spool, audio)
 
@@ -486,6 +561,7 @@ async def post_process_audio(req: Request, space_id: SpaceId):
             noise_reduction_strength=noise_reduction_strength,
             trim_silence=trim_silence,
         )
+        media_quota.added(space_id, os.path.getsize(out_dir / filename))
 
         return {"url": f"{GENERATED_SOUND_URL_PREFIX}/{space_id}/{filename}"}
 

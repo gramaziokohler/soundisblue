@@ -9,7 +9,10 @@ Accounts (``link_account``, one transaction): the Clerk user id names the accoun
 email. A first login with a *verified* email that an account without a Clerk login has (a member from the Cloudflare
 Access days) links to it and keeps its plan; an email held by an account linked to another Clerk user, or by an
 anonymous or load-test identity, is refused; anything else is a new free account with a random ``user_hash`` and
-space id, so a reused email never opens someone else's projects.
+space id, so a reused email never opens someone else's projects. A new account takes over the tombstone of a deleted
+one of the same email (``account_tombstones``, written by ``mark_for_deletion``): blocked, it is created blocked (403
+"blocked"; an administrator can unblock it), and the free generations used count toward its limit
+(``users.prior_generations``: used minus granted).
 
 ``sign_in`` also asks Clerk for the session behind the token: it must exist, be the token's user's and be "active"
 (else 401 "signed_out"), because a token lives 60 s and one of a session revoked seconds ago still verifies. When
@@ -48,12 +51,13 @@ from config.constants import (
     PLAN_FREE,
     RESERVED_EMAIL_SUFFIXES,
     USER_STATUS_ACTIVE,
+    USER_STATUS_BLOCKED,
     USER_STATUS_DELETING,
 )
 from services import clerk_service
 from services.api_errors import ApiError
 from services.clerk_service import ClerkUser
-from services.metadata_store import MetadataStore, new_space_id
+from services.metadata_store import MetadataStore, new_space_id, user_hash_for_email
 
 logger = logging.getLogger(__name__)
 
@@ -238,8 +242,18 @@ class AuthSessionService:
             store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
             logger.info("Linked a Clerk login to the existing account %s", user["user_hash"])
             return user
-        user = store.create_user(email, clerk_user.display_name, plan=PLAN_FREE, space_id=new_space_id())
+        email_hash = user_hash_for_email(email)
+        tombstone = store.get_account_tombstone(email_hash) or {}
+        user = store.create_user(
+            email, clerk_user.display_name, plan=PLAN_FREE, space_id=new_space_id(),
+            status=USER_STATUS_BLOCKED if tombstone.get("blocked") else USER_STATUS_ACTIVE,
+            prior_generations=max(0, int(tombstone.get("generations_used") or 0)
+                                  - int(tombstone.get("extra_generations") or 0)),
+        )
         store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
+        if tombstone:
+            store.delete_account_tombstone(email_hash)  # the new account carries it now
+            logger.info("The new account %s took over what a deleted account of its email left", user["user_hash"])
         logger.info("Created the account %s for a new Clerk login", user["user_hash"])
         return user
 
@@ -274,9 +288,21 @@ class AuthSessionService:
 
     def mark_for_deletion(self, user_hash: str) -> bool:
         """Mark an account 'deleting' and end all its sessions, at once in this process (caches cleared): from the next
-        request on it is refused with code "deleting". False for an unknown user."""
-        marked = self._store.set_user_status(user_hash, USER_STATUS_DELETING)
-        self._store.delete_auth_sessions_of_user(user_hash)
+        request on it is refused with code "deleting". False for an unknown user.
+
+        In the same transaction, an account that was blocked or had used free generations leaves a tombstone keyed by
+        its email's hash (module docstring): read now, while the status still says 'blocked'."""
+        store = self._store
+        with store.transaction():
+            user = store.get_user(user_hash)
+            if user is not None and user["status"] != USER_STATUS_DELETING:
+                blocked = user["status"] == USER_STATUS_BLOCKED
+                used = store.count_used_generations(user_hash)
+                if blocked or used:
+                    store.put_account_tombstone(user_hash_for_email(user["email"]), blocked, used,
+                                                int(user.get("extra_generations") or 0))
+            marked = store.set_user_status(user_hash, USER_STATUS_DELETING)
+        store.delete_auth_sessions_of_user(user_hash)
         forget_cached_sessions()
         return marked
 

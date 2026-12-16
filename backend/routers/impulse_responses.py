@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from typing import Optional
+import asyncio
 import json
 import os
 import shutil
@@ -16,6 +17,8 @@ from models.schemas import (
 )
 from routers.model_deps import SpaceId, capped_form, form_file, form_value
 from services.impulse_response_service import ImpulseResponseService
+from services.media_quota import media_quota
+from services.plan_service import account_of
 from services.io_jobs import run_blocking
 
 # Router will be initialized in main.py
@@ -53,6 +56,7 @@ async def upload_impulse_response(req: Request, space_id: SpaceId):
     """
     if not ir_service:
         raise HTTPException(status_code=500, detail="IR service not initialized")
+    await asyncio.to_thread(media_quota.check_room, space_id, account_of(req).plan)  # 403 "storage_limit"
 
     too_large = f"The impulse response file is larger than {IR_UPLOAD_MAX_BYTES // 1024**2} MB."
     tmp_path = None
@@ -145,4 +149,5 @@ async def delete_impulse_response(ir_id: str, space_id: SpaceId):
         raise HTTPException(status_code=500, detail="Error deleting impulse response")
     if not deleted:
         raise HTTPException(status_code=404, detail=f"Impulse response '{ir_id}' not found")
+    media_quota.forget(space_id)
     return {"message": f"Impulse response '{ir_id}' deleted successfully"}

@@ -1806,6 +1806,16 @@ FREE_SPEECH_LINES_PER_GENERATION = int(os.environ.get("FREE_SPEECH_LINES_PER_GEN
 # Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together, per UTC day.
 FREE_AUDIO_TOOLS_PER_DAY = int(os.environ.get("FREE_AUDIO_TOOLS_PER_DAY", "200"))
 FREE_PROJECTS_MAX = int(os.environ.get("FREE_PROJECTS_MAX", "20"))
+# Media a space may hold (services/media_quota.py): everything under data/projects/<space>, plus the space's generated
+# sounds and impulse responses. Checked before a scene upload, a save's media copy, sending scenes, and the routes that
+# make sounds (403 "storage_limit"); the scene JSON itself is still saved at the limit. Members have a limit too, so
+# that one account cannot fill the disk. The sum is cached per space, raised by our writes, dropped on deletes, and
+# measured again after MEDIA_USAGE_CACHE_TTL_S (workers and the temp janitor write and delete without telling).
+FREE_MEDIA_MAX_BYTES = int(os.environ.get("FREE_MEDIA_MAX_BYTES", str(1024**3)))
+MEDIA_STORAGE_LIMIT_BYTES = int(os.environ.get("MEDIA_STORAGE_LIMIT_BYTES", str(50 * 1024**3)))
+MEDIA_USAGE_CACHE_TTL_S = float(os.environ.get("MEDIA_USAGE_CACHE_TTL_S", "600"))
+# Largest scene JSON a save writes (413 above). The largest seen on the dev PC is 4.2 MB (simulation results inside).
+SCENE_JSON_MAX_BYTES = int(os.environ.get("SCENE_JSON_MAX_BYTES", str(64 * 1024**2)))
 # What a free request may ask for (cut down on the server; the interface's defaults are well below):
 FREE_CLIP_MAX_DURATION_S = float(os.environ.get("FREE_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
 FREE_SEED_COPIES_MAX = int(os.environ.get("FREE_SEED_COPIES_MAX", str(MAX_SEED_COPIES)))
@@ -1814,6 +1824,26 @@ FREE_TTS_LINE_MAX_CHARS = int(os.environ.get("FREE_TTS_LINE_MAX_CHARS", "1000"))
 FREE_REFERENCE_IMAGES_MAX = int(os.environ.get("FREE_REFERENCE_IMAGES_MAX", "3"))
 FREE_REFERENCE_IMAGE_MAX_BYTES = int(os.environ.get("FREE_REFERENCE_IMAGE_MAX_BYTES", str(SCENE_IMAGE_MAX_BYTES)))
 FREE_AGENT_INPUT_MAX_CHARS = int(os.environ.get("FREE_AGENT_INPUT_MAX_CHARS", "500000"))  # orchestrate's JSON inputs
+# A free scene request's numbers are cut into the ranges the interface offers (frontend SCENARIO_TIMELINE,
+# SCENARIO_PEOPLE, SIMPLE_MODE.SCENARIO_LIKELINESS_*); members' are passed on as they come.
+SCENARIO_DURATION_MIN_S = 30
+FREE_SCENARIO_DURATION_MAX_S = int(os.environ.get("FREE_SCENARIO_DURATION_MAX_S", "600"))
+FREE_SCENARIO_PEOPLE_MAX = int(os.environ.get("FREE_SCENARIO_PEOPLE_MAX", "20"))
+SCENARIO_LIKELINESS_MIN = 1
+SCENARIO_LIKELINESS_MAX = 10
+NOISE_REDUCTION_STRENGTH_MIN = 0.0  # noisereduce prop_decrease: a fraction
+NOISE_REDUCTION_STRENGTH_MAX = 1.0
+# Hard limits of every generated clip, members' included (routers/sounds.py clip plans; 400 outside them, and for a
+# number that is not finite). Well above what the interface offers: steps 10-100 (advanced settings), guidance 0-10
+# (TangoFlux) or 0-1 (Stable Audio 3), a card's duration 1-30 s (sound beds 30 s), padding 6 s.
+SOUND_STEPS_MIN = 1
+SOUND_STEPS_MAX = int(os.environ.get("SOUND_STEPS_MAX", "200"))
+SOUND_GUIDANCE_MIN = 0.0
+SOUND_GUIDANCE_MAX = float(os.environ.get("SOUND_GUIDANCE_MAX", "20"))
+SOUND_CLIP_MIN_DURATION_S = 0.1
+SOUND_CLIP_MAX_DURATION_S = float(os.environ.get("SOUND_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
+SOUND_DURATION_PADDING_MAX_S = float(os.environ.get("SOUND_DURATION_PADDING_MAX_S", "30"))
+REGENERATION_TOKEN_MAX_CHARS = 32  # a free sound's "_regeneration_ts" (a Date.now() value), kept for its file name hash
 # Everyone: the agents read the first REFERENCE_IMAGES_USED images (services/llm_service.py), and an image larger
 # than a scene may save (SCENE_IMAGE_MAX_BYTES) has no use.
 REFERENCE_IMAGES_USED = 3
@@ -1822,6 +1852,12 @@ REFERENCE_IMAGE_MAX_BYTES = SCENE_IMAGE_MAX_BYTES
 GENERATION_STATUS_RESERVED = "reserved"
 GENERATION_STATUS_SPENT = "spent"
 GENERATION_STATUS_REFUNDED = "refunded"
+# A reservation older than this whose scenarist job has ended or no longer exists is refunded (with the job reaper,
+# services/generation_credits.settle_stale_reservations).
+GENERATION_RESERVATION_STALE_S = float(os.environ.get("GENERATION_RESERVATION_STALE_S", "120"))
+# A free account's agent job (scenarist, foley, speech, orchestrate) running longer than this is stopped as a server
+# failure: its credit or count is given back (routers/generation.py).
+FREE_AGENT_JOB_TIMEOUT_S = float(os.environ.get("FREE_AGENT_JOB_TIMEOUT_S", "900"))
 # Counted columns of a generation
 GENERATION_COUNTER_FOLEY = "foley_runs"
 GENERATION_COUNTER_SPEECH = "speech_runs"
@@ -1837,13 +1873,21 @@ USAGE_SPEECH_LINES = "speech_lines"
 USAGE_AUDIO_TOOLS = "audio_tools"
 # Free users' GPU jobs wait in "<queue>:free", which workers lease after the members' queue (services/job_store.py).
 FREE_QUEUE_SUFFIX = ":free"
-# A free GPU job that has waited longer than this is leased before the members' queue, at most one such job between
-# two members' jobs (WorkerJobStore.lease): free jobs are served later, never starved. The turn is a Redis key per
-# members' queue, "<queue>" + FREE_QUEUE_TURN_SUFFIX, set while the last job leased from that pair was such a free one.
+# A free GPU job that has waited longer than this since it was FIRST queued (job hash "first_queued_at", kept across
+# clip yields and requeues) is leased before the members' queue, at most one such job between two members' jobs
+# (WorkerJobStore.lease): free jobs are served later, never starved. The turn is a Redis key per members' queue,
+# "<queue>" + FREE_QUEUE_TURN_SUFFIX, set while the last job leased from that pair was such a free one. A job taken
+# that way runs up to FREE_STARVED_CLIPS clips before it yields its slot again (WorkerJobStore.others_waiting).
 FREE_QUEUE_MAX_WAIT_S = float(os.environ.get("FREE_QUEUE_MAX_WAIT_S", "900"))
 FREE_QUEUE_TURN_SUFFIX = ":free_turn"
-# Starts of foley, speech and orchestrate per free user and UTC day, counted at start and never given back (a cancelled
-# run gives its generation's count back although its tokens were spent; this ends a start-and-cancel loop).
+FREE_STARVED_CLIPS = int(os.environ.get("FREE_STARVED_CLIPS", "5"))
+# Free accounts' in-process jobs (services/io_jobs.py) first take a slot of their own, smaller pool, then a shared one:
+# free jobs never hold every shared slot.
+FREE_LLM_MAX_CONCURRENT = int(os.environ.get("FREE_LLM_MAX_CONCURRENT", "3"))
+FREE_TTS_MAX_CONCURRENT = int(os.environ.get("FREE_TTS_MAX_CONCURRENT", "8"))
+# Starts of foley, speech and orchestrate per free user and UTC day, counted at start and never given back: a run
+# cancelled after its model started keeps its generation's count too, and this ends a start-and-cancel loop of runs
+# cancelled before their model started (those give the generation's count back).
 FREE_STEP_STARTS_PER_DAY = int(os.environ.get("FREE_STEP_STARTS_PER_DAY", "60"))
 USAGE_STEP_STARTS = "step_starts"
 
@@ -1853,6 +1897,9 @@ ACCOUNT_DELETION_FRESH_LOGIN_S = 600
 ACCOUNT_DELETION_JOB_WAIT_S = 60.0  # how long the deletion waits for the space's running jobs to stop
 ACCOUNT_DELETION_JOB_POLL_S = 1.0
 ACCOUNT_DELETION_RETRY_INTERVAL_S = 3600.0  # accounts left in 'deleting' are taken up again at start and this often
+# account_tombstones (the email's SHA-256 of a deleted account that was blocked or had used free generations) are
+# purged this long after the deletion; the privacy page says 12 months.
+ACCOUNT_TOMBSTONE_RETENTION_DAYS = int(os.environ.get("ACCOUNT_TOMBSTONE_RETENTION_DAYS", "365"))
 # A user_hash: SHA-256 of an email, or USER_HASH_BYTES random bytes, both 64 hex characters.
 USER_HASH_PATTERN = r"^[0-9a-f]{64}$"
 # Any id an owner record of a simulation may be named by (services/simulation_owners.py accepts these).
@@ -1939,6 +1986,7 @@ API_ERROR_DAILY_LIMIT = "daily_limit"
 API_ERROR_GENERATION_RUNNING = "generation_running"
 API_ERROR_GENERATION_LIMIT = "generation_limit"
 API_ERROR_PROJECT_LIMIT = "project_limit"
+API_ERROR_STORAGE_LIMIT = "storage_limit"
 # Account deletion and administration
 API_ERROR_LOGIN_NOT_FRESH = "login_not_fresh"
 API_ERROR_OWN_ACCOUNT = "own_account"

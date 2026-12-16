@@ -35,7 +35,6 @@ from config.constants import (
     GENERATION_COUNTER_SPEECH_LINES,
     GENERATION_STATUS_RESERVED,
     GENERATION_STATUS_SPENT,
-    PLAN_FREE,
     PLAN_MEMBER,
     PROJECT_ID_BYTES,
     RESERVED_EMAIL_SUFFIXES,
@@ -75,11 +74,26 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT NOT NULL,
     space_id      TEXT,  -- private space, see ensure_space_id(); unique index in _migrate()
     -- Accounts (docs/plans/2026-12-16-public-accounts.md). The same columns are added to older files by _migrate(),
-    -- which makes their users members. Every insert names the plan: the default is the smaller one.
-    plan              TEXT NOT NULL DEFAULT 'free',     -- 'free' | 'member'
+    -- which makes their users members. Every insert of this code names the plan; the default is 'member' because
+    -- the code from before plans (a rollback) inserts users without one, and all of those are members.
+    plan              TEXT NOT NULL DEFAULT 'member',   -- 'free' | 'member'
     status            TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'blocked' | 'deleting'
     extra_generations INTEGER NOT NULL DEFAULT 0,
-    terms_accepted_at TEXT
+    terms_accepted_at TEXT,
+    -- Free generations an earlier, deleted account of the same email used (account_tombstones): they count toward
+    -- the limit of this one.
+    prior_generations INTEGER NOT NULL DEFAULT 0
+);
+
+-- What is kept of a deleted account, only when it was blocked or had used free generations, so that deleting an
+-- account does not reset a block or the free generations: the SHA-256 of the lower-cased email, nothing else about
+-- the person. Purged ACCOUNT_TOMBSTONE_RETENTION_DAYS after the deletion (services/account_deletion_service.py).
+CREATE TABLE IF NOT EXISTS account_tombstones (
+    email_hash         TEXT PRIMARY KEY,
+    blocked            INTEGER NOT NULL DEFAULT 0,
+    generations_used   INTEGER NOT NULL DEFAULT 0,
+    extra_generations  INTEGER NOT NULL DEFAULT 0,
+    deleted_at         TEXT NOT NULL
 );
 
 -- Which login names which user: (provider, subject) -> user_hash, e.g. ('clerk', 'user_…'). The login provider's id,
@@ -348,7 +362,8 @@ CREATE TABLE IF NOT EXISTS generations (
     speech_runs       INTEGER DEFAULT 0,
     orchestrate_runs  INTEGER DEFAULT 0,
     clips             INTEGER DEFAULT 0,
-    speech_lines      INTEGER DEFAULT 0
+    speech_lines      INTEGER DEFAULT 0,
+    job_id            TEXT                 -- the scenarist job of a reserved generation (settle_stale_reservations)
 );
 
 -- Which generation a scenario belongs to (its own, or the one of the scenario it was duplicated from).
@@ -435,16 +450,19 @@ class MetadataStore:
         if "space_id" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN space_id TEXT")
         for column, ddl in (
-            ("plan", f"TEXT NOT NULL DEFAULT '{PLAN_FREE}'"),
+            # Everyone who had an account before there were plans keeps everything, and so does a user the code
+            # from before plans inserts after a rollback.
+            ("plan", f"TEXT NOT NULL DEFAULT '{PLAN_MEMBER}'"),
             ("status", f"TEXT NOT NULL DEFAULT '{USER_STATUS_ACTIVE}'"),
             ("extra_generations", "INTEGER NOT NULL DEFAULT 0"),
             ("terms_accepted_at", "TEXT"),
+            ("prior_generations", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if column not in user_cols:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
-        if "plan" not in user_cols:
-            # Everyone who had an account before there were plans keeps everything.
-            conn.execute("UPDATE users SET plan = ?", (PLAN_MEMBER,))
+        generation_cols = {r["name"] for r in conn.execute("PRAGMA table_info(generations)").fetchall()}
+        if "job_id" not in generation_cols:
+            conn.execute("ALTER TABLE generations ADD COLUMN job_id TEXT")
         # SQLite cannot add a UNIQUE column, so the constraint is an index on old and new files alike.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space_id)")
         share_cols = {r["name"] for r in conn.execute("PRAGMA table_info(project_shares)").fetchall()}
@@ -539,16 +557,17 @@ class MetadataStore:
 
     def create_user(
         self, email: str, display_name: Optional[str], *, plan: str, user_hash: Optional[str] = None,
-        space_id: Optional[str] = None,
+        space_id: Optional[str] = None, status: str = USER_STATUS_ACTIVE, prior_generations: int = 0,
     ) -> dict:
         """Insert a user (``user_hash`` None: random). Fails when the email is taken: look it up first, in the same
         transaction()."""
         user_hash = user_hash or secrets.token_hex(USER_HASH_BYTES)
         email = email.strip().lower()
         self._execute(
-            "INSERT INTO users (user_hash, email, display_name, created_at, space_id, plan, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (user_hash, email, display_name or email.split("@")[0], _now(), space_id, plan, USER_STATUS_ACTIVE),
+            "INSERT INTO users (user_hash, email, display_name, created_at, space_id, plan, status, prior_generations) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_hash, email, display_name or email.split("@")[0], _now(), space_id, plan, status,
+             int(prior_generations)),
         )
         return dict(self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))[0])
 
@@ -661,12 +680,28 @@ class MetadataStore:
         )
         return {r["status"]: int(r["n"]) for r in rows}
 
-    def create_generation(self, generation_id: str, user_hash: str, status: str) -> None:
+    def create_generation(self, generation_id: str, user_hash: str, status: str,
+                          created_at: Optional[str] = None) -> None:
         """Inside the transaction() that checked the user may start one."""
         self._execute_in_transaction(
             "INSERT INTO generations (id, user_hash, status, created_at) VALUES (?, ?, ?, ?)",
-            (generation_id, user_hash, status, _now()),
+            (generation_id, user_hash, status, created_at or _now()),
         )
+
+    def get_generation(self, generation_id: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM generations WHERE id = ?", (generation_id,))
+        return dict(rows[0]) if rows else None
+
+    def generations_with_status(self, status: str) -> list[dict]:
+        return [dict(r) for r in self._query(
+            "SELECT id, user_hash, created_at, job_id FROM generations WHERE status = ?", (status,))]
+
+    def set_generation_job(self, generation_id: str, job_id: str) -> None:
+        self._execute("UPDATE generations SET job_id = ? WHERE id = ?", (job_id, generation_id))
+
+    def remove_generation_scenario(self, scenario_id: str, generation_id: str) -> None:
+        self._execute("DELETE FROM generation_scenarios WHERE scenario_id = ? AND generation_id = ?",
+                      (scenario_id, generation_id))
 
     def settle_generation(self, generation_id: str, from_status: str, to_status: str) -> bool:
         """Move a generation from ``from_status`` to ``to_status``; False when it is not in ``from_status`` (any more):
@@ -675,11 +710,6 @@ class MetadataStore:
             "UPDATE generations SET status = ?, settled_at = ? WHERE id = ? AND status = ?",
             (to_status, _now(), generation_id, from_status),
         ) > 0
-
-    def settle_all_generations(self, from_status: str, to_status: str) -> int:
-        return self._execute(
-            "UPDATE generations SET status = ?, settled_at = ? WHERE status = ?", (to_status, _now(), from_status)
-        )
 
     def add_generation_scenario(self, scenario_id: str, generation_id: str) -> None:
         self._execute(
@@ -718,6 +748,45 @@ class MetadataStore:
             "ON CONFLICT(day, scope, key) DO UPDATE SET count = count + excluded.count",
             (day, scope, key, amount),
         )
+
+    def take_daily_usage(self, day: str, scope: str, key: str, amount: int) -> None:
+        """Give ``amount`` of a daily counter back (never below 0)."""
+        self._execute("UPDATE daily_usage SET count = MAX(0, count - ?) WHERE day = ? AND scope = ? AND key = ?",
+                      (int(amount), day, scope, key))
+
+    def count_used_generations(self, user_hash: str) -> int:
+        """Generations the user has used: reserved or spent, plus those of an earlier account (prior_generations)."""
+        rows = self._query(
+            "SELECT (SELECT COUNT(*) FROM generations WHERE user_hash = ? AND status IN (?, ?)) "
+            "+ COALESCE((SELECT prior_generations FROM users WHERE user_hash = ?), 0) AS n",
+            (user_hash, GENERATION_STATUS_RESERVED, GENERATION_STATUS_SPENT, user_hash),
+        )
+        return int(rows[0]["n"])
+
+    # ── what is kept of deleted accounts ─────────────────────────────────
+    def put_account_tombstone(self, email_hash: str, blocked: bool, generations_used: int,
+                              extra_generations: int) -> None:
+        """Keep (or raise) what a deleted account leaves behind; inside the transaction() that read it."""
+        self._execute(
+            "INSERT INTO account_tombstones (email_hash, blocked, generations_used, extra_generations, deleted_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(email_hash) DO UPDATE SET "
+            "blocked = MAX(blocked, excluded.blocked), "
+            "generations_used = MAX(generations_used, excluded.generations_used), "
+            "extra_generations = MAX(extra_generations, excluded.extra_generations), "
+            "deleted_at = excluded.deleted_at",
+            (email_hash, int(bool(blocked)), int(generations_used), int(extra_generations), _now()),
+        )
+
+    def get_account_tombstone(self, email_hash: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM account_tombstones WHERE email_hash = ?", (email_hash,))
+        return dict(rows[0]) if rows else None
+
+    def delete_account_tombstone(self, email_hash: str) -> None:
+        self._execute("DELETE FROM account_tombstones WHERE email_hash = ?", (email_hash,))
+
+    def purge_account_tombstones(self, deleted_before: str) -> int:
+        """Remove what is kept of accounts deleted before ``deleted_before`` (ISO time)."""
+        return self._execute("DELETE FROM account_tombstones WHERE deleted_at < ?", (deleted_before,))
 
     # ── projects ─────────────────────────────────────────────────────────
     def create_project(
@@ -1287,7 +1356,7 @@ class MetadataStore:
             "SELECT u.user_hash, u.email, u.display_name, u.plan, u.status, u.extra_generations, u.created_at, "
             f"a.message AS access_request, {has_request} AS has_request, "
             "(SELECT COUNT(*) FROM generations g WHERE g.user_hash = u.user_hash AND g.status IN (?, ?)) "
-            "AS generations_used, "
+            "+ COALESCE(u.prior_generations, 0) AS generations_used, "
             "(SELECT COUNT(*) FROM projects p WHERE p.space_id = u.space_id) AS projects "
             "FROM users u LEFT JOIN access_requests a ON a.user_hash = u.user_hash "
             f"WHERE {' AND '.join(where)} "

@@ -117,3 +117,74 @@ def test_exception_after_cancel_request_marks_the_job_cancelled(store):
         assert not view.error
 
     asyncio.run(body())
+
+
+def test_a_queued_job_cancelled_before_its_turn_never_runs(store, monkeypatch):
+    """The pool is full: the job waits for a slot, is cancelled meanwhile, and its factory is never called."""
+    async def body():
+        monkeypatch.setitem(io_jobs._SEMAPHORES, JOB_TYPE_LLM, asyncio.Semaphore(1))
+        release = asyncio.Event()
+        ran: list[str] = []
+        not_run: list[str] = []
+
+        async def blocker(job_id: str) -> None:
+            await release.wait()
+            await store.complete(job_id, {})
+
+        async def factory(job_id: str) -> None:
+            ran.append(job_id)
+            await store.set_progress(job_id, 10, "Running")
+            await store.complete(job_id, {"ok": True})
+
+        async def skipped(job_id: str) -> None:
+            not_run.append(job_id)
+
+        first = await io_jobs.start_io_job(JOB_TYPE_LLM, "space-a", blocker)
+        queued = await io_jobs.start_io_job(JOB_TYPE_LLM, "space-a", factory, not_run=skipped)
+        await asyncio.sleep(0.02)
+        assert await store.cancel(queued, owner="space-a")
+        release.set()
+        await _settle(store, first)
+        for _ in range(50):
+            if not_run:
+                break
+            await asyncio.sleep(0.01)
+        assert ran == [] and not_run == [queued]
+        assert (await store.get(queued)).status == JOB_STATUS_CANCELLED
+
+    asyncio.run(body())
+
+
+def test_free_jobs_have_their_own_smaller_pool_and_also_take_a_shared_slot(store, monkeypatch):
+    async def body():
+        shared = asyncio.Semaphore(4)
+        monkeypatch.setitem(io_jobs._SEMAPHORES, JOB_TYPE_LLM, shared)
+        monkeypatch.setitem(io_jobs._FREE_SEMAPHORES, JOB_TYPE_LLM, asyncio.Semaphore(2))
+        release = asyncio.Event()
+        running: list[str] = []
+
+        async def factory(job_id: str) -> None:
+            running.append(job_id)
+            await release.wait()
+            await store.complete(job_id, {})
+
+        free = [await io_jobs.start_io_job(JOB_TYPE_LLM, "space-f", factory, free=True) for _ in range(4)]
+        await asyncio.sleep(0.05)
+        assert len(running) == 2  # the free pool is full; two free jobs wait
+        assert shared._value == 2  # the running free jobs hold shared slots too
+        member = await io_jobs.start_io_job(JOB_TYPE_LLM, "space-m", factory)
+        await asyncio.sleep(0.05)
+        assert member in running and len(running) == 3
+        release.set()
+        for job_id in free + [member]:
+            await _settle(store, job_id)
+
+    asyncio.run(body())
+
+
+def test_the_free_pools_are_smaller_than_the_shared_ones():
+    from config.constants import FREE_LLM_MAX_CONCURRENT, FREE_TTS_MAX_CONCURRENT, LLM_MAX_CONCURRENT, \
+        TTS_MAX_CONCURRENT
+    assert (FREE_LLM_MAX_CONCURRENT, FREE_TTS_MAX_CONCURRENT) == (3, 8)
+    assert FREE_LLM_MAX_CONCURRENT < LLM_MAX_CONCURRENT and FREE_TTS_MAX_CONCURRENT < TTS_MAX_CONCURRENT
+    assert io_jobs._FREE_SEMAPHORES[JOB_TYPE_TTS]._value == FREE_TTS_MAX_CONCURRENT

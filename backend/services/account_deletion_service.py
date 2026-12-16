@@ -20,6 +20,12 @@ The work (``run``), in this order; every stage can run again without harm:
   clerk        the Clerk user (only once every stage above succeeded)
   account      the login identity, then the users row, last
 
+What stays: when the account was blocked or had used free generations, ``AuthSessionService.mark_for_deletion``
+writes a row of ``account_tombstones`` (the SHA-256 of the lower-cased email, whether it was blocked, the generations
+used and granted; nothing else), so that deleting an account resets neither a block nor the credits; a new account of
+that email takes it over (``link_account``). ``resume_all`` purges the rows older than
+ACCOUNT_TOMBSTONE_RETENTION_DAYS.
+
 A stage that fails is logged; the later stages still run, but the Clerk user and the users row stay, so the account
 is still 'deleting' and ``resume_all`` takes it up again at the next API start and every
 ACCOUNT_DELETION_RETRY_INTERVAL_S. Until the users row is gone, its email cannot sign up again (403 "deleting").
@@ -41,6 +47,7 @@ import os
 import re
 import stat
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
@@ -48,6 +55,7 @@ from config.constants import (
     ACCOUNT_DELETION_JOB_POLL_S,
     ACCOUNT_DELETION_JOB_WAIT_S,
     ACCOUNT_DELETION_RETRY_INTERVAL_S,
+    ACCOUNT_TOMBSTONE_RETENTION_DAYS,
     ADMIN_LOG_DELETED_USER,
     AUTH_PROVIDER_CLERK,
     SIMULATION_OWNER_ID_PATTERN,
@@ -129,6 +137,9 @@ FINAL_ROW_RULES: tuple[RowRule, ...] = (
 )
 # Tables that hold nothing of a user (legacy content tables keyed by workspace and model ids).
 NO_USER_DATA_TABLES = frozenset({"blobs", "blob_refs", "model_workspace", "model_workspaces"})
+# Tables kept after a deletion on purpose: account_tombstones holds the email's SHA-256 only, for
+# ACCOUNT_TOMBSTONE_RETENTION_DAYS (the privacy page says so).
+KEPT_AFTER_DELETION_TABLES = frozenset({"account_tombstones"})
 
 
 @dataclass(frozen=True)
@@ -257,7 +268,13 @@ class AccountDeletionService:
         task.add_done_callback(self._tasks.discard)
 
     async def resume_all(self) -> int:
-        """Take up every account left 'deleting' (by an interruption or a failed stage); returns how many finished."""
+        """Take up every account left 'deleting' (by an interruption or a failed stage); returns how many finished.
+        Also purges the tombstones older than ACCOUNT_TOMBSTONE_RETENTION_DAYS."""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=ACCOUNT_TOMBSTONE_RETENTION_DAYS)
+        purged = await asyncio.to_thread(self._store.purge_account_tombstones, cutoff.isoformat())
+        if purged:
+            logger.info("Purged %d tombstone(s) of accounts deleted more than %d days ago", purged,
+                        ACCOUNT_TOMBSTONE_RETENTION_DAYS)
         finished = 0
         for user_hash in await asyncio.to_thread(self._store.users_with_status, USER_STATUS_DELETING):
             if user_hash not in self._running and await self.run(user_hash):

@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from models.schemas import StorageFreeRequest, StorageFreeResponse, StorageUsageResponse
 from routers.model_deps import SpaceId, in_thread
+from services.media_quota import media_quota
 from services.model_store import ModelStore
 
 router = APIRouter(prefix="/api/storage", tags=["storage"])
@@ -30,4 +31,6 @@ async def free_storage(body: StorageFreeRequest, space_id: SpaceId) -> StorageFr
     freed = await in_thread(
         _store.free, space_id, versions=[(v.project_id, v.version) for v in body.versions],
         project_ids=body.project_ids, dry_run=body.dry_run)
+    if not body.dry_run:
+        media_quota.forget(space_id)
     return StorageFreeResponse(freed_bytes=freed)

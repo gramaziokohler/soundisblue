@@ -161,7 +161,9 @@ def test_a_free_jobs_wait_is_logged(stores, capsys):
 
 # ── a free job that waited too long ──────────────────────────────────────
 def _age(api, job_id, seconds):
-    return api.redis.hset(job_key(job_id), "queued_at", str(time.time() - seconds))
+    """The job was first queued ``seconds`` ago (and last queued then too)."""
+    then = str(time.time() - seconds)
+    return api.redis.hset(job_key(job_id), mapping={"queued_at": then, "first_queued_at": then})
 
 
 def test_a_free_job_that_waited_too_long_is_taken_before_the_members_queue(stores, monkeypatch):
@@ -211,3 +213,54 @@ def test_a_free_job_that_waited_less_stays_behind_the_members(stores, monkeypatc
 def test_only_the_gpu_pairs_know_starved_free_jobs(stores):
     _, worker = stores
     assert worker.lease(["queue:cpu-light"], timeout=1) is None  # no free queue: a plain lease
+
+
+def test_the_wait_counts_from_the_first_queueing_across_yields_and_requeues(stores, monkeypatch):
+    monkeypatch.setattr(job_store_module, "FREE_QUEUE_MAX_WAIT_S", 900)
+    monkeypatch.setattr(job_store_module, "JOB_MAX_ATTEMPTS", 10)  # every lease after a yield counts as an attempt
+    api, worker = stores
+
+    async def body():
+        free = await api.enqueue(JOB_TYPE_SOUND, "space-free", {"clips": [1, 2, 3]}, free=True)
+        await _age(api, free, 1000)
+        members = [await api.enqueue(JOB_TYPE_SOUND, "space-member", {"n": n}) for n in range(3)]
+        assert worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id == free
+        worker.requeue_tail(free, {"clips": [2, 3]})  # it yielded: queued again just now
+        assert worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id == members[0]
+        assert worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id == free  # still starved
+        await api.redis.hset(job_key(free), "heartbeat", str(time.time() - 10_000))
+        assert await api.reap_once() == 1  # the reaper requeues it: the first wait still counts
+        assert worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id == members[1]
+        assert worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1).job_id == free
+
+    run(body())
+
+
+def test_a_starved_free_job_runs_up_to_the_starved_clips_before_it_yields(stores, monkeypatch):
+    monkeypatch.setattr(job_store_module, "FREE_QUEUE_MAX_WAIT_S", 900)
+    from config.constants import FREE_STARVED_CLIPS
+    assert FREE_STARVED_CLIPS == 5
+    api, worker = stores
+
+    async def body():
+        free = await api.enqueue(JOB_TYPE_SOUND, "space-free", {}, free=True)
+        await _age(api, free, 1000)
+        await api.enqueue(JOB_TYPE_SOUND, "space-member", {})
+        job = worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1)
+        assert job.job_id == free
+        after_each_clip = [worker.others_waiting(job.queue, job.job_id) for _ in range(FREE_STARVED_CLIPS)]
+        assert after_each_clip == [False] * (FREE_STARVED_CLIPS - 1) + [True]
+
+    run(body())
+
+
+def test_a_free_job_leased_in_turn_yields_after_its_first_clip(stores):
+    api, worker = stores
+
+    async def body():
+        free = await api.enqueue(JOB_TYPE_SOUND, "space-free", {}, free=True)
+        job = worker.lease(lease_queue_keys(JOB_TYPE_SOUND), timeout=1)
+        await api.enqueue(JOB_TYPE_SOUND, "space-member", {})
+        assert job.job_id == free and worker.others_waiting(job.queue, job.job_id)
+
+    run(body())

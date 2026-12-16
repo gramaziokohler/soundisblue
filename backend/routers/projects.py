@@ -28,6 +28,7 @@ from models.schemas import (
     UploadStatusResponse,
 )
 from routers.model_deps import SpaceId, http_errors, in_thread
+from services.media_quota import media_quota
 from services.plan_service import account_of
 from services.model_store import ModelStore
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
@@ -75,7 +76,9 @@ async def update_project(project_id: str, body: ProjectUpdateRequest, space_id: 
 @router.delete("/projects/{project_id}", response_model=StorageFreeResponse)
 async def delete_project(project_id: str, space_id: SpaceId) -> StorageFreeResponse:
     """Delete the project and everything in it. There is no way back."""
-    return StorageFreeResponse(freed_bytes=await in_thread(_service.delete, space_id, project_id))
+    freed = await in_thread(_service.delete, space_id, project_id)
+    media_quota.forget(space_id)
+    return StorageFreeResponse(freed_bytes=freed)
 
 
 # ── uploads ──────────────────────────────────────────────────────────────
@@ -150,7 +153,9 @@ async def restore_version(project_id: str, version: Version, space_id: SpaceId) 
 @router.delete("/projects/{project_id}/model/versions/{version}", response_model=StorageFreeResponse)
 async def delete_version(project_id: str, version: Version, space_id: SpaceId) -> StorageFreeResponse:
     """Delete an older version; the latest one goes only with its project (409)."""
-    return StorageFreeResponse(freed_bytes=await in_thread(_store.delete_version, space_id, project_id, version))
+    freed = await in_thread(_store.delete_version, space_id, project_id, version)
+    media_quota.forget(space_id)
+    return StorageFreeResponse(freed_bytes=freed)
 
 
 @router.post("/projects/{project_id}/model/impact", response_model=ModelRevisionImpactResponse)

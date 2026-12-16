@@ -12,8 +12,10 @@ import logging
 import os
 import re
 import shutil
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, Iterator, Optional
 from urllib.parse import unquote, urlparse
 
 from config.constants import (
@@ -39,12 +41,36 @@ _TTS_SUBDIR = "tts"
 _AUDIO_KEYS = ("audio_filename", "persisted_audio_filename")
 
 
+class CopiedBytes:
+    """What the copies made inside ``counting_copies()`` wrote (services/media_quota.py follows it)."""
+
+    def __init__(self) -> None:
+        self.nbytes = 0
+
+
+_counting: ContextVar[Optional[CopiedBytes]] = ContextVar("project_scene_files_counting", default=None)
+
+
+@contextmanager
+def counting_copies() -> Iterator[CopiedBytes]:
+    """Count the bytes the copies of this thread write until the block ends."""
+    counted = CopiedBytes()
+    token = _counting.set(counted)
+    try:
+        yield counted
+    finally:
+        _counting.reset(token)
+
+
 def _copy(source: Path, dest: Path) -> bool:
     """Copy unless it is there already; a copy that fails is logged, never fatal to the save or load."""
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not _is_same(source, dest):
             shutil.copy2(source, dest)
+            counted = _counting.get()
+            if counted is not None:
+                counted.nbytes += dest.stat().st_size
         return True
     except OSError as e:
         logger.warning("Could not copy %s: %s", source.name, e)

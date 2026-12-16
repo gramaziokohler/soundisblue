@@ -229,7 +229,7 @@ class GpuRunner:
             )
 
             # Clip-level yielding — don't let one multi-clip job starve other sessions.
-            if clips and self.job_store.others_waiting(job.queue or self._queue_keys[0]):
+            if clips and self.job_store.others_waiting(job.queue or self._queue_keys[0], job.job_id):
                 remaining_payload = dict(payload)
                 remaining_payload["clips"] = clips
                 remaining_payload["completed_sounds"] = completed

@@ -331,3 +331,86 @@ def test_members_steps_are_never_counted(env):
     member = env.user("member@example.com", PLAN_MEMBER)
     assert env.credits.start_step(member, "any", GENERATION_COUNTER_FOLEY) is None
     assert env.rows("SELECT * FROM daily_usage WHERE key = 'step_starts'") == []
+
+
+# ── what a refund gives back ─────────────────────────────────────────────
+def test_a_refund_gives_back_the_start_of_all_free_users_but_not_the_users_own(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS_PER_DAY_ALL", 1)
+    monkeypatch.setattr(credits_module, "FREE_STARTS_PER_DAY", 1)
+    alice, bob = env.user("alice@example.com"), env.user("bob@example.com")
+    assert env.credits.refund(env.credits.reserve(alice))
+    assert env.rows("SELECT count FROM daily_usage WHERE scope = 'all' AND key = 'free_generation_starts'") == [(0,)]
+    assert env.rows("SELECT count FROM daily_usage WHERE scope = ? AND key = 'generation_starts'",
+                    (alice.user_hash,)) == [(1,)]
+    assert env.credits.reserve(bob)  # the day's shared start came back
+    error = refusal(lambda: env.credits.reserve(alice))  # her own did not
+    assert error.status_code == 429 and error.code == "daily_limit"
+
+
+def test_a_restart_refund_gives_back_the_shared_starts_of_the_day_they_were_made(env):
+    alice, bob = env.user("alice@example.com"), env.user("bob@example.com")
+    env.credits.reserve(alice)
+    env.clock[0] += SECONDS_PER_DAY  # the restart is the next day
+    env.credits.reserve(bob)
+    assert env.credits.refund_leftovers() == 2
+    assert env.rows("SELECT day, count FROM daily_usage WHERE scope = 'all' ORDER BY day") == [
+        ("2026-12-16", 0), ("2026-12-17", 0)]
+
+
+# ── a result that could not be stored ────────────────────────────────────
+def test_a_spent_generation_whose_result_was_not_stored_is_refunded_and_unlinked(env):
+    alice = env.user("alice@example.com")
+    generation_id = env.credits.reserve(alice)
+    assert not env.credits.unspend(generation_id, "scenario-1")  # only a spent one
+    assert env.credits.spend(generation_id, "scenario-1")
+    assert env.credits.unspend(generation_id, "scenario-1")
+    assert not env.credits.unspend(generation_id, "scenario-1")
+    assert env.rows("SELECT status FROM generations") == [("refunded",)]
+    assert env.rows("SELECT * FROM generation_scenarios") == []
+    assert env.credits.allowance(alice)["used"] == 0
+    assert env.rows("SELECT count FROM daily_usage WHERE scope = 'all'") == [(0,)]
+
+
+# ── reservations do not stay for ever ────────────────────────────────────
+class FakeJobs:
+    def __init__(self, states: dict):
+        self.states = states  # job id -> status; missing: the job no longer exists
+
+    async def get(self, job_id):
+        from services.job_store import JobNotFoundError
+        if job_id not in self.states:
+            raise JobNotFoundError(job_id)
+        return type("View", (), {"status": self.states[job_id]})()
+
+
+def test_stale_reservations_of_ended_or_vanished_jobs_are_refunded(env):
+    import asyncio
+    from services.generation_credits import settle_stale_reservations
+
+    users = [env.user(f"user{n}@example.com") for n in range(6)]
+    ended, vanished, running, young, unlinked, queued = (env.credits.reserve(u) for u in users)
+    for generation_id, job_id in ((ended, "j-ended"), (vanished, "j-gone"), (running, "j-running"),
+                                  (young, "j-young"), (queued, "j-queued")):
+        env.credits.attach_job(generation_id, job_id)
+    old = datetime.fromtimestamp(DAY - 600, timezone.utc).isoformat()
+    env.store._execute("UPDATE generations SET created_at = ? WHERE id != ?", (old, young))
+    env.store._execute("UPDATE generations SET created_at = ? WHERE id = ?",
+                       (datetime.fromtimestamp(DAY - 30, timezone.utc).isoformat(), young))
+    jobs = FakeJobs({"j-ended": "error", "j-running": "running", "j-young": "cancelled", "j-queued": "queued"})
+    assert asyncio.run(settle_stale_reservations(env.credits, jobs)) == 3
+    statuses = dict(env.rows("SELECT id, status FROM generations"))
+    assert statuses == {ended: "refunded", vanished: "refunded", unlinked: "refunded", running: "reserved",
+                        young: "reserved", queued: "reserved"}
+
+
+# ── generations of an earlier account of the same person ────────────────
+def test_generations_of_an_earlier_account_count_toward_the_limit(env):
+    alice = env.user("alice@example.com")
+    env.store._execute("UPDATE users SET prior_generations = ? WHERE user_hash = ?",
+                       (FREE_GENERATIONS - 1, alice.user_hash))
+    assert env.credits.allowance(alice) == {"used": FREE_GENERATIONS - 1, "limit": FREE_GENERATIONS,
+                                            "running": False}
+    env.generation(alice, "scenario-1")
+    assert refusal(lambda: env.credits.reserve(alice)).code == "no_credits"
+    env.store._execute("UPDATE users SET extra_generations = 1 WHERE user_hash = ?", (alice.user_hash,))
+    assert env.credits.reserve(alice)  # an administrator's grant still works

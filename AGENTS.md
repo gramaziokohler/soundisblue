@@ -56,7 +56,7 @@ paths (a `cd frontend` issued from `backend/` lands in `backend/frontend`).
 | frontend logic (`lib/`, `store/`, `utils/`, `services/`) | `./node_modules/.bin/vitest run <files or --changed>` (`frontend/`) | full: 58 files / 370 tests, ~12 s | Standard/Strict tier |
 | frontend files, exports, dependencies added or removed | `./node_modules/.bin/knip --no-progress` (`frontend/`; config `knip.json`) | ~15 s | must exit 0: unused code is deleted, not left |
 | any `.py` | `"$PY" -m ruff check <files>` (`backend/`; `backend/ruff.toml` selects `F,E9`) | <1 s | always; the devflow post-edit hook runs it per file |
-| backend logic | `"$PY" -m pytest tests/<file>.py -q` (`backend/`; config `backend/pytest.ini`) | full: 478 passed, ~7 min | Standard/Strict tier; full suite before publish of Strict work |
+| backend logic | `"$PY" -m pytest tests/<file>.py -q` (`backend/`; config `backend/pytest.ini`) | full: 478 passed, ~7 min | Standard/Strict tier: the touched test files locally; the full suite runs in CI only |
 | dependencies, `next.config`, build config | `pnpm build` (`frontend/`) | minutes | only then |
 | backend functions, routes, constants added or removed | `"$PY" -m vulture . vulture_allowlist.py --exclude "*/pffdtd_backend/*,*/temp/*,*/data/*" --min-confidence 80` (`backend/`) and `"$PY" scripts/check_api_surface.py` (repo root) | ~10 s | must exit 0; a route needs a frontend caller or a named external caller |
 | docs, rules, glossary, `globals.css` tokens | `"$PY" scripts/check_doc_paths.py`, `"$PY" scripts/check_css_tokens.py`, `"$PY" scripts/gen_code_map.py --check`, `"$PY" scripts/sync_claude_rules.py --check` (repo root) | <5 s | must exit 0 |
@@ -68,8 +68,9 @@ changes because the surface check reads both sides); the backend pytest suite (C
 soundisblue-pffdtd tests skip); and the agent-doc checks (code map, rule pointers, doc paths, CSS tokens). Each
 job runs only when its area changed; any change to `pr-checks.yml` runs all. The frontend, backend lint and
 pytest jobs are required checks (branch protection; a skipped job counts as passed), so a red PR cannot be
-merged; the agent-docs job is not required yet. Admins can still push a hotfix directly. The local gates above still come first: CI is the
-backstop, not the test loop.
+merged; the agent-docs job is not required yet. Admins can still push a hotfix directly. Locally an agent runs only the fast gates on what
+it changed (type gate, lint, the touched test files); the full suites run in CI, and a red check comes back through
+Auto-fix. (user's rule, 2026-12-16)
 
 Pitfalls seen in past runs (each cost a failed command):
 - Bare `python` is a system Python 3.9 on the dev PC and has no ruff; `ruff`, `redis-cli` and `pnpm` may not be on
@@ -115,7 +116,7 @@ folders in the `MODEL_SAMPLES_DIRS` variable and skips without it. Scenes of the
 
 | Tier | Paths | Before "done" |
 | --- | --- | --- |
-| Strict | compas_acoustics; `backend/services/*acoustic*`, `*pffdtd*`, `hybrid*`, `simulation*`; `job_store.py`, `io_jobs.py`, `workers/`; the model store (`model_store.py`, `model_import/`, `model_import_worker.py`, `routers/projects.py`, `frontend/src/lib/model/`); persistence (`routers/project_scene.py`, `metadata_store.py`, `soundscape-serializer.ts`, persisted stores); `middleware/`; `deploy/`; share view (`/share`, `api/public`) | plan first; failing test before the fix; full area suite; `/code-review` before publish; Problem/Solution/Validation commit body |
+| Strict | compas_acoustics; `backend/services/*acoustic*`, `*pffdtd*`, `hybrid*`, `simulation*`; `job_store.py`, `io_jobs.py`, `workers/`; the model store (`model_store.py`, `model_import/`, `model_import_worker.py`, `routers/projects.py`, `frontend/src/lib/model/`); persistence (`routers/project_scene.py`, `metadata_store.py`, `soundscape-serializer.ts`, persisted stores); `middleware/`; `deploy/`; share view (`/share`, `api/public`) | plan first; failing test before the fix; full suite in CI; `/code-review` before publish; Problem/Solution/Validation commit body |
 | Standard | other `backend/`; `frontend/src/lib`, `store/`, `services/`, `hooks/`, `utils/` | tests for new logic; gates |
 | Flexible | `frontend/src/components/**`, styling, copy, layout | type gate + token/`any`/fetch hooks; no tests unless there is logic; iterate fast; no app/browser unless asked |
 
@@ -141,9 +142,11 @@ into `master`, which **deploys to production**; "hotfix" is the only direct comm
 `Area: statement`. Pull with rebase. The devflow hook asks before any push/commit/merge on `master` and denies
 force-pushes and `--no-verify`. After pushing a fix, the agent turns on Auto-fix for its PR, fixes red checks
 itself and never polls CI; `.github/workflows/ready-to-merge.yml` marks the PR ready and comments once every
-check is green, which is the user's cue to merge. (user's rule, 2026-12-04) A fix the user asked for is
-committed, pushed and opened as a draft PR without asking once its gates pass; only "publish" (merge) waits for
-the user's word. (user's rule, 2026-12-05) That wait is for `master` only: an agent may merge into any other
+check is green, which is the user's cue to merge. (user's rule, 2026-12-04) Every feature or fix the user asks
+for goes on a new branch of its own, in its own worktree when other sessions share the checkout (they switch its
+branch: seen 2026-12-16). On it the agent works without asking: commits, pushes, opens a draft PR, turns on
+Auto-fix, fixes red checks, merges into its own branches. The user is asked once, at the end: the squash-merge into
+`master`, when every check is green. (user's rules, 2026-12-05 and 2026-12-16) That wait is for `master` only: an agent may merge into any other
 branch (`git merge`, or `gh pr merge` on a PR whose base is not `master`/`main`) without asking; check the base
 with `gh pr view <n> --json baseRefName` first. (user's rule, 2026-12-14)
 

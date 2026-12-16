@@ -2937,6 +2937,11 @@ export const SIMPLE_MODE = {
   /** Max screenshots model analysis accepts (backend keeps the first 3). */
   MAX_ANALYSIS_SCREENSHOTS: 3,
   IMAGE_ACCEPT: 'image/png,image/jpeg,image/webp',
+  /** Composer + menu: the analyzed space title; writing another one re-runs the model analysis. */
+  SPACE_TYPOLOGY_LABEL: 'Space typology',
+  SPACE_TYPOLOGY_PLACEHOLDER: 'Open-plan office',
+  /** Prefix of the typology in the re-analysis context sent to the LLM. */
+  SPACE_TYPOLOGY_CONTEXT_PREFIX: 'Space typology: ',
   /** Composer single source mode: recordings placed as sound sources, no generation. */
   COMPOSER_MODE_LABELS: { scene: 'AI scene', source: 'Single source' },
   SOURCE_AUDIO_ACCEPT: ['audio/*', ...AUDIO_FILE_EXTENSIONS].join(','),

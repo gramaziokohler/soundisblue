@@ -12,6 +12,7 @@ import { SIMPLE_MODE } from '@/utils/constants';
 import { isScenarioSpeechDone, isScenarioSpeechSkipped } from '@/utils/scenarioSpeech';
 import {
   SCENE_WORKFLOW_STEPS,
+  analyzedSpaceTitle,
   getSceneSoundIndices,
   hasModelAnalysisResult,
   isSoundConfigGenerated,
@@ -84,6 +85,8 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
   const scenario = analysisConfigs[scene.usageIndex];
   const context = scene.contextIndex !== null ? analysisConfigs[scene.contextIndex] : undefined;
   const sc = scenario?.type === 'scenario' ? scenario : null;
+  // Space typology found by the Analyze step, shown once the step is done.
+  const spaceTitle = analyzedSpaceTitle(context);
 
   const soundIndices = useMemo(
     () => getSceneSoundIndices(soundConfigs, scene.usageIndex),
@@ -160,6 +163,9 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
               <div className="min-w-0 flex-1">
                 <div>
                   {step === 'generate' && orchestrating ? SIMPLE_MODE.ORCHESTRATE_LABEL : SIMPLE_MODE.STEP_LABELS[step]}
+                  {step === 'analyze' && (state === 'done' || state === 'reused') && spaceTitle && (
+                    <span className="font-medium"> · {spaceTitle}</span>
+                  )}
                 </div>
                 {detail && <div className="bubble-step__meta line-clamp-2">{detail}</div>}
                 {step === 'analyze' && (state === 'done' || state === 'reused') && scene.contextIndex !== null && (

@@ -73,6 +73,26 @@ export function hasModelAnalysisResult(config: AnalysisConfig | undefined): bool
   return config?.type === 'model-analysis' && !!config.analysisResult?.analysisId;
 }
 
+/** Index of the newest model-analysis card with a finished analysis (the space new scenes reuse), or -1. */
+export function latestAnalyzedContextIndex(configs: AnalysisConfig[]): number {
+  for (let i = configs.length - 1; i >= 0; i--) {
+    if (hasModelAnalysisResult(configs[i])) return i;
+  }
+  return -1;
+}
+
+/** Space title found by a model analysis (the space typology), '' when none. */
+export function analyzedSpaceTitle(config: AnalysisConfig | undefined): string {
+  return config?.type === 'model-analysis' ? (config.analysisResult?.spaceTitle ?? '').trim() : '';
+}
+
+/** Model-analysis context for a re-analysis: the typology the user wrote, then the scene prompt. */
+export function reanalysisContext(prompt: string, spaceTypology: string): string {
+  const typology = spaceTypology.trim();
+  const parts = [typology ? `${SIMPLE_MODE.SPACE_TYPOLOGY_CONTEXT_PREFIX}${typology}.` : '', prompt.trim()];
+  return parts.filter(Boolean).join(' ');
+}
+
 /** Short provisional scene title from the user's prompt (the scenarist later renames the card). */
 export function deriveSceneTitle(prompt: string): string {
   const clean = prompt.trim().replace(/\s+/g, ' ');
@@ -137,9 +157,9 @@ export function getSceneSettingsRows(
   const llm = sc.llmModel ?? DEFAULT_LLM_MODEL;
   rows.push({ label: 'LLM', value: LLM_MODEL_NAMES[llm] ?? llm });
   if (run) {
-    const { audioModel, reanalyze } = run.options;
+    const { audioModel, reanalyze, spaceTypology } = run.options;
     rows.push({ label: 'Text-to-audio', value: AUDIO_MODEL_NAMES[audioModel] ?? audioModel });
-    if (reanalyze) rows.push({ label: 'Model re-analysed', value: 'Yes' });
+    if (reanalyze) rows.push({ label: SIMPLE_MODE.SPACE_TYPOLOGY_LABEL, value: spaceTypology || 'Re-analysed' });
   }
   // The image stays on the card once the run is over, so the preview outlives the run.
   const imageSrc = run?.options.image?.dataUrl ?? sc.referenceImages?.[0] ?? sc.referenceImageUrl;

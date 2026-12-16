@@ -40,8 +40,10 @@ export interface SceneWorkflowOptions {
   speechLanguage: string;
   /** Optional reference image for the model analysis. */
   image: SceneReferenceImage | null;
-  /** Run a fresh model analysis for this scene (defaults to true once an image is attached). */
+  /** Run a fresh model analysis for this scene: set only when `spaceTypology` differs from the analyzed title. */
   reanalyze: boolean;
+  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one. */
+  spaceTypology: string;
 }
 
 type SceneRunStatus = 'running' | 'error' | 'stopped';

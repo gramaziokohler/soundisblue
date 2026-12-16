@@ -494,6 +494,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
           ariaLabel={`${panelScene.title} edit chat`}
           title={panelScene.title}
           titleTooltip={panelScene.fullTitle}
+          {...sceneMenu.renamePropsFor(panelScene.usageIndex)}
           subtitle={SCENE_EDIT.TITLE}
           onReduce={closePanel}
           onTogglePower={isPlayable(panelScene) ? () => toggleScenePower(panelScene) : undefined}

@@ -24,6 +24,8 @@ import { useSpeckleStore, useAnalysisStore, useSoundscapeStore, useAudioControls
 import { useUIStore } from '@/store/uiStore';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/components/ui/PlanLock';
 import { LLM_MODEL_TO_PROVIDER } from '@/utils/constants';
 import { getAnalysisGroupColor } from '@/utils/utils';
 
@@ -135,6 +137,7 @@ export function ContextSection({
 
   const showSpectrograms    = useUIStore((s) => s.showSpectrograms);
   const setShowSpectrograms = useUIStore((s) => s.setShowSpectrograms);
+  const { canImport, canUseMemberTools } = usePlan();
 
   // Filter to context card types only, maintaining original indices
   // Freeform cards with parentContextOriginalIndex belong to Usage, exclude them here.
@@ -256,13 +259,14 @@ export function ContextSection({
       {
         type: 'model-analysis',
         label: CARD_TYPE_LABELS['model-analysis'],
-        enabled: hasModelLoaded,
-        disabledTooltip: 'Import a 3D model first',
+        enabled: hasModelLoaded && canImport,
+        disabledTooltip: canImport ? 'Import a 3D model first' : planLockText('analysis'),
       },
       {
         type: 'audio',
         label: CARD_TYPE_LABELS['audio'],
-        enabled: true,
+        enabled: canUseMemberTools,
+        disabledTooltip: planLockText('soundEvents'),
       },
       {
         type: 'freeform',
@@ -270,7 +274,7 @@ export function ContextSection({
         enabled: true,
       },
     ],
-    [hasModelLoaded],
+    [hasModelLoaded, canImport, canUseMemberTools],
   );
 
   const getBeforeContent = useCallback(
@@ -372,6 +376,9 @@ export function ContextSection({
       switch (config.type) {
         case 'audio': {
           const audioConfig = config as AudioAnalysisConfig;
+          if (!canUseMemberTools) {
+            return { label: 'Analyze Sound Events', disabled: true, disabledReason: planLockText('soundEvents'), color: 'success' };
+          }
           return {
             label: 'Analyze Sound Events',
             disabled: audioConfig.audioFile === null,
@@ -381,6 +388,9 @@ export function ContextSection({
         }
         case 'model-analysis': {
           const analyzeConfig = config as AnalyzeModelConfig;
+          if (!canImport) {
+            return { label: 'Analyze 3D Model', disabled: true, disabledReason: planLockText('analysis'), color: 'success' };
+          }
           return {
             label: 'Analyze 3D Model',
             disabled: analyzeConfig.modelEntities.length === 0,
@@ -393,7 +403,7 @@ export function ContextSection({
           return { label: 'Run', disabled: true, disabledReason: 'No analysis for this card type', color: 'success' };
       }
     },
-    [],
+    [canImport, canUseMemberTools],
   );
 
   // Get card version string
@@ -460,10 +470,16 @@ export function ContextSection({
       }
 
 
-      // Done-state continue action: audio extracts & sends to Sounds; others advance to Usage
-      const doneActionLabel = isAudio ? 'Send to Sounds' : 'Use as context';
+      // Done-state continue action: audio extracts & sends to Sounds; others advance to Usage.
+      // Extracting is a members' tool: a free account sees it locked and nothing is sent.
+      const extractLocked = isAudio && !canUseMemberTools;
+      const doneActionLabel = isAudio
+        ? (extractLocked ? `Send to Sounds. ${planLockText('soundEvents')}` : 'Send to Sounds')
+        : 'Use as context';
       const handleDoneAction =
-        isAudio
+        extractLocked
+          ? async () => undefined
+          : isAudio
           ? async () => {
               if (isExtracting) return;
               const audioConfig = config as AudioAnalysisConfig;
@@ -568,6 +584,7 @@ export function ContextSection({
       previewingSoundId,
       showSpectrograms,
       setShowSpectrograms,
+      canUseMemberTools,
     ],
   );
 

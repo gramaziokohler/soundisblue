@@ -4246,6 +4246,8 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .doc-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   max-width: 600px;
   margin: 0 auto;
   padding: 16px 16px 0;
@@ -4616,4 +4618,122 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
     font-size: 26px;
     line-height: 32px;
   }
+}
+
+/* ── Free plan (components/ui/PlanLock.tsx): a members' feature shown locked, never hidden ── */
+.plan-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--color-secondary-hover);
+}
+.plan-lock-button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-secondary-hover);
+  cursor: not-allowed;
+}
+.plan-lock-button--inline {
+  padding: 0;
+  border: none;
+  font-size: inherit;
+}
+.plan-lock-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.plan-lock-button__note {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+/* ── Signed-in site pages (/account, /admin; components/account/SitePageShell.tsx): the doc measure ── */
+.site-page {
+  width: 100%;
+}
+.site-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 0;
+  border-top: 1px solid var(--color-border);
+}
+.site-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 21px;
+}
+.site-facts dt {
+  color: var(--color-secondary-hover);
+}
+.site-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.site-page__button {
+  width: auto;
+  align-self: flex-start;
+}
+.site-page__button--danger {
+  background: var(--color-error);
+}
+.site-page__button--danger:hover {
+  background: var(--color-error);
+  opacity: 0.9;
+}
+.site-page__clerk {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.site-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.site-stats div {
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.site-stats dt {
+  font-size: 11px;
+  color: var(--color-secondary-hover);
+}
+.site-stats dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.site-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+}
+.site-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+a.bar-btn {
+  text-decoration: none;
 }

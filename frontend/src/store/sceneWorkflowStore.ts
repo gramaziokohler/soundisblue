@@ -51,6 +51,7 @@ import { useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useCardFlowStore } from './cardFlowStore';
 import { hasOpenModel } from './openModel';
+import { currentPlanAccess } from '@/lib/plan/currentPlan';
 import { useUIStore } from './uiStore';
 import { useRightSidebarStore } from './rightSidebarStore';
 import { notifySectionError } from './errorsStore';
@@ -132,8 +133,10 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
   const analysis = useAnalysisStore.getState();
   const hasModel = hasOpenModel();
   const configs = analysis.analysisConfigs;
+  // Model analysis is a members' feature: a free account reuses an analysis the project has, or none.
+  const canAnalyze = currentPlanAccess().canImport;
 
-  if (hasModel && fresh) {
+  if (hasModel && fresh && canAnalyze) {
     const idx = configs.length;
     analysis.handleAddConfig('model-analysis');
     const image = fresh.options.image;
@@ -151,11 +154,13 @@ function ensureSceneContext(fresh?: { prompt: string; options: SceneWorkflowOpti
     // Reuse an analyzed model context first, then any model context.
     const analyzed = configs.findIndex((c) => hasModelAnalysisResult(c));
     if (analyzed >= 0) return analyzed;
-    const existing = configs.findIndex((c) => c.type === 'model-analysis');
-    if (existing >= 0) return existing;
-    const idx = configs.length;
-    analysis.handleAddConfig('model-analysis');
-    return idx;
+    if (canAnalyze) {
+      const existing = configs.findIndex((c) => c.type === 'model-analysis');
+      if (existing >= 0) return existing;
+      const idx = configs.length;
+      analysis.handleAddConfig('model-analysis');
+      return idx;
+    }
   }
 
   // Home sandbox (no model): scenes hang under a freeform context card.
@@ -292,6 +297,8 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         const ctx = useAnalysisStore.getState().analysisConfigs[run.contextIndex];
         if (ctx?.type !== 'model-analysis') return 'skipped';
         if (hasModelAnalysisResult(ctx)) return 'reused';
+        // A free account never analyzes the model: the scenario is written from the prompt alone.
+        if (!currentPlanAccess().canImport) return 'skipped';
         navigateIfFocus(run, 0);
 
         // Another scene on the same context is already analyzing it — wait for that run.

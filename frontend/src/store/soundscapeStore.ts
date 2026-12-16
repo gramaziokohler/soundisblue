@@ -76,6 +76,9 @@ import {
 } from '@/utils/generationSignature';
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
+import { currentPlanAccess, planModel } from '@/lib/plan/currentPlan';
+import { groupByScenario, scenarioIdOfBatch } from '@/utils/generationScenario';
+import { usageCards } from './usageCardsLookup';
 import { notifySectionError } from './errorsStore';
 import { openModelBounds } from './openModel';
 import { useAudioControlsStore } from './audioControlsStore';
@@ -271,6 +274,12 @@ function trackGenerationTargets(targetIndices?: number[]): void {
     targetIndices.forEach((i) => _targetIndices.add(i));
   }
   syncSoundGenActivity();
+}
+
+/** `scenario_id` of a generation request: the one scenario its cards belong to (`utils/generationScenario.ts`). */
+function scenarioIdOf(configs: readonly SoundGenerationConfig[]): { scenario_id?: string } {
+  const scenarioId = scenarioIdOfBatch(configs, usageCards());
+  return scenarioId ? { scenario_id: scenarioId } : {};
 }
 
 /** Untrack an invocation's targeted cards (paired with trackGenerationTargets). */
@@ -1621,8 +1630,16 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             trimSilence,
             applyNoiseReduction,
           } = get();
-          // Per-invocation model: concurrent scenes may each use a different one.
-          const audioModel = options?.audioModel ?? get().audioModel;
+          // A free account's request names one scenario: a batch across scenes runs as one invocation per scene.
+          if (currentPlanAccess().isFree) {
+            const groups = groupByScenario(targetIndices ?? soundConfigs.map((_, i) => i), soundConfigs, usageCards());
+            if (groups.length > 1) {
+              await Promise.all(groups.map((group) => get().handleGenerateInternal(group, options)));
+              return;
+            }
+          }
+          // Per-invocation model: concurrent scenes may each use a different one (a free account: the default).
+          const audioModel = planModel('audioModel', options?.audioModel ?? get().audioModel);
           const geometryBounds = openModelBounds();
 
           // Identify already-generated config indices
@@ -1967,6 +1984,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   trim_silence: trimSilence,
                   audio_model: audioModel,
                   base_dbfs: globalBaseDbfs,
+                  ...scenarioIdOf(generationConfigs.map(({ config }) => config)),
                 });
                 if (controller.signal.aborted) {
                   apiService.cancelSoundGeneration(generation_id);
@@ -2260,7 +2278,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 const { generation_id } = await apiService.generateTTS({
                   texts: ttsTexts,
                   language: useAudioControlsStore.getState().ttsLanguage,
-                  tts_model: get().ttsModel,
+                  tts_model: planModel('ttsModel', get().ttsModel),
+                  ...scenarioIdOf(ttsConfigs.map(({ config }) => config)),
                 });
                 if (controller.signal.aborted) {
                   apiService.cancelTTSGeneration(generation_id);
@@ -2740,10 +2759,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             soundscapeData,
             applyNoiseReduction,
             trimSilence,
-            audioModel,
             globalNegativePrompt,
             regeneratingIndices,
           } = state;
+          const audioModel = planModel('audioModel', state.audioModel);
           const geometryBounds = openModelBounds();
 
           // Prevent duplicate regeneration
@@ -2849,6 +2868,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               trim_silence: trimSilence,
               audio_model: audioModel,
               base_dbfs: useAudioControlsStore.getState().globalBaseDbfs,
+              ...scenarioIdOf([config]),
             });
             if (!result) throw new Error('Failed to submit regeneration');
             const { generation_id } = result;
@@ -2974,7 +2994,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           if (state.regeneratingVariantIndices.includes(targetIndex)) return;
 
           const isTts = config.type === 'text-to-speech';
-          const { soundscapeData, applyNoiseReduction, trimSilence, audioModel } = state;
+          const { soundscapeData, applyNoiseReduction, trimSilence } = state;
+          const audioModel = planModel('audioModel', state.audioModel);
           const data = soundscapeData || [];
 
           // Ordered variants for this card — matches the VariantsBar letter order.
@@ -3047,7 +3068,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   total_copies: speechLines?.length ?? target.total_copies ?? 1,
                 }],
                 language: useAudioControlsStore.getState().ttsLanguage,
-                tts_model: get().ttsModel,
+                tts_model: planModel('ttsModel', get().ttsModel),
+                ...scenarioIdOf([config]),
               });
               _activeTtsJobIds.add(generation_id);
               recordInflightJob(generation_id, 'tts', {
@@ -3114,6 +3136,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 trim_silence: trimSilence,
                 audio_model: audioModel,
                 base_dbfs: useAudioControlsStore.getState().globalBaseDbfs,
+                ...scenarioIdOf([config]),
               });
               if (!result) throw new Error('Failed to submit regeneration');
               const { generation_id } = result;

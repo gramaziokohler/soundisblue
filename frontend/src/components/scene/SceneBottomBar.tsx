@@ -3,6 +3,7 @@
 /** Bottom bar of the scene with playback transport, time readout, volume, render style and utility buttons. */
 
 import { AccountButton } from '@/components/auth/AccountButton';
+import { ShareActions } from '@/components/share/ShareActions';
 import { BarButton } from '@/components/ui/BarButton';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon, RefreshIcon } from '@/components/ui/Icon';
@@ -448,6 +449,8 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             icon={<CircleHelp size={ICON} strokeWidth={2} aria-hidden="true" />}
           />
         )}
+        {/* Share view: "Make your own" and "Report", in the bar so they never cover the player. */}
+        {!canEdit && <ShareActions iconSize={ICON} />}
         {/* Stores plus the activated card's run results, fetched through the public share URL in the share view. */}
         <RtMeterButton />
         {canEdit && (

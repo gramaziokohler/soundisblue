@@ -7,8 +7,10 @@
 
 import { useEffect } from 'react';
 import { SignIn, SignUp, useAuth } from '@clerk/react';
-import { AuthChecking } from '@/components/auth/AuthStatus';
+import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
+import { useTimedOut } from '@/hooks/useTimedOut';
+import { AUTH } from '@/utils/constants';
 import { ROUTES } from '@/utils/routes';
 
 export type AuthFormKind = 'sign-in' | 'sign-up';
@@ -24,12 +26,15 @@ const withNext = (page: string, next: string) => `${page}?next=${encodeURICompon
 
 function Form({ kind, next }: FormProps) {
   const { isLoaded, isSignedIn } = useAuth();
+  // Clerk's script never loaded (blocked, offline): say so instead of an endless spinner.
+  const clerkTimedOut = useTimedOut(!isLoaded, AUTH.CLERK_LOAD_TIMEOUT_MS);
 
   useEffect(() => {
     // The app exchanges the Clerk session for our cookie when it opens.
     if (isLoaded && isSignedIn) window.location.replace(next);
   }, [isLoaded, isSignedIn, next]);
 
+  if (clerkTimedOut) return <AuthProblemPanel problem="unreachable" onRetry={() => window.location.reload()} />;
   if (!isLoaded || isSignedIn) return <AuthChecking />;
   return kind === 'sign-in' ? (
     <SignIn routing="hash" signUpUrl={withNext(ROUTES.SIGNUP, next)} forceRedirectUrl={next} signUpForceRedirectUrl={next} />

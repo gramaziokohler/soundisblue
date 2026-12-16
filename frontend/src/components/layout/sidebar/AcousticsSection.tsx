@@ -32,6 +32,8 @@ import { isEngineSimulation, isGeometricSimulation, materialColumnsType } from '
 import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, useHasOpenModel, useModelStore } from '@/store';
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/components/ui/PlanLock';
 import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
 import { useShareLinkedSimulations } from '@/hooks/useShareLinkedSimulations';
@@ -261,6 +263,8 @@ function computeIRGainSafeRange(
 export function AcousticsSection(props: AcousticsSectionProps) {
   // Share view: simulations can only be powered on/off and inspected.
   const canEdit = useCanEdit();
+  // Free account: simulations are shown locked; existing results still play.
+  const { canSimulate } = usePlan();
   const {
     onSelectIRFromLibrary,
     onClearIR,
@@ -683,6 +687,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
    * one for exactly these inputs is done or running (the run then re-uses it).
    */
   const openHybridCheck = useCallback((config: SimulationConfig) => {
+    if (!canSimulate) return;
     setHybridStep(config.id, 'check');
     // the Check step shows the mesh see-through by default (the model stays readable behind it)
     useSimulationPreflightStore.getState().setGhost(true);
@@ -695,7 +700,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       // the geometry check is current: (re-)run the wave grid's voxel preview only if it is not
       ensureHybridVoxelPreview(config);
     } else runPreflightForCard(config);
-  }, [buildPreflightArgs, runPreflightForCard, setHybridStep, ensureHybridVoxelPreview]);
+  }, [buildPreflightArgs, runPreflightForCard, setHybridStep, ensureHybridVoxelPreview, canSimulate]);
 
 
   /**
@@ -905,7 +910,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
    */
   const runSimulation = useCallback(async (index: number, override?: SimulationConfig) => {
     const config = override ?? simulationConfigs[index];
-    if (!config) return;
+    if (!config || !canSimulate) return;
     setPreflightBlockedIndex((cur) => (cur === index ? null : cur));
 
     if (isGeometricSimulation(config)) {
@@ -928,16 +933,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       }
     }
     await dispatchSimulation(index, override);
-  }, [simulationConfigs, buildPreflightArgs, handleUpdateConfig, dispatchSimulation]);
+  }, [simulationConfigs, buildPreflightArgs, handleUpdateConfig, dispatchSimulation, canSimulate]);
 
   /** Hybrid card: run (geometry check first, as runSimulation), remember its inputs, show the Run step. */
   const runHybrid = useCallback(async (index: number, override?: SimulationConfig) => {
     const config = override ?? simulationConfigs[index];
-    if (!config) return;
+    if (!config || !canSimulate) return;
     setHybridRunSignatures((cur) => ({ ...cur, [config.id]: getGenerationSignature(config) }));
     setHybridStep(config.id, 'run');
     await runSimulation(index, override);
-  }, [simulationConfigs, runSimulation, setHybridStep]);
+  }, [simulationConfigs, runSimulation, setHybridStep, canSimulate]);
 
   // Re-runs requested from the model-version review panel ("Re-run all outdated").
   const rerunQueue = useModelStore((s) => s.rerunQueue);
@@ -1463,7 +1468,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // ==========================================================================
 
   const docHelp = useDocHelp();
-  const AVAILABLE_TYPES: CardTypeOption[] = [
+  const ALL_TYPES: CardTypeOption[] = [
     { type: 'resonance', label: CARD_TYPE_LABELS['resonance'], enabled: true, help: docHelp('simulation.shoebox') },
     {
       type: 'pyroomacoustics',
@@ -1492,6 +1497,14 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     },
     { type: 'import-irs', label: CARD_TYPE_LABELS['import-irs'], enabled: true, help: docHelp('simulation.import-irs') },
   ];
+  // A free account sees every simulation type, locked.
+  const AVAILABLE_TYPES: CardTypeOption[] = canSimulate
+    ? ALL_TYPES
+    : ALL_TYPES.map((t) => ({
+      ...t,
+      enabled: false,
+      disabledTooltip: planLockText(t.type === 'import-irs' ? 'impulseResponses' : 'simulation'),
+    }));
 
   const header = (
   <div className="flex items-center gap-2 w-full justify-between">
@@ -1639,8 +1652,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       : null;
     const hybridChecking = isHybrid && preflightEntries[config.id]?.status === 'running';
     const actionButtonDisabled = isSimulationType
-      && (!hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
-    const actionButtonDisabledReason = hybridGpuWarning ? hybridGpuWarning
+      && (!canSimulate || !hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
+    const actionButtonDisabledReason = !canSimulate ? planLockText('simulation')
+      : hybridGpuWarning ? hybridGpuWarning
       : hybridChecking ? 'Wait for the geometry check to finish'
       : solverUnavailable
       ? (config.type === 'hybrid' ? hybridUnavailableReason : pffdtdStatus.reason) ?? 'Wave solver unavailable'
@@ -2260,7 +2274,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         <>
           {simulationSetup}
           {hybridRunStep}
-          {hybridDirty && !isRunning && canEdit && (
+          {hybridDirty && !isRunning && canEdit && canSimulate && (
             <HybridRerunPrompt onRunNow={() => void runHybrid(index)} onCheckFirst={() => openHybridCheck(config)} />
           )}
           {simResultContent}
@@ -2300,7 +2314,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             />
           )}
           {/* Simulated on another model version: outdated above tolerance (still playable) */}
-          {isEngineSimulation(config) && (
+          {isEngineSimulation(config) && canSimulate && (
             <SimulationOutdatedNotice config={config} onRerun={() => void runSimulation(index)} />
           )}
           {runProblems}
@@ -2381,7 +2395,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             // (the hybrid card: its steps replace the settings section and Regenerate)
             settingsContent={isSimulationType && isCompleted && !isHybrid ? simulationSetup : undefined}
             settingsDirty={isSimulationType && isCompleted && !isHybrid && isGenerationDirty(config)}
-            onRegenerate={isSimulationType && !isHybrid ? () => runSimulation(index) : undefined}
+            onRegenerate={isSimulationType && !isHybrid && canSimulate ? () => runSimulation(index) : undefined}
             onRevertSettings={isSimulationType ? () => {
               // Settings + material assignments of the last run (materials re-sync
               // into the Object Explorer through SpeckleSurfaceMaterialsSection).
@@ -2764,9 +2778,12 @@ function AcousticsBubbles({
           x={addMenu.x}
           y={addMenu.y}
           title="Add simulation"
-          items={availableTypes
-            .filter((t) => t.enabled !== false)
-            .map((t) => ({ key: t.type, label: t.label, onClick: () => onAddItem(t.type) }))}
+          items={availableTypes.some((t) => t.enabled !== false)
+            ? availableTypes
+              .filter((t) => t.enabled !== false)
+              .map((t) => ({ key: t.type, label: t.label, onClick: () => onAddItem(t.type) }))
+            // Every type locked (free account): the menu says why instead of being empty.
+            : [{ key: 'locked', label: planLockText('simulation'), onClick: () => undefined }]}
           onClose={() => setAddMenu(null)}
         />
       )}

@@ -57,6 +57,8 @@ import { filterVisibleAnalysisEntities } from '@/utils/analysisEntities';
 import { notifySectionError } from './errorsStore';
 import { useAreaDrawingStore } from './areaDrawingStore';
 import { promptMatchesCard, useSoundscapeStore } from './soundscapeStore';
+import { registerUsageCards } from './usageCardsLookup';
+import { refreshGenerations } from '@/lib/plan/currentPlan';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
@@ -325,6 +327,8 @@ async function pollLlmJob(
     _cardJobs.delete(earlyJob);
   }
   const { job_id } = enqueued;
+  // A free account's generation is reserved now: the composer shows it as running.
+  if (kind === 'scenarist') refreshGenerations();
   if (stoppedEarly || ref.current === null) {
     apiService.cancelJob(job_id).catch(() => {});
     throw abortError();
@@ -2273,6 +2277,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             notifySectionError(e instanceof Error ? e.message : 'Scenario analysis failed');
           } finally {
             endCardAnalysis(ref, owned);
+            // Spent, refunded or refused: the count of a free account changed either way.
+            refreshGenerations();
           }
         }),
 
@@ -2415,6 +2421,9 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
   ),
 );
 
+// The sound store names the scenario of each generation request from these cards (utils/generationScenario.ts).
+registerUsageCards(() => useAnalysisStore.getState().analysisConfigs);
+
 // Stable scene ids (share links reference them). Assigned outside undo history
 // so an id write never becomes its own undo step or clears the redo stack.
 useAnalysisStore.subscribe((state) => {
@@ -2522,5 +2531,6 @@ export function resumeLlmJob(jobId: string, configIndex: number | undefined, kin
       removeInflightJob(jobId);
       endCardAnalysis(ref, owned);
       analysisCardRefs.release(ref);
+      if (kind === 'scenarist') refreshGenerations();
     });
 }

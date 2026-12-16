@@ -3,6 +3,9 @@
 /** Sidebar section of sound cards with configuration, generation, variants and mute or solo controls. */
 
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/components/ui/PlanLock';
+import { scenarioIdOfSound } from '@/utils/generationScenario';
 import { useMuteSolo } from '@/hooks/useMuteSolo';
 import { useMemo, useCallback, useEffect, useState, useRef } from "react";
 import type { SoundGenerationSectionProps } from "@/types/components";
@@ -184,6 +187,15 @@ export function SoundGenerationSection({
   // Full analysis configs — used to build the right-click "Send to sound section"
   // destination list (all usage/scenario cards across all contexts).
   const analysisConfigs = useAnalysisStore((s) => s.analysisConfigs);
+  // A free account generates sounds only inside a scene: AI cards outside one are shown locked.
+  const { canUseMemberTools } = usePlan();
+  const isOutsideSceneLocked = useCallback(
+    (config: Pick<SoundGenerationConfig, 'type' | 'parentUsageOriginalIndex' | 'scenarioSource'>) =>
+      !canUseMemberTools &&
+      (config.type === 'text-to-audio' || config.type === 'text-to-speech' || !config.type) &&
+      scenarioIdOfSound(config, analysisConfigs) === null,
+    [canUseMemberTools, analysisConfigs],
+  );
 
   // Copied position for the right-click "Paste position" menu item (shared across
   // sound + listener cards). Null when nothing has been copied yet.
@@ -478,13 +490,27 @@ export function SoundGenerationSection({
   });
 
   // Available card types for add button dropdown (sound types only)
+  const aiCardsLocked = isOutsideSceneLocked({
+    type: 'text-to-audio',
+    parentUsageOriginalIndex: visibleParentUsageIndex ?? undefined,
+  });
   const availableTypes: CardTypeOption[] = useMemo(() => [
-    { type: 'text-to-audio', label: CARD_TYPE_LABELS['text-to-audio'], enabled: true },
-    { type: 'text-to-speech', label: CARD_TYPE_LABELS['text-to-speech'], enabled: true },
+    {
+      type: 'text-to-audio',
+      label: CARD_TYPE_LABELS['text-to-audio'],
+      enabled: !aiCardsLocked,
+      disabledTooltip: planLockText('singlePrompt'),
+    },
+    {
+      type: 'text-to-speech',
+      label: CARD_TYPE_LABELS['text-to-speech'],
+      enabled: !aiCardsLocked,
+      disabledTooltip: planLockText('singlePrompt'),
+    },
     { type: 'upload', label: CARD_TYPE_LABELS['upload'], enabled: true },
     { type: 'catalog', label: CARD_TYPE_LABELS['catalog'], enabled: true },
     { type: 'sample-audio', label: CARD_TYPE_LABELS['sample-audio'], enabled: true },
-  ], []);
+  ], [aiCardsLocked]);
 
   // Calculate pending count
   const getPendingCount = useCallback((items: SoundCardConfig[]) => {
@@ -1147,7 +1173,7 @@ export function SoundGenerationSection({
             }
           : undefined,
         onDelete: onDeleteVariant ? (i) => onDeleteVariant(originalIndex, i) : undefined,
-        onAdd: (isTextToAudioType && onRegenerateSingle && !cardGenerating)
+        onAdd: (isTextToAudioType && onRegenerateSingle && !cardGenerating && !isOutsideSceneLocked(config))
           ? () => onRegenerateSingle(originalIndex)
           : undefined,
         onRegenerateVariant: () => regenerateVariantInPlace(originalIndex, selectedVariantIdx),
@@ -1251,8 +1277,8 @@ export function SoundGenerationSection({
         onCancel={onStopGeneration}
         actionButtonLabel="Generate sound"
         actionIsAi={isTextToAudioType || isTtsType}
-        actionButtonDisabled={!isConfigValid(config)}
-        actionButtonDisabledReason={configValidationError(config)}
+        actionButtonDisabled={!isConfigValid(config) || isOutsideSceneLocked(config)}
+        actionButtonDisabledReason={isOutsideSceneLocked(config) ? planLockText('singlePrompt') : configValidationError(config)}
         color="primary"
         version={cardVersion}
         dimmed={isEffectivelyMuted}
@@ -1262,7 +1288,7 @@ export function SoundGenerationSection({
         showVariantsPostGen={showVariantsPostGen}
         settingsContent={isRegenerableType ? renderSoundSettings(true) : undefined}
         settingsDirty={isGenerated && isGenerationDirty(config)}
-        onRegenerate={isRegenerableType ? () => handleRegenerateConfig(originalIndex) : undefined}
+        onRegenerate={isRegenerableType && !isOutsideSceneLocked(config) ? () => handleRegenerateConfig(originalIndex) : undefined}
         onRevertSettings={isRegenerableType ? () => revertGenerationSettings(originalIndex) : undefined}
         modifiedSettings={isGenerated && isRegenerableType ? getModifiedGenerationFields(config) : undefined}
         beforeContent={isGenerated ? undefined : (
@@ -1367,16 +1393,17 @@ export function SoundGenerationSection({
     usageTargets,
     reassignSoundParent,
     setSoundCategory,
+    isOutsideSceneLocked,
   ]);  
 
   // Footer with generate button
   const handleGenerateAll = useCallback(() => {
     const pendingIndices = filteredCardItems
-      .filter((item) => !isSoundGenerated(item.originalIndex))
+      .filter((item) => !isSoundGenerated(item.originalIndex) && !isOutsideSceneLocked(item.originalConfig))
       .map((item) => item.originalIndex);
     // The bake gate + pre-generation bake are owned by handleGenerateInternal.
     onGenerateFiltered(pendingIndices);
-  }, [filteredCardItems, isSoundGenerated, onGenerateFiltered]);
+  }, [filteredCardItems, isSoundGenerated, onGenerateFiltered, isOutsideSceneLocked]);
 
   // Pending count for the generate-all button visibility gate (hide unless ≥ 2 pending)
   const pendingCardCount = useMemo(

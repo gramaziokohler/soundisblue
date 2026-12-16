@@ -16,6 +16,8 @@ import { useDirectivityStore } from '@/store/directivityStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { PlanLockButton } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 import { fitExplainedPercent } from '@/lib/acoustics/directivity-polar';
 import { DIRECTIVITY, FORM_FIELD_CLASS, UI_BORDER_RADIUS } from '@/utils/constants';
 import type { DirectivityRecord } from '@/types/directivity';
@@ -46,6 +48,7 @@ function DirectivityRow({ record, actions }: { record: DirectivityRecord; action
 }
 
 export function DirectivitiesManager() {
+  const { canSimulate } = usePlan();
   const presets = useDirectivityStore((s) => s.presets);
   const library = useDirectivityStore((s) => s.library);
   const snapshot = useDirectivityStore((s) => s.snapshot);
@@ -197,14 +200,15 @@ export function DirectivitiesManager() {
 
         {error && <p className="text-[10px] font-medium" style={{ color: 'var(--color-error)' }}>{error}</p>}
 
-        <button
+        {!canSimulate && <PlanLockButton label={DIRECTIVITY.IMPORT_LABEL} feature="directivity" className="w-full justify-center" />}
+        {canSimulate && <button
           type="button"
           onClick={() => openImport({ returnToManager: true })}
           className="w-full py-1.5 text-xs font-medium rounded transition-colors"
           style={{ background: 'var(--color-primary)', color: 'var(--color-on-blue)', borderRadius: `${UI_BORDER_RADIUS.SM}px` }}
         >
           {DIRECTIVITY.IMPORT_LABEL}
-        </button>
+        </button>}
       </div>
     </ModalShell>
   );

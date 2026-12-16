@@ -5,6 +5,8 @@
 import { useEffect, useState } from 'react';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Notice } from '@/components/ui/Notice';
+import { PlanLockButton } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 import { Spinner } from '@/components/ui/Spinner';
 import type { UseTtsLanguageResolverReturn } from '@/hooks/useTtsLanguageResolver';
 import { TTS_LANGUAGE, UI_BORDER_RADIUS } from '@/utils/constants';
@@ -37,6 +39,8 @@ const SECONDARY_BUTTON_CLASS = `${BUTTON_CLASS} border-secondary-light text-seco
 export function TtsLanguageStatus({ resolver }: TtsLanguageStatusProps) {
   const { match, resolving, creating, error, createCustomVoice, dismiss } = resolver;
   const [editing, setEditing] = useState(false);
+  // Custom voices are a members' tool: a free account sees the button locked.
+  const { canUseMemberTools } = usePlan();
   const [description, setDescription] = useState('');
   const [baseLanguage, setBaseLanguage] = useState('');
 
@@ -124,7 +128,9 @@ export function TtsLanguageStatus({ resolver }: TtsLanguageStatusProps) {
         </>
       )}
       <div className="flex items-center gap-1.5">
-        {editing ? (
+        {!canUseMemberTools ? (
+          <PlanLockButton label="Create custom voice…" feature="customVoices" />
+        ) : editing ? (
           <button
             type="button"
             className={PRIMARY_BUTTON_CLASS}

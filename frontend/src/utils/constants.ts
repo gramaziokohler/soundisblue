@@ -809,6 +809,9 @@ export const ELEVENLABS_DURATION_MAX = 30;
 // HTTP statuses ElevenLabs returns when an output format (e.g. pcm_48000) isn't
 // allowed for the account's plan → fall back to the default MP3 format.
 export const ELEVENLABS_FORMAT_REJECTED_STATUSES: ReadonlySet<number> = new Set([400, 403, 422]);
+// Neither a key typed in Settings nor the server's key (services/elevenlabsAvailability.ts).
+export const ELEVENLABS_UNAVAILABLE =
+  'ElevenLabs needs a key. Add yours in Settings, API tokens, or ask the administrator to add one for the server.';
 export const DEFAULT_PROMPT_INFLUENCE = 0.3;
 export const PROMPT_INFLUENCE_MIN = 0;
 export const PROMPT_INFLUENCE_MAX = 1;
@@ -3657,6 +3660,8 @@ export const AUTH = {
   CLERK_SESSION_STORAGE_KEY: 'soundisblue-auth-clerk-session',
   /** The last account signed in on this browser (localStorage): another one clears the per-user keys. */
   LAST_USER_STORAGE_KEY: 'soundisblue-last-user-id',
+  /** Clerk's script that has not loaded by then is unreachable: the gate and the login page say so, with Try again. */
+  CLERK_LOAD_TIMEOUT_MS: 20 * 1000,
   CHECKING: 'Checking your login…',
   ACCOUNT_TITLE: 'Account',
   SIGN_OUT: 'Sign out',
@@ -3701,4 +3706,155 @@ export const AUTH_PROBLEMS = {
     title: 'You could not be signed in',
     text: 'Try again, or sign out and sign in once more.',
   },
+} as const;
+
+/**
+ * Free accounts (Clerk mode): what is locked and why (`hooks/usePlan.ts`, `components/ui/PlanLock.tsx`), the scene
+ * generations left, and the access request. Members, and the cloudflare and dev modes, never see any of it.
+ */
+export const PLAN = {
+  /** The one line every locked control shows and says to a screen reader. */
+  LOCKED: 'Part of full accounts',
+  /** Models a free account always uses, whatever a picker or a saved scene names (the backend's free defaults). */
+  FREE_MODELS: {
+    llmModel: DEFAULT_LLM_MODEL,
+    audioModel: AUDIO_MODEL_SA3,
+    ttsModel: DEFAULT_TTS_MODEL,
+  },
+  /** What each locked feature is, after "Part of full accounts:". */
+  FEATURES: {
+    import: 'importing models and project files',
+    versions: 'model versions',
+    analysis: 'model analysis',
+    simulation: 'acoustic simulations',
+    impulseResponses: 'impulse response uploads',
+    directivity: 'source directivities',
+    sceneEdit: 'editing a scene by prompt',
+    customVoices: 'custom voices',
+    singlePrompt: 'sounds outside a scene',
+    library: 'the sound library',
+    transform: 'Stable Audio restyle and inpaint',
+    soundEvents: 'sound event detection',
+    models: 'choosing the AI models',
+  },
+  IMPORT_DROP_REFUSED: 'Importing models and project files is part of full accounts.',
+  FIRST_START_HINT: 'A generation is used once the scenario is written.',
+  NO_GENERATIONS_LEFT: 'You have used all your scene generations.',
+  EXISTING_STAY: 'Your scenes stay usable: play, mix, edit, share and export them as before.',
+  RUNNING: 'A scene is being generated. Wait until it is done to start the next one.',
+  REQUEST_ACCESS: 'Request access',
+  REQUEST_TITLE: 'Request a full account',
+  REQUEST_TEXT: 'Say in a few words what you would like to do. The administrator reads every request.',
+  REQUEST_PLACEHOLDER: 'What I would like to use Sound is blue for…',
+  REQUEST_SEND: 'Send request',
+  REQUEST_SENT: 'Your request was sent. You will hear back by email.',
+  REQUEST_FAILED: 'Your request could not be sent. Try again.',
+  REQUEST_MAX_CHARS: 1000,
+} as const;
+
+/** "2 of 3 generations left". */
+export const generationsLeftLabel = (left: number, limit: number): string =>
+  `${left} of ${limit} generation${limit === 1 ? '' : 's'} left`;
+
+/** The account page (/account). */
+export const ACCOUNT_PAGE = {
+  TITLE: 'Your account',
+  OPEN_APP: 'Open the app',
+  SECTION_ACCOUNT: 'Account',
+  SECTION_PROFILE: 'Email and devices',
+  SECTION_GENERATIONS: 'Generations',
+  SECTION_STORAGE: 'Storage',
+  SECTION_PROJECTS: 'Projects',
+  SECTION_DELETE: 'Delete account',
+  EMAIL: 'Email',
+  PLAN: 'Plan',
+  MEMBER_SINCE: 'Member since',
+  PLAN_NAMES: { free: 'Free', member: 'Full account' },
+  PROFILE_LOADING: 'Loading your login details…',
+  MEMBER_GENERATIONS: 'Your account has no limit on scene generations.',
+  STORAGE_FAILED: 'The storage use could not be read.',
+  STORAGE_MANAGE: 'Free up space',
+  PROJECTS_TEXT:
+    'Open a project to continue in the app. To keep a copy, choose Export project file in its menu: it saves a .sibproj file.',
+  DELETE_TEXT:
+    'This removes your account, every project, model, sound and share link, and your login. It cannot be undone.',
+  DELETE_BACKUPS: 'Backups keep copies for up to 12 months, then they are gone too.',
+  DELETE_EXPORT_FIRST: 'Export the projects you want to keep first.',
+  DELETE_CONFIRM_LABEL: 'Type your email address to confirm',
+  DELETE_BUTTON: 'Delete my account',
+  DELETING: 'Deleting…',
+  DELETE_STARTED: 'Your account is being deleted. You are signed out now.',
+  DELETE_NOT_FRESH: 'For your safety, sign in again, then delete the account within 10 minutes.',
+  DELETE_FAILED: 'The account could not be deleted. Try again.',
+  /** Clerk's own profile also offers to delete the login: ours removes the data too, so it replaces Clerk's. */
+  CLERK_DELETE_SUPERSEDED: 'To delete your account, use Delete account below.',
+} as const;
+
+/** The administration page (/admin). */
+export const ADMIN_PAGE = {
+  TITLE: 'Administration',
+  NOT_FOUND_TITLE: 'Page not found',
+  NOT_FOUND_TEXT: 'There is nothing at this address.',
+  LOAD_FAILED: 'This could not be loaded. Try again.',
+  SECTION_OVERVIEW: 'Today',
+  SECTION_USERS: 'Users',
+  SECTION_REPORTS: 'Reports',
+  USERS_TOTAL: 'Users',
+  USERS_FREE: 'Free',
+  USERS_MEMBER: 'Full accounts',
+  USERS_BLOCKED: 'Blocked',
+  TODAY_GENERATIONS: 'Generations',
+  TODAY_CLIPS: 'Sound clips',
+  TODAY_SPEECH: 'Speech lines',
+  TODAY_SIGNUPS: 'Sign-ups',
+  FREE_PER_DAY: 'Free generations a day, all users',
+  SEARCH: 'Search by email or name',
+  NO_USERS: 'No user matches.',
+  LOAD_MORE: 'Show more',
+  ACCESS_REQUEST: 'Access request',
+  PROJECTS: 'Projects',
+  USED: 'Generations used',
+  EXTRA: 'Extra generations',
+  SAVE: 'Save',
+  MAKE_MEMBER: 'Make full account',
+  MAKE_FREE: 'Make free',
+  BLOCK: 'Block',
+  UNBLOCK: 'Unblock',
+  BLOCK_CONFIRM: (email: string) => `Block ${email}? They are signed out and cannot sign in until you unblock them.`,
+  CHANGE_FAILED: 'The change could not be saved.',
+  NO_REPORTS: 'No reports.',
+  CLOSE: 'Close',
+  REVOKE_AND_CLOSE: 'Revoke link and close',
+  REVOKE_CONFIRM: (project: string) => `Revoke the share link of "${project}"? Anyone who has it can no longer open it.`,
+  LINK_REVOKED: 'Link revoked',
+  CLOSED: 'Closed',
+  REPORT_REASONS: {
+    illegal: 'Illegal content',
+    privacy: 'Privacy',
+    copyright: 'Copyright',
+    other: 'Other',
+  },
+} as const;
+
+/** "Make your own" and "Report" in the public share view (`components/share/ShareActions.tsx`). */
+export const SHARE_ACTIONS = {
+  MAKE_YOUR_OWN: 'Make your own',
+  MAKE_YOUR_OWN_TITLE: 'Open Sound is blue in a new tab',
+  REPORT: 'Report',
+  REPORT_TITLE: 'Report this project',
+  REPORT_TEXT: 'Tell us what is wrong with this shared project. We review every report.',
+  REPORT_REASON: 'Reason',
+  REPORT_DETAILS: 'Details (optional)',
+  REPORT_SEND: 'Send report',
+  REPORT_SENT: 'Thank you. Your report was sent.',
+  REPORT_FAILED: 'The report could not be sent. Try again.',
+  REPORT_TOO_MANY: 'Too many reports from this connection. Try again later.',
+  REPORT_MAX_CHARS: 1000,
+} as const;
+
+/** The Stability AI notice where Stable Audio generates sounds and on the docs (licence: public/assets/licenses). */
+export const STABILITY_NOTICE = {
+  TEXT: 'Powered by Stability AI',
+  LICENSE_URL: '/assets/licenses/NOTICE.txt',
+  LICENSE_LABEL: 'Licence',
 } as const;

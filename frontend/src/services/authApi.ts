@@ -1,6 +1,7 @@
 /**
- * Login calls of the backend: auth mode, the signed-in account, the exchange of a Clerk token for our cookie,
- * logout and acceptance of the terms. Separate from `api.ts` so the public pages stay small.
+ * Login and account calls of the backend: auth mode, the signed-in account, the exchange of a Clerk token for our
+ * cookie, logout, acceptance of the terms, an access request and the deletion of the account. Separate from `api.ts`
+ * so the public pages stay small.
  */
 
 import { backendFetch } from '@/services/backendFetch';
@@ -42,5 +43,19 @@ export const authApi = {
 
   async acceptTerms(): Promise<void> {
     await send('/api/auth/accept-terms', { method: 'POST' }, 'Accept the terms');
+  },
+
+  /** A free account asks for a full one. One open request per user: a repeat is accepted too. */
+  async requestAccess(message: string): Promise<void> {
+    await send(
+      '/api/access-request',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) },
+      'Request access',
+    );
+  },
+
+  /** Start deleting the account (202). Refused with code `login_not_fresh` when the login is older than 10 minutes. */
+  async deleteAccount(): Promise<void> {
+    await send('/api/me', { method: 'DELETE' }, 'Delete the account');
   },
 };

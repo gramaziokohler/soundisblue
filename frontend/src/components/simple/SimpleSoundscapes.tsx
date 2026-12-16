@@ -42,6 +42,8 @@ import { SCENE_EDIT, SIMPLE_MODE } from '@/utils/constants';
 import { SceneEditChat } from '@/components/sceneEdit/SceneEditChat';
 import { selectSceneByIndex, deselectActiveScene } from '@/utils/sceneSelection';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
+import { PlanLockButton } from '@/components/ui/PlanLock';
 
 type LeftPanel =
   | { kind: 'composer' }
@@ -198,6 +200,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
   const isInSoundsStep = useUIStore((s) => s.isInSoundsStep);
   const startScene = useSceneWorkflowStore((s) => s.startScene);
   const canEdit = useCanEdit();
+  const { canUseMemberTools } = usePlan();
 
   const columnSpace = useBubbleColumnSpace();
   useSimpleSceneHighlights();
@@ -460,13 +463,17 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
             ? <SceneFootnote usageIndex={panelScene.usageIndex} footnote={panelFootnote} />
             : undefined}
           footerActions={canEdit && isPlayable(panelScene) ? (
-            <button
-              type="button"
-              className="bubble-chip"
-              onClick={() => setPanel({ kind: 'chat', usageIndex: panelScene.usageIndex })}
-            >
-              {SCENE_EDIT.TITLE}
-            </button>
+            canUseMemberTools ? (
+              <button
+                type="button"
+                className="bubble-chip"
+                onClick={() => setPanel({ kind: 'chat', usageIndex: panelScene.usageIndex })}
+              >
+                {SCENE_EDIT.TITLE}
+              </button>
+            ) : (
+              <PlanLockButton label={SCENE_EDIT.TITLE} feature="sceneEdit" />
+            )
           ) : undefined}
           id={SCENE_PANEL_ID}
           style={{ position: 'fixed', left: PANEL_LEFT, top: COLUMN_TOP }}
@@ -480,7 +487,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
         </BubblePanel>
       )}
 
-      {panel?.kind === 'chat' && panelScene && (
+      {panel?.kind === 'chat' && panelScene && canUseMemberTools && (
         <BubblePanel
           ariaLabel={`${panelScene.title} edit chat`}
           title={panelScene.title}

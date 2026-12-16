@@ -6,9 +6,10 @@ import { hybridFormFields, type HybridRoom } from '@/lib/acoustics/hybrid';
 import type { GeometricEngineSettings } from '@/types/acoustics';
 import type { GridHeatmapDocument, GridPointIRResponse } from '@/types/gridHeatmap';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
-import { API_BASE_URL, JOB_NOT_FOUND_ERROR, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
+import { API_BASE_URL, JOB_NOT_FOUND_ERROR, PLAN, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
+import { currentPlanAccess } from '@/lib/plan/currentPlan';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
-import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody } from '@/types';
+import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody, ShareReportReason } from '@/types';
 import type { ModelImportJob,
   ModelImportResult,
   ProjectExportResult,
@@ -148,6 +149,33 @@ function jsonBody(method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit 
 // status/cancel routes were deleted. The wrappers below translate the unified
 // response back into the legacy envelope the stores/hooks were written against,
 // so call sites keep working unchanged.
+
+/** Model fields of a request body, and the plan's model each one takes. */
+const PLAN_MODEL_FIELDS = {
+  llm_model: 'llmModel',
+  audio_model: 'audioModel',
+  tts_model: 'ttsModel',
+} as const satisfies Record<string, keyof typeof PLAN.FREE_MODELS>;
+
+/** A free account's request uses the default models, whatever a card, a picker or a saved scene names. */
+function withPlanModels<T extends object>(body: T): T {
+  if (!currentPlanAccess().isFree) return body;
+  const fixed: Record<string, string> = {};
+  for (const [field, kind] of Object.entries(PLAN_MODEL_FIELDS)) {
+    if (field in body) fixed[field] = PLAN.FREE_MODELS[kind];
+  }
+  return { ...body, ...fixed };
+}
+
+/** The refusal of a generation request: the backend's text and code (`no_credits`, `daily_limit`, …) when it sent one. */
+async function generationRefusal(response: Response, fallback: string, jobLimitText?: string): Promise<ApiError> {
+  const body: { detail?: unknown; code?: unknown } | null = await response.json().catch(() => null);
+  const code = typeof body?.code === 'string' ? body.code : null;
+  // A 429 without a code is the per-session job limit.
+  if (jobLimitText && response.status === 429 && code === null) return new ApiError(jobLimitText, 429);
+  const detail = typeof body?.detail === 'string' ? body.detail : fallback;
+  return new ApiError(detail, response.status, code);
+}
 
 const JOB_LIMIT_MESSAGE =
   'Too many generations already running for this session. Please wait for one to finish before starting another.';
@@ -314,6 +342,8 @@ export interface TokenStatus {
   google_api_key_set: boolean;
   openai_api_key_set: boolean;
   anthropic_api_key_set: boolean;
+  /** The server has an ElevenLabs key: members without their own key generate through it. */
+  elevenlabs_api_key_set?: boolean;
   /** Whether this user may change the server keys (an administrator, or local development without Access). */
   can_edit: boolean;
 }
@@ -322,6 +352,7 @@ export interface TokenUpdate {
   google_api_key?: string;
   openai_api_key?: string;
   anthropic_api_key?: string;
+  elevenlabs_api_key?: string;
 }
 
 // ─── Preferences wire mapping (camelCase domain ↔ snake_case API) ──────────
@@ -484,6 +515,8 @@ export const apiService = {
     trim_silence?: boolean;
     audio_model?: string;
     base_dbfs?: number;
+    /** The scenario the sounds belong to (`utils/generationScenario.ts`); required for a free account. */
+    scenario_id?: string;
   }): Promise<{ generation_id: string } & { job_id: string }> {
     try {
       const response = await fetchWithErrorHandling(
@@ -491,18 +524,12 @@ export const apiService = {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
+          body: JSON.stringify(withPlanModels(data)),
         },
         'Generate sounds'
       );
 
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({ detail: 'Failed to generate sounds' }));
-        if (response.status === 429) {
-          throw new Error(JOB_LIMIT_MESSAGE);
-        }
-        throw new Error(err.detail || 'Failed to generate sounds');
-      }
+      if (!response.ok) throw await generationRefusal(response, 'Failed to generate sounds', JOB_LIMIT_MESSAGE);
 
       const json = await response.json();
       // Backend now returns {job_id, position, total} — expose the legacy
@@ -570,6 +597,8 @@ export const apiService = {
     texts: { text: string; voice_name?: string; style?: string; display_name?: string; position?: number[]; dbfs?: number; prompt_index?: number; copy_index?: number; total_copies?: number }[];
     language?: string;
     tts_model?: string;
+    /** The scenario the speech belongs to (`utils/generationScenario.ts`); required for a free account. */
+    scenario_id?: string;
   }): Promise<{ generation_id: string } & { job_id: string }> {
     try {
       const response = await fetchWithErrorHandling(
@@ -577,14 +606,11 @@ export const apiService = {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
+          body: JSON.stringify(withPlanModels(data)),
         },
         'Generate TTS'
       );
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({ detail: 'Failed to generate TTS' }));
-        throw new Error(err.detail || 'Failed to generate TTS');
-      }
+      if (!response.ok) throw await generationRefusal(response, 'Failed to generate TTS');
       const json = await response.json();
       return { ...json, generation_id: json.job_id };
     } catch (error) {
@@ -1724,6 +1750,15 @@ export const apiService = {
     );
   },
 
+  /** Anonymous: report a shared project to the administrator (204; 429 when this connection sent too many). */
+  async reportShare(shareId: string, reason: ShareReportReason, details: string): Promise<void> {
+    await requestOk(
+      `${API_BASE_URL}${SHARE_VIEW.PUBLIC_API_PREFIX}/share/${encodeURIComponent(shareId)}/report`,
+      jsonBody('POST', { reason, details }),
+      'Report',
+    );
+  },
+
   /** Owner: current share link of a project (share_id null = not shared). */
   async getShareLink(projectId: string): Promise<ShareLinkInfo> {
     return requestJson(
@@ -1764,6 +1799,28 @@ export const apiService = {
     } catch (error) {
       handleApiError(error, 'Service versions');
     }
+  },
+
+  /**
+   * A sound effect made by the server with its ElevenLabs key (members only): the audio bytes and their content
+   * type (WAV or PCM, or MP3 when the server's tier has no PCM output). 503 `not_configured` without a key.
+   */
+  async elevenLabsSoundEffect(body: {
+    text: string;
+    model_id: string;
+    duration_seconds: number | null;
+    prompt_influence: number;
+    loop: boolean;
+  }): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const response = await requestOk(
+      `${API_BASE_URL}/api/elevenlabs/sound-effects`,
+      jsonBody('POST', body),
+      'ElevenLabs sound',
+    );
+    return {
+      bytes: new Uint8Array(await response.arrayBuffer()),
+      contentType: response.headers.get('Content-Type') ?? '',
+    };
   },
 
   // ── Token management ──────────────────────────────────────────────────────
@@ -1870,15 +1927,11 @@ export const apiService = {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(withPlanModels(body)),
       },
       'LLM job',
     );
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({ detail: 'Failed to start LLM job' }));
-      const msg = err.detail || 'Failed to start LLM job';
-      throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
-    }
+    if (!response.ok) throw await generationRefusal(response, 'Failed to start LLM job');
     return response.json();
   },
 

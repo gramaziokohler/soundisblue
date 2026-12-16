@@ -62,6 +62,7 @@ import { SceneViewModeToolbar } from '@/components/scene/SceneViewModeToolbar';
 import { SceneBottomBar } from '@/components/scene/SceneBottomBar';
 import { SceneContextMenu } from '@/components/scene/SceneContextMenu';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
 import { SoundLinkToolbar } from '@/components/scene/SoundLinkToolbar';
 import { useSceneContextMenu } from '@/components/scene/hooks/useSceneContextMenu';
 import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
@@ -75,7 +76,7 @@ import { ModelDialogs } from '@/components/scene/model-version/ModelDialogs';
 import { ModelNotices } from '@/components/scene/model-version/ModelNotices';
 import { ModelVersionReviewPanel } from '@/components/scene/model-version/ModelVersionReviewPanel';
 import { useModelStore } from '@/store';
-import { HOME_STAGE, SCENE_BOTTOM_BAR, STORAGE_KEYS, UI_RIGHT_SIDEBAR, VIEWER_RECOVERY } from '@/utils/constants';
+import { HOME_STAGE, PLAN, SCENE_BOTTOM_BAR, STORAGE_KEYS, UI_RIGHT_SIDEBAR, VIEWER_RECOVERY } from '@/utils/constants';
 import type { SoundEvent, ReceiverData } from '@/types';
 import type { AuralizationConfig } from '@/types/audio';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
@@ -433,6 +434,7 @@ export function SpeckleScene({
   // ── Right-click context menu ──
   const { menu: contextMenu, closeMenu: closeContextMenu } = useSceneContextMenu(containerRef);
   const canEdit = useCanEdit();
+  const { canImport } = usePlan();
 
   // ── Area Drawing ──
   useSpeckleAreaDrawing({ isViewerReady, containerRef });
@@ -713,7 +715,8 @@ export function SpeckleScene({
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth += 1;
-      setIsDragOver(true);
+      // A free account cannot import: no landing pad that promises an upload.
+      if (canImport) setIsDragOver(true);
     };
     const onDragOver = (e: DragEvent) => {
       if (!hasFiles(e)) return;
@@ -733,6 +736,11 @@ export function SpeckleScene({
       setIsDragOver(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (files.length === 0) return;
+      // The drop is still taken (the browser would open the file instead), but never sent.
+      if (!canImport) {
+        notifyError(PLAN.IMPORT_DROP_REFUSED, 'warning');
+        return;
+      }
       onModelFileChange?.(files[0]);
     };
 
@@ -746,7 +754,7 @@ export function SpeckleScene({
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [isSandbox, onModelFileChange]);
+  }, [isSandbox, onModelFileChange, canImport]);
 
   // ============================================================================
   // Effect - Update Audio Orchestrator

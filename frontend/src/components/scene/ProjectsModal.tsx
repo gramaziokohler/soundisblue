@@ -10,7 +10,9 @@ import { ProjectNameForm } from '@/components/scene/ProjectNameForm';
 import { StorageUsageLine } from '@/components/scene/StorageUsageLine';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { PlanLockButton } from '@/components/ui/PlanLock';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
 import { useModelStore } from '@/store';
 import type { ProjectInfo } from '@/types';
 import { LOCAL_PROJECT, MODEL_FILE_EXTENSIONS } from '@/utils/constants';
@@ -39,6 +41,7 @@ export function ProjectsModal({
   onClose, onUploadModel, onCreateEmpty, onImportProject, onOpenProject, onOpenProjectDeleted, flushSave,
 }: ProjectsModalProps) {
   const canEdit = useCanEdit();
+  const { canImport } = usePlan();
   const project = useModelStore((s) => s.project);
   // A project with a model gets new versions from its own menu; here they would look like a new project.
   const canUpload = useModelStore((s) => s.headRevision === null);
@@ -62,7 +65,8 @@ export function ProjectsModal({
   return (
     <ModalShell title={project && canUpload ? `Add a model to “${project.name}”` : 'Projects'} onClose={onClose}>
       <div className="flex flex-col gap-3">
-        {canUpload && (
+        {canUpload && !canImport && <PlanLockButton label="Upload a 3D model" feature="import" />}
+        {canUpload && canImport && (
           <FileUploadArea
             file={null}
             isDragging={isDragging}
@@ -89,7 +93,8 @@ export function ProjectsModal({
         ) : (
           <DashedAddButton label="New empty project" title="Create a project without a model" onClick={() => setIsNaming(true)} />
         )}
-        {canEdit && <ProjectImportButton onImport={(file) => leaveWith(() => onImportProject(file))} />}
+        {canEdit && canImport && <ProjectImportButton onImport={(file) => leaveWith(() => onImportProject(file))} />}
+        {canEdit && !canImport && <PlanLockButton label="Import project file" feature="import" />}
         <ProjectBrowser
           flushSave={flushSave}
           onOpen={(chosen) => leaveWith(() => onOpenProject(chosen))}

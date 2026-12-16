@@ -12,6 +12,7 @@ import { useAuth, useClerk } from '@clerk/react';
 import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { TermsDialog } from '@/components/auth/TermsDialog';
+import { useTimedOut } from '@/hooks/useTimedOut';
 import { clearPreviousAccount } from '@/lib/auth/accountSwitch';
 import { decideGate, type Answer } from '@/lib/auth/authGateDecision';
 import { authApi } from '@/services/authApi';
@@ -62,6 +63,8 @@ function Gate({ children }: { children: ReactNode }) {
   const clerkRef = useRef<ClerkSession>({ getToken: () => getToken(), sessionId });
   clerkRef.current = { getToken: () => getToken(), sessionId };
   const busyRef = useRef(false);
+  // Clerk's script never loaded (blocked, offline): say so instead of an endless spinner.
+  const clerkTimedOut = useTimedOut(!isLoaded, AUTH.CLERK_LOAD_TIMEOUT_MS);
 
   const step = isOpen
     ? ({ kind: 'open' } as const)
@@ -153,6 +156,7 @@ function Gate({ children }: { children: ReactNode }) {
   const logout = useCallback(() => void useAccountStore.getState().logout(), []);
 
   if (isOpen) return <>{children}</>;
+  if (clerkTimedOut) return <AuthProblemPanel problem="unreachable" onRetry={reloadPage} />;
   if (step.kind === 'problem') {
     return <AuthProblemPanel problem={step.problem} onRetry={retry} onSignOut={isLoaded ? logout : undefined} />;
   }
@@ -169,6 +173,9 @@ function Gate({ children }: { children: ReactNode }) {
   }
   return <AuthChecking />;
 }
+
+/** A script that did not load gets another chance only with a new page. */
+const reloadPage = () => window.location.reload();
 
 interface ClerkGateProps {
   publishableKey: string;

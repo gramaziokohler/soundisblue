@@ -8,6 +8,8 @@ import { Sparkles } from 'lucide-react';
 import { FX_TYPES, FX_TYPE_LABELS, isStableAudioFx, type FxType } from '@/lib/audio/fx/fx-types';
 import { DashedAddButton } from '@/components/ui/DashedAddButton';
 import { OptionalHoverTip } from '@/components/ui/HoverTip';
+import { planLockText } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 
 interface FxAddMenuProps {
   onAdd: (type: FxType) => void;
@@ -18,6 +20,8 @@ interface FxAddMenuProps {
 const STABLE_AUDIO_SPEECH_DISABLED_TITLE = 'Not available for speech (TTS) sounds';
 
 export function FxAddMenu({ onAdd, disableStableAudio = false }: FxAddMenuProps) {
+  // Stable Audio effects are a members' tool: a free account sees them locked.
+  const { canUseMemberTools } = usePlan();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -94,9 +98,11 @@ export function FxAddMenu({ onAdd, disableStableAudio = false }: FxAddMenuProps)
           }}
         >
           {FX_TYPES.map((type) => {
-            const disabled = disableStableAudio && isStableAudioFx(type);
+            const locked = !canUseMemberTools && isStableAudioFx(type);
+            const disabled = locked || (disableStableAudio && isStableAudioFx(type));
+            const disabledTitle = locked ? planLockText('transform') : STABLE_AUDIO_SPEECH_DISABLED_TITLE;
             return (
-              <OptionalHoverTip key={type} label={disabled ? STABLE_AUDIO_SPEECH_DISABLED_TITLE : undefined}>
+              <OptionalHoverTip key={type} label={disabled ? disabledTitle : undefined}>
                 <button
                   type="button"
                   disabled={disabled}

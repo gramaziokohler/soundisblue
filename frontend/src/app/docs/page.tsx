@@ -3,6 +3,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { DocShell } from '@/components/docs/DocShell';
+import { StabilityNotice } from '@/components/ui/StabilityNotice';
 import { DOC_ENTRIES, docHref } from '@/content/docs';
 
 export const metadata: Metadata = {
@@ -26,6 +27,7 @@ export default function DocsIndexPage() {
           </li>
         ))}
       </ul>
+      <StabilityNotice className="doc-small" />
     </DocShell>
   );
 }

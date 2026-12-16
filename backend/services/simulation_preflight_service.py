@@ -20,6 +20,7 @@ from compas_acoustics.geometry import analyze as analyze_geometry
 
 from config.constants import (
     PREFLIGHT_HOLE_LEAK_MATCH_DISTANCE_M,
+    PREFLIGHT_FIX_MARGIN_M,
     PREFLIGHT_ISM_PATHS_ERROR,
     PREFLIGHT_ISM_PATHS_WARNING,
     PREFLIGHT_LEAK_ERROR_FRACTION,
@@ -38,13 +39,18 @@ from config.constants import (
     PYROOMACOUSTICS_RAY_TRACING_RECEIVER_RADIUS,
     SIM_MESH_INTERIOR_OBJECT_MAX_DEPTH_M,
 )
-from models.schemas import PreflightIssue
-from services.simulation_mesh_service import SimulationMesh
+from models.schemas import PreflightIssue, PreflightSeedFix
+from services.simulation_mesh_service import FACE_CLASS_SKIPPED, SimulationMesh
 from utils.pffdtd_grid import oblique_area_fraction, plan_grid
+from utils.seed_clearance import push_to_air
 
 ENGINE_PYROOMACOUSTICS = "pyroomacoustics"
 ENGINE_PFFDTD = "pffdtd"
 ENGINES = (ENGINE_PYROOMACOUSTICS, ENGINE_PFFDTD)
+
+# The issues of a seed that is too close to a surface, and the distance below which each one fires.
+PROXIMITY_CODES = ("seed_on_surface", "receiver_near_surface", "pffdtd_seed_clearance")
+_NO_FIX_DETAIL = " No automatic fix: not enough room between surfaces."
 
 # Appended to the skipped-faces issue when whole objects are unreached: how to leave them out in this app.
 _EXCLUDE_UNREACHED_HINT = " Exclude them by removing their material."
@@ -55,6 +61,7 @@ class SeedMeta:
     id: str
     kind: str        # "source" | "receiver"
     position: list[float]
+    grid: bool = False   # a grid listener's point (receiver_kind "grid"): checked, but never given a fix
 
 
 @dataclass
@@ -88,6 +95,7 @@ class PreflightAnalysis:
     blocked_paths: list[dict] = field(default_factory=list)
     seed_surface_distance: list[float] = field(default_factory=list)
     ism_paths_estimate: float = 0.0
+    pffdtd_seed_clearance_m: float = 0.0       # the wave grid's minimum seed-to-surface distance (PFFDTD only)
 
 
 def _label(seed: SeedMeta) -> str:
@@ -141,8 +149,9 @@ class SimulationPreflightService:
         seeds = [Seed(id=s.id, kind=s.kind, position=list(s.position)) for s in ctx.seeds]
         report = analyze_geometry(mesh, seeds, ctx.pairs, options, out)
         _adapt_to_app(out, ctx)
+        pffdtd_clearance = 0.0
         if ctx.engine == ENGINE_PFFDTD and len(mesh.faces):
-            _pffdtd_checks(mesh, ctx, out, report.seed_surface_distance)
+            pffdtd_clearance = _pffdtd_checks(mesh, ctx, out, report.seed_surface_distance)
         if ctx.engine == ENGINE_PYROOMACOUSTICS and ctx.geometric_engine == "compas_acoustics" and len(mesh.faces):
             _compas_acoustics_checks(mesh, ctx, out)
         return PreflightAnalysis(
@@ -152,7 +161,55 @@ class SimulationPreflightService:
             blocked_paths=report.blocked_paths,
             seed_surface_distance=report.seed_surface_distance,
             ism_paths_estimate=report.ism_paths_estimate,
+            pffdtd_seed_clearance_m=pffdtd_clearance,
         )
+
+
+def _seed_threshold(code: str, analysis: PreflightAnalysis) -> float:
+    """The distance below which the issue ``code`` fires for a seed."""
+    if code == "seed_on_surface":
+        return PREFLIGHT_SURFACE_ERROR_DISTANCE_M
+    if code == "receiver_near_surface":
+        return PYROOMACOUSTICS_RAY_TRACING_RECEIVER_RADIUS
+    return analysis.pffdtd_seed_clearance_m
+
+
+def _seed_issues(meta: SeedMeta, analysis: PreflightAnalysis) -> list[PreflightIssue]:
+    """The proximity issues of one seed: two seeds can share a position, so the title (its label) decides."""
+    label = _label(meta) + " "
+    return [i for i in analysis.issues
+            if i.code in PROXIMITY_CODES and i.position is not None and i.title.startswith(label)
+            and np.allclose(i.position, meta.position)]
+
+
+def attach_seed_fixes(mesh: SimulationMesh, ctx: PreflightContext, analysis: PreflightAnalysis) -> None:
+    """Give every too-close-to-a-surface issue of a source or receiver its computed fix (``PreflightIssue.fix``).
+
+    Only the geometry-check job calls this (``analyze`` also runs inside the simulation jobs, which have no use for
+    it). ``ctx.seeds`` is aligned with ``analysis.seed_surface_distance``. A seed's fix moves it to its largest
+    triggered threshold plus ``PREFLIGHT_FIX_MARGIN_M``; when no room exists the issues say so instead.
+    """
+    # A skipped face (no air reaches it) has no air side: push away from it like from a two-sided panel.
+    no_air_side = np.asarray(mesh.two_sided, dtype=bool) | (np.asarray(mesh.face_class) == FACE_CLASS_SKIPPED)
+    for meta in ctx.seeds:
+        if meta.grid:
+            continue
+        issues = _seed_issues(meta, analysis)
+        if not issues:
+            continue
+        threshold = max(_seed_threshold(i.code, analysis) for i in issues)
+        result = push_to_air(mesh.vertices, mesh.faces, mesh.normals, no_air_side, np.asarray(meta.position, float),
+                             threshold, threshold + PREFLIGHT_FIX_MARGIN_M)
+        for issue in issues:
+            if result is None:
+                issue.detail += _NO_FIX_DETAIL
+            else:
+                issue.fix = PreflightSeedFix(
+                    seed_id=meta.id, seed_kind=meta.kind,
+                    from_position=[float(x) for x in meta.position],
+                    to_position=[float(x) for x in result.position],
+                    moved_m=result.moved_m, clearance_m=result.clearance_m,
+                )
 
 
 def _live_gpu_budget() -> int:
@@ -161,8 +218,8 @@ def _live_gpu_budget() -> int:
     return wave_gpu_budget_bytes()
 
 
-def _pffdtd_checks(mesh: SimulationMesh, ctx: PreflightContext, out: Issues, dists: list[float]) -> None:
-    """Grid cost, stencil clearance, staircasing and band limit for the PFFDTD engine."""
+def _pffdtd_checks(mesh: SimulationMesh, ctx: PreflightContext, out: Issues, dists: list[float]) -> float:
+    """Grid cost, stencil clearance, staircasing and band limit for the PFFDTD engine. Returns the clearance."""
     pts = mesh.vertices[mesh.faces.ravel()]
     plan = plan_grid(pts.max(axis=0) - pts.min(axis=0), ctx.pffdtd_fmax, ctx.pffdtd_ppw, ctx.pffdtd_duration,
                      precision="single" if ctx.pffdtd_single else "double",
@@ -203,6 +260,7 @@ def _pffdtd_checks(mesh: SimulationMesh, ctx: PreflightContext, out: Issues, dis
             f"The wave solver resolves frequencies up to the max frequency at "
             f"{plan.ppw_effective:.1f} points per wavelength; phase-accurate long IRs need about "
             f"{PFFDTD_PHASE_ACCURATE_PPW:g}.")
+    return clearance
 
 
 def two_sided_supported() -> bool:

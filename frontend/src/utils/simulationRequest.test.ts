@@ -91,6 +91,18 @@ describe('buildCardGeometryRequest', () => {
     expect(build()).toEqual({ ok: false, error: 'Open a model first' }); // a project without a model
   });
 
+  it('simulates a linked sound at its position plus its simulation offset', () => {
+    openModel(6);
+    const result = buildCardGeometryRequest(card(), {
+      receivers: [{ id: 'r1', position: [1, 1, 1] }],
+      sounds: [{ id: 's1', position: [2, 2, 1], simulation_offset: [0, 0, 0.3], prompt_index: 0, copy_index: 0 }],
+      selectedVariants: {},
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.request.sourceReceiverPairs[0].source_position).toEqual([2, 2, 1.3]);
+    expect([...result.request.uniqueSourcePositions.values()]).toEqual([[2, 2, 1.3]]);
+  });
+
   it('sends object ids as the manifest has them', () => {
     openModel(6);
     setAcousticLayerAllIds(['wall', 'wall#2', 'wall', '']);

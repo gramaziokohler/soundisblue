@@ -50,6 +50,8 @@ export interface SoundEvent {
   id: string;
   url: string;
   position: [number, number, number];
+  /** Linked sound whose geometry check pushed it off its surface: the simulation runs at position + offset (the sphere stays on the surface). */
+  simulation_offset?: [number, number, number];
   geometry: MeshGeometry;
   display_name?: string;
   prompt?: string;

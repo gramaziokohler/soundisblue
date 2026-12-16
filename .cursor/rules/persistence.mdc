@@ -48,6 +48,10 @@ simulation regions) is the model's manifest object id, saved and restored unchan
 suffix, no remap on load. A sound link is `entity_node_ids` plus, aligned with it, `entity_indices` (each entity's
 index in the card, which sound events' `entity_index` points at). `entity_index` / `entity_node_id` are read from
 older saves only (`utils/soundscape-serializer.ids.test.ts` holds a scene in the shape written before).
+A linked sound lifted off its surface by the geometry check carries `simulation_offset` ([x,y,z] on the event,
+also in the Pydantic `SoundscapeSoundEvent`): the simulation runs at position + offset while the sphere stays put.
+Moving, detaching or re-linking the sound clears it; a user Unlink folds it into the position first
+(`foldSimulationOffsetIntoPosition`).
 
 `savedObjectVisibility` (Object Explorer hide / isolate / exclude saved on a scene or simulation card) is
 domain state too: `saved_object_visibility` in `analysis_state.configs[]` (free dict, no schema change)

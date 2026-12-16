@@ -15,11 +15,17 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # shared mesh fixtures
 
+from config.constants import (
+    PREFLIGHT_FIX_MARGIN_M,
+    PREFLIGHT_SURFACE_ERROR_DISTANCE_M,
+    PYROOMACOUSTICS_RAY_TRACING_RECEIVER_RADIUS,
+)
 from services.simulation_preflight_service import (
     ENGINE_PYROOMACOUSTICS,
     PreflightContext,
     SeedMeta,
     SimulationPreflightService,
+    attach_seed_fixes,
 )
 from test_simulation_mesh import _Scene, _box, _room
 from utils.preflight_payload import build_preflight_payload
@@ -158,3 +164,65 @@ def test_payload_is_serializable_and_consistent():
     assert back["loops"] and back["loops"][0]["leaking"]
     assert back["leaks"]
     assert np.isfinite(back["stats"]["air_volume_m3"])
+
+
+def _issue(analysis, code, seed_id=None):
+    return next(i for i in analysis.issues if i.code == code and (seed_id is None or f"'{seed_id}'" in i.title))
+
+
+def test_source_near_a_wall_gets_a_fix_that_clears_the_check():
+    scene = _Scene()
+    _room(scene)
+    mesh, ctx, a = _analyze(scene, [[0.02, 2, 1.5]], [[4, 2, 1.5]])
+    attach_seed_fixes(mesh, ctx, a)
+    fix = _issue(a, "seed_on_surface").fix
+    assert fix.seed_id == "s0" and fix.seed_kind == "source"
+    assert fix.from_position == [0.02, 2, 1.5]
+    assert abs(fix.to_position[0] - (PREFLIGHT_SURFACE_ERROR_DISTANCE_M + PREFLIGHT_FIX_MARGIN_M)) < 1e-6
+    assert abs(fix.moved_m - (fix.to_position[0] - 0.02)) < 1e-6
+    _, _, again = _analyze(scene, [fix.to_position], [[4, 2, 1.5]])
+    assert "seed_on_surface" not in _codes(again)
+
+
+def test_source_and_receiver_at_one_position_each_get_their_own_fix():
+    scene = _Scene()
+    _room(scene)
+    mesh, ctx, a = _analyze(scene, [[0.02, 2, 1.5]], [[0.02, 2, 1.5]])
+    attach_seed_fixes(mesh, ctx, a)
+    src, rcv = _issue(a, "seed_on_surface", "s0"), _issue(a, "seed_on_surface", "r0")
+    assert (src.fix.seed_id, src.fix.seed_kind) == ("s0", "source")
+    assert (rcv.fix.seed_id, rcv.fix.seed_kind) == ("r0", "receiver")
+
+
+def test_receiver_near_a_wall_with_ray_tracing_is_pushed_out_of_its_sphere():
+    scene = _Scene()
+    _room(scene)
+    mesh, ctx, a = _analyze(scene, [[3, 2, 1.5]], [[0.3, 2, 1.5]])
+    attach_seed_fixes(mesh, ctx, a)
+    fix = _issue(a, "receiver_near_surface").fix
+    assert fix.seed_id == "r0"
+    assert fix.to_position[0] >= PYROOMACOUSTICS_RAY_TRACING_RECEIVER_RADIUS + PREFLIGHT_FIX_MARGIN_M - 1e-6
+    _, _, again = _analyze(scene, [[3, 2, 1.5]], [fix.to_position])
+    assert "receiver_near_surface" not in _codes(again)
+
+
+def test_grid_listener_points_get_no_fix():
+    scene = _Scene()
+    _room(scene)
+    mesh, ctx, a = _analyze(scene, [[3, 2, 1.5]], [[0.02, 2, 1.5]])
+    ctx.seeds[1].grid = True
+    attach_seed_fixes(mesh, ctx, a)
+    assert _issue(a, "seed_on_surface").fix is None
+
+
+def test_a_seed_without_room_keeps_its_issue_and_says_why(monkeypatch):
+    import services.simulation_preflight_service as service
+
+    scene = _Scene()
+    _room(scene)
+    mesh, ctx, a = _analyze(scene, [[0.02, 2, 1.5]], [[4, 2, 1.5]])
+    monkeypatch.setattr(service, "push_to_air", lambda *args, **kwargs: None)
+    attach_seed_fixes(mesh, ctx, a)
+    issue = _issue(a, "seed_on_surface")
+    assert issue.fix is None
+    assert issue.detail.endswith("No automatic fix: not enough room between surfaces.")

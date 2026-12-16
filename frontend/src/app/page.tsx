@@ -90,6 +90,7 @@ import { arrowDirection, listenerInDirection, type ListenerArrow, type PlacedLis
 const LISTENER_ARROWS: ReadonlySet<string> = new Set<ListenerArrow>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 import { isPendingActiveGridPoint } from "@/utils/gridPointAudio";
 import { deselectActiveScene } from "@/utils/sceneSelection";
+import { foldSimulationOffsetIntoPosition } from "@/utils/foldSimulationOffset";
 import type { AcousticSimulationMode, ActiveIRSimulation, ResonanceRoomSpec, SourceReceiverIRMapping } from "@/types/audio";
 import { AudioAnalysisConfig } from "@/types/analysis";
 import { CARD_TYPE_LABELS } from "@/types/card";
@@ -1437,6 +1438,9 @@ function HomeContent() {
     );
     if (!hasConfigEntities && !hasLinkedVariant) return;
 
+    // The user's Unlink keeps what the simulation heard: sounds the geometry check lifted off the surface
+    // stay at their simulated spot (same click, same undo step).
+    foldSimulationOffsetIntoPosition(configIndex);
     // Clears config.entities, strips entity_index from ALL variants and removes
     // every object link for the card.
     soundGen.handleDetachSoundFromEntity(configIndex);

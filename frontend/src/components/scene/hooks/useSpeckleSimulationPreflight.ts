@@ -1,9 +1,11 @@
 /** Hook that shows the prepared simulation mesh in place of the model for a card's pre-simulation geometry check. */
 
 import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
 import { useSimulationPreflightStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { SimulationMeshPreview, setSpeckleModelVisible } from '@/lib/three/simulation-mesh-preview';
+import { SeedFixPreview } from '@/lib/three/seed-fix-preview';
 import { SIMULATION_PREFLIGHT } from '@/utils/constants';
 
 /**
@@ -14,6 +16,8 @@ import { SIMULATION_PREFLIGHT } from '@/utils/constants';
  * simulation mesh — exactly what will be simulated — in its place, and frames
  * the camera on the focused issue. Rebuilds on view-mode / filter /
  * highlight changes; hover only re-colours (same rebuild, no camera move).
+ * A fix being previewed (ghost at the target, arrow from the current spot) is drawn and framed whether or not
+ * the mesh preview is on.
  */
 export function useSpeckleSimulationPreflight({ isViewerReady }: { isViewerReady: boolean }) {
   const previewConfigId = useSimulationPreflightStore((s) => s.previewConfigId);
@@ -26,8 +30,13 @@ export function useSpeckleSimulationPreflight({ isViewerReady }: { isViewerReady
   const focusedIssueId = useSimulationPreflightStore((s) => s.focusedIssueId);
   const hoveredIssueId = useSimulationPreflightStore((s) => s.hoveredIssueId);
   const focusSeq = useSimulationPreflightStore((s) => s.focusSeq);
+  const previewedFix = useSimulationPreflightStore((s) => {
+    const shown = s.fixPreview;
+    return shown ? s.entries[shown.configId]?.payload?.issues.find((i) => i.id === shown.issueId)?.fix ?? null : null;
+  });
 
   const managerRef = useRef<SimulationMeshPreview | null>(null);
+  const fixPreviewRef = useRef<SeedFixPreview | null>(null);
 
   // Effect A — own the manager for the lifetime of the viewer.
   useEffect(() => {
@@ -78,4 +87,34 @@ export function useSpeckleSimulationPreflight({ isViewerReady }: { isViewerReady
     // focusSeq is the trigger; the other values are read for the target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusSeq]);
+
+  // Effect D — own the fix preview for the lifetime of the viewer.
+  useEffect(() => {
+    const { viewer } = useSpeckleEngineStore.getState();
+    if (!isViewerReady || !viewer) return;
+    const preview = new SeedFixPreview(viewer.getRenderer().scene);
+    fixPreviewRef.current = preview;
+    return () => {
+      preview.dispose();
+      fixPreviewRef.current = null;
+      useSpeckleEngineStore.getState().viewer?.requestRender();
+    };
+  }, [isViewerReady]);
+
+  // Effect E — draw the previewed fix and frame the camera on it.
+  useEffect(() => {
+    const preview = fixPreviewRef.current;
+    const { viewer, cameraController } = useSpeckleEngineStore.getState();
+    if (!preview || !viewer) return;
+    if (!previewedFix) {
+      preview.hide();
+    } else {
+      const from = new THREE.Vector3(...previewedFix.from_position);
+      const to = new THREE.Vector3(...previewedFix.to_position);
+      preview.show(from, to);
+      const box = new THREE.Box3().setFromPoints([from, to]).expandByScalar(SIMULATION_PREFLIGHT.FIX_PREVIEW.FRAME_PADDING_M);
+      cameraController?.setCameraView(box, true, SIMULATION_PREFLIGHT.FOCUS_FIT);
+    }
+    viewer.requestRender();
+  }, [isViewerReady, previewedFix]);
 }

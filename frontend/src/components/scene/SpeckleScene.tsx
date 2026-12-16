@@ -32,6 +32,7 @@ import { useFaceFocusedSound } from '@/components/scene/hooks/useFaceFocusedSoun
 import { useSpeckleAreaDrawing } from '@/components/scene/hooks/useSpeckleAreaDrawing';
 import { useSpeckleAnalysisPreview } from '@/components/scene/hooks/useSpeckleAnalysisPreview';
 import { useSpeckleSimulationPreflight } from '@/components/scene/hooks/useSpeckleSimulationPreflight';
+import { useSimulationOffsetGhost } from '@/components/scene/hooks/useSimulationOffsetGhost';
 import { useSpecklePffdtdOverlays } from '@/components/scene/hooks/useSpecklePffdtdOverlays';
 import { useSpeckleAcousticPaths } from '@/components/scene/hooks/useSpeckleAcousticPaths';
 import { useSpecklePffdtdFreeGrid } from '@/components/scene/hooks/useSpecklePffdtdFreeGrid';
@@ -442,6 +443,7 @@ export function SpeckleScene({
 
   // ── Simulation geometry preflight preview (pre-simulation check) ──
   useSpeckleSimulationPreflight({ isViewerReady });
+  useSimulationOffsetGhost({ isViewerReady });
   useSpecklePffdtdOverlays({ isViewerReady });
   useSpecklePffdtdFreeGrid({ isViewerReady });
   useSpeckleAcousticPaths({ isViewerReady });

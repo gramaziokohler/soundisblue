@@ -13,14 +13,14 @@ an iframe. The visitor has no identity, so everything here is a security boundar
 - Only `/api/public/*` (`PUBLIC_API_PREFIX`). The geometry comes from our backend too, so no request goes to a
   Speckle host. `fetchWithErrorHandling` throws `SHARE_VIEW.BLOCKED_REQUEST` for any other backend URL: never
   bypass it with a raw `fetch`. A new need gets a route under `/api/public`, built from the filtered payload.
-- `middleware/session.py` skips identity, DB and cookies for `/api/public`, `/static` and `/project-files`
-  (`_SKIP_PREFIXES`). `/static` and `/project-files/<space id>/…` have no identity check (the space id is the
-  only guard): never put those URLs in a share payload.
+- `middleware/session.py` skips identity, DB and cookies for `/api/public`. `/static` and `/project-files/<space id>/…`
+  answer only to their owner: never put those URLs in a share payload. The share view never loads Clerk.
 - Public routes (`routers/share.py`): `GET /api/public/share/{id}` and its `/model` (manifest of the latest
   revision only), `POST /model/meshes` (a hash outside that manifest refuses the whole request with 404),
   `/audio/<file>`, `/ir/<file>`, `/materials`, `/results/{simulation_id}`, plus the write-only
-  `POST /api/public/client-diagnostics` (no listing endpoint). Every public answer is `Cache-Control: no-store`, and an
-  unknown and a revoked link answer the same 404.
+  `POST /api/public/client-diagnostics` (no listing endpoint) and `POST /api/public/share/{id}/report` (rate limited, no
+  address stored). Every public answer is `Cache-Control: no-store`, and an unknown link, a revoked one and one whose owner
+  is blocked or being deleted answer the same 404.
 - Creating, regenerating and revoking a link is owner-only (`owner_router`, `/api/projects/{pid}/share`, own space
   only): one link per project (`project_shares`); a revoked or regenerated id answers 404.
 

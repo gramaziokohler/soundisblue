@@ -45,6 +45,10 @@ Start here when a request uses one of these words: open the file, find the symbo
 | API client | backend calls from the frontend | `frontend/src/services/api.ts` | `fetchWithErrorHandling` |
 | bug report | report a problem | `backend/services/bug_report_service.py` | `BugReportService` |
 | generation signature | regenerate, settings dirty | `frontend/src/utils/generationSignature.ts` | `captureGenerationSignature` |
+| account | login, Clerk, sign in, session cookie | `backend/services/auth_session_service.py` | `AuthSessionService` |
+| plan | free / member account, locked features | `backend/services/plan_service.py` | `enforce_access` |
+| access policy | which plan may call which route | `backend/config/access_policy.py` | `ROUTE_ACCESS` |
+| generation credit | free scene generations, limits | `backend/services/generation_credits.py` | `GenerationCredits` |
 | load-test identity | service token, virtual users | `backend/services/access_service.py` | `extract_loadtest_email` |
 | project | saved scene + model, `?project=` | `backend/services/project_service.py` | `ProjectService` |
 | model store | geometry store, revisions, mesh blobs, commit | `backend/services/model_store.py` | `ModelStore` |

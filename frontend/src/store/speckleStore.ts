@@ -204,6 +204,10 @@ let _scenarioPreviewIds: string[] = [];
 /** Entities linked to the focused / expanded / DAW-hovered sound card — colored
  *  like a highlighted sound sphere (warning). Set by useSpeckleSoundHighlight. */
 let _soundFocusHighlightIds: string[] = [];
+/** Objects of sounds linked to a large object (floor, wall…): the sound shows as a
+ *  dome with a local patch on the surface, so the whole object is never tinted.
+ *  Set by useSpeckleSoundSpheres. */
+let _surfaceSourceObjectIds: Set<string> = new Set();
 
 // ─── Store state/actions interface ───────────────────────────────────────────
 
@@ -330,6 +334,8 @@ export interface SpeckleStoreState {
   setScenarioPreviewHighlight: (objectIds: string[]) => void;
   /** Entities of the highlighted sound card(s) — same warning tint as the sound sphere. */
   setSoundFocusHighlight: (objectIds: string[]) => void;
+  /** Linked objects shown as a surface dome instead of a whole-object tint. */
+  setSurfaceSourceObjectIds: (objectIds: string[]) => void;
   clearScenarioPreviewHighlight: () => void;
   zoomToObjectById: (objectId: string | string[]) => void;
 }
@@ -670,7 +676,8 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           };
 
           const pendingLinkedIds = Array.from(currentLinks.keys()).filter(
-            (id) => !currentGenerated.has(id) && !isExcluded(id) && isActiveLink(id),
+            (id) => !currentGenerated.has(id) && !isExcluded(id) && isActiveLink(id)
+              && !_surfaceSourceObjectIds.has(id),
           );
           const pendingColor = getComputedStyle(document.documentElement)
             .getPropertyValue('--color-primary-lighter')
@@ -686,7 +693,8 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
             });
 
           const generatedLinkedIds = Array.from(currentLinks.keys()).filter(
-            (id) => currentGenerated.has(id) && !isExcluded(id) && isActiveLink(id),
+            (id) => currentGenerated.has(id) && !isExcluded(id) && isActiveLink(id)
+              && !_surfaceSourceObjectIds.has(id),
           );
           if (generatedLinkedIds.length > 0)
             colorGroups.push({
@@ -715,7 +723,9 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
 
         // Sound focus highlight (entities linked to the focused / expanded /
         // DAW-hovered sound card) — the entity counterpart of the yellow sphere.
-        const soundFocusIds = _soundFocusHighlightIds.filter((id) => !isExcluded(id));
+        const soundFocusIds = _soundFocusHighlightIds.filter(
+          (id) => !isExcluded(id) && !_surfaceSourceObjectIds.has(id),
+        );
         if (soundFocusIds.length > 0) {
           for (const focusId of soundFocusIds) {
             for (const g of colorGroups) {
@@ -1147,6 +1157,14 @@ export const useSpeckleStore = create<SpeckleStoreState>()(
           && objectIds.every((id, i) => id === _soundFocusHighlightIds[i]);
         if (same) return;
         _soundFocusHighlightIds = objectIds;
+        get().applyFilterColors();
+      },
+
+      setSurfaceSourceObjectIds: (objectIds) => {
+        const same = objectIds.length === _surfaceSourceObjectIds.size
+          && objectIds.every((id) => _surfaceSourceObjectIds.has(id));
+        if (same) return;
+        _surfaceSourceObjectIds = new Set(objectIds);
         get().applyFilterColors();
       },
 

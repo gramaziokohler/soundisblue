@@ -129,6 +129,12 @@ export function useSpeckleSoundHighlight({
       }
     }
 
+    // Surface domes and every label chip of the highlighted / hovered cards.
+    const highlightedPrompts = new Set<number>();
+    if (effectiveIndex !== null && !effectiveCardIsGlobal) highlightedPrompts.add(effectiveIndex);
+    if (hoveredSoundCardIndex !== null) highlightedPrompts.add(hoveredSoundCardIndex);
+    soundSphereManager.setHighlightedPrompts(highlightedPrompts);
+
     // Hover tint (e.g. hovering a DAW track/clip) — additive, never touches the gizmo.
     if (hoveredSoundCardIndex !== null && hoveredSoundCardIndex !== effectiveIndex) {
       const hoverSphere = sphereMeshes.find(s => s.userData.promptKey === `prompt_${hoveredSoundCardIndex}`);

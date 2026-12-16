@@ -22,6 +22,21 @@ export interface SimulationMeshSettings {
 
 export type PreflightSeverity = 'error' | 'warning' | 'info';
 
+/**
+ * A computed move of a too-close source / listener to the air side (backend PreflightSeedFix). A source's
+ * `seed_id` is the position key its sounds were grouped under, `from_position` the group's simulated position;
+ * a listener's is the receiver id.
+ */
+export interface PreflightSeedFix {
+  seed_id: string;
+  seed_kind: 'source' | 'receiver';
+  from_position: [number, number, number];
+  to_position: [number, number, number];
+  moved_m: number;
+  /** Distance to the nearest surface at `to_position`. */
+  clearance_m: number;
+}
+
 export interface PreflightIssue {
   id: string;
   severity: PreflightSeverity;
@@ -33,6 +48,8 @@ export interface PreflightIssue {
   face_ids: number[];
   object_ids: string[];
   loop_ids: number[];
+  /** Set on seed-clearance issues: the move that clears the surface. */
+  fix?: PreflightSeedFix | null;
 }
 
 /**
@@ -190,4 +207,6 @@ export interface PreflightEntry {
   engine: SimulationEngine | null;
   summary: Pick<PreflightJobResult, 'n_errors' | 'n_warnings' | 'n_infos'> | null;
   payload: PreflightPayload | null;
+  /** sound id → position key of the request this result was computed for (resolves a source fix to its sounds). */
+  soundToPosKey: Record<string, string>;
 }

@@ -138,6 +138,13 @@ deterministic (`SIM_MESH_RAY_SEED`).
   (`utils/simulationRequest.ts`). The signature it produces detects stale results.
   `AcousticsSection.runSimulation` gates the run: errors ask "Run anyway"; warnings and failed checks
   never block.
+- **Seed fixes**: a too-close source/receiver issue (`seed_on_surface`, `receiver_near_surface`,
+  `pffdtd_seed_clearance`) carries `PreflightIssue.fix`: the seed pushed to the air side (one-sided faces:
+  `-normal`) to its largest threshold + `PREFLIGHT_FIX_MARGIN_M` (`utils/seed_clearance.push_to_air`). Only the
+  preflight job attaches them (`attach_seed_fixes`), never the run workers that also call `analyze`; grid
+  points get none. A source fix's `seed_id` is a posKey: Apply moves every sound of that group, and a sound
+  linked to an object keeps its surface and gets an event `simulation_offset` instead (simulated at
+  position + offset).
 
 ### Run Cost — Parallel Rays, Shared Receivers, Reciprocity
 

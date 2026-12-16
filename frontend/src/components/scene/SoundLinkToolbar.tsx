@@ -4,13 +4,14 @@
 
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { useSoundscapeStore, useSpeckleStore, useUIStore } from '@/store';
+import { promptMatchesCard, useSoundscapeStore, useSpeckleStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 // Selector only (the store itself comes from the barrel above).
 import { selectHighlightedSoundIndex } from '@/store/uiStore';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { getLiveSoundPosition } from '@/lib/three/sound-live-position';
+import { formatMoveLength } from '@/lib/acoustics/apply-seed-fix';
 import { SOUND_TOOLBAR } from '@/utils/constants';
 import type { SoundEvent } from '@/types';
 
@@ -32,6 +33,11 @@ const LinkGlyph = ({ broken = false }: { broken?: boolean }) => (
   </svg>
 );
 
+/** "+4 cm" below one metre, "+1.25 m" from it (never "+0 cm" for a real offset). */
+function formatOffsetLength(offset: readonly number[]): string {
+  return formatMoveLength(Math.hypot(offset[0], offset[1], offset[2]));
+}
+
 const buttonClass =
   'flex items-center gap-1.5 h-6 px-2 rounded-md text-xs font-medium text-foreground hover:bg-primary-lighter hover:text-blue-text transition-colors';
 
@@ -40,7 +46,8 @@ const buttonClass =
  *
  * Shown above the selected sound (focused, else the expanded card's; hidden
  * after a deselect in the 3D view). A linked sound offers
- * Unlink (it becomes a free sphere where it is; undoable). A free sound offers
+ * Unlink (it becomes a free sphere where it is; undoable), plus, when the geometry check lifted it off its surface,
+ * "Simulated +N cm off the surface" with a Reset (the simulation then runs on the surface again). A free sound offers
  * Link to object, which starts the page's object-picking mode; while picking,
  * the toolbar holds Link (with the selected count) and Cancel, like Enter / Esc.
  * Follows the sound on screen every frame; hidden in the share view, for global
@@ -72,6 +79,10 @@ export function SoundLinkToolbar({
   const isLinked =
     !!config?.entities?.length ||
     !!soundscapeData?.some((s) => (s.prompt_index ?? 0) === index && s.entity_index !== undefined);
+  // A linked sound the geometry check lifted off its surface (the simulation runs at position + offset).
+  const offsetSound = soundscapeData?.find(
+    (s) => !!s.simulation_offset && index !== null && promptMatchesCard(s.prompt_index ?? 0, index),
+  );
   const visible = canEdit && showSoundSpheres && index !== null && !!config && !isConfigGlobal(config);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -131,10 +142,26 @@ export function SoundLinkToolbar({
           </button>
         </>
       ) : isLinked ? (
-        <button type="button" className={buttonClass} onClick={() => onUnlink?.(index)}>
-          <LinkGlyph broken />
-          Unlink
-        </button>
+        <>
+          {offsetSound?.simulation_offset && (
+            <>
+              <span className="px-2 text-xs text-text-3">
+                Simulated +{formatOffsetLength(offsetSound.simulation_offset)} off the surface
+              </span>
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => useSoundscapeStore.getState().updateSoundSimulationOffset(offsetSound.id, null)}
+              >
+                Reset
+              </button>
+            </>
+          )}
+          <button type="button" className={buttonClass} onClick={() => onUnlink?.(index)}>
+            <LinkGlyph broken />
+            Unlink
+          </button>
+        </>
       ) : (
         <button type="button" className={buttonClass} onClick={() => onStartLinking?.(index)}>
           <LinkGlyph />

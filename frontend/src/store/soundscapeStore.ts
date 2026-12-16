@@ -415,6 +415,13 @@ export function promptMatchesCard(
   return promptIndex >= 10000 && Math.floor(promptIndex / 10000) === cardIndex;
 }
 
+/** The event without its simulation offset (same object when it has none). */
+function withoutSimulationOffset<T extends { simulation_offset?: unknown }>(sound: T): T {
+  if (sound.simulation_offset === undefined) return sound;
+  const { simulation_offset, ...rest } = sound;
+  return rest as T; // `rest` is `sound` minus an optional field
+}
+
 // Apply backend-detected noise trim regions ([start, end] fractions) to the
 // non-destructive wavesurfer trim handles. The backend computes these with the
 // exact same librosa onset detection used for denoising; we just surface them.
@@ -1145,7 +1152,14 @@ export interface SoundscapeStoreState {
   ) => Record<string, string>;
   handleDetachSoundFromEntity: (index: number) => void;
   handleAttachSoundToEntity: (index: number, entity: any, append?: boolean) => void;
+  /** Moving a sound drops its simulation offset (the offset was measured from the old spot). */
   updateSoundPosition: (soundId: string, position: [number, number, number]) => void;
+  /**
+   * Set (or clear with null / a zero vector) the simulation offset of a linked sound: the simulation runs at
+   * position + offset while the sphere stays on its surface. Applies to the sound's variants of the card, on the
+   * same linked object (`entity_index`).
+   */
+  updateSoundSimulationOffset: (soundId: string, offset: [number, number, number] | null) => void;
   /** Set / clear (undefined = omni) the directivity of a sound and all variants of its prompt. */
   updateSoundDirectivity: (soundId: string, directivity: SoundDirectivity | undefined) => void;
   patchSoundEvent: (soundId: string, patch: Partial<SoundEvent>) => void;
@@ -4135,7 +4149,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const detach = (sounds: any[]) =>
             sounds.map((s) => {
               if (!promptMatchesCard(s.prompt_index, index)) return s;
-              const { entity_index, entity_indices, ...rest } = s;
+              const { entity_index, entity_indices, simulation_offset, ...rest } = s;
               return rest;
             });
           set(
@@ -4175,7 +4189,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const attach = (sounds: any[]) =>
             sounds.map((s) =>
               promptMatchesCard(s.prompt_index, index)
-                ? { ...s, entity_index: primaryEntity.index, entity_indices: entityIndices, position: entityPosition }
+                ? withoutSimulationOffset({ ...s, entity_index: primaryEntity.index, entity_indices: entityIndices, position: entityPosition })
                 : s,
             );
           set(
@@ -4204,10 +4218,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const update = (sounds: any[]) =>
             sounds.map((s) => {
               if (promptIndex !== undefined && s.prompt_index === promptIndex) {
-                return { ...s, position };
+                return withoutSimulationOffset({ ...s, position });
               }
               if (promptIndex === undefined && s.id === soundId) {
-                return { ...s, position };
+                return withoutSimulationOffset({ ...s, position });
               }
               return s;
             });
@@ -4262,6 +4276,37 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           );
         },
 
+        updateSoundSimulationOffset: (soundId, offset) => {
+          const { soundscapeData, generatedSounds, soundConfigs } = get();
+          const existing =
+            soundscapeData?.find((s) => s.id === soundId) ?? generatedSounds.find((s) => s.id === soundId);
+          if (!existing) return;
+          const next = offset && offset.some((v) => v !== 0) ? offset : undefined;
+          const cardIndex = findCardIndexForSound(existing, soundConfigs);
+          // Variants of the card on the same object share one spot; another object of a multi-object card has its own.
+          const matches = (s: SoundEvent) =>
+            s.id === soundId ||
+            (cardIndex >= 0 &&
+              soundMatchesCard(s, soundConfigs, cardIndex) &&
+              s.entity_index === existing.entity_index);
+          const sameOffset = (a?: readonly number[], b?: readonly number[]) =>
+            a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
+          const update = (sounds: SoundEvent[]) =>
+            sounds.map((s) => {
+              if (!matches(s) || sameOffset(s.simulation_offset, next)) return s;
+              if (!next) return withoutSimulationOffset(s);
+              return { ...s, simulation_offset: [next[0], next[1], next[2]] as [number, number, number] };
+            });
+          set(
+            {
+              soundscapeData: soundscapeData ? update(soundscapeData) : null,
+              generatedSounds: update(generatedSounds),
+            },
+            false,
+            'soundscape/updateSimulationOffset',
+          );
+        },
+
         patchSoundEvent: (soundId, patch) => {
           const { soundscapeData, generatedSounds } = get();
           const update = (sounds: SoundEvent[]) =>
@@ -4288,10 +4333,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const update = (sounds: any[]) =>
             sounds.map((s) => {
               if (cardIndex !== undefined && promptMatchesCard(s.prompt_index, cardIndex)) {
-                return { ...s, position, entity_index: entityIndex };
+                return withoutSimulationOffset({ ...s, position, entity_index: entityIndex });
               }
               if (cardIndex === undefined && s.id === soundId) {
-                return { ...s, position, entity_index: entityIndex };
+                return withoutSimulationOffset({ ...s, position, entity_index: entityIndex });
               }
               return s;
             });

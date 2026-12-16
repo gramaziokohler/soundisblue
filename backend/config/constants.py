@@ -1011,6 +1011,8 @@ SIM_MESH_LEAK_RAY_DISPLAY_LENGTH_M = 2.0      # Length of a displayed escaping r
 
 # Simulation preflight (services/simulation_preflight_service.py)
 PREFLIGHT_SURFACE_ERROR_DISTANCE_M = 0.05     # Source/receiver closer than this to a surface -> error
+PREFLIGHT_FIX_MARGIN_M = 0.01                 # A computed seed fix lands this far beyond the issue's threshold
+PREFLIGHT_FIX_MAX_ITERATIONS = 8              # Pushes tried per seed (a corner needs a few) before giving up
 PREFLIGHT_LEAK_WARNING_FRACTION = 0.005       # Escaping-ray share above which leaks are a warning
 PREFLIGHT_LEAK_ERROR_FRACTION = 0.05          # ...and above which they are an error
 PREFLIGHT_HOLE_LEAK_MATCH_DISTANCE_M = 0.5    # Max ray-to-hole distance to attribute a leak to a hole

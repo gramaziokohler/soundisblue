@@ -486,6 +486,9 @@ class SoundscapeSoundEvent(BaseModel):
     # Source directivity + orientation (None = omnidirectional), shared by the
     # variants of one prompt like `position`.
     directivity: Optional[SourceDirectivityRef] = None
+    # [dx, dy, dz] added to `position` for the simulation only: a sound linked to an object stays on its surface
+    # while the geometry check moved the simulated source off it. None = simulated where it sits.
+    simulation_offset: Optional[list[float]] = None
 
     @field_validator("timestamps", mode="before")
     @classmethod
@@ -1546,6 +1549,16 @@ class BugReportCreated(BaseModel):
 
 # ─── Simulation mesh preparation + preflight ─────────────────────────────────
 
+class PreflightSeedFix(BaseModel):
+    """A computed move of a too-close source/receiver to the air side (geometry-check job only)."""
+    seed_id: str  # the request pair's source / receiver id (a position key for a source)
+    seed_kind: str  # "source" | "receiver"
+    from_position: list[float]
+    to_position: list[float]
+    moved_m: float
+    clearance_m: float  # distance to the nearest surface at to_position
+
+
 class PreflightIssue(BaseModel):
     id: str
     severity: Literal["error", "warning", "info"]
@@ -1557,6 +1570,7 @@ class PreflightIssue(BaseModel):
     face_ids: list[int] = Field(default_factory=list)
     object_ids: list[str] = Field(default_factory=list)
     loop_ids: list[int] = Field(default_factory=list)
+    fix: Optional[PreflightSeedFix] = None
 
 
 class ClientDiagnosticEvent(BaseModel):

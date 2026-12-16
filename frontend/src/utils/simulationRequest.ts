@@ -70,6 +70,8 @@ interface BuildArgs {
   sounds: Array<{
     id: string;
     position: [number, number, number];
+    /** A linked sound lifted off its surface by the geometry check: simulated at position + offset. */
+    simulation_offset?: [number, number, number];
     prompt_index?: number;
     copy_index?: number;
     directivity?: SoundDirectivity;

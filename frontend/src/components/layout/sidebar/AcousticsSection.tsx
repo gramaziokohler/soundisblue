@@ -129,7 +129,7 @@ import {
   BAND_CHART,
 } from '@/utils/constants';
 import { comparisonCardName, isComparableConfig } from '@/lib/acoustics/band-comparison';
-import { groupSimulationSources } from '@/utils/positionKey';
+import { groupSimulationSources, simulatedSoundPosition } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { recordInflightJob, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
@@ -1795,8 +1795,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     if (simSourceEntries.length > 0) {
       const posKeyToSourceNames = new Map<string, string[]>(simSourceEntries.map(([pk]) => [pk, []]));
       (activeSoundscapeData ?? []).forEach((s) => {
-        const p = s.position;
-        if (!p) return;
+        if (!s.position) return;
+        const p = simulatedSoundPosition(s);
         for (const [pk, simPos] of simSourceEntries) {
           if (Math.hypot(simPos[0] - p[0], simPos[1] - p[1], simPos[2] - p[2]) <= SIMULATION_POSITION_MATCH_THRESHOLD) {
             posKeyToSourceNames.get(pk)!.push(s.display_name || s.id);
@@ -1811,7 +1811,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const currentSoundPositions: Record<string, [number, number, number]> = {};
     const currentSoundNames: Record<string, string> = {};
     (activeSoundscapeData ?? []).forEach((s) => {
-      currentSoundPositions[s.id] = s.position;
+      currentSoundPositions[s.id] = simulatedSoundPosition(s);
       currentSoundNames[s.id] = s.display_name || s.id;
     });
     const receiverDisplayNames: Record<string, string> = {};

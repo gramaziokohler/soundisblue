@@ -13,15 +13,18 @@ After a simulation, IRs are stored under the *simulated source position key* and
 
 ### Source → IR matching is by Euclidean distance, NOT grid-cell equality
 
-`AudioOrchestrator.resolveSimSourcePosKey()` resolves a sound's current position to a simulated source:
-1. Exact `computePositionKey()` match first (a 0.5-unit quantized grid key),
+`AudioOrchestrator.resolveSimSourcePosKey()` resolves a sound's current position to a simulated source
+(`resolveSimSourceKey` in `utils/positionKey.ts`):
+1. The `computePositionKey()` row (a 1 m quantized grid key) only when the sound is within the threshold of that
+   row's recorded coordinate (an older save quantized on a finer grid can share the key far away),
 2. otherwise the nearest recorded `simulationPositions.sources` coordinate within
-   `SIMULATION_POSITION_MATCH_THRESHOLD` (**0.5**).
+   `SIMULATION_POSITION_MATCH_THRESHOLD` (**1.0**).
 
 The recorded sim coordinates are arbitrary (not grid-aligned), so matching by grid-cell equality alone
 silently mutes every sound placed naturally near a simulated source. **Always resolve by distance to the
-recorded coordinate**, never by quantized posKey equality. Constant: `SIMULATION_POSITION_MATCH_THRESHOLD = 0.5`
-in `frontend/src/utils/constants.ts`.
+recorded coordinate**, never by quantized posKey equality. Constant: `SIMULATION_POSITION_MATCH_THRESHOLD = 1.0`
+in `frontend/src/utils/constants.ts`; it is also the grouping cell size, so sounds within one 1 m cell are
+simulated once (user's decision, 2026-12-16).
 
 ### Results are bound to the model revision they ran on
 

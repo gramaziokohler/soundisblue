@@ -98,6 +98,8 @@ export interface SoundscapeSoundEvent {
   id: string;
   audio_filename: string; // filename only, not full URL
   position: number[]; // [x, y, z]
+  /** Simulated spot of a linked sound = position + this offset (set by the geometry check). Absent = none. */
+  simulation_offset?: number[]; // [x, y, z]
   display_name?: string;
   prompt?: string;
   prompt_index?: number;

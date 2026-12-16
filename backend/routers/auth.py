@@ -1,13 +1,57 @@
-"""Identity endpoints: liveness probe and the current user."""
+"""Identity endpoints: liveness probe, the current user, and the login session of ``AUTH_MODE=clerk``.
+
+POST /api/auth/session exchanges a Clerk session token (``Authorization: Bearer``) for our own session cookie;
+POST /api/auth/logout ends it. Both, like the Clerk webhook, are reachable without a session (middleware/session.py);
+every other route here needs one in clerk mode.
+"""
 
 from typing import Optional
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Request, Response
 
+from config.constants import (
+    API_ERROR_NOT_FOUND,
+    API_ERROR_RATE_LIMITED,
+    API_ERROR_SIGNED_OUT,
+    AUTH_COOKIE,
+    AUTH_EXCHANGE_RATE_GLOBAL,
+    AUTH_EXCHANGE_RATE_PER_CLIENT,
+    AUTH_MODE_CLERK,
+    AUTH_RATE_MAX_CLIENTS,
+    AUTH_RATE_WINDOW_S,
+    AUTH_SESSION_MAX_AGE_S,
+    COOKIE_SECURE,
+)
+from models.schemas import AuthConfigResponse, CurrentUser
+from services import clerk_service
+from services.access_service import auth_mode, is_admin
+from services.api_errors import ApiError
+from services.auth_session_service import AuthSessionService
 from services.metadata_store import metadata_store
+from services.rate_limiter import ClientRateLimiter
+from utils.client_address import client_ip
 
 router = APIRouter(prefix="/api", tags=["identity"])
+
+_service: Optional[AuthSessionService] = None
+_exchange_limiter = ClientRateLimiter(
+    per_client=AUTH_EXCHANGE_RATE_PER_CLIENT,
+    overall=AUTH_EXCHANGE_RATE_GLOBAL,
+    window_s=AUTH_RATE_WINDOW_S,
+    max_clients=AUTH_RATE_MAX_CLIENTS,
+)
+_BEARER = "bearer "
+
+
+def init_auth_router(service: AuthSessionService) -> None:
+    global _service
+    _service = service
+
+
+def _sessions() -> AuthSessionService:
+    if _service is None:  # main.py injects it; a test app without it has no login sessions
+        raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
+    return _service
 
 
 @router.get("/healthz")
@@ -21,23 +65,91 @@ async def healthz() -> dict:
     return {"status": "ok"}
 
 
-class CurrentUser(BaseModel):
-    email: Optional[str] = None
-    user_id: Optional[str] = None
-    display_name: Optional[str] = None
+@router.get("/public/auth-config", response_model=AuthConfigResponse)
+async def auth_config(response: Response) -> AuthConfigResponse:
+    """How the browser signs in, read at run time so that switching AUTH_MODE needs no frontend rebuild. Public
+    (no session) and never cached; the Clerk publishable key only in clerk mode, never a secret."""
+    response.headers["Cache-Control"] = "no-store"
+    mode = auth_mode()
+    key = clerk_service.publishable_key() if mode == AUTH_MODE_CLERK else ""
+    return AuthConfigResponse(auth_mode=mode, clerk_publishable_key=key or None)
+
+
+def _current_user(request: Request, user: Optional[dict]) -> CurrentUser:
+    state = request.state
+    return CurrentUser(
+        email=getattr(state, "user_email", None),
+        user_id=getattr(state, "user_hash", None),
+        display_name=(user or {}).get("display_name"),
+        plan=getattr(state, "plan", None),
+        status=getattr(state, "user_status", None),
+        is_admin=is_admin(request),
+        auth_mode=auth_mode(),
+        terms_accepted=bool((user or {}).get("terms_accepted_at")),
+    )
 
 
 @router.get("/me", response_model=CurrentUser)
 async def get_me(request: Request) -> CurrentUser:
-    """Return the verified identity for the current session.
+    """The caller's identity and account (plan, status, administrator, accepted terms), never the space id.
 
-    `email` is populated from the Cloudflare Access JWT (or the dev bypass);
-    anonymous fallback sessions report a synthetic `anon+…@local` address.
+    ``email`` is the verified one (Cloudflare Access, the Clerk account) or the dev bypass's; anonymous fallback
+    sessions report a synthetic ``anon+…@local`` address. In clerk mode a caller without a session never gets here:
+    the middleware answers 401 "signed_out".
     """
     user_hash = getattr(request.state, "user_hash", None)
     user: Optional[dict] = metadata_store.get_user(user_hash) if user_hash else None
-    return CurrentUser(
-        email=getattr(request.state, "user_email", None),
-        user_id=user_hash,
-        display_name=(user or {}).get("display_name"),
+    return _current_user(request, user)
+
+
+@router.post("/auth/session", response_model=CurrentUser)
+async def create_session(request: Request, response: Response) -> CurrentUser:
+    """Exchange a Clerk session token for our session cookie (clerk mode only; 404 otherwise).
+
+    401 "signed_out" for a missing or invalid token, 403 "email_unverified", 409 "email_in_use", 403 "blocked" /
+    "deleting", 429 "rate_limited" (per client address), 503 "login_unavailable".
+    """
+    if auth_mode() != AUTH_MODE_CLERK:
+        raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
+    service = _sessions()
+    if not _exchange_limiter.allow(client_ip(request)):
+        raise ApiError(429, "Too many sign-in attempts. Wait a minute, then try again.", API_ERROR_RATE_LIMITED)
+    header = request.headers.get("authorization") or ""
+    bearer = header[len(_BEARER):].strip() if header.lower().startswith(_BEARER) else ""
+    if not bearer:
+        raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+    token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE))
+    response.set_cookie(
+        AUTH_COOKIE,
+        token,
+        max_age=AUTH_SESSION_MAX_AGE_S,
+        path="/",
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
     )
+    state = request.state
+    state.user_email, state.user_hash = user["email"], user["user_hash"]
+    state.plan, state.user_status = user["plan"], user["status"]
+    return _current_user(request, user)
+
+
+@router.post("/auth/logout", status_code=204)
+async def logout(request: Request) -> Response:
+    """End this browser's session and clear its cookie; also fine when already signed out."""
+    if _service is not None:
+        await _service.sign_out(request.cookies.get(AUTH_COOKIE))
+    response = Response(status_code=204)
+    response.delete_cookie(AUTH_COOKIE, path="/", httponly=True, secure=COOKIE_SECURE, samesite="lax")
+    return response
+
+
+@router.post("/auth/accept-terms", status_code=204)
+async def accept_terms(request: Request) -> Response:
+    """Record that the signed-in user accepted the terms (the first acceptance is kept)."""
+    user_hash = getattr(request.state, "user_hash", None)
+    if not user_hash:
+        raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+    await _sessions().accept_terms(user_hash)
+    return Response(status_code=204)
+

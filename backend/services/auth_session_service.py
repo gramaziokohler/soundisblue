@@ -1,0 +1,329 @@
+"""Login sessions of ``AUTH_MODE=clerk``: a Clerk token is exchanged once for our own cookie.
+
+Why our own cookie: Clerk tokens live 60 s, and audio elements, the event stream and the 3D loaders can neither attach
+a header nor retry. The cookie (``AUTH_COOKIE``) is 32 random bytes; only its SHA-256 is stored (``auth_sessions``),
+with the Clerk session it came from, so a Clerk revocation ends it. It lasts ``AUTH_SESSION_MAX_AGE_S`` and is not
+renewed by use.
+
+Accounts (``link_account``, one transaction): the Clerk user id names the account (``user_identities``), not the
+email. A first login with a *verified* email that an account without a Clerk login has (a member from the Cloudflare
+Access days) links to it and keeps its plan; an email held by an account linked to another Clerk user, or by an
+anonymous or load-test identity, is refused; anything else is a new free account with a random ``user_hash`` and
+space id, so a reused email never opens someone else's projects.
+
+``resolve_session`` is what the middleware reads on every request. It keeps recent sessions in memory; every change
+made through this module (logout, a webhook, blocking) clears them at once in this process, and the entries expire
+after ``AUTH_SESSION_CACHE_TTL_S`` for changes made elsewhere. Reading a session never writes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import secrets
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any, Mapping, Optional
+
+from config.constants import (
+    API_ERROR_BLOCKED,
+    API_ERROR_DELETING,
+    API_ERROR_EMAIL_IN_USE,
+    API_ERROR_EMAIL_UNVERIFIED,
+    API_ERROR_LOGIN_UNAVAILABLE,
+    API_ERROR_SIGNED_OUT,
+    AUTH_PROVIDER_CLERK,
+    AUTH_SESSION_CACHE_MAX,
+    AUTH_SESSION_CACHE_TTL_S,
+    AUTH_SESSION_MAX_AGE_S,
+    AUTH_SESSION_TOKEN_BYTES,
+    PLAN_FREE,
+    RESERVED_EMAIL_SUFFIXES,
+    USER_STATUS_ACTIVE,
+    USER_STATUS_DELETING,
+)
+from services import clerk_service
+from services.api_errors import ApiError
+from services.clerk_service import ClerkUser
+from services.metadata_store import MetadataStore, new_space_id
+
+logger = logging.getLogger(__name__)
+
+_SECONDS_PER_MINUTE = 60
+
+
+def _clock() -> float:
+    return time.time()
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _reserved(email: str) -> bool:
+    return email.endswith(RESERVED_EMAIL_SUFFIXES)
+
+
+@dataclass(frozen=True)
+class SignedInUser:
+    """Who a valid session cookie names (``request.state`` in clerk mode)."""
+
+    user_hash: str
+    space_id: str
+    email: str
+    plan: str
+    status: str
+    expires_at: int
+    auth_time: Optional[int]  # Unix seconds of the login's first factor; None: unknown
+
+    def auth_age_s(self) -> Optional[int]:
+        """Seconds since the login's first factor; None when unknown (never "fresh")."""
+        return None if self.auth_time is None else max(0, int(_clock()) - self.auth_time)
+
+
+class _SessionCache:
+    """Recently read sessions by token hash, the least recent dropped first; facts of one database (``_KnownUsers``
+    in middleware/session.py does the same). Only the event loop's thread uses it."""
+
+    def __init__(self) -> None:
+        self._store: Optional[MetadataStore] = None
+        self._entries: OrderedDict[str, tuple[float, SignedInUser]] = OrderedDict()
+
+    def get(self, store: MetadataStore, token_hash: str, now: float) -> Optional[SignedInUser]:
+        if store is not self._store:
+            self._store, self._entries = store, OrderedDict()
+            return None
+        entry = self._entries.get(token_hash)
+        if entry is None:
+            return None
+        if now - entry[0] > AUTH_SESSION_CACHE_TTL_S:
+            del self._entries[token_hash]
+            return None
+        self._entries.move_to_end(token_hash)
+        return entry[1]
+
+    def put(self, store: MetadataStore, token_hash: str, user: SignedInUser, now: float) -> None:
+        if store is not self._store:
+            return
+        self._entries[token_hash] = (now, user)
+        while len(self._entries) > AUTH_SESSION_CACHE_MAX:
+            self._entries.popitem(last=False)
+
+    def drop(self, token_hash: str) -> None:
+        self._entries.pop(token_hash, None)
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+_cache = _SessionCache()
+
+
+def forget_cached_sessions() -> None:
+    """Drop every remembered session: the next request of each reads the database again."""
+    _cache.clear()
+
+
+def _signed_in(row: Mapping[str, Any]) -> Optional[SignedInUser]:
+    if not row.get("space_id"):
+        return None  # a login account always has one; refuse rather than serve an empty space
+    return SignedInUser(
+        user_hash=row["user_hash"], space_id=row["space_id"], email=row["email"], plan=row["plan"],
+        status=row["status"], expires_at=int(row["expires_at"]), auth_time=row["auth_time"],
+    )
+
+
+async def resolve_session(store: MetadataStore, token: Optional[str]) -> Optional[SignedInUser]:
+    """The signed-in user of a session cookie, or None (no such session, or expired). Reads only."""
+    if not token or len(token) > 4 * AUTH_SESSION_TOKEN_BYTES:
+        return None
+    token_hash = hash_token(token)
+    now = _clock()
+    user = _cache.get(store, token_hash, now)
+    if user is None:
+        row = await asyncio.to_thread(store.get_auth_session, token_hash)
+        user = _signed_in(row) if row else None
+        if user is None:
+            return None
+        _cache.put(store, token_hash, user, now)
+    if user.expires_at <= now:
+        _cache.drop(token_hash)
+        return None
+    return user
+
+
+def _refusal_for_status(status: str) -> Optional[ApiError]:
+    if status == USER_STATUS_ACTIVE:
+        return None
+    if status == USER_STATUS_DELETING:
+        return ApiError(403, "This account is being deleted.", API_ERROR_DELETING)
+    return ApiError(403, "This account is blocked. Contact the administrator.", API_ERROR_BLOCKED)
+
+
+def refusal_for(user: SignedInUser) -> Optional[ApiError]:
+    """Why a signed-in user may not be served (blocked, being deleted), or None."""
+    return _refusal_for_status(user.status)
+
+
+class AuthSessionService:
+    def __init__(self, store: MetadataStore) -> None:
+        self._store = store
+
+    # ── accounts ─────────────────────────────────────────────────────────
+    def link_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
+        """The account of a Clerk user, linked or created in one transaction (rules in the module docstring), with
+        its space id. ``clerk_user`` None: Clerk could not be asked, which only a known user survives. Raises
+        ApiError."""
+        store = self._store
+        with store.transaction():
+            user = self._linked_account(subject, clerk_user)
+            if not user.get("space_id"):  # an old account that never came back since spaces exist
+                store.ensure_space_id(user["user_hash"])
+                user = store.get_user(user["user_hash"]) or user
+            return user
+
+    def _linked_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
+        """Inside link_account's transaction."""
+        store = self._store
+        user = store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
+        if user is not None:
+            if clerk_user is not None:
+                self._refresh(user, clerk_user)
+            return store.get_user(user["user_hash"]) or user
+        email = clerk_user.email if clerk_user is not None else None
+        if not email:
+            raise ApiError(403, "Verify your email address with the login provider, then sign in again.",
+                           API_ERROR_EMAIL_UNVERIFIED)
+        in_use = ApiError(409, "This email address belongs to another account.", API_ERROR_EMAIL_IN_USE)
+        if _reserved(email):
+            raise in_use
+        user = store.get_user_by_email(email)
+        if user is not None:
+            if store.get_identity_subject(AUTH_PROVIDER_CLERK, user["user_hash"]) is not None:
+                raise in_use
+            store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
+            logger.info("Linked a Clerk login to the existing account %s", user["user_hash"])
+            return user
+        user = store.create_user(email, clerk_user.display_name, plan=PLAN_FREE, space_id=new_space_id())
+        store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
+        logger.info("Created the account %s for a new Clerk login", user["user_hash"])
+        return user
+
+    def _refresh(self, user: dict, clerk_user: ClerkUser) -> None:
+        """Follow a changed verified email (unless another account has it) and name. Inside a transaction()."""
+        store = self._store
+        email = clerk_user.email
+        if email and email != user["email"] and not _reserved(email):
+            if store.get_user_by_email(email) is None:
+                store.set_user_email(user["user_hash"], email)
+            else:
+                logger.warning("Account %s: the new email is held by another account; kept the old one",
+                               user["user_hash"])
+        if clerk_user.display_name and clerk_user.display_name != user.get("display_name"):
+            store.set_user_display_name(user["user_hash"], clerk_user.display_name)
+
+    def refresh_from_clerk(self, subject: str, clerk_user: ClerkUser) -> bool:
+        """A ``user.updated`` event: refresh the linked account; False when no account has this login."""
+        with self._store.transaction():
+            user = self._store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
+            if user is None:
+                return False
+            self._refresh(user, clerk_user)
+        forget_cached_sessions()
+        return True
+
+    def set_user_status(self, user_hash: str, status: str) -> bool:
+        """Block, unblock or mark an account; its sessions are refused from the next request on."""
+        changed = self._store.set_user_status(user_hash, status)
+        forget_cached_sessions()
+        return changed
+
+    def begin_account_deletion(self, subject: str) -> Optional[str]:
+        """The Clerk user was deleted: mark the account 'deleting' and end its sessions; returns its user_hash.
+
+        Removing the account's data (projects, files, rows, voices, the Clerk user) is a later step, which extends
+        this function; until then the account stays, refused with code "deleting"."""
+        user = self._store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
+        if user is None:
+            return None
+        self._store.set_user_status(user["user_hash"], USER_STATUS_DELETING)
+        self._store.delete_auth_sessions_of_user(user["user_hash"])
+        forget_cached_sessions()
+        logger.info("Account %s marked for deletion (its Clerk user was deleted)", user["user_hash"])
+        return user["user_hash"]
+
+    def end_provider_session(self, provider_session_id: str) -> int:
+        """A Clerk session was revoked, ended or removed: end ours made from it. Returns how many."""
+        ended = self._store.delete_auth_sessions_of_provider_session(provider_session_id)
+        forget_cached_sessions()
+        return ended
+
+    # ── sessions ─────────────────────────────────────────────────────────
+    async def sign_in(self, bearer: str, old_token: Optional[str]) -> tuple[str, dict]:
+        """Exchange a Clerk session token for a new session cookie value; returns it with the user's row.
+        The browser's previous session (``old_token``) ends. Raises ApiError."""
+        claims = await asyncio.to_thread(clerk_service.verify_token, bearer)
+        if claims is None:
+            raise ApiError(401, "Your login could not be checked. Sign in again.", API_ERROR_SIGNED_OUT)
+        known = await asyncio.to_thread(self._store.get_user_by_identity, AUTH_PROVIDER_CLERK, claims.subject)
+        try:
+            clerk_user = await clerk_service.fetch_user(claims.subject)
+        except clerk_service.ClerkUnavailable as exc:
+            logger.warning("Clerk did not answer for a login (%s)", exc)
+            if known is None:
+                raise ApiError(503, "The login service is not reachable. Try again in a moment.",
+                               API_ERROR_LOGIN_UNAVAILABLE) from None
+            clerk_user = None
+        if clerk_user is None and known is None:
+            raise ApiError(403, "Verify your email address with the login provider, then sign in again.",
+                           API_ERROR_EMAIL_UNVERIFIED)
+        user = await asyncio.to_thread(self.link_account, claims.subject, clerk_user)
+        refusal = _refusal_for_status(user["status"])
+        if refusal is not None:
+            raise refusal
+        token = secrets.token_urlsafe(AUTH_SESSION_TOKEN_BYTES)
+        now = int(_clock())
+        age = claims.first_factor_age_min
+        auth_time = now - age * _SECONDS_PER_MINUTE if age >= 0 else None
+        await asyncio.to_thread(self._replace_session, hash_token(token), user["user_hash"], claims.session_id,
+                                now, auth_time, hash_token(old_token) if old_token else None)
+        if old_token:
+            _cache.drop(hash_token(old_token))
+        return token, user
+
+    def _replace_session(self, token_hash: str, user_hash: str, provider_session_id: str, now: int,
+                         auth_time: Optional[int], old_hash: Optional[str]) -> None:
+        with self._store.transaction():
+            self._store.purge_expired_auth_sessions(now)
+            if old_hash:
+                self._store.delete_auth_session(old_hash)
+            self._store.create_auth_session(token_hash, user_hash, provider_session_id,
+                                            now + AUTH_SESSION_MAX_AGE_S, auth_time)
+
+    async def sign_out(self, token: Optional[str]) -> None:
+        """End the session of this cookie, if any."""
+        if not token:
+            return
+        token_hash = hash_token(token)
+        _cache.drop(token_hash)
+        await asyncio.to_thread(self._store.delete_auth_session, token_hash)
+
+    async def accept_terms(self, user_hash: str) -> None:
+        await asyncio.to_thread(self._store.accept_terms, user_hash)
+
+    # ── webhooks ─────────────────────────────────────────────────────────
+    async def handle_clerk_event(self, event_type: object, data: object) -> None:
+        """Apply one verified Clerk event. Every handler can run twice (Svix retries) without harm; unknown events
+        and events about unknown users change nothing."""
+        if not isinstance(event_type, str) or not isinstance(data, Mapping):
+            return
+        subject = data.get("id")
+        if event_type == "user.updated" and clerk_service.valid_subject(subject):
+            await asyncio.to_thread(self.refresh_from_clerk, subject, clerk_service.user_from_payload(data))
+        elif event_type == "user.deleted" and clerk_service.valid_subject(subject):
+            await asyncio.to_thread(self.begin_account_deletion, subject)
+        elif event_type in ("session.revoked", "session.ended", "session.removed") \
+                and clerk_service.valid_session_id(subject):
+            await asyncio.to_thread(self.end_provider_session, subject)

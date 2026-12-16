@@ -36,7 +36,7 @@ configure_utf8_stdio()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from middleware.session import SessionMiddleware
-from middleware.static_files import NoStoreStaticFiles, ProjectMediaFiles
+from middleware.static_files import OwnedStaticFiles, ProjectMediaFiles
 # Import services
 from services.llm_service import LLMService
 from services.scene_edit_service import SceneEditService
@@ -45,6 +45,9 @@ from services.impulse_response_service import ImpulseResponseService
 from services.tts_service import TTSService
 from services.job_store import job_store
 from services.io_jobs import sweep_orphaned_io_jobs
+from services.access_service import check_auth_config
+from services.api_errors import ApiError, api_error_handler
+from services.auth_session_service import AuthSessionService
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
 from services.model_version_impact_service import ModelVersionImpactService
@@ -58,7 +61,7 @@ from services.upload_sessions import UploadSessions
 from services.directivity_service import ensure_presets_built
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks
 
 # Import constants
 from config.constants import (
@@ -67,6 +70,7 @@ from config.constants import (
     TEMP_JANITOR_MAX_AGE_H,
     REDIS_URL,
     AUTH_DEV_BYPASS,
+    AUTH_MODE_CLERK,
     CF_ACCESS_AUD,
     CF_ACCESS_REQUIRE,
     CF_ACCESS_TEAM_DOMAIN,
@@ -78,14 +82,19 @@ from config.constants import (
 # supposed to sit behind Cloudflare Access, then CF_ACCESS_TEAM_DOMAIN /
 # CF_ACCESS_AUD are not set in the .env the process loaded (see the [env] lines
 # above) and every user will be anonymous.
-if CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD:
+# Refuses to start on a wrong login setup (unknown AUTH_MODE, a missing Clerk setting, dev mode behind Access);
+# the message names the setting, never its value.
+_AUTH_MODE = check_auth_config()
+if _AUTH_MODE == AUTH_MODE_CLERK:
+    _IDENTITY_MODE = "Clerk login sessions"
+elif CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD:
     _IDENTITY_MODE = f"Cloudflare Access ({CF_ACCESS_TEAM_DOMAIN})"
 elif AUTH_DEV_BYPASS:
     _IDENTITY_MODE = f"dev bypass ({DEV_USER_EMAIL})"
 else:
     _IDENTITY_MODE = "anonymous session cookie"
 print(
-    f"[auth] identity mode: {_IDENTITY_MODE}; CF_ACCESS_REQUIRE={CF_ACCESS_REQUIRE}; "
+    f"[auth] AUTH_MODE={_AUTH_MODE}; identity mode: {_IDENTITY_MODE}; CF_ACCESS_REQUIRE={CF_ACCESS_REQUIRE}; "
     f"env_local={_env_local!r}; "
     f"raw_team={os.environ.get('CF_ACCESS_TEAM_DOMAIN')!r}; "
     f"raw_aud_set={bool(os.environ.get('CF_ACCESS_AUD'))}; "
@@ -101,12 +110,8 @@ from utils.file_operations import ensure_all_temp_directories, janitor_cleanup_t
 from config.constants import (
     STATIC_MOUNT_PATH,
     STATIC_FILES_DIRECTORY,
-    IMPULSE_RESPONSE_DIR,
-    TEMP_SIMULATIONS_DIR,
     PROJECT_FILES_URL_PREFIX,
     PROJECTS_DATA_DIR,
-    PFFDTD_RIR_DIR,
-    PFFDTD_RIR_URL_PREFIX,
     PFFDTD_VERSION,
     )
 
@@ -156,6 +161,9 @@ project_archive.init_project_archive_router(ProjectExports(metadata_store, job_s
 storage.init_storage_router(model_store)
 project_scene_service = ProjectSceneService(metadata_store)
 share.init_share_router(ShareService(metadata_store, project_service))
+auth_session_service = AuthSessionService(metadata_store)
+auth.init_auth_router(auth_session_service)
+clerk_webhooks.init_clerk_webhooks_router(auth_session_service)
 project_scene.init_project_scene_router(project_scene_service, SceneTransferService(project_scene_service))
 
 # --- Ensure all directories exist before mounting static files ---
@@ -282,33 +290,13 @@ async def lifespan(app: FastAPI):
 # Launch the API
 app = FastAPI(lifespan=lifespan)
 
-# This makes files in "static/" available at "http://.../static/"
-app.mount(STATIC_MOUNT_PATH, NoStoreStaticFiles(directory=STATIC_FILES_DIRECTORY), name="static")
-
-# Mount impulse response directory
-app.mount(
-    "/static/impulse_responses",
-    NoStoreStaticFiles(directory=IMPULSE_RESPONSE_DIR),
-    name="impulse_responses"
-)
-
-# Mount simulations directory for Pyroomacoustics results
-app.mount(
-    "/static/temp",
-    NoStoreStaticFiles(directory=TEMP_SIMULATIONS_DIR),
-    name="temp"
-)
+# Generated sounds, impulse responses and solver IRs under temp/static. One mount serves all of them, so every file
+# goes through the owner check (middleware/static_files.py). The sub-mounts /static/impulse_responses,
+# /static/temp and /static/pffdtd_rir it used to shadow are gone: nothing could reach them.
+app.mount(STATIC_MOUNT_PATH, OwnedStaticFiles(directory=STATIC_FILES_DIRECTORY), name="static")
 
 # Saved media of projects
 app.mount(PROJECT_FILES_URL_PREFIX, ProjectMediaFiles(directory=PROJECTS_DATA_DIR), name="project_files")
-
-# Mount PFFDTD RIR output directory
-os.makedirs(PFFDTD_RIR_DIR, exist_ok=True)
-app.mount(
-    PFFDTD_RIR_URL_PREFIX,
-    NoStoreStaticFiles(directory=PFFDTD_RIR_DIR),
-    name="pffdtd_rir"
-)
 
 # --- Session Middleware (before CORS) ---
 app.add_middleware(SessionMiddleware)
@@ -334,8 +322,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Refusals with a code ({"detail", "code"}, services/api_errors.py)
+app.add_exception_handler(ApiError, api_error_handler)
+
 # --- Include Routers ---
 app.include_router(auth.router)
+app.include_router(clerk_webhooks.router)
 app.include_router(preferences.router)
 app.include_router(materials.router)
 app.include_router(directivities.router)

@@ -292,8 +292,10 @@ def test_an_oversized_upload_is_refused(monkeypatch, module, cap, url, field, fo
     assert "MB" in refused.json()["detail"]
 
 
-def test_the_caps_are_200_mb():
-    from config import constants
+def test_the_caps_fit_through_the_tunnel():
+    """Cloudflare refuses a request of 100 MB, with a page the app cannot explain."""
+    assert constants.AUDIO_UPLOAD_MAX_BYTES < 100 * 1000**2
+    assert constants.IR_UPLOAD_MAX_BYTES < 100 * 1000**2
 
     assert constants.AUDIO_UPLOAD_MAX_BYTES == constants.IR_UPLOAD_MAX_BYTES == 200 * 1024**2
     assert sounds.AUDIO_UPLOAD_MAX_BYTES == sed_extract.AUDIO_UPLOAD_MAX_BYTES == sed_analysis.AUDIO_UPLOAD_MAX_BYTES

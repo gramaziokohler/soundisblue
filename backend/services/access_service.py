@@ -19,17 +19,25 @@ from typing import Optional
 
 from config.constants import (
     ADMIN_EMAILS_ENV,
+    AUTH_DEV_BYPASS,
+    AUTH_MODE_CLERK,
+    AUTH_MODE_CLOUDFLARE,
+    AUTH_MODE_DEV,
+    AUTH_MODE_ENV,
+    AUTH_MODES,
     CF_ACCESS_AUD,
     CF_ACCESS_COOKIE,
     CF_ACCESS_JWT_HEADER,
     CF_ACCESS_JWT_LEEWAY_S,
     CF_ACCESS_JWKS_CACHE_TTL_S,
     CF_ACCESS_TEAM_DOMAIN,
+    DEV_USER_EMAIL,
     LOADTEST_EMAIL_DOMAIN,
     LOADTEST_SERVICE_TOKEN_IDS,
     LOADTEST_USER_HEADER,
     LOADTEST_USER_ID_PATTERN,
 )
+from services import clerk_service
 
 try:  # PyJWT is optional at import time so the app still boots without it.
     import jwt
@@ -58,18 +66,70 @@ def admin_emails() -> frozenset[str]:
     return frozenset(e.strip().lower() for e in os.environ.get(ADMIN_EMAILS_ENV, "").split(",") if e.strip())
 
 
-def may_change_api_keys(request) -> bool:
-    """Whether the caller may replace the server's API keys (POST /api/tokens).
+def auth_mode() -> str:
+    """The login mode (``AUTH_MODE``, read now): "cloudflare", "clerk" or "dev". Unset: "cloudflare" when Access is
+    configured, else "dev". Any other value raises, so nothing is served under a mode nobody chose (the start-up check
+    ``check_auth_config`` refuses it first)."""
+    raw = os.environ.get(AUTH_MODE_ENV, "").strip().lower()
+    if not raw:
+        return AUTH_MODE_CLOUDFLARE if cf_configured() else AUTH_MODE_DEV
+    if raw not in AUTH_MODES:
+        raise RuntimeError(f"{AUTH_MODE_ENV} has an unknown value; use one of {', '.join(AUTH_MODES)}")
+    return raw
 
-    Without Cloudflare Access (local development: anonymous cookie or dev bypass) everyone may. Once Access is
-    configured, only a caller whose verified Access email (``request.state.access_email``, set by
-    ``middleware/session.py``) is in ``ADMIN_EMAILS``: a request without a valid token falls back to an anonymous
-    identity and is refused, as is a load-test token. Depends on the server's configuration, never on the request.
+
+def check_auth_config() -> str:
+    """The mode the API runs in; raises RuntimeError (the API does not start) when its settings are wrong.
+
+    Clerk mode needs every Clerk setting, well formed; the message names the setting, never its value. Clerk wins over
+    a configured Cloudflare Access, whose token then only backs up the administrator check (``is_admin``). An
+    explicit dev mode is refused while Access is configured: dev lets anyone change the server's API keys.
     """
-    if not cf_configured():
+    mode = auth_mode()
+    if mode == AUTH_MODE_CLERK:
+        problems = clerk_service.settings_problems()
+        if problems:
+            raise RuntimeError(f"{AUTH_MODE_ENV}=clerk cannot start: " + "; ".join(problems))
+    elif mode == AUTH_MODE_DEV and cf_configured():
+        raise RuntimeError(
+            f"{AUTH_MODE_ENV}=dev while CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set: dev mode lets anyone change "
+            f"the server's API keys. Use {AUTH_MODE_ENV}=cloudflare (or unset it), or remove the Access settings."
+        )
+    return mode
+
+
+def _admin(email: Optional[str]) -> bool:
+    return bool(email) and str(email).strip().lower() in admin_emails()
+
+
+def is_admin(request) -> bool:
+    """Whether the caller is an administrator: their *verified* email is in ``ADMIN_EMAILS``.
+
+    cloudflare  the email verified from the Access JWT (``request.state.access_email``); the anonymous fallback and
+                load-test tokens have none.
+    clerk       the account's email (verified by Clerk before it was linked or changed); when Access is configured
+                too, the request must also carry a valid Access JWT whose email is an administrator.
+    dev         the dev bypass user, when ``AUTH_DEV_BYPASS`` is on; an anonymous browser never.
+    """
+    state = request.state
+    mode = auth_mode()
+    if mode == AUTH_MODE_CLERK:
+        if not _admin(getattr(state, "user_email", None)):
+            return False
+        return not cf_configured() or _admin(extract_email(request))
+    if mode == AUTH_MODE_CLOUDFLARE:
+        return _admin(getattr(state, "access_email", None))
+    email = getattr(state, "user_email", None)
+    return AUTH_DEV_BYPASS and email == DEV_USER_EMAIL and _admin(email)
+
+
+def may_change_api_keys(request) -> bool:
+    """Whether the caller may replace the server's API keys (POST /api/tokens): everyone in dev mode (local
+    development), else only an administrator (``is_admin``). Never decided by what the request claims, and never
+    opened by the mere absence of Cloudflare Access."""
+    if auth_mode() == AUTH_MODE_DEV:
         return True
-    email = getattr(request.state, "access_email", None)
-    return bool(email) and email.strip().lower() in admin_emails()
+    return is_admin(request)
 
 
 def _get_jwks_client():

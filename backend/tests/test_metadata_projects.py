@@ -110,8 +110,11 @@ def test_migration_is_additive_only(old_db):
         new_columns, new_rows = after[table]
         assert new_columns[: len(columns)] == columns, table
         assert [{c: r[c] for c in columns} for r in new_rows] == rows, table
-    assert set(after) - set(before) == {"projects", "project_revisions", "project_shares"}
-    assert set(after["users"][0]) - set(before["users"][0]) == {"space_id"}
+    assert set(after) - set(before) == {
+        "projects", "project_revisions", "project_shares", "user_identities", "auth_sessions"}
+    assert set(after["users"][0]) - set(before["users"][0]) == {
+        "space_id", "plan", "status", "extra_generations", "terms_accepted_at"}
+    assert {row["plan"] for row in after["users"][1]} == {"member"}  # everyone from before plans keeps everything
     changed = [t for t in before if after[t][0] != before[t][0]]
     assert changed == ["users"]
 

@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
+from routers.model_deps import SpaceId
 from services.bbc_service import search_sounds, download_sound
 from config.constants import MAX_SEARCH_RESULTS, TEMP_LIBRARY_DIR
 from utils.safe_path import file_in
@@ -53,9 +54,9 @@ class DownloadRequest(BaseModel):
 
 
 @router.post("/search", response_model=SearchResponse)
-async def search_library(request: SearchRequest):
+async def search_library(request: SearchRequest, _space_id: SpaceId):
     """
-    Search the BBC Sound Effects library via their public API.
+    Search the BBC Sound Effects library via their public API. Only for a request with a space (401 else).
 
     Args:
         request: SearchRequest with prompt and optional max_results
@@ -93,9 +94,9 @@ async def search_library(request: SearchRequest):
 
 
 @router.post("/download")
-async def download_library_sound(request: DownloadRequest):
+async def download_library_sound(request: DownloadRequest, _space_id: SpaceId):
     """
-    Download a sound from the BBC library.
+    Download a sound from the BBC library. Only for a request with a space (401 else).
 
     The sound is fetched into a temporary folder of this request alone, streamed to the caller and deleted once the
     response is sent: no other request ever reads it by name.

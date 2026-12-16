@@ -1871,3 +1871,21 @@ class TokenStatusResponse(BaseModel):
     openai_api_key_set: bool
     anthropic_api_key_set: bool
     can_edit: bool
+
+
+class AuthConfigResponse(BaseModel):
+    """GET /api/public/auth-config: how the browser signs in. Public: the publishable key is public by design."""
+    auth_mode: str  # "cloudflare" | "clerk" | "dev"
+    clerk_publishable_key: Optional[str] = None  # set in clerk mode only
+
+
+class CurrentUser(BaseModel):
+    """GET /api/me (and the answer of POST /api/auth/session): who the caller is. Never the space id."""
+    email: Optional[str] = None
+    user_id: Optional[str] = None
+    display_name: Optional[str] = None
+    plan: Optional[str] = None  # "free" | "member"
+    status: Optional[str] = None  # "active" | "blocked" | "deleting"
+    is_admin: bool = False
+    auth_mode: str = ""  # "cloudflare" | "clerk" | "dev"
+    terms_accepted: bool = False

@@ -1723,7 +1723,10 @@ CLERK_ISSUER_ENV = "CLERK_ISSUER"  # https://<frontend api host>, exactly the to
 CLERK_SECRET_KEY_ENV = "CLERK_SECRET_KEY"  # Backend API key (sk_…)
 CLERK_AUTHORIZED_PARTIES_ENV = "CLERK_AUTHORIZED_PARTIES"  # comma-separated exact origins of the app
 CLERK_WEBHOOK_SECRET_ENV = "CLERK_WEBHOOK_SECRET"  # Svix signing secret (whsec_…)
-CLERK_REQUIRED_ENV = (CLERK_ISSUER_ENV, CLERK_SECRET_KEY_ENV, CLERK_AUTHORIZED_PARTIES_ENV, CLERK_WEBHOOK_SECRET_ENV)
+# Publishable key (pk_…): public by design, handed to the browser by GET /api/public/auth-config.
+CLERK_PUBLISHABLE_KEY_ENV = "CLERK_PUBLISHABLE_KEY"
+CLERK_REQUIRED_ENV = (CLERK_ISSUER_ENV, CLERK_SECRET_KEY_ENV, CLERK_PUBLISHABLE_KEY_ENV, CLERK_AUTHORIZED_PARTIES_ENV,
+                      CLERK_WEBHOOK_SECRET_ENV)
 AUTH_PROVIDER_CLERK = "clerk"  # user_identities.provider
 CLERK_JWKS_PATH = "/.well-known/jwks.json"
 CLERK_JWKS_CACHE_TTL_S = 3600

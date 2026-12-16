@@ -37,6 +37,11 @@ NO_CALLER_FOUND = "NO CALLER FOUND"
 EXTERNAL_CALLERS: Dict[str, str] = {
     "/api/healthz": "production supervisor health probe (outside the repo); middleware/session.py skips the session for it",
     "/api/me": "scripts/loadtest/scenarios.py (which user each virtual user is)",
+    "/api/auth/session": "frontend lands in the next step of this branch",
+    "/api/auth/logout": "frontend lands in the next step of this branch",
+    "/api/auth/accept-terms": "frontend lands in the next step of this branch",
+    "/api/public/auth-config": "frontend lands in the next step of this branch",
+    "/api/webhooks/clerk": "Clerk (delivered by Svix, signed); exists only with AUTH_MODE=clerk",
     "/api/queue/status": "scripts/loadtest (payloads.py, run.py) and the manual checks in deploy/README.md",
     "/api/pyroomacoustics/run-simulation-geometry": "scripts/loadtest/scenarios.py",
     # Share view (anonymous): the paths are built from SHARE_VIEW.PUBLIC_API_PREFIX or returned by the backend.

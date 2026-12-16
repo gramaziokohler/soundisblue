@@ -1,59 +1,116 @@
 """Identity middleware: who the caller is, and which private space is theirs.
 
-  1. If Cloudflare Access is configured, verify the Access JWT and use its
-     verified ``email`` as the identity (no custom login). An allowlisted
-     service token + ``X-Loadtest-User`` header maps to a synthetic load-test
-     user instead (see ``LOADTEST_SERVICE_TOKEN_IDS``).
-  2. Else if ``AUTH_DEV_BYPASS`` is set, use ``DEV_USER_EMAIL`` (local dev).
-  3. Else an anonymous user, ``anon+<token>@local``, named by the
-     ``soundisblue_session`` cookie.
+The login mode (``access_service.auth_mode``) decides who the caller is:
 
-Every user has one private space (``users.space_id``: random, so it cannot be
-guessed from the email). ``request.state.session_id`` is that space id: the
-folder of the user's files, the owner of their jobs and the scope of their
-projects. ``user_email`` / ``user_hash`` name the user. ``access_email`` is the
-email verified from a Cloudflare Access JWT, and None for every other identity
-(anonymous, dev bypass, load-test token): what an administrator check reads
-(``access_service.may_change_api_keys``). The cookie only says
-which anonymous user this is. It never holds the space id, which is in the
-owner's media addresses and must not work as a credential.
+* ``clerk``: our login session. The ``soundisblue_auth`` cookie (made by POST /api/auth/session from a Clerk login,
+  ``services/auth_session_service.py``) names the user; without a valid one the answer is 401 "signed_out", never an
+  anonymous user. A blocked account gets 403 "blocked", one being deleted 403 "deleting". Every request that changes
+  something (not GET/HEAD/OPTIONS) needs an ``Origin`` in ``CLERK_AUTHORIZED_PARTIES`` (403 "bad_origin"), and a
+  signed-in user's changes are rate limited (429 "rate_limited"; saving the scene, upload parts and mesh reads are
+  not counted). Open without a session: /api/healthz, /api/public/…, and POST /api/auth/session, /api/auth/logout,
+  /api/webhooks/clerk; a path matches exactly or by whole segments ("/api/publicity" is not public).
+* ``cloudflare`` and ``dev`` (as before accounts existed):
+  1. If Cloudflare Access is configured, verify the Access JWT and use its verified ``email`` as the identity. An
+     allowlisted service token + ``X-Loadtest-User`` header maps to a synthetic load-test user instead
+     (see ``LOADTEST_SERVICE_TOKEN_IDS``).
+  2. Else if ``AUTH_DEV_BYPASS`` is set, use ``DEV_USER_EMAIL`` (local dev).
+  3. Else an anonymous user, ``anon+<token>@local``, named by the ``soundisblue_session`` cookie.
+
+Every user has one private space (``users.space_id``: random, so it cannot be guessed from the email).
+``request.state.session_id`` is that space id: the folder of the user's files, the owner of their jobs and the scope
+of their projects. ``user_email`` / ``user_hash`` name the user; ``plan``, ``user_status`` and ``auth_age_s`` (seconds
+since the login's first factor, None when unknown: only clerk mode knows it) describe the account; outside clerk mode
+everyone is an active member. ``access_email`` is the email verified from a Cloudflare Access JWT, and None for every
+other identity: what the administrator check of cloudflare mode reads (``access_service.is_admin``). The cookies only
+say which session or anonymous user this is. They never hold the space id, which is in the owner's media addresses
+and must not work as a credential.
+
+Media (/static, /project-files): in clerk and cloudflare modes they need the identity too, and the mounts
+(``middleware/static_files.py``) serve a file only to the space it belongs to. Resolving a media request never writes:
+an unknown anonymous cookie gets no user. In dev mode they stay open, because the dev frontend fetches them from
+another port without the cookie.
 
 The database is off the hot path: the first request of a user looks the ids up in a thread, later ones find them in
-memory (``_KnownUsers``), so a writer holding the store's lock never stalls the event loop.
+memory (``_KnownUsers``, and the session cache of ``auth_session_service``), so a writer holding the store's lock
+never stalls the event loop.
 """
 
 import asyncio
 import logging
-import os
+import re
 import secrets
 from collections import OrderedDict
+from typing import Optional
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from config.constants import (
+    API_ERROR_BAD_ORIGIN,
+    API_ERROR_IDENTITY_UNAVAILABLE,
+    API_ERROR_RATE_LIMITED,
+    API_ERROR_SIGNED_OUT,
+    AUTH_COOKIE,
     AUTH_DEV_BYPASS,
+    AUTH_LOGOUT_PATH,
+    AUTH_MODE_CLERK,
+    AUTH_MODE_DEV,
+    AUTH_RATE_MAX_CLIENTS,
+    AUTH_RATE_WINDOW_S,
+    AUTH_SAFE_METHODS,
+    AUTH_SESSION_PATH,
     CF_ACCESS_REQUIRE,
+    CLERK_WEBHOOK_PATH,
+    COOKIE_SECURE,
     DEV_USER_EMAIL,
+    HEALTHZ_PATH,
     IDENTITY_CACHE_MAX_USERS,
+    PLAN_MEMBER,
     PROJECT_FILES_URL_PREFIX,
     PUBLIC_API_PREFIX,
     SESSION_COOKIE,
     SESSION_COOKIE_LEGACY,
     SESSION_COOKIE_MAX_AGE,
     SESSION_TOKEN_BYTES,
+    STATIC_MOUNT_PATH,
+    USER_CHANGE_RATE_EXEMPT,
+    USER_CHANGE_RATE_GLOBAL,
+    USER_CHANGE_RATE_PER_USER,
+    USER_STATUS_ACTIVE,
 )
-from services.access_service import cf_configured, extract_email, extract_loadtest_email
+from services.access_service import auth_mode, cf_configured, extract_email, extract_loadtest_email
+from services.api_errors import api_error_response
+from services.auth_session_service import refusal_for, resolve_session
+from services.clerk_service import authorized_parties
 from services.metadata_store import MetadataStore, metadata_store
+from services.rate_limiter import ClientRateLimiter
 
 logger = logging.getLogger(__name__)
 
-_COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "true").lower() in ("true", "1", "yes")
+_MEDIA_PREFIXES = (STATIC_MOUNT_PATH, PROJECT_FILES_URL_PREFIX)
+# POST only: reachable without a session in clerk mode (signing in, signing out, Clerk's events).
+_SIGN_IN_PATHS = frozenset({AUTH_SESSION_PATH, AUTH_LOGOUT_PATH, CLERK_WEBHOOK_PATH})
+_CHANGE_RATE_EXEMPT = tuple((method, re.compile(pattern)) for method, pattern in USER_CHANGE_RATE_EXEMPT)
+_user_limiter = ClientRateLimiter(
+    per_client=USER_CHANGE_RATE_PER_USER,
+    overall=USER_CHANGE_RATE_GLOBAL,
+    window_s=AUTH_RATE_WINDOW_S,
+    max_clients=AUTH_RATE_MAX_CLIENTS,
+)
 
-# Static/media routes never need identity and are hit many times per page — skip
-# all DB work and cookie writes for them. Public share routes (`/api/public`) are
-# reached by anonymous embeds without an Access JWT, so they skip it too.
-_SKIP_PREFIXES = ("/static", PROJECT_FILES_URL_PREFIX, PUBLIC_API_PREFIX)
+
+def _plain(path: str) -> bool:
+    """A path without dot segments, empty segments or backslashes: only such a path can match a public prefix."""
+    return "\\" not in path and not any(seg in ("", ".", "..") for seg in path.split("/")[1:])
+
+
+def _under(path: str, prefix: str) -> bool:
+    """``path`` is ``prefix`` or below it by whole segments."""
+    return _plain(path) and (path == prefix or path.startswith(prefix + "/"))
+
+
+def _is_media(path: str) -> bool:
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in _MEDIA_PREFIXES)
 
 
 def _set_cookie(response, token: str) -> None:
@@ -61,10 +118,27 @@ def _set_cookie(response, token: str) -> None:
         SESSION_COOKIE,
         token,
         httponly=True,
-        secure=_COOKIE_SECURE,
+        secure=COOKIE_SECURE,
         samesite="lax",
         max_age=SESSION_COOKIE_MAX_AGE,
     )
+
+
+def _set_identity(request, space_id: str, email: Optional[str], user_hash: Optional[str],
+                  access_email: Optional[str] = None, plan: Optional[str] = None, status: Optional[str] = None,
+                  auth_age_s: Optional[int] = None) -> None:
+    state = request.state
+    state.session_id = space_id
+    state.user_email = email
+    state.user_hash = user_hash
+    state.access_email = access_email
+    state.plan = plan
+    state.user_status = status
+    state.auth_age_s = auth_age_s
+
+
+def _no_identity(request) -> None:
+    _set_identity(request, "", None, None)
 
 
 class _KnownUsers:
@@ -104,27 +178,50 @@ def _look_up(store: MetadataStore, email: str, display_name: str | None) -> tupl
     return user["user_hash"], user["space_id"] or store.ensure_space_id(user["user_hash"])
 
 
-async def _identify(email: str, display_name: str | None = None) -> tuple[str, str]:
+def _find(store: MetadataStore, email: str) -> tuple[str, str] | None:
+    """``(user_hash, space_id)`` of an existing user with a space; writes nothing (media requests)."""
+    user = store.get_user_by_email(email)
+    return (user["user_hash"], user["space_id"]) if user and user["space_id"] else None
+
+
+async def _identify(email: str, display_name: str | None = None, create: bool = True) -> tuple[str, str] | None:
     """``(user_hash, space_id)``: from memory for a known user, else from the database in a thread, so a slow writer
-    holding the store's lock never stalls the event loop."""
+    holding the store's lock never stalls the event loop. ``create=False``: None for a user not in the database."""
     store = metadata_store
     known = _known_users.get(store, email)
     if known is not None:
         return known
-    user_hash, space_id = await asyncio.to_thread(_look_up, store, email, display_name)
-    if space_id:
-        _known_users.put(store, email, (user_hash, space_id))
-    return user_hash, space_id
+    if create:
+        ids = await asyncio.to_thread(_look_up, store, email, display_name)
+    else:
+        ids = await asyncio.to_thread(_find, store, email)
+    if ids and ids[1]:
+        _known_users.put(store, email, ids)
+    return ids
+
+
+def _unavailable() -> JSONResponse:
+    return api_error_response(
+        503, "The server could not check who you are. Try again in a moment.", API_ERROR_IDENTITY_UNAVAILABLE)
+
+
+def _change_counted(method: str, path: str) -> bool:
+    return method not in AUTH_SAFE_METHODS and not any(
+        method == m and pattern.match(path) for m, pattern in _CHANGE_RATE_EXEMPT)
 
 
 class SessionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        # Liveness probe (the local supervisor), media and public share routes: no identity, no DB, no cookie.
-        if request.url.path == "/api/healthz" or request.url.path.startswith(_SKIP_PREFIXES):
-            request.state.session_id = ""
-            request.state.user_email = None
-            request.state.user_hash = None
-            request.state.access_email = None
+        mode = auth_mode()
+        if mode == AUTH_MODE_CLERK:
+            return await self._clerk(request, call_next)
+
+        path = request.scope.get("path", "")
+        media = _is_media(path)
+        # Liveness probe (the local supervisor) and public share routes: no identity, no DB, no cookie. Media too in
+        # dev mode (see the module docstring).
+        if path == HEALTHZ_PATH or _under(path, PUBLIC_API_PREFIX) or (media and mode == AUTH_MODE_DEV):
+            _no_identity(request)
             return await call_next(request)
 
         email = None
@@ -140,7 +237,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                 # silent degradation visible.
                 logger.info(
                     "Cloudflare Access configured but no verifiable token on %s — anonymous fallback",
-                    request.url.path,
+                    path,
                 )
                 if CF_ACCESS_REQUIRE:
                     # Access is enforced but this request carries no valid token.
@@ -155,24 +252,54 @@ class SessionMiddleware(BaseHTTPMiddleware):
         new_token = None
         try:
             if email:
-                user_hash, space_id = await _identify(email)
+                ids = await _identify(email, create=not media)
             else:
                 token = request.cookies.get(SESSION_COOKIE) or request.cookies.get(SESSION_COOKIE_LEGACY)
-                if not token:
+                if not token and not media:
                     token = new_token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
-                email = f"anon+{token}@local"
-                user_hash, space_id = await _identify(email, "Anonymous")
+                email = f"anon+{token}@local" if token else None
+                ids = await _identify(email, "Anonymous", create=not media) if email else None
         except Exception as exc:  # noqa: BLE001 - whatever fails, nobody is served without a space of their own
             logger.exception("Identity resolution failed: %s", exc)
-            return JSONResponse(
-                {"detail": "The server could not check who you are. Try again in a moment."}, status_code=503)
+            return _unavailable()
 
-        request.state.session_id = space_id
-        request.state.user_email = email
-        request.state.user_hash = user_hash
-        request.state.access_email = access_email
+        if ids is None:  # media of a user this server does not know: the mounts answer 404
+            _no_identity(request)
+            return await call_next(request)
+        user_hash, space_id = ids
+        _set_identity(request, space_id, email, user_hash, access_email, PLAN_MEMBER, USER_STATUS_ACTIVE)
 
         response = await call_next(request)
         if new_token:
             _set_cookie(response, new_token)
         return response
+
+    async def _clerk(self, request, call_next):
+        path = request.scope.get("path", "")
+        method = request.method.upper()
+        public = _under(path, PUBLIC_API_PREFIX)
+        if method not in AUTH_SAFE_METHODS and not public and path != CLERK_WEBHOOK_PATH:
+            if request.headers.get("origin") not in authorized_parties():
+                return api_error_response(
+                    403, "This request did not come from the app's own pages.", API_ERROR_BAD_ORIGIN)
+        if path == HEALTHZ_PATH or public or (method == "POST" and path in _SIGN_IN_PATHS):
+            _no_identity(request)
+            return await call_next(request)
+
+        try:
+            user = await resolve_session(metadata_store, request.cookies.get(AUTH_COOKIE))
+        except Exception as exc:  # noqa: BLE001 - whatever fails, nobody is served without a space of their own
+            logger.exception("Session lookup failed: %s", exc)
+            return _unavailable()
+        if user is None:
+            return api_error_response(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
+        refusal = refusal_for(user)
+        if refusal is not None:
+            return api_error_response(refusal.status_code, str(refusal.detail), refusal.code)
+        if _change_counted(method, path) and not _user_limiter.allow(user.user_hash):
+            return api_error_response(
+                429, "Too many changes in a short time. Wait a moment, then try again.", API_ERROR_RATE_LIMITED)
+
+        _set_identity(request, user.space_id, user.email, user.user_hash, None, user.plan, user.status,
+                      user.auth_age_s())
+        return await call_next(request)

@@ -26,7 +26,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from config.constants import APP_DB_PATH, PROJECT_ID_BYTES, SHARE_ID_BYTES
+from config.constants import (
+    APP_DB_PATH,
+    PLAN_FREE,
+    PLAN_MEMBER,
+    PROJECT_ID_BYTES,
+    SHARE_ID_BYTES,
+    USER_HASH_BYTES,
+    USER_STATUS_ACTIVE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +57,35 @@ CREATE TABLE IF NOT EXISTS users (
     email         TEXT UNIQUE NOT NULL,
     display_name  TEXT,
     created_at    TEXT NOT NULL,
-    space_id      TEXT  -- private space, see ensure_space_id(); unique index in _migrate()
+    space_id      TEXT,  -- private space, see ensure_space_id(); unique index in _migrate()
+    -- Accounts (docs/plans/2026-12-16-public-accounts.md). The same columns are added to older files by _migrate(),
+    -- which makes their users members. Every insert names the plan: the default is the smaller one.
+    plan              TEXT NOT NULL DEFAULT 'free',     -- 'free' | 'member'
+    status            TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'blocked' | 'deleting'
+    extra_generations INTEGER NOT NULL DEFAULT 0,
+    terms_accepted_at TEXT
+);
+
+-- Which login names which user: (provider, subject) -> user_hash, e.g. ('clerk', 'user_…'). The login provider's id,
+-- not the email, names the account; one identity per provider and user.
+CREATE TABLE IF NOT EXISTS user_identities (
+    provider      TEXT NOT NULL,
+    subject       TEXT NOT NULL,
+    user_hash     TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (provider, subject),
+    UNIQUE (provider, user_hash)
+);
+
+-- Our login sessions (AUTH_MODE=clerk, services/auth_session_service.py): only the SHA-256 of the cookie is kept.
+-- expires_at and auth_time are Unix seconds; auth_time (the login's first factor) is NULL when unknown.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash          TEXT PRIMARY KEY,
+    user_hash           TEXT NOT NULL,
+    provider_session_id TEXT,
+    created_at          TEXT NOT NULL,
+    expires_at          INTEGER NOT NULL,
+    auth_time           INTEGER
 );
 
 -- No code reads or writes the tables from here to `blob_refs`: they held shared workspaces, invites and links to
@@ -254,6 +290,8 @@ CREATE TABLE IF NOT EXISTS project_shares (
 CREATE INDEX IF NOT EXISTS idx_projects_space ON projects(space_id);
 CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_provider_session ON auth_sessions(provider_session_id);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_created ON bug_reports(created_at);
 CREATE INDEX IF NOT EXISTS idx_custom_voices_user ON custom_voices(user_hash);
 CREATE INDEX IF NOT EXISTS idx_user_materials_user ON user_materials(user_hash);
@@ -268,6 +306,11 @@ CREATE INDEX IF NOT EXISTS idx_model_shares_ws ON model_shares(workspace_id, mod
 
 def new_project_id() -> str:
     return secrets.token_hex(PROJECT_ID_BYTES)
+
+
+def new_space_id() -> str:
+    """A random private space id (``SPACE_ID_PATTERN``), never derived from the email."""
+    return _new_id()
 
 
 class MetadataStore:
@@ -302,6 +345,17 @@ class MetadataStore:
         user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "space_id" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN space_id TEXT")
+        for column, ddl in (
+            ("plan", f"TEXT NOT NULL DEFAULT '{PLAN_FREE}'"),
+            ("status", f"TEXT NOT NULL DEFAULT '{USER_STATUS_ACTIVE}'"),
+            ("extra_generations", "INTEGER NOT NULL DEFAULT 0"),
+            ("terms_accepted_at", "TEXT"),
+        ):
+            if column not in user_cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
+        if "plan" not in user_cols:
+            # Everyone who had an account before there were plans keeps everything.
+            conn.execute("UPDATE users SET plan = ?", (PLAN_MEMBER,))
         # SQLite cannot add a UNIQUE column, so the constraint is an index on old and new files alike.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space_id)")
 
@@ -367,18 +421,44 @@ class MetadataStore:
             return self._execute(sql, params)
 
     # ── users ────────────────────────────────────────────────────────────
-    def get_or_create_user(self, email: str, display_name: Optional[str] = None) -> dict:
+    # A user is found by the email column, never by hashing the email: an account made by a login provider has a
+    # random user_hash, and must be found again when the API runs behind Cloudflare Access (a rollback).
+    def get_or_create_user(self, email: str, display_name: Optional[str] = None, *, plan: str = PLAN_MEMBER) -> dict:
+        """The user with this email, created on the first visit (Cloudflare Access, dev and anonymous users: members).
+
+        A new user's hash is the email's hash, unless a user of another email holds it (a login account that
+        changed its email away), then it is random: the old owner's space never passes to the next one."""
         email = email.strip().lower()
-        uh = user_hash_for_email(email)
-        rows = self._query("SELECT * FROM users WHERE user_hash = ?", (uh,))
-        if rows:
-            return dict(rows[0])
-        default_name = display_name or email.split("@")[0]
+        user = self.get_user_by_email(email)
+        if user is not None:
+            return user
+        with self.transaction():
+            user = self.get_user_by_email(email)
+            if user is not None:
+                return user
+            user_hash = user_hash_for_email(email)
+            if self.get_user(user_hash) is not None:
+                user_hash = None
+            return self.create_user(email, display_name or email.split("@")[0], plan=plan, user_hash=user_hash)
+
+    def get_user_by_email(self, email: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM users WHERE email = ?", (email.strip().lower(),))
+        return dict(rows[0]) if rows else None
+
+    def create_user(
+        self, email: str, display_name: Optional[str], *, plan: str, user_hash: Optional[str] = None,
+        space_id: Optional[str] = None,
+    ) -> dict:
+        """Insert a user (``user_hash`` None: random). Fails when the email is taken: look it up first, in the same
+        transaction()."""
+        user_hash = user_hash or secrets.token_hex(USER_HASH_BYTES)
+        email = email.strip().lower()
         self._execute(
-            "INSERT OR IGNORE INTO users (user_hash, email, display_name, created_at) VALUES (?, ?, ?, ?)",
-            (uh, email, default_name, _now()),
+            "INSERT INTO users (user_hash, email, display_name, created_at, space_id, plan, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user_hash, email, display_name or email.split("@")[0], _now(), space_id, plan, USER_STATUS_ACTIVE),
         )
-        return dict(self._query("SELECT * FROM users WHERE user_hash = ?", (uh,))[0])
+        return dict(self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))[0])
 
     def get_user(self, user_hash: str) -> Optional[dict]:
         rows = self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))
@@ -390,12 +470,86 @@ class MetadataStore:
         if user and not user["space_id"]:
             # "IS NULL" lets only one of two simultaneous first requests write; both read the stored value.
             self._execute(
-                "UPDATE users SET space_id = ? WHERE user_hash = ? AND space_id IS NULL", (_new_id(), user_hash)
+                "UPDATE users SET space_id = ? WHERE user_hash = ? AND space_id IS NULL", (new_space_id(), user_hash)
             )
             user = self.get_user(user_hash)
         if not user:
             raise ValueError(f"unknown user: {user_hash}")
         return user["space_id"]
+
+    def set_user_email(self, user_hash: str, email: str) -> None:
+        """Change a user's email; check first, in the same transaction(), that no other user has it."""
+        self._execute_in_transaction("UPDATE users SET email = ? WHERE user_hash = ?", (email.strip().lower(), user_hash))
+
+    def set_user_display_name(self, user_hash: str, display_name: str) -> None:
+        self._execute("UPDATE users SET display_name = ? WHERE user_hash = ?", (display_name, user_hash))
+
+    def set_user_status(self, user_hash: str, status: str) -> bool:
+        """'active', 'blocked' or 'deleting'; False for an unknown user."""
+        return self._execute("UPDATE users SET status = ? WHERE user_hash = ?", (status, user_hash)) > 0
+
+    def accept_terms(self, user_hash: str) -> None:
+        """Record when the user accepted the terms, the first time only."""
+        self._execute(
+            "UPDATE users SET terms_accepted_at = ? WHERE user_hash = ? AND terms_accepted_at IS NULL",
+            (_now(), user_hash),
+        )
+
+    # ── login identities ─────────────────────────────────────────────────
+    def get_user_by_identity(self, provider: str, subject: str) -> Optional[dict]:
+        rows = self._query(
+            "SELECT u.* FROM user_identities i JOIN users u ON u.user_hash = i.user_hash "
+            "WHERE i.provider = ? AND i.subject = ?",
+            (provider, subject),
+        )
+        return dict(rows[0]) if rows else None
+
+    def get_identity_subject(self, provider: str, user_hash: str) -> Optional[str]:
+        """The login of this provider that names the user, if any."""
+        rows = self._query(
+            "SELECT subject FROM user_identities WHERE provider = ? AND user_hash = ?", (provider, user_hash)
+        )
+        return rows[0]["subject"] if rows else None
+
+    def add_user_identity(self, provider: str, subject: str, user_hash: str) -> None:
+        """Link a login to a user, inside the transaction() that checked neither is linked yet."""
+        self._execute_in_transaction(
+            "INSERT INTO user_identities (provider, subject, user_hash, created_at) VALUES (?, ?, ?, ?)",
+            (provider, subject, user_hash, _now()),
+        )
+
+    # ── login sessions ───────────────────────────────────────────────────
+    def create_auth_session(
+        self, token_hash: str, user_hash: str, provider_session_id: Optional[str], expires_at: int,
+        auth_time: Optional[int],
+    ) -> None:
+        self._execute(
+            "INSERT INTO auth_sessions (token_hash, user_hash, provider_session_id, created_at, expires_at, auth_time) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (token_hash, user_hash, provider_session_id, _now(), int(expires_at), auth_time),
+        )
+
+    def get_auth_session(self, token_hash: str) -> Optional[dict]:
+        """The session with its user's ids, email, plan and status; None when it does not exist (expired or not)."""
+        rows = self._query(
+            "SELECT s.token_hash, s.provider_session_id, s.expires_at, s.auth_time, u.user_hash, u.space_id, "
+            "u.email, u.display_name, u.plan, u.status FROM auth_sessions s JOIN users u ON u.user_hash = s.user_hash "
+            "WHERE s.token_hash = ?",
+            (token_hash,),
+        )
+        return dict(rows[0]) if rows else None
+
+    def delete_auth_session(self, token_hash: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_auth_sessions_of_provider_session(self, provider_session_id: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE provider_session_id = ?", (provider_session_id,))
+
+    def delete_auth_sessions_of_user(self, user_hash: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE user_hash = ?", (user_hash,))
+
+    def purge_expired_auth_sessions(self, now: int) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(now),))
 
     # ── projects ─────────────────────────────────────────────────────────
     def create_project(

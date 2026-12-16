@@ -8,15 +8,20 @@ import { createPortal } from 'react-dom';
 import { BarButton } from '@/components/ui/BarButton';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon } from '@/components/ui/Icon';
-import { DAW, SCENE_BOTTOM_BAR } from '@/utils/constants';
+import { AMBISONIC, DAW, SCENE_BOTTOM_BAR } from '@/utils/constants';
 import type { SnapMode } from './daw-snap';
 import type { ExportFormat } from '@/lib/audio/SoundscapeExporter';
-
+import { MIX_EXPORT_ORDER_LABEL, type MixExportOrder } from '@/lib/audio/utils/mix-export-order';
 const EXPORT_FORMATS = [
   { fmt: 'mono', label: 'Mono', desc: 'W channel from ambisonic mix at camera position (24-bit)', minOrder: 0, divided: false },
   { fmt: 'binaural', label: 'Binaural', desc: 'HRTF spatialized binaural decoding at camera position (2ch, 24-bit)', minOrder: 1, divided: false },
-  { fmt: 'foa', label: '1st Order Ambisonics', desc: 'Raw B-format ACN FOA at camera position (4ch, 24-bit)', minOrder: 1, divided: false },
-  { fmt: 'toa', label: '3rd Order Ambisonics', desc: 'Raw B-format ACN TOA at camera position (16ch, 24-bit)', minOrder: 3, divided: false },
+  {
+    fmt: 'ambisonic',
+    label: 'Ambisonics',
+    desc: 'Raw B-format ACN/SN3D at camera position (24-bit). Same order as the active simulation; 3rd order in Anechoic and Resonance.',
+    minOrder: 1,
+    divided: false,
+  },
   {
     fmt: 'stems',
     label: 'Dry tracks',
@@ -32,7 +37,8 @@ interface DAWBarControlsProps {
   snapMode: SnapMode;
   onSnapModeChange: (m: SnapMode) => void;
   onDownload?: (format: ExportFormat) => Promise<void>;
-  originalIRChannelCount?: number;
+  /** Order of the "Ambisonics" export (0 = mono simulation: no ambisonic field). */
+  mixExportOrder?: MixExportOrder;
 }
 
 /**
@@ -46,7 +52,7 @@ export function DAWBarControls({
   snapMode,
   onSnapModeChange,
   onDownload,
-  originalIRChannelCount,
+  mixExportOrder = AMBISONIC.ORDER.TOA,
 }: DAWBarControlsProps) {
   const [isDownloading, setIsDownloading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -84,8 +90,6 @@ export function DAWBarControls({
   // Share view: zoom only — no snap (edits clips) and no export.
   const canEdit = useCanEdit();
   const zoomPercent = Math.round((pxPerSecond / DAW.FALLBACK_PX_PER_SECOND) * 100);
-  const irChannels = originalIRChannelCount ?? 0;
-  const maxOrder = irChannels > 0 ? Math.floor(Math.sqrt(irChannels)) - 1 : 3;
 
   return (
     <>
@@ -145,7 +149,11 @@ export function DAWBarControls({
           }}
         >
           {EXPORT_FORMATS.map(({ fmt, label, desc, minOrder, divided }) => {
-            const disabled = minOrder > maxOrder;
+            const disabled = minOrder > mixExportOrder;
+            // The ambisonic row names the order it will write (none for a mono simulation).
+            const orderHint = fmt === 'ambisonic' && mixExportOrder !== 0
+              ? `${MIX_EXPORT_ORDER_LABEL[mixExportOrder].ordinal} order · ${(mixExportOrder + 1) ** 2} ch`
+              : null;
             return (
               <HoverTip key={fmt} label={label} note={desc}>
                 <button
@@ -156,6 +164,7 @@ export function DAWBarControls({
                   className={`block w-full text-left px-3 py-1.5 text-[11px] whitespace-nowrap enabled:hover:bg-[var(--color-border)] disabled:cursor-not-allowed disabled:text-[var(--color-text-3)]${divided ? ' border-t border-[var(--color-border)] mt-1' : ''}`}
                 >
                   {label}
+                  {orderHint && <span className="ml-2 text-[var(--color-text-3)]">{orderHint}</span>}
                 </button>
               </HoverTip>
             );

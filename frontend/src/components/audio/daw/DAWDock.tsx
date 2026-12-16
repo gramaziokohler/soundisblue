@@ -82,7 +82,8 @@ export interface DAWDockProps {
   onSeek: (timeMs: number) => void;
   onDownload?: (format: import('@/lib/audio/SoundscapeExporter').ExportFormat) => Promise<void>;
   onClose: () => void;
-  originalIRChannelCount?: number;
+  /** Order of the "Ambisonics" mix export (useMixExportOrder). */
+  mixExportOrder?: import('@/lib/audio/utils/mix-export-order').MixExportOrder;
   leftOffset: number;
   rightOffset: number;
   /** Distance from the screen bottom (px) — the dock sits on top of the scene bottom bar. */
@@ -97,7 +98,7 @@ export function DAWDock({
   onSeek,
   onDownload,
   onClose,
-  originalIRChannelCount,
+  mixExportOrder,
   leftOffset,
   rightOffset,
   bottomOffset = 0,
@@ -971,7 +972,7 @@ export function DAWDock({
             snapMode={snapMode}
             onSnapModeChange={setSnapMode}
             onDownload={onDownload}
-            originalIRChannelCount={originalIRChannelCount}
+            mixExportOrder={mixExportOrder}
           />,
           barControlsSlot,
         )}

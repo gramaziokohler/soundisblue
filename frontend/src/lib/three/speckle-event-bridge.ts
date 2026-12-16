@@ -12,7 +12,7 @@ import type { SpeckleSceneAdapter } from './speckle-scene-adapter';
 import type { SpeckleDragHandler } from './speckle-drag-handler';
 import { SurfaceMarkerDirectDrag } from './surface-marker-direct-drag';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useAreaDrawingStore } from '@/store';
+import { useAreaDrawingStore, useUIStore } from '@/store';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { isModelPickingBlocked } from '@/lib/three/speckle-share-view-picking';
 import {
@@ -835,6 +835,7 @@ export class SpeckleEventBridge {
       // selectable, a click on them only drops a sound / listener selection.
       // The hit is still reported so a sound-linked object can focus its sound.
       this.clearCustomSelection();
+      useUIStore.getState().dismissSoundHighlight();
       const hitId = this.findVisibleSpeckleHit();
       if (hitId) this.onBlockedModelClicked?.(hitId);
     } else {
@@ -849,9 +850,12 @@ export class SpeckleEventBridge {
       }, 50);
 
       // Clear custom object selection if one was active — Shift/Ctrl+click on a
-      // mesh keeps it (mixed multi-selection).
+      // mesh keeps it (mixed multi-selection). The selected sound loses its
+      // highlight even when its card stays expanded (a linked object clicked
+      // here re-focuses its own sound right after).
       if (!this.lastClickWasShift && !this.lastClickWasCtrl) {
         this.clearCustomSelection();
+        useUIStore.getState().dismissSoundHighlight();
       }
     }
   };
@@ -966,6 +970,7 @@ export class SpeckleEventBridge {
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       this.clearAllSelections();
+      useUIStore.getState().dismissSoundHighlight();
     }
   };
 

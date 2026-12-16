@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
-import { useUIStore, selectFocusedSoundIndex } from '@/store/uiStore';
+import { useUIStore, selectFocusedSoundIndex, selectHighlightedSoundIndex } from '@/store/uiStore';
 import { useSoundscapeStore, useSpeckleStore } from '@/store';
 import { getCssColorHex } from '@/utils/utils';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
@@ -33,9 +33,11 @@ export function useSpeckleSoundHighlight({
   activeSimulationPositions,
   hoveredSoundCardIndex = null,
 }: SoundHighlightProps) {
-  const expandedSoundCardIndex = useUIStore(s => s.expandedSoundCardIndex);
   // Shared sound focus (sphere / DAW track / card click) — see uiStore.soundFocus.
   const focusedSoundIndex = useUIStore(selectFocusedSoundIndex);
+  // The sound shown as selected: focused, else the expanded card's; none after a
+  // deselect in the 3D view (click elsewhere, Esc) — see uiStore.soundHighlightDismissed.
+  const highlightedSoundIndex = useUIStore(selectHighlightedSoundIndex);
   // Set when a DAW clip linked to one of the sound's several entities was clicked.
   const focusedEntityNodeId = useUIStore(s => s.soundFocus?.entityNodeId ?? null);
   const zoomToSoundCardTrigger = useUIStore(s => s.zoomToSoundCardTrigger);
@@ -49,7 +51,7 @@ export function useSpeckleSoundHighlight({
   // A background card playing as a global bed has no place in the scene (its
   // sphere is hidden): opening that card never selects its sphere / gizmo.
   const effectiveCardIsGlobal = useSoundscapeStore(s => {
-    const index = focusedSoundIndex ?? expandedSoundCardIndex;
+    const index = highlightedSoundIndex;
     const config = index !== null ? s.soundConfigs[index] : undefined;
     return !!config && isConfigGlobal(config);
   });
@@ -98,7 +100,7 @@ export function useSpeckleSoundHighlight({
     });
 
     // The shared focus is the latest click on any surface; fall back to the expanded card.
-    const effectiveIndex = focusedSoundIndex ?? expandedSoundCardIndex;
+    const effectiveIndex = highlightedSoundIndex;
 
     let highlightedSphere: THREE.Mesh | undefined;
     let highlightedMarker: THREE.Object3D | undefined;
@@ -186,7 +188,7 @@ export function useSpeckleSoundHighlight({
     }
 
     viewer?.requestRender();
-  }, [isViewerReady, focusedSoundIndex, expandedSoundCardIndex, soundscapeData, selectedVariants, activeSimulationPositions, hoveredSoundCardIndex, objectSoundLinks, showSoundSpheres, effectiveCardIsGlobal]);
+  }, [isViewerReady, highlightedSoundIndex, soundscapeData, selectedVariants, activeSimulationPositions, hoveredSoundCardIndex, objectSoundLinks, showSoundSpheres, effectiveCardIsGlobal]);
 
   // Linked entities get the same yellow tint as a highlighted sphere: the focused /
   // expanded card (unless it plays as a global bed) and the DAW-hovered card.
@@ -194,7 +196,7 @@ export function useSpeckleSoundHighlight({
     if (!isViewerReady) return;
     const { getObjectLinkCards, setSoundFocusHighlight } = useSpeckleStore.getState();
     const indices = new Set<number>();
-    const effectiveIndex = focusedSoundIndex ?? expandedSoundCardIndex;
+    const effectiveIndex = highlightedSoundIndex;
     // A clicked DAW clip singles out its linked entity: tint only that one for the
     // focused sound (also while its clip is still hovered).
     const singleEntity = focusedSoundIndex !== null && focusedEntityNodeId !== null && !effectiveCardIsGlobal;
@@ -211,7 +213,7 @@ export function useSpeckleSoundHighlight({
       });
     }
     setSoundFocusHighlight(ids);
-  }, [isViewerReady, focusedSoundIndex, focusedEntityNodeId, expandedSoundCardIndex, hoveredSoundCardIndex, objectSoundLinks, effectiveCardIsGlobal]);
+  }, [isViewerReady, highlightedSoundIndex, focusedSoundIndex, focusedEntityNodeId, hoveredSoundCardIndex, objectSoundLinks, effectiveCardIsGlobal]);
 
   // Clear the entity tint when the scene unmounts.
   useEffect(() => () => useSpeckleStore.getState().setSoundFocusHighlight([]), []);

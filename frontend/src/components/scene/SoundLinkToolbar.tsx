@@ -6,6 +6,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { useSoundscapeStore, useSpeckleStore, useUIStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
+// Selector only (the store itself comes from the barrel above).
+import { selectHighlightedSoundIndex } from '@/store/uiStore';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { getLiveSoundPosition } from '@/lib/three/sound-live-position';
@@ -36,7 +38,8 @@ const buttonClass =
 /**
  * SoundLinkToolbar
  *
- * Shown above the selected (focused / expanded) sound. A linked sound offers
+ * Shown above the selected sound (focused, else the expanded card's; hidden
+ * after a deselect in the 3D view). A linked sound offers
  * Unlink (it becomes a free sphere where it is; undoable). A free sound offers
  * Link to object, which starts the page's object-picking mode; while picking,
  * the toolbar holds Link (with the selected count) and Cancel, like Enter / Esc.
@@ -59,11 +62,10 @@ export function SoundLinkToolbar({
   onUnlink,
 }: SoundLinkToolbarProps) {
   const canEdit = useCanEdit();
-  const focusedSoundIndex = useUIStore((s) => s.soundFocus?.index ?? null);
-  const expandedSoundCardIndex = useUIStore((s) => s.expandedSoundCardIndex);
+  const highlightedSoundIndex = useUIStore(selectHighlightedSoundIndex);
   const showSoundSpheres = useUIStore((s) => s.showSoundSpheres);
   const isPicking = isLinkingEntity && linkingConfigIndex !== null;
-  const index = isPicking ? linkingConfigIndex : (focusedSoundIndex ?? expandedSoundCardIndex);
+  const index = isPicking ? linkingConfigIndex : highlightedSoundIndex;
   const config = useSoundscapeStore((s) => (index !== null ? s.soundConfigs[index] : undefined));
   const selectedCount = useSpeckleStore((s) => s.selectedObjectIds.length);
 

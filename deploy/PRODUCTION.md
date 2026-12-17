@@ -423,6 +423,10 @@ With a Clerk account that is not an administrator, in a private window unless st
   Acoustics "add" menu, Resonance and "Import impulse responses" are usable and ray tracing, wave and hybrid are greyed
   out with a lock. A direct `POST /api/uploads` or `POST /api/pyroomacoustics/run-simulation` answers 403
   `members_only`; importing a `.wav` impulse response (`POST /api/impulse-responses/upload`) works.
+- [ ] **Request a full account.** As a free account with generations left, press "Request a full account" on `/account`
+  and on a locked control (for example a greyed simulation type in the Acoustics "add" menu): the dialog opens, sending
+  it makes the administrator get the email, and the button then reads "Request sent: we will reply by email" (also after
+  a reload, from `access_requested` in `GET /api/me`).
 - [ ] **Share link.** Share a project and open `https://soundisblue.com/share/<id>` in a window that is not signed in:
   the scene plays, and "Make your own" and "Report" show.
 - [ ] **Second person on the same browser.** Sign out, sign in as another account. It sees none of the first account's
@@ -461,7 +465,7 @@ What happens to accounts and data:
 
 ### Daily operation
 
-- **Give a person a full account.** `/admin`, Users, change the plan to `member`. People who pressed "Request access" are
+- **Give a person a full account.** `/admin`, Users, change the plan to `member`. People who pressed "Request a full account" are
   listed first, with their message. The change applies from their next request.
 - **Give a person more generations.** Same screen, "extra generations" (0 to 1000), added to `FREE_GENERATIONS`.
 - **Block or unblock.** Same screen, status `blocked` or `active`. A blocked account is refused with 403 `blocked`, its

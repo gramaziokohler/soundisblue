@@ -475,6 +475,7 @@ def test_me_tells_the_account_but_not_the_space(env):
     me = browser.get("/api/me").json()
     assert me == {"email": ALICE, "user_id": me["user_id"], "display_name": "Alice", "plan": "free",
                   "status": "active", "is_admin": False, "auth_mode": "clerk", "terms_accepted": False,
+                  "access_requested": False,
                   "generations": {"used": 0, "limit": constants.FREE_GENERATIONS, "running": False}}
     assert browser.get("/who").json()["session_id"] not in str(me)
 

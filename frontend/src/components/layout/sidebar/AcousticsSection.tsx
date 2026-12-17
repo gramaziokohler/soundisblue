@@ -35,6 +35,7 @@ import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, use
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
+import { useRequestAccess } from '@/hooks/useRequestAccess';
 import { planLockText, simulationTypeLockText } from '@/lib/plan/planAccess';
 import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
@@ -271,6 +272,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // results still play.
   const plan = usePlan();
   const { canSimulate } = plan;
+  const requestAccess = useRequestAccess();
   const {
     onSelectIRFromLibrary,
     onClearIR,
@@ -1498,7 +1500,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // A free account sees every simulation type: Resonance and the import of impulse responses open, the others locked.
   const AVAILABLE_TYPES: CardTypeOption[] = ALL_TYPES.map((t) => {
     const lockText = simulationTypeLockText(plan, t.type);
-    return lockText === null ? t : { ...t, enabled: false, disabledTooltip: lockText, planLocked: true };
+    if (lockText === null) return t;
+    const locked = { ...t, enabled: false, disabledTooltip: lockText, planLocked: true, lockedAction: requestAccess.label ?? undefined };
+    return requestAccess.state === 'available' ? { ...locked, onLockedPick: requestAccess.open } : locked;
   });
 
   const header = (
@@ -2740,6 +2744,8 @@ function AcousticsBubbles({
               key: t.type,
               label: t.label,
               locked: t.enabled === false ? t.disabledTooltip : undefined,
+              lockedAction: t.lockedAction,
+              onLockedPick: t.onLockedPick,
               onClick: () => onAddItem(t.type),
             }))}
           onClose={() => setAddMenu(null)}

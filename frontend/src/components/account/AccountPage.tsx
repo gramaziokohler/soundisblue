@@ -12,6 +12,7 @@ import { DeleteAccount } from '@/components/account/DeleteAccount';
 import { SitePageShell, SiteSection } from '@/components/account/SitePageShell';
 import { AuthChecking } from '@/components/auth/AuthStatus';
 import { GenerationCredits } from '@/components/plan/GenerationCredits';
+import { RequestAccessButton } from '@/components/plan/RequestAccessButton';
 import { usePlan } from '@/hooks/usePlan';
 import { useAccountStore } from '@/store';
 import { ACCOUNT_PAGE } from '@/utils/constants';
@@ -48,7 +49,10 @@ export function AccountPage() {
           <dt>{ACCOUNT_PAGE.EMAIL}</dt>
           <dd>{me.email}</dd>
           <dt>{ACCOUNT_PAGE.PLAN}</dt>
-          <dd>{ACCOUNT_PAGE.PLAN_NAMES[me.plan]}</dd>
+          <dd className="flex flex-wrap items-center gap-2">
+            {ACCOUNT_PAGE.PLAN_NAMES[me.plan]}
+            <RequestAccessButton className="site-page__button" />
+          </dd>
           {since && (
             <>
               <dt>{ACCOUNT_PAGE.MEMBER_SINCE}</dt>
@@ -59,7 +63,7 @@ export function AccountPage() {
       </SiteSection>
 
       <SiteSection title={ACCOUNT_PAGE.SECTION_GENERATIONS}>
-        {isFree ? <GenerationCredits /> : <p className="doc-body">{ACCOUNT_PAGE.MEMBER_GENERATIONS}</p>}
+        {isFree ? <GenerationCredits showRequest={false} /> : <p className="doc-body">{ACCOUNT_PAGE.MEMBER_GENERATIONS}</p>}
       </SiteSection>
 
       <AccountStorage />

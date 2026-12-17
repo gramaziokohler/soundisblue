@@ -121,6 +121,11 @@ async def _generations(request: Request) -> Optional[GenerationAllowance]:
 def _current_user(request: Request, user: Optional[dict],
                   generations: Optional[GenerationAllowance] = None) -> CurrentUser:
     state = request.state
+    account = Account(user_hash=getattr(state, "user_hash", None), plan=getattr(state, "plan", None))
+    requested = bool(
+        auth_mode() == AUTH_MODE_CLERK and account.free and account.user_hash
+        and metadata_store.has_access_request(account.user_hash)
+    )
     return CurrentUser(
         email=getattr(state, "user_email", None),
         user_id=getattr(state, "user_hash", None),
@@ -131,13 +136,15 @@ def _current_user(request: Request, user: Optional[dict],
         auth_mode=auth_mode(),
         terms_accepted=bool((user or {}).get("terms_accepted_at")),
         generations=generations,
+        access_requested=requested,
     )
 
 
 @router.get("/me", response_model=CurrentUser)
 async def get_me(request: Request) -> CurrentUser:
     """The caller's identity and account (plan, status, administrator, accepted terms; a free account's scene
-    generations ``{used, limit, running}``, null for members), never the space id.
+    generations ``{used, limit, running}``, null for members; ``access_requested``: a free account has an open request
+    for a full one), never the space id.
 
     ``email`` is the verified one (Cloudflare Access, the Clerk account) or the dev bypass's; anonymous fallback
     sessions report a synthetic ``anon+…@local`` address. In clerk mode a caller without a session never gets here:

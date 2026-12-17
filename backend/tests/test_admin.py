@@ -315,6 +315,21 @@ def test_an_access_request_is_stored_once_per_user(env):
     assert alice.post("/api/access-request", json={"message": "x" * 1001}).status_code == 422
 
 
+def test_me_tells_a_free_account_that_its_request_is_open(env):
+    alice = env.browser("alice")
+    assert alice.get("/api/me").json()["access_requested"] is False
+    alice.post("/api/access-request", json={"message": "please"})
+    assert alice.get("/api/me").json()["access_requested"] is True
+    env.browser("root").patch(f"/api/admin/users/{env.user('alice')['user_hash']}", json={"plan": PLAN_MEMBER})
+    assert alice.get("/api/me").json()["access_requested"] is False  # granted: the request is gone
+
+
+def test_me_never_reports_a_request_for_a_member(env):
+    mia = env.member("mia")
+    env.metadata.upsert_access_request(env.user("mia")["user_hash"], "left over")
+    assert mia.get("/api/me").json()["access_requested"] is False
+
+
 def test_a_member_has_nothing_to_request(env):
     assert env.member("mia").post("/api/access-request", json={"message": "hi"}).status_code == 204
     assert env.rows("SELECT COUNT(*) FROM access_requests") == [(0,)]

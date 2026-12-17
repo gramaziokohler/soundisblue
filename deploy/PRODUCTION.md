@@ -222,7 +222,7 @@ last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, bec
 | `FREE_STEP_RUNS` | 3 | Runs of foley, of speech and of orchestrate, each, per generation |
 | `FREE_CLIPS_PER_GENERATION`, `FREE_SPEECH_LINES_PER_GENERATION` | 60, 60 | Sound clips and speech lines per generation |
 | `FREE_STEP_STARTS_PER_DAY` | 60 | Starts of those three steps per free account per day; never given back |
-| `FREE_AUDIO_TOOLS_PER_DAY` | 200 | Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together |
+| `FREE_AUDIO_TOOLS_PER_DAY` | 200 | Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, and impulse response imports, together |
 | `FREE_PROJECTS_MAX` | 20 | Projects per free account |
 | `FREE_PROMPT_MAX_CHARS`, `FREE_TTS_LINE_MAX_CHARS`, `FREE_AGENT_INPUT_MAX_CHARS` | 2000, 1000, 500000 | Text sent to the models |
 | `FREE_REFERENCE_IMAGES_MAX` | 3 | Reference images per request |
@@ -248,9 +248,12 @@ Limits for everyone (same file; `soundisblue restart api` after a change):
 | `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address; no limit over all addresses. An IPv6 address counts as its /64 in every per-address limit |
 | `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
 
-Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
-chat, custom voices, single prompts outside a scene or ElevenLabs; they run the default
-models. The table that decides it is `backend/config/access_policy.py`.
+Free accounts have no model or `.sibproj` import, no simulation engines (ray tracing, wave, hybrid, preflight) or
+directivity tools, no scene-edit chat, custom voices, single prompts outside a scene or ElevenLabs; they run the default
+models. In Acoustics they keep Resonance (runs in the browser, calls no route) and the import of impulse responses
+(upload, list, play, delete their own): that upload counts as one use of the daily audio tools and stops at
+`FREE_MEDIA_MAX_BYTES` like every other upload; the other simulation types show greyed out with a lock. The table that
+decides it is `backend/config/access_policy.py`.
 
 ### Preparation, in this order
 
@@ -364,8 +367,10 @@ With a Clerk account that is not an administrator, in a private window unless st
 - [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
   scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
   how many are left.
-- [ ] **Locked import.** Import and simulations show a lock with a line of explanation. A direct
-  `POST /api/uploads` answers 403 `members_only`.
+- [ ] **Locked import.** Model import and the simulation engines show a lock with a line of explanation; in the
+  Acoustics "add" menu, Resonance and "Import impulse responses" are usable and ray tracing, wave and hybrid are greyed
+  out with a lock. A direct `POST /api/uploads` or `POST /api/pyroomacoustics/run-simulation` answers 403
+  `members_only`; importing a `.wav` impulse response (`POST /api/impulse-responses/upload`) works.
 - [ ] **Share link.** Share a project and open `https://soundisblue.com/share/<id>` in a window that is not signed in:
   the scene plays, and "Make your own" and "Report" show.
 - [ ] **Second person on the same browser.** Sign out, sign in as another account. It sees none of the first account's

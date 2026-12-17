@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Lock } from 'lucide-react';
 import { clampToViewport } from '@/utils/scale';
 import { SIDEBAR_BREADCRUMB_MENU } from '@/utils/constants';
 
@@ -16,9 +17,16 @@ export interface ContextMenuItem {
   isActive?: boolean;
   /** Appends a muted "(pending)" suffix. */
   pending?: boolean;
+  /**
+   * Why the row is locked for this plan ("Part of full accounts: …"): the row stays visible but greyed, shows
+   * the sentence under its label, and does nothing when picked (the menu stays open so it can be read).
+   */
+  locked?: string;
   /** Row action. The menu closes automatically after it runs. */
   onClick: () => void;
 }
+
+const LOCK_ICON_PX = 12;
 
 export interface ContextMenuProps {
   /** Viewport x (px) where the menu should open, typically `e.clientX`. */
@@ -96,6 +104,7 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
 
   const handlePick = useCallback(
     (item: ContextMenuItem) => {
+      if (item.locked) return;
       item.onClick();
       onClose();
     },
@@ -149,9 +158,16 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
             type="button"
             role="menuitemradio"
             aria-checked={!!item.isActive}
+            aria-disabled={item.locked ? true : undefined}
+            aria-label={item.locked ? `${item.label}. ${item.locked}` : undefined}
+            title={item.locked}
             onClick={() => handlePick(item)}
-            className={`card-context-menu-item flex items-center gap-2 w-full text-left py-2 px-3 text-xs transition-colors cursor-pointer ${
-              item.isActive ? 'active' : 'text-foreground hover:bg-secondary-light'
+            className={`card-context-menu-item flex items-center gap-2 w-full text-left py-2 px-3 text-xs transition-colors ${
+              item.locked
+                ? 'text-secondary-hover cursor-not-allowed opacity-60'
+                : item.isActive
+                  ? 'active cursor-pointer'
+                  : 'text-foreground hover:bg-secondary-light cursor-pointer'
             }`}
             style={
               item.isActive
@@ -163,9 +179,16 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
             }
           >
             <span className="flex-shrink-0 w-3 h-3 flex items-center justify-center">
-              {item.isActive ? '✓' : ''}
+              {item.locked ? <Lock size={LOCK_ICON_PX} aria-hidden="true" /> : item.isActive ? '✓' : ''}
             </span>
-            <span className="flex-1 min-w-0 truncate">{item.label}</span>
+            <span className="flex-1 min-w-0">
+              <span className="block truncate">{item.label}</span>
+              {item.locked && (
+                <span className="block text-[10px] leading-tight" aria-hidden="true">
+                  {item.locked}
+                </span>
+              )}
+            </span>
             {item.pending && (
               <span className="flex-shrink-0" style={{ color: 'var(--color-secondary-hover)' }}>
                 (pending)

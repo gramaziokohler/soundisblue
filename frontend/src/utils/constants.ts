@@ -3827,13 +3827,18 @@ export const PLAN = {
     audioModel: AUDIO_MODEL_SA3,
     ttsModel: DEFAULT_TTS_MODEL,
   },
+  /**
+   * Simulation card types a free account may still add: Resonance runs in the browser, and importing impulse
+   * responses uploads files to its own space (its storage limit and daily tool allowance apply). The others are
+   * shown locked.
+   */
+  FREE_SIMULATION_TYPES: ['resonance', 'import-irs'],
   /** What each locked feature is, after "Part of full accounts:". */
   FEATURES: {
     import: 'importing models and project files',
     versions: 'model versions',
     analysis: 'model analysis',
     simulation: 'acoustic simulations',
-    impulseResponses: 'impulse response uploads',
     directivity: 'source directivities',
     sceneEdit: 'editing a scene by prompt',
     customVoices: 'custom voices',

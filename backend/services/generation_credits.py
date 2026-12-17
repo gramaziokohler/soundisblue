@@ -251,7 +251,8 @@ class GenerationCredits:
         store = self._store
         with store.transaction():
             if store.get_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS) + uses > FREE_AUDIO_TOOLS_PER_DAY:
-                raise _daily_limit("You have used the audio tools as often as a free account may today. "
+                raise _daily_limit("You have used the audio tools and imported impulse responses as often as "
+                                   "a free account may today. "
                                    "Try again tomorrow.")
             store.add_daily_usage(day, account.user_hash, USAGE_AUDIO_TOOLS, uses)
 

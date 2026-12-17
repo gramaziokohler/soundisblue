@@ -95,6 +95,7 @@ async def upload_impulse_response(req: Request, space_id: SpaceId):
         metadata, output_path = await run_decode(space_id,  # 413 "too_large" above the decode limits
             ir_service.process_ir_file, tmp_path, name, space_id, known_metrics, measure,
         )
+        media_quota.added(space_id, os.path.getsize(output_path))  # the cached sum of the space follows it
         return metadata
 
     except HTTPException:

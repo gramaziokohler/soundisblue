@@ -14,6 +14,15 @@ one of the same email (``account_tombstones``, written by ``mark_for_deletion``)
 "blocked"; an administrator can unblock it), and the free generations used count toward its limit
 (``users.prior_generations``: used minus granted).
 
+Sign-up rules (config/constants.py, utils/email_policy.py, services/network_limits.py), applied to a NEW account only
+(never to one that is found or linked, so nobody who has an account is locked out by them): an email at a throwaway
+domain is refused (403 "email_not_allowed"), and past FREE_SIGNUPS_PER_NETWORK_PER_DAY new free accounts from one
+network and UTC day, 429 "network_signup_limit"; both before any row is written. An account whose verified email is at
+a MEMBER_EMAIL_DOMAINS domain (or a subdomain) is created a member, is not counted against the network, and when it is a
+free active account at its next sign-in (also when it is linked, or its verified email changed) it becomes a member:
+its access request is cleared like an administrator's grant would, and the change is logged to ``admin_log`` as
+``ADMIN_LOG_MEMBER_EMAIL_DOMAIN``. A member is never lowered, and a blocked or deleting account is left as it is.
+
 ``sign_in`` also asks Clerk for the session behind the token: it must exist, be the token's user's and be "active"
 (else 401 "signed_out"), because a token lives 60 s and one of a session revoked seconds ago still verifies. When
 Clerk cannot be asked, nobody signs in (503 "login_unavailable").
@@ -41,9 +50,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
 
 from config.constants import (
+    ADMIN_LOG_MEMBER_EMAIL_DOMAIN,
     API_ERROR_BLOCKED,
     API_ERROR_DELETING,
     API_ERROR_EMAIL_IN_USE,
+    API_ERROR_EMAIL_NOT_ALLOWED,
     API_ERROR_EMAIL_UNVERIFIED,
     API_ERROR_LOGIN_UNAVAILABLE,
     API_ERROR_RATE_LIMITED,
@@ -58,6 +69,7 @@ from config.constants import (
     AUTH_SESSION_TOKEN_BYTES,
     CLERK_SESSION_STATUS_ACTIVE,
     PLAN_FREE,
+    PLAN_MEMBER,
     RESERVED_EMAIL_SUFFIXES,
     USER_STATUS_ACTIVE,
     USER_STATUS_BLOCKED,
@@ -67,6 +79,8 @@ from services import clerk_service
 from services.api_errors import ApiError
 from services.clerk_service import ClerkUser
 from services.metadata_store import MetadataStore, new_space_id, user_hash_for_email
+from services.network_limits import NetworkLimits
+from utils.email_policy import is_disposable_email, is_member_email
 
 logger = logging.getLogger(__name__)
 
@@ -264,8 +278,9 @@ def refusal_for(user: SignedInUser) -> Optional[ApiError]:
 
 
 class AuthSessionService:
-    def __init__(self, store: MetadataStore) -> None:
+    def __init__(self, store: MetadataStore, network: Optional[NetworkLimits] = None) -> None:
         self._store = store
+        self._network = network or NetworkLimits(store)
         self._on_deletion: Optional[Callable[[str], None]] = None
 
     def on_account_deletion(self, start: Callable[[str], None]) -> None:
@@ -274,25 +289,27 @@ class AuthSessionService:
         self._on_deletion = start
 
     # ── accounts ─────────────────────────────────────────────────────────
-    def link_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
+    def link_account(self, subject: str, clerk_user: Optional[ClerkUser], network: Optional[str] = None) -> dict:
         """The account of a Clerk user, linked or created in one transaction (rules in the module docstring), with
-        its space id. ``clerk_user`` None: Clerk does not know the user, which only a known account survives. Raises
+        its space id. ``clerk_user`` None: Clerk does not know the user, which only a known account survives.
+        ``network``: the client address (``client_ip``) for the per-network cap of new accounts; None: no cap. Raises
         ApiError."""
         store = self._store
         with store.transaction():
-            user = self._linked_account(subject, clerk_user)
+            user = self._linked_account(subject, clerk_user, network)
             if not user.get("space_id"):  # an old account that never came back since spaces exist
                 store.ensure_space_id(user["user_hash"])
                 user = store.get_user(user["user_hash"]) or user
             return user
 
-    def _linked_account(self, subject: str, clerk_user: Optional[ClerkUser]) -> dict:
+    def _linked_account(self, subject: str, clerk_user: Optional[ClerkUser], network: Optional[str]) -> dict:
         """Inside link_account's transaction."""
         store = self._store
         user = store.get_user_by_identity(AUTH_PROVIDER_CLERK, subject)
         if user is not None:
             if clerk_user is not None:
                 self._refresh(user, clerk_user)
+                self._raise_to_member(user["user_hash"], clerk_user.email)
             return store.get_user(user["user_hash"]) or user
         email = clerk_user.email if clerk_user is not None else None
         if not email:
@@ -309,21 +326,44 @@ class AuthSessionService:
                 raise in_use
             store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
             logger.info("Linked a Clerk login to the existing account %s", user["user_hash"])
-            return user
+            self._raise_to_member(user["user_hash"], email)
+            return store.get_user(user["user_hash"]) or user
+        member = is_member_email(email)
+        if is_disposable_email(email):
+            logger.info("Sign-up refused: a throwaway email domain")
+            raise ApiError(403, "Sign up with a permanent email address. Temporary mailboxes are not accepted.",
+                           API_ERROR_EMAIL_NOT_ALLOWED)
+        scope = None if member else self._network.scope_of(network)
+        self._network.check_signup(scope)
         email_hash = user_hash_for_email(email)
         tombstone = store.get_account_tombstone(email_hash) or {}
         user = store.create_user(
-            email, clerk_user.display_name, plan=PLAN_FREE, space_id=new_space_id(),
+            email, clerk_user.display_name, plan=PLAN_MEMBER if member else PLAN_FREE, space_id=new_space_id(),
             status=USER_STATUS_BLOCKED if tombstone.get("blocked") else USER_STATUS_ACTIVE,
             prior_generations=max(0, int(tombstone.get("generations_used") or 0)
                                   - int(tombstone.get("extra_generations") or 0)),
         )
         store.add_user_identity(AUTH_PROVIDER_CLERK, subject, user["user_hash"])
+        self._network.count_signup(scope)
         if tombstone:
             store.delete_account_tombstone(email_hash)  # the new account carries it now
             logger.info("The new account %s took over what a deleted account of its email left", user["user_hash"])
         logger.info("Created the account %s for a new Clerk login", user["user_hash"])
         return user
+
+    def _raise_to_member(self, user_hash: str, verified_email: Optional[str]) -> None:
+        """A free, active account whose verified email is at a member domain becomes a member (module docstring).
+        Inside a transaction()."""
+        store = self._store
+        if not verified_email or not is_member_email(verified_email):
+            return
+        user = store.get_user(user_hash)
+        if user is None or user["plan"] != PLAN_FREE or user["status"] != USER_STATUS_ACTIVE:
+            return
+        store.set_user_plan(user_hash, PLAN_MEMBER)
+        store.delete_access_request(user_hash)
+        store.add_admin_log(ADMIN_LOG_MEMBER_EMAIL_DOMAIN, "plan", user_hash, PLAN_FREE, PLAN_MEMBER)
+        logger.info("Account %s is a member now: its verified email is at a member domain", user_hash)
 
     def _refresh(self, user: dict, clerk_user: ClerkUser) -> None:
         """Follow a changed verified email (unless another account has it) and name. Inside a transaction()."""
@@ -405,10 +445,12 @@ class AuthSessionService:
 
     # ── sessions ─────────────────────────────────────────────────────────
     async def sign_in(self, bearer: str, old_token: Optional[str],
-                      allow_subject: Optional[Callable[[str], bool]] = None) -> tuple[str, dict]:
+                      allow_subject: Optional[Callable[[str], bool]] = None,
+                      network: Optional[str] = None) -> tuple[str, dict]:
         """Exchange a Clerk session token for a new session cookie value; returns it with the user's row.
         The browser's previous session (``old_token``) ends. ``allow_subject(clerk user id)``: False refuses the
-        exchange with 429 once the token verified, before Clerk is asked anything. Raises ApiError."""
+        exchange with 429 once the token verified, before Clerk is asked anything. ``network``: the client address, for
+        the sign-up rules (``link_account``). Raises ApiError."""
         claims = await asyncio.to_thread(clerk_service.verify_token, bearer)
         if claims is None:
             raise ApiError(401, "Your login could not be checked. Sign in again.", API_ERROR_SIGNED_OUT)
@@ -429,7 +471,9 @@ class AuthSessionService:
         if clerk_user is None and known is None:
             raise ApiError(403, "Verify your email address with the login provider, then sign in again.",
                            API_ERROR_EMAIL_UNVERIFIED)
-        user = await asyncio.to_thread(self.link_account, claims.subject, clerk_user)
+        user = await asyncio.to_thread(self.link_account, claims.subject, clerk_user, network)
+        if known is not None and known["plan"] != user["plan"]:  # raised to member: its other sessions say free
+            forget_cached_sessions()
         refusal = refusal_for_status(user["status"])
         if refusal is not None:
             raise refusal

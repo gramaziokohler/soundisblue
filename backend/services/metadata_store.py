@@ -371,7 +371,9 @@ CREATE TABLE IF NOT EXISTS generations (
     orchestrate_runs  INTEGER DEFAULT 0,
     clips             INTEGER DEFAULT 0,
     speech_lines      INTEGER DEFAULT 0,
-    job_id            TEXT                 -- the scenarist job of a reserved generation (settle_stale_reservations)
+    job_id            TEXT,                -- the scenarist job of a reserved generation (settle_stale_reservations)
+    network           TEXT                 -- daily_usage scope of the network that started it (services/network_limits.py);
+                                           -- a keyed hash that changes every UTC day, set to NULL after that day
 );
 
 -- Which generation a scenario belongs to (its own, or the one of the scenario it was duplicated from).
@@ -471,6 +473,8 @@ class MetadataStore:
         generation_cols = {r["name"] for r in conn.execute("PRAGMA table_info(generations)").fetchall()}
         if "job_id" not in generation_cols:
             conn.execute("ALTER TABLE generations ADD COLUMN job_id TEXT")
+        if "network" not in generation_cols:
+            conn.execute("ALTER TABLE generations ADD COLUMN network TEXT")
         # SQLite cannot add a UNIQUE column, so the constraint is an index on old and new files alike.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space_id)")
         share_cols = {r["name"] for r in conn.execute("PRAGMA table_info(project_shares)").fetchall()}
@@ -704,11 +708,12 @@ class MetadataStore:
         return {r["status"]: int(r["n"]) for r in rows}
 
     def create_generation(self, generation_id: str, user_hash: str, status: str,
-                          created_at: Optional[str] = None) -> None:
-        """Inside the transaction() that checked the user may start one."""
+                          created_at: Optional[str] = None, network: Optional[str] = None) -> None:
+        """Inside the transaction() that checked the user may start one. ``network``: the daily_usage scope of the
+        network that started it, kept so that a refund gives the network its place back."""
         self._execute_in_transaction(
-            "INSERT INTO generations (id, user_hash, status, created_at) VALUES (?, ?, ?, ?)",
-            (generation_id, user_hash, status, created_at or _now()),
+            "INSERT INTO generations (id, user_hash, status, created_at, network) VALUES (?, ?, ?, ?, ?)",
+            (generation_id, user_hash, status, created_at or _now(), network),
         )
 
     def get_generation(self, generation_id: str) -> Optional[dict]:
@@ -776,6 +781,14 @@ class MetadataStore:
         """Give ``amount`` of a daily counter back (never below 0)."""
         self._execute("UPDATE daily_usage SET count = MAX(0, count - ?) WHERE day = ? AND scope = ? AND key = ?",
                       (int(amount), day, scope, key))
+
+    def purge_network_usage(self, scope_prefix: str, before_day: str) -> None:
+        """Forget the counters of networks (scopes starting with ``scope_prefix``) of days before ``before_day``, and
+        the network a generation of those days was started from."""
+        with self.transaction():
+            self._execute("DELETE FROM daily_usage WHERE scope LIKE ? AND day < ?", (scope_prefix + "%", before_day))
+            self._execute("UPDATE generations SET network = NULL WHERE network IS NOT NULL AND substr(created_at, 1, 10) < ?",
+                          (before_day,))
 
     def count_used_generations(self, user_hash: str) -> int:
         """Generations the user has used: reserved or spent, plus those of an earlier account (prior_generations)."""

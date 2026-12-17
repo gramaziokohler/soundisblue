@@ -135,7 +135,7 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
     assert "space_id" in tables["users"][0]
     assert tables["generations"][0] == [
         "id", "user_hash", "status", "created_at", "settled_at", "foley_runs", "speech_runs", "orchestrate_runs",
-        "clips", "speech_lines", "job_id",
+        "clips", "speech_lines", "job_id", "network",
     ]
     assert tables["account_tombstones"][0] == [
         "email_hash", "blocked", "generations_used", "extra_generations", "deleted_at"]

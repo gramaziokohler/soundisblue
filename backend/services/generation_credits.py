@@ -7,13 +7,16 @@ used. One generation is one POST /api/scenarist and what follows from its scenar
 * ``reserve`` (one BEGIN IMMEDIATE transaction, so parallel requests and processes cannot overspend): refused when the
   user has a generation running (409 "generation_running"), when reserved + spent reach the limit (403
   "no_credits"), or past the day's starts, refunded ones included so that a cancel loop ends: FREE_STARTS_PER_DAY for
-  the user, FREE_GENERATIONS_PER_DAY_ALL for all free users together (429 "daily_limit"). Days are UTC days.
+  the user, FREE_GENERATIONS_PER_DAY_ALL for all free users together (429 "daily_limit"), or past the free accounts of
+  one network: FREE_GENERATIONS_PER_NETWORK_PER_DAY (429 "network_limit"; ``network`` is the client address, see
+  services/network_limits.py; exempt networks and a call without an address are not counted). Days are UTC days.
 * ``spend`` binds the scenario and marks the generation spent, before the job reports its result; ``refund`` gives
   it back when the server failed (an error event, an exception, no result, the overall timeout of a free agent job,
   a restart), when the job was cancelled before its model call started, and, for the scenarist only, when it was
   cancelled later without having produced a scenario (whose partial text is then cleared). Both change only a
   'reserved' row, so of the two exactly one wins. A refund gives back the day's start of all free users together
-  (USAGE_FREE_GENERATION_STARTS), never the user's own start. ``refund_leftovers`` at API start: the in-process jobs
+  (USAGE_FREE_GENERATION_STARTS) and the network's place (the network is kept on the generation until its day ends),
+  never the user's own start. ``refund_leftovers`` at API start: the in-process jobs
   died with the previous process; ``settle_stale_reservations`` (with the reaper) refunds a reservation older than
   GENERATION_RESERVATION_STALE_S whose job has ended or no longer exists. ``unspend``: the scenario was spent but
   its result could not be stored, the only way back from 'spent'.
@@ -72,6 +75,7 @@ from config.constants import (
 from services.api_errors import ApiError
 from services.job_store import JobNotFoundError
 from services.metadata_store import MetadataStore
+from services.network_limits import NetworkLimits
 from services.plan_service import Account
 
 logger = logging.getLogger(__name__)
@@ -107,9 +111,11 @@ def _day_of(iso_time: str) -> str:
 
 
 class GenerationCredits:
-    def __init__(self, store: MetadataStore, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, store: MetadataStore, clock: Callable[[], float] = time.time,
+                 network: Optional[NetworkLimits] = None) -> None:
         self._store = store
         self._clock = clock
+        self._network = network or NetworkLimits(store, clock)
 
     def _now(self) -> datetime:
         return datetime.fromtimestamp(self._clock(), timezone.utc)
@@ -118,8 +124,9 @@ class GenerationCredits:
         return self._now().strftime("%Y-%m-%d")
 
     # ── a generation ─────────────────────────────────────────────────────
-    def reserve(self, account: Account) -> Optional[str]:
-        """Reserve a free account's generation and return its id; None for a member (whose start is recorded)."""
+    def reserve(self, account: Account, network: Optional[str] = None) -> Optional[str]:
+        """Reserve a free account's generation and return its id; None for a member (whose start is recorded).
+        ``network``: the client address (``client_ip``), for the per-network cap of free accounts."""
         day = self._day()
         if not account.free:
             self._record(day, account.user_hash, USAGE_GENERATION_STARTS, 1)
@@ -135,6 +142,8 @@ class GenerationCredits:
             if store.count_used_generations(account.user_hash) >= limit:
                 raise ApiError(403, "You have used all the scene generations of your free account.",
                                API_ERROR_NO_CREDITS)
+            scope = self._network.scope_of(network)
+            self._network.check_generation(scope)
             if store.get_daily_usage(day, USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS) >= \
                     FREE_GENERATIONS_PER_DAY_ALL:
                 raise _daily_limit("Free accounts have made all the scenes they may make today. Try again tomorrow.")
@@ -142,7 +151,8 @@ class GenerationCredits:
                 raise _daily_limit("You have started all the scenes you may start today. Try again tomorrow.")
             generation_id = uuid.uuid4().hex
             store.create_generation(generation_id, account.user_hash, GENERATION_STATUS_RESERVED,
-                                    self._now().isoformat())
+                                    self._now().isoformat(), scope)
+            self._network.count_generation(scope)
             store.add_daily_usage(day, USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS, 1)
             store.add_daily_usage(day, account.user_hash, USAGE_GENERATION_STARTS, 1)
         return generation_id
@@ -177,7 +187,9 @@ class GenerationCredits:
             row = store.get_generation(generation_id)
             if row is None or not store.settle_generation(generation_id, from_status, GENERATION_STATUS_REFUNDED):
                 return False
-            store.take_daily_usage(_day_of(row["created_at"]), USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS, 1)
+            day = _day_of(row["created_at"])
+            store.take_daily_usage(day, USAGE_SCOPE_ALL, USAGE_FREE_GENERATION_STARTS, 1)
+            self._network.give_back_generation(row.get("network"), day)
         logger.info("Generation %s refunded", generation_id)
         return True
 

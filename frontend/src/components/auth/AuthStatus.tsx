@@ -35,6 +35,8 @@ const SIGN_OUT: ReadonlySet<GateProblem> = new Set<GateProblem>([
   'deleting',
   'email_unverified',
   'email_in_use',
+  'email_not_allowed',
+  'network_signup_limit',
   'refused',
 ]);
 

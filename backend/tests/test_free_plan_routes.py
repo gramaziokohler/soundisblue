@@ -54,6 +54,7 @@ from services.api_errors import ApiError, api_error_handler
 from services.generation_credits import GenerationCredits
 from services.job_store import AsyncJobStore
 from services.metadata_store import MetadataStore, new_space_id
+from services.network_limits import NetworkLimits
 from services.plan_service import enforce_access
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
@@ -802,3 +803,15 @@ def test_the_clip_plan_is_built_off_the_event_loop(env, monkeypatch):
     assert env.post("mia", "/api/generate-sounds", json={
         "sounds": _sounds(1), "audio_model": AUDIO_MODEL_TANGOFLUX}).status_code == 200
     assert threads and threads[0] != loop_thread[0]
+
+
+def test_the_free_accounts_of_one_network_share_a_daily_scene_cap(env):
+    """The route passes the client address (``client_ip``) to the credits: the second account of the same client is
+    refused once the network's cap is reached, with the network's own code."""
+    env.credits._network = NetworkLimits(env.store, secret="s", exempt=(), generations_per_day=1)
+    env.user("alice")
+    env.user("bob")
+    env.scenario("alice")
+    response = env.post("bob", "/api/scenarist", json={"user_context": "a lobby"})
+    assert response.status_code == 429 and response.json()["code"] == "network_limit"
+    assert env.allowance("bob") == {"used": 0, "limit": 3, "running": False}

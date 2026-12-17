@@ -182,8 +182,8 @@ Anyone can sign up and use a free plan. Login is Clerk; sessions, plans and limi
 
 **Merging the accounts branch into `master` does not open the site.** The API keeps the Cloudflare Access login until
 `AUTH_MODE=clerk` is set in `.env.local` and the API is restarted. Until then every account is a member and no limit
-applies. What does change at the merge: `/` is a landing page and the app is at `/app` (old `/?project=…` links
-redirect), media files answer only to their owner, and the ElevenLabs key is read on the server (below).
+applies. What does change at the merge: the app is at `/` (there is no landing page; the old `/app` and `/app?project=…` links
+redirect to `/`), media files answer only to their owner, and the ElevenLabs key is read on the server (below).
 
 | `AUTH_MODE` | Who names the user | Chosen when |
 | --- | --- | --- |
@@ -206,7 +206,6 @@ Put every value in `.env.local` (untracked), never in `.env`, in git or in a cha
 | `ADMIN_EMAILS` | Comma-separated emails of administrators (case-insensitive). In clerk mode it is the verified email of the account. | You decide |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Keep both set in clerk mode: with both set, an administrator also needs a valid Access login (below). | Zero Trust, Access, the application of `/admin`, Audience tag |
 | `ELEVENLABS_API_KEY` | Replaces `NEXT_PUBLIC_ELEVENLABS_API_KEY`, which is no longer read: a `NEXT_PUBLIC_` variable is built into the page, so every visitor could read it. Treat a key that was ever in it as exposed and rotate it at ElevenLabs. The server now makes the sound effects (`POST /api/elevenlabs/sound-effects`, members only). | ElevenLabs account |
-| `NEXT_PUBLIC_DEMO_SHARE_ID` | Optional. A share id the landing page shows as a demo. Read when the frontend is built: after a change run `soundisblue build`, then `soundisblue restart frontend`. | Share link of the demo project (`/share/<id>`) |
 | `COOKIE_SECURE` | Leave unset (true): the login cookie is `Secure`, so it works over HTTPS and on `localhost` only. | |
 
 The API checks these at start. In clerk mode a missing or malformed Clerk setting stops it and the message names the
@@ -291,8 +290,9 @@ share links) and, for accounts, for:
 | `terms`, `privacy` | Legal pages |
 | `api/webhooks/clerk` | Clerk's events (404 until clerk mode; then checked by signature) |
 
-The landing page is `/` itself. Check in a private window that `/app` still asks for an Access login after you add any
-rule that covers `/`. Set `CF_ACCESS_REQUIRE=true` in `.env.local` before adding bypass rules, so that a request to
+**`/` is the app itself, not a public page: no Bypass application may cover `/`** (a path of `/` or a wildcard that matches it
+would open the app, and the API behind it, without an Access login). Check in a private window that `/` still asks for an
+Access login after you add any rule. Set `CF_ACCESS_REQUIRE=true` in `.env.local` before adding bypass rules, so that a request to
 `/api/*` without an Access login gets 401 instead of an anonymous member account. The API log line `[auth] …
 CF_ACCESS_REQUIRE=True` confirms it.
 
@@ -361,7 +361,7 @@ next restart; put it in `.env.local` to keep it.
 
 With a Clerk account that is not an administrator, in a private window unless stated:
 
-- [ ] **Sign up** with Google, then with an email code. The terms dialog appears once; after it the app opens at `/app`.
+- [ ] **Sign up** with Google, then with an email code. The terms dialog appears once; after it the app opens at `/`.
 - [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
   scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
   how many are left.

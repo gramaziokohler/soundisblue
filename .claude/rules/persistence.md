@@ -1,7 +1,7 @@
 ---
 paths:
   - "frontend/src/utils/soundscape-serializer.ts"
-  - "frontend/src/app/app/page.tsx"
+  - "frontend/src/app/*/page.tsx"
   - "frontend/src/store/uiStore.ts"
   - "frontend/src/store/cardFlowStore.ts"
   - "frontend/src/store/audioControlsStore.ts"

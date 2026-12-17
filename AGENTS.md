@@ -5,7 +5,7 @@
 Acoustic soundscape design tool for architectural spaces. The user uploads a model file (.3dm, .obj, .stl, .glb,
 .ply); a worker converts it to the app's own mesh store and the browser shows it with the `@speckle/viewer` library
 (rendering only). The model viewer connects AI audio generation (TangoFlux / AudioLDM2), spatial room acoustics
-simulation (pyroomacoustics, PFFDTD), sound library search (Freesound / BBC), LLM-driven workflow orchestration
+simulation (pyroomacoustics, PFFDTD), LLM-driven workflow orchestration
 (Gemini), and ambisonic / binaural spatial audio rendering. Each user has one private space of projects.
 
 ## Machines: which computer is this?
@@ -86,6 +86,9 @@ Pitfalls seen in past runs (each cost a failed command):
   it with the env's `python.exe`.
 - `scripts/gen_code_map.py` lists files from `git ls-files`: a new, untracked file is invisible to `--check`, which
   then passes locally and fails in CI. `git add` new files before running it (verified 2026-12-05, PR #42).
+- On the production host the `soundisblue` env has no `fakeredis` or `vulture`, and the `soundisblue` user cannot
+  load `rhino3dm` (the services, as LocalSystem, can): tests needing them and the vulture gate run in CI or on the
+  dev PC only (verified 2026-12-17).
 - `corepack pnpm` fails on the dev PC: run `pnpm` itself, or `node_modules/.bin/*` (verified 2026-12-15).
 - Keep read-only commands simple so they match the permission allow rules: one command per call, no loops or
   shell variables, and `cd` on its own rather than chained to `git`/`gh`. (user's rule, 2026-12-08)
@@ -184,8 +187,8 @@ propose the edit and wait for the user's OK.
 
 - Single sources of truth: `backend/config/constants.py` (all backend constants), `backend/models/schemas.py`
   (all Pydantic schemas), `frontend/src/utils/constants.ts`, `frontend/src/app/globals.css` (all CSS tokens).
-- `frontend/src/app/app/page.tsx` (the app, at `/app`) is intentionally one large `"use client"` orchestration page;
-  `frontend/src/app/page.tsx` is the public landing page. Page addresses live in `frontend/src/utils/routes.ts`.
+- `frontend/src/app/(app)/page.tsx` (the app, at `/`) is intentionally one large `"use client"` orchestration page;
+  there is no landing page, and `/app` redirects to `/`. Page addresses live in `frontend/src/utils/routes.ts`.
 - Import stores from the `@/store` barrel and types from `types/index.ts`. All backend calls go through
   `fetchWithErrorHandling()` in `services/api.ts`; jobs are polled via the unified `/api/jobs`.
 - Routers only validate, dispatch to a service, and return; `backend/utils/` holds stateless helpers.

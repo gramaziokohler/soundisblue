@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Notice } from '@/components/ui/Notice';
 import { authApi } from '@/services/authApi';
+import { useAccountStore } from '@/store';
 import { AUTH } from '@/utils/constants';
 import { ROUTES } from '@/utils/routes';
 
@@ -15,11 +16,12 @@ interface TermsDialogProps {
   onAccepted: () => void;
 }
 
-/** Closing it without accepting leaves the app for the landing page: nothing opens without the terms. */
+/** Closing it without accepting signs the visitor out (back to the login): nothing opens without the terms. */
 export function TermsDialog({ onAccepted }: TermsDialogProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const leave = () => window.location.assign(ROUTES.HOME);
+  // Nothing is open yet, so there is no scene to save; the sign-out ends at the app's login.
+  const leave = () => void useAccountStore.getState().logout({ skipSave: true });
 
   const accept = async () => {
     setIsSaving(true);
@@ -38,7 +40,7 @@ export function TermsDialog({ onAccepted }: TermsDialogProps) {
     <ModalShell title={AUTH.TERMS_TITLE} onClose={leave}>
       <ConfirmDialog
         confirmLabel={AUTH.TERMS_ACCEPT}
-        cancelLabel={AUTH.HOME}
+        cancelLabel={AUTH.TERMS_DECLINE}
         disabled={isSaving}
         onConfirm={() => void accept()}
         onCancel={leave}

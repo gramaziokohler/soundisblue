@@ -245,6 +245,9 @@ def test_a_bad_exempt_entry_is_ignored():
     ("a@deep.student.ethz.ch", True),
     ("a@arch.ethz.ch", True),  # the architecture department, named by the operator
     ("a@arch.ethz.ch.evil.com", False),
+    ("some-list@lists.ethz.ch", False),  # a mailing list: whoever reads its mail could verify it
+    ("a@sub.lists.ethz.ch", False),
+    ("A@LISTS.ETHZ.CH", False),
     ("a@ethz.ch.evil.com", False),
     ("a@notethz.ch", False),
     ("a@evilethz.ch", False),

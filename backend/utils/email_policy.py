@@ -48,7 +48,10 @@ def is_disposable_email(email: str) -> bool:
 
 
 def is_member_email(email: Optional[str], domains: Optional[Iterable[str]] = None) -> bool:
-    """The address is at one of the member domains (default ``MEMBER_EMAIL_DOMAINS``) or a subdomain of one."""
+    """The address is at one of the member domains (default ``MEMBER_EMAIL_DOMAINS``) or a subdomain of one, and not
+    at an excluded one (``MEMBER_EMAIL_EXCLUDED_DOMAINS``: mailing-list hosts) or a subdomain of that."""
     if not email:
+        return False
+    if _matches(email, frozenset(constants.MEMBER_EMAIL_EXCLUDED_DOMAINS)):
         return False
     return _matches(email, frozenset(constants.MEMBER_EMAIL_DOMAINS if domains is None else domains))

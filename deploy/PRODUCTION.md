@@ -222,6 +222,7 @@ last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, bec
 | `FREE_SIGNUPS_PER_NETWORK_PER_DAY` | 3 | New free accounts per UTC day from one network. Beyond: 429 `network_signup_limit`, no account is made |
 | `FREE_LIMIT_EXEMPT_NETWORKS` | `129.132.0.0/16,82.130.64.0/18,2001:67c:10ec::/48` | Comma-separated CIDRs that neither of the two network caps applies to (ETH Zurich). **Confirm these ranges** with ETH's network office before relying on them: one campus address is shared by hundreds of students |
 | `MEMBER_EMAIL_DOMAINS` | `ethz.ch` | Comma-separated domains whose verified emails (and their subdomains, such as `student.ethz.ch`) are full accounts (see Sign-up rules) |
+| `MEMBER_EMAIL_EXCLUDED_DOMAINS` | `lists.ethz.ch` | Domains (and their subdomains) that are never full accounts by the rule above: mailing-list hosts, whose addresses anyone reading the list could verify |
 | `NETWORK_HASH_SECRET` | made once, kept in `app.db` | Secret of the keyed hash that names a network in the counters. Set a long random text in `.env.local`: without it the secret sits in the database that holds the counters |
 | `FREE_STARTS_PER_DAY` | 10 | Generation starts per free account per day; a refunded start counts |
 | `FREE_STEP_RUNS` | 3 | Runs of foley, of speech and of orchestrate, each, per generation |

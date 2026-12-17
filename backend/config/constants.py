@@ -1850,6 +1850,13 @@ MEMBER_EMAIL_DOMAINS = tuple(
     for part in os.environ.get("MEMBER_EMAIL_DOMAINS", "ethz.ch").split(",")
     if part.strip().strip("@.")
 )
+# ...except these domains and their subdomains: mailing-list hosts, whose addresses anyone reading the list's mail
+# could verify at the login provider.
+MEMBER_EMAIL_EXCLUDED_DOMAINS = tuple(
+    part.strip().lstrip("@").strip(".").lower()
+    for part in os.environ.get("MEMBER_EMAIL_EXCLUDED_DOMAINS", "lists.ethz.ch").split(",")
+    if part.strip().strip("@.")
+)
 # Throwaway email domains (CC0 list, header of the file: source, licence, date): a NEW account at one is refused.
 DISPOSABLE_EMAIL_DOMAINS_FILE = Path(__file__).with_name("disposable_email_domains.txt")
 # Secret of the keyed hash that names a network in the counters. Without it a random one is made once and kept in

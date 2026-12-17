@@ -4,9 +4,10 @@
   gets the person's email, name, message and the link to the administration page, with the person as Reply-To. At
   most one such email per account in ACCESS_REQUEST_NOTIFY_INTERVAL_S, however often the message changes (the day is
   claimed in the database, so a restart does not reset it); the request itself is always stored.
-* ``became_member``: an account is a full account now: its user is told what that opens. One method for every way an
-  account is raised (the administrator's change, the automatic upgrade at sign-in): it reads the account as it is
-  now, so a blocked or deleting account, a reserved address and an unknown account get nothing.
+* ``became_member``: an administrator raised a free account to a full account: its user is told what that opens. It
+  reads the account as it is now, so a blocked or deleting account, a reserved address and an unknown account get
+  nothing. An account raised automatically at sign-in (member email domains) gets no email: the person is signed in
+  and sees the full account at once.
 
 Both block briefly on SQLite (call them in a thread) and never raise for a failed email.
 """

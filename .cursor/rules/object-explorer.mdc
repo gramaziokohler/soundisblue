@@ -85,7 +85,7 @@ The app no longer fights this with two stateKeys + a rAF re-apply loop. Instead:
   - A key change (other card / inactive) restores the owned ids. The same key applies only a diff,
     so a user re-show sticks until the card changes.
   - It runs inside `runWithoutUndo` (not undoable).
-  - Edit mode comes from `Card`'s `onSettingsExpandedChange`.
+  - Edit mode: a completed engine card with its Setup or Check step open (`useSimulationCardSteps().isEditing`).
 
 ## Saved Object Visibility (per scene / simulation card)
 

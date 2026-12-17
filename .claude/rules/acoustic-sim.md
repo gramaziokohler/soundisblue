@@ -11,7 +11,7 @@ paths:
   - "backend/utils/acoustic_measurement.py"
   - "backend/routers/simulation_preflight.py"
   - "backend/routers/pyroomacoustics.py"
-  - "frontend/src/components/layout/sidebar/acoustics/SimulationPreflightPanel.tsx"
+  - "frontend/src/components/layout/sidebar/acoustics/SimulationCheckPanel.tsx"
   - "frontend/src/lib/three/simulation-mesh-*.ts"
   - "frontend/src/store/simulationPreflightStore.ts"
   - "frontend/src/utils/simulationRequest.ts"

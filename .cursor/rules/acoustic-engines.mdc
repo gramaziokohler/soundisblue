@@ -215,10 +215,11 @@ One job on the PFFDTD queue (`JOB_TYPE_PFFDTD`, payload `variant: "hybrid"`,
     the wave part); precision is a dropdown (`PffdtdPrecisionToggle asSelect`). New cards match the
     parts' levels at the crossover (`level_match: true`). The run's notes take the colour of the
     part they are about (`notePart`). Switching parts keeps the sidebar's scroll offset.
-  - **Steps** (`HybridSteps.tsx`, transient `hybridSteps` in AcousticsSection): Setup → Check →
+  - **Steps** (every engine card: ray tracing, wave-based, hybrid; `lib/acoustics/simulation-steps.ts`,
+    `useSimulationCardSteps`, `SimulationStepsBody.tsx`, `SimulationSteps.tsx`): Setup → Check →
     Run → Results. Setup's button is "Check geometry" (opens Check, runs the preflight unless one
-    is current); Check (`HybridCheckPanel.tsx`: verdict, figures, issues, 3D preview, details)
-    starts the run; the start is disabled while the check runs. Opening Check turns the preview's
+    is current); Check (`SimulationCheckPanel.tsx`: verdict, figures, issues, 3D preview, details,
+    then the voxel preview on the wave-based and hybrid cards) starts the run; the start is disabled while the check runs. Opening Check turns the preview's
     see-through surfaces on (`setGhost(true)`). Check and Run replace the settings
     through `SimulationSetupContent stepBody` (`bodyHidden` on Results), so the headless material
     section stays mounted.

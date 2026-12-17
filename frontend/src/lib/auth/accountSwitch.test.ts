@@ -70,7 +70,7 @@ describe('clearPreviousAccount', () => {
 });
 
 describe('clearAccountStateForGuest', () => {
-  it('removes what the last account left behind, and forgets that account', () => {
+  it('removes what the last account left behind, and leaves the last-user key as it is', () => {
     const local = filled();
     const session = filled();
     local.setItem(AUTH.LAST_USER_STORAGE_KEY, 'alice');
@@ -81,8 +81,28 @@ describe('clearAccountStateForGuest', () => {
       expect(local.getItem(key)).toBeNull();
       expect(session.getItem(key)).toBeNull();
     }
-    expect(local.getItem(AUTH.LAST_USER_STORAGE_KEY)).toBeNull();
+    // Removing it would fire a `storage` event that reloads the account's other open tabs, and the next sign-in compares it.
+    expect(local.getItem(AUTH.LAST_USER_STORAGE_KEY)).toBe('alice');
     expect(local.getItem(COLOR_THEME_STORAGE_KEY)).toBe('dark');
+  });
+
+  it('never writes or removes the last-user key, so no other tab is told anything', () => {
+    const local = filled();
+    local.setItem(AUTH.LAST_USER_STORAGE_KEY, 'alice');
+    const touched: string[] = [];
+    const watching = {
+      getItem: (key: string) => local.getItem(key),
+      setItem: (key: string, value: string) => {
+        touched.push(key);
+        local.setItem(key, value);
+      },
+      removeItem: (key: string) => {
+        touched.push(key);
+        local.removeItem(key);
+      },
+    };
+    clearAccountStateForGuest([watching]);
+    expect(touched).not.toContain(AUTH.LAST_USER_STORAGE_KEY);
   });
 
   it('keeps what an earlier guest of this browser did: it goes on into the first account', () => {

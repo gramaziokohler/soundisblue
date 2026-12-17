@@ -64,8 +64,9 @@ export function clearPreviousAccount(userId: string, storages: readonly KeyStora
 
 /**
  * A signed-out visitor sees the app on this browser: what the last account left in it (its saved interface state, jobs,
- * drafts) goes before any store rehydrates, and that account is forgotten. What an earlier guest left stays, so it goes
- * on into the first account that signs up; a guest never writes the last user. True when it cleared something.
+ * drafts) goes before any store rehydrates, so the next visitor never sees it. The last-user key stays untouched: removing
+ * it would fire a `storage` event that reloads the account's other open tabs, and the next sign-in compares it
+ * (`clearPreviousAccount`). A guest never writes it. True when it cleared something.
  */
 export function clearAccountStateForGuest(storages: readonly KeyStorage[]): boolean {
   const [local] = storages;
@@ -78,6 +79,5 @@ export function clearAccountStateForGuest(storages: readonly KeyStorage[]): bool
   for (const storage of storages) {
     for (const key of PER_USER_STORAGE_KEYS) storage.removeItem(key);
   }
-  local.removeItem(AUTH.LAST_USER_STORAGE_KEY);
   return true;
 }

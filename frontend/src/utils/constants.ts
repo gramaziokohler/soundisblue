@@ -3782,6 +3782,8 @@ export const AUTH = {
   DOCS_LINK: 'Docs',
   /** sessionStorage: what a signed-out visitor typed in the scene composer, kept for the trip through sign-up. */
   GUEST_DRAFT_STORAGE_KEY: 'soundisblue-guest-draft',
+  /** The speech language of a restored draft is cut to this many characters (it is free text). */
+  GUEST_DRAFT_MAX_TEXT_CHARS: 100,
   /** The bottom bar's button for a signed-out visitor, and its tooltip. */
   SIGN_UP_BUTTON: 'Sign up',
   SIGN_UP_BUTTON_TITLE: 'Sign up to use Sound is blue',

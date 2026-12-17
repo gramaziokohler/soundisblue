@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { isGuestActive } from '@/store/guestStore';
 import type { TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import { TTS_LANGUAGE } from '@/utils/constants';
@@ -108,6 +109,7 @@ export function useTtsLanguageResolver(): UseTtsLanguageResolverReturn {
   }, []);
 
   const createCustomVoice = useCallback(async (dialect: string, description: string, languageCode?: string) => {
+    if (!requireAccount()) return;
     setError(null);
     setCreating({ dialect, progress: 0, status: 'Starting…' });
     try {

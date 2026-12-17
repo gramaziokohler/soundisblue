@@ -605,8 +605,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
   /** "Preview voxels" of a wave-based card, or the hybrid Check step's wave grid (`quiet`: no notice when there is none). */
   const runVoxelPreviewForCard = useCallback((config: PffdtdSimulationConfig | HybridSimulationConfig, quiet = false) => {
-    // A free account: the backend refuses simulations, so none is sent (the panel shows the lock).
-    if (!canSimulate) return;
+    // A free account: the backend refuses simulations, so none is sent (the panel shows the lock). A signed-out visitor too.
+    if (!canSimulate || isGuestActive()) return;
     const prepared = buildVoxelPreviewArgs(config);
     if (!prepared.ok || !prepared.signature || !prepared.grid) {
       if (!quiet) notifyError(prepared.ok ? 'Voxel preview unavailable' : prepared.error, 'warning');
@@ -676,7 +676,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
 
   /** "Check geometry" button of a card. */
   const runPreflightForCard = useCallback((config: SimulationConfig) => {
-    if (!canSimulate) return;
+    if (!canSimulate || !requireAccount()) return;
     const prepared = buildPreflightArgs(config);
     if (!prepared.ok) {
       notifyError(prepared.error, 'warning');
@@ -694,7 +694,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
    * check unless one for exactly these inputs is done or running (the run then re-uses it).
    */
   const openCheck = useCallback((config: SimulationConfig) => {
-    if (!canSimulate) return;
+    if (!canSimulate || !requireAccount()) return;
     setCardStep(config.id, 'check');
     // the Check step shows the mesh see-through by default (the model stays readable behind it)
     useSimulationPreflightStore.getState().setGhost(true);

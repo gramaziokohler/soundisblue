@@ -58,6 +58,7 @@ import { notifySectionError } from './errorsStore';
 import { useAreaDrawingStore } from './areaDrawingStore';
 import { promptMatchesCard, useSoundscapeStore } from './soundscapeStore';
 import { registerUsageCards } from './usageCardsLookup';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { currentPlanAccess, refreshGenerations, settleGenerations } from '@/lib/plan/currentPlan';
 import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
@@ -1239,6 +1240,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleAnalyze: async (index) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs } = get();
           const config = analysisConfigs[index];
           if (!config) return;
@@ -1893,6 +1896,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleAnalyzeModel: async (index) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs } = get();
           const config = analysisConfigs[index] as AnalyzeModelConfig;
           if (config?.type !== 'model-analysis') return;
@@ -2052,6 +2057,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleRegenerateText: async (index) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs } = get();
           const config = analysisConfigs[index] as TextAnalysisConfig;
           if (config?.type !== 'text') return;
@@ -2092,6 +2099,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleRefreshScenario: async (index) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs, handleUpdateConfig } = get();
           const config = analysisConfigs[index] as ScenarioConfig;
           if (config?.type !== 'scenario' || !config.scenarioResult) return;
@@ -2165,6 +2174,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         },
 
         handleScenarioAnalyze: (index) => withCardRef(index, async (ref) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs, handleUpdateConfig } = get();
           const config = analysisConfigs[index] as ScenarioConfig;
           if (config?.type !== 'scenario') return;
@@ -2288,6 +2299,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         }),
 
         handleFoleyArtist: (index) => withCardRef(index, async (ref) => {
+          // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
+          if (!requireAccount()) return;
           const { analysisConfigs } = get();
           const config = analysisConfigs[index] as ScenarioConfig;
           if (config?.type !== 'scenario' || !config.scenarioId) return;

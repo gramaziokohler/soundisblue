@@ -950,7 +950,7 @@ function HomeContent() {
 
   // Handler: Extract SED audio segments and inject them as upload-type sound cards
   const handleAudioExtract = useCallback(async (config: AudioAnalysisConfig, originalIndex: number) => {
-    if (!config.audioFile) return;
+    if (!config.audioFile || !requireAccount()) return;
     const result = analysis.analysisResults.find((r) => r.configIndex === originalIndex);
     if (!result) return;
     const selectedPrompts = result.prompts.filter((p) => p.selected);

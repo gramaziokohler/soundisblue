@@ -1,5 +1,6 @@
 /** Duplicates a Simple-mode sound scene with its sound cards, generated events and DAW edits as one undo step. */
 
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { apiService } from '@/services/api';
 import {
   beginUndoInteraction,
@@ -34,7 +35,7 @@ import { SIMPLE_MODE } from '@/utils/constants';
  */
 export async function duplicateSoundScene(usageIndex: number): Promise<number | null> {
   const source = useAnalysisStore.getState().analysisConfigs[usageIndex];
-  if (!source) return null;
+  if (!source || !requireAccount()) return null;
 
   let scenarioId: string | undefined;
   if (source.type === 'scenario' && source.scenarioId) {

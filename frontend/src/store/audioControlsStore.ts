@@ -38,6 +38,7 @@ import { serializeTrackOverlaps } from '@/lib/audio/utils/serialize-track-overla
 import { parseAuthoredSeconds, formatReanchorReason } from '@/lib/audio/utils/timeline-utils';
 import { computeTimelineOverrun } from '@/components/audio/daw/daw-overrun';
 import { pausePreviewInstance, pauseAllPreviewInstances } from '@/lib/audio/previewRegistry';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, STORAGE_KEYS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
 import { apiService } from '@/services/api';
 import { useSoundscapeStore } from './soundscapeStore';
@@ -939,6 +940,8 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           }
 
           if (get().loopAnalysisInProgress[soundId]) return;
+          // The loop search runs on the server: a signed-out visitor gets the sign-up prompt, no pending state.
+          if (!requireAccount()) return;
 
           set(
             (state) => ({

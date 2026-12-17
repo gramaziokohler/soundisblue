@@ -591,11 +591,14 @@ def _simulate_group(
     metrics: bool = True,
     geometry=None,
     paths_order: Optional[int] = None,
+    skip_silent: bool = True,
 ) -> tuple[list[PairResponse], list[str], Optional[dict]]:
     """The responses of one group of pairs, in this process: ``(responses, notes, paths)``.
 
     ``references``: ``{pair index: (mono response on the package scale, its generation)}`` computed
     beforehand, which the ambisonic tail then follows instead of tracing its own.
+    ``skip_silent``: a pair whose ray-traced reference is silent (no sound path) makes compas_acoustics
+    refuse the ambisonic run; the group is then simulated without it (``_without_silent_pairs``).
     ``paths_order``: keep the specular paths the run's own search finds up to this order (and its
     diffracted paths when ``paths_diffracted(settings)``) as the group's paths document
     (services/acoustic_paths_service.py); None, or a compas_acoustics without ``record_paths``: no paths.
@@ -631,10 +634,16 @@ def _simulate_group(
     recording = paths_order is not None and recording_available()
     if recording:
         from compas_acoustics.path_recorder import record_paths
-    with reporting(report or (lambda stage, done, of: None)), edge_warnings(notes), \
-            diffraction_edge_filter(settings.excluded_edges, offset, geometry), \
-            (record_paths(int(paths_order)) if recording else contextlib.nullcontext()) as recorded:
-        results = scene.simulate(method, geometry=geometry)
+    try:
+        with reporting(report or (lambda stage, done, of: None)), edge_warnings(notes), \
+                diffraction_edge_filter(settings.excluded_edges, offset, geometry), \
+                (record_paths(int(paths_order)) if recording else contextlib.nullcontext()) as recorded:
+            results = scene.simulate(method, geometry=geometry)
+    except ValueError as exc:
+        if not skip_silent or SILENT_REFERENCE_ERROR not in str(exc):
+            raise
+        return _without_silent_pairs(exc, mesh, offset, pairs, indices, settings, references, report, metrics,
+                                     geometry, paths_order)
     paths = None
     if recording:
         try:
@@ -656,6 +665,62 @@ def _simulate_group(
         generation = _json_safe(dict(ir.generation or {}))
         found = pair_metrics(rir, generation, f"{p['source_id']}->{p['receiver_id']}") if metrics else None
         responses.append(PairResponse(pair_index=i, rir=rir, generation=generation, metrics=found))
+    return responses, notes, paths
+
+
+# compas_acoustics' ValueError for a pair whose reference is all zeros (simulation_methods/hybrid.py)
+SILENT_REFERENCE_ERROR = "is silent, so it has no decay to fit"
+
+
+def _silent_reference_pairs(pairs, indices, settings, references, offset, geometry) -> list[int]:
+    """The pairs of ``indices`` whose mono reference is all zeros: the given ``references``, else the
+    ray-traced reference the ambisonic run traces itself (same settings and seeds)."""
+    if references is not None:
+        return [i for i in indices if not np.any(references[i][0])]
+    from compas_acoustics.simulation_methods.base import SimulationContext
+
+    scene, source_of, receiver_of = build_scene(pairs, indices, offset, name="silent_check")
+    results = scene.simulate(_mono(reference_settings(settings), air_conditions(settings)[0], False), geometry=geometry)
+    silent = []
+    for i in indices:
+        key = SimulationContext.key(source_of[str(pairs[i]["source_id"])], receiver_of[str(pairs[i]["receiver_id"])])
+        if key not in results or not np.any(results[key].denormalized()):
+            silent.append(i)
+    return silent
+
+
+def _without_silent_pairs(error, mesh, offset, pairs, indices, settings, references, report, metrics, geometry,
+                          paths_order) -> tuple[list[PairResponse], list[str], Optional[dict]]:
+    """``_simulate_group`` of a group with pairs that have no sound path (a silent reference): the other
+    pairs are simulated without them, and each silent pair gets a silent response, which the export flags
+    ``no_sound_path`` (pyroomacoustics_worker._export_pair), as a mono run does."""
+    silent = set(_silent_reference_pairs(pairs, indices, settings, references, offset, geometry))
+    if not silent:
+        raise error
+    rest = [i for i in indices if i not in silent]
+    responses: list[PairResponse] = []
+    notes: list[str] = []
+    docs: list[Optional[dict]] = []
+    # Regroup what is left so no silent pair is part of a scene again (a scene is every source x listener)
+    for sub in _groups([pairs[i] for i in rest]) if rest else []:
+        found, new, doc = _simulate_group(mesh, offset, pairs, [rest[k] for k in sub], settings, references,
+                                          report=report, metrics=metrics, geometry=geometry,
+                                          paths_order=paths_order, skip_silent=False)
+        responses.extend(found)
+        notes.extend(n for n in new if n not in notes)
+        docs.append(doc)
+    generation = dict(responses[0].generation) if responses else {}
+    channels = (int(settings.ambisonic_order) + 1) ** 2
+    for i in sorted(silent):
+        responses.append(PairResponse(pair_index=i, rir=np.zeros((1, channels)), generation=generation))
+    names = ", ".join(f"{pairs[i]['source_id']} -> {pairs[i]['receiver_id']}" for i in sorted(silent))
+    notes.append(f"No sound path (silent response, even with ray tracing): {names}. "
+                 "Is the source or the listener inside a closed object, or outside the model?")
+    paths = None
+    if docs and all(doc is not None for doc in docs):
+        from utils.acoustic_paths import merge_paths_docs
+
+        paths = merge_paths_docs(docs)
     return responses, notes, paths
 
 

@@ -2,8 +2,8 @@
 
 /**
  * The account gate in Clerk mode, loaded lazily by `AuthGate` (it pulls in `@clerk/react`). It opens the app
- * once our session cookie names an active account that accepted the terms, exchanging the Clerk token for the
- * cookie when needed. Before the app mounts it clears another account's saved state and registers the session
+ * once our session cookie names an active account, exchanging the Clerk token for the cookie when needed (an
+ * account that has not accepted the terms yet gets a notice over the app: `TermsNotice`). Before the app mounts it clears another account's saved state and registers the session
  * renewal that every backend request then shares, across the browser's tabs too (one exchange at a time).
  */
 
@@ -12,7 +12,7 @@ import { useAuth, useClerk } from '@clerk/react';
 import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { RenewalNotice } from '@/components/auth/RenewalNotice';
-import { TermsDialog } from '@/components/auth/TermsDialog';
+import { TermsNotice } from '@/components/auth/TermsNotice';
 import { useTimedOut } from '@/hooks/useTimedOut';
 import { clearPreviousAccount } from '@/lib/auth/accountSwitch';
 import { decideGate, type Answer } from '@/lib/auth/authGateDecision';
@@ -200,23 +200,13 @@ function Gate({ children }: { children: ReactNode }) {
       <>
         {children}
         <RenewalNotice />
+        <TermsNotice />
       </>
     );
   }
   if (clerkTimedOut) return <AuthProblemPanel problem="unreachable" onRetry={reloadPage} />;
   if (step.kind === 'problem') {
     return <AuthProblemPanel problem={step.problem} onRetry={retry} onSignOut={isLoaded ? logout : undefined} />;
-  }
-  if (step.kind === 'terms') {
-    const accepted: Me = { ...step.me, terms_accepted: true };
-    return (
-      <TermsDialog
-        onAccepted={() => {
-          useAccountStore.getState().setMe(accepted);
-          setMe({ kind: 'ok', value: accepted });
-        }}
-      />
-    );
   }
   return <AuthChecking />;
 }

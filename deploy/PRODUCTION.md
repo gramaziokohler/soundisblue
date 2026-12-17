@@ -360,7 +360,7 @@ next restart; put it in `.env.local` to keep it.
 
 With a Clerk account that is not an administrator, in a private window unless stated:
 
-- [ ] **Sign up** with Google, then with an email code. The terms dialog appears once; after it the app opens at `/`.
+- [ ] **Sign up** with Google, then with an email code. The app opens at `/` at once, with a small notice at the bottom ("By using Sound is blue you accept the Terms of use and the Privacy notice", with OK); it does not come back on the next load.
 - [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
   scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
   how many are left.

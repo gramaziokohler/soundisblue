@@ -48,9 +48,9 @@ describe('decideGate', () => {
     expect(decideGate(clerk({ me: { kind: 'ok', value: ME } }))).toEqual({ kind: 'open' });
   });
 
-  it('asks a first login to accept the terms before the app opens', () => {
+  it('opens for a first login too: the terms are a notice over the app, not a step before it', () => {
     const me = { ...ME, terms_accepted: false };
-    expect(decideGate(clerk({ me: { kind: 'ok', value: me } }))).toEqual({ kind: 'terms', me });
+    expect(decideGate(clerk({ me: { kind: 'ok', value: me } }))).toEqual({ kind: 'open' });
   });
 
   it('exchanges the Clerk token once when our cookie expired', () => {

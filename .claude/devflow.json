@@ -52,6 +52,7 @@
   "git": {
     "protectedBranches": ["master", "main"],
     "prAssignee": "bouiz",
+    "readyMerges": true,
     "deployNote": "Pushing or merging into soundisblue master deploys to production (soundisblue.com) within one supervisor poll."
   },
   "gates": {

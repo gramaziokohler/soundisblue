@@ -261,7 +261,7 @@ header comment or docstring. Grep this file to find where something lives before
 
 ## frontend/src/app/privacy
 
-- `page.tsx` — Privacy notice (/privacy): a draft until the operator has reviewed it; placeholders are marked.
+- `page.tsx` — Privacy notice (/privacy).
 
 ## frontend/src/app/share/[shareId]
 
@@ -273,7 +273,7 @@ header comment or docstring. Grep this file to find where something lives before
 
 ## frontend/src/app/terms
 
-- `page.tsx` — Terms of use (/terms): a draft until the operator has reviewed it; placeholders are marked.
+- `page.tsx` — Terms of use (/terms).
 
 ## frontend/src/components/account
 

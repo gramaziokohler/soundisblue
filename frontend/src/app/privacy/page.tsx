@@ -1,9 +1,10 @@
-/** Privacy notice (/privacy): a draft until the operator has reviewed it; placeholders are marked. */
+/** Privacy notice (/privacy). Operator and contact address come from LEGAL in utils/constants.ts. */
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { DocShell } from '@/components/docs/DocShell';
 import { Notice } from '@/components/ui/Notice';
+import { LEGAL } from '@/utils/constants';
 import { ROUTES } from '@/utils/routes';
 
 export const metadata: Metadata = {
@@ -19,7 +20,8 @@ export default function PrivacyPage() {
 
       <h2 className="doc-h2">Who is responsible</h2>
       <p className="doc-body">
-        <mark>[operator name, placeholder]</mark>, reachable at <mark>[contact address, placeholder]</mark>.
+        {LEGAL.OPERATOR}, reachable at <a href={`mailto:${LEGAL.CONTACT_EMAIL}`}>{LEGAL.CONTACT_EMAIL}</a>. Sound is
+        blue is an academic, non-commercial research project.
       </p>
 
       <h2 className="doc-h2">Your login</h2>
@@ -39,7 +41,9 @@ export default function PrivacyPage() {
       <p className="doc-body">
         The text and reference images you use to describe a scene are sent to Google Gemini, which writes the scenario,
         the sound descriptions and the speech. Full accounts can choose other services instead (OpenAI, Anthropic or
-        ElevenLabs), which then receive the same kind of text. All traffic to this site passes through Cloudflare.
+        ElevenLabs), which then receive the same kind of text. The sound models themselves (Stable Audio by Stability
+        AI, TangoFlux) run on our own server, so the sound descriptions they work from are not sent to Stability AI.
+        All traffic to this site passes through Cloudflare.
       </p>
 
       <h2 className="doc-h2">Deleting your account</h2>
@@ -54,7 +58,7 @@ export default function PrivacyPage() {
       <h2 className="doc-h2">Your rights</h2>
       <p className="doc-body">
         You can ask what we keep about you, ask us to correct or delete it, or export your projects. Write to{' '}
-        <mark>[contact address, placeholder]</mark>.
+        <a href={`mailto:${LEGAL.CONTACT_EMAIL}`}>{LEGAL.CONTACT_EMAIL}</a>.
       </p>
 
       <p className="doc-small doc-lead">

@@ -3966,6 +3966,13 @@ export const SHARE_ACTIONS = {
   REPORT_MAX_CHARS: 1000,
 } as const;
 
+/** Who runs the service, as the terms of use and the privacy notice name it. */
+export const LEGAL = {
+  OPERATOR: 'Gramazio Kohler Research, ETH Zurich',
+  CONTACT_EMAIL: 'tbouizargan@ethz.ch',
+  MINIMUM_AGE: 18,
+} as const;
+
 /** The Stability AI notice where Stable Audio generates sounds and on the docs (licence: public/assets/licenses). */
 export const STABILITY_NOTICE = {
   TEXT: 'Powered by Stability AI',

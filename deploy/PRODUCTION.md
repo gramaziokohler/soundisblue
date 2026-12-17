@@ -268,10 +268,10 @@ models. The table that decides it is `backend/config/access_policy.py`.
    `session.removed`. Any other event is acknowledged with 204 and ignored. Copy the signing secret into
    `CLERK_WEBHOOK_SECRET`. The endpoint answers 404 until clerk mode is on, and Access must let it through (next step).
 5. **Cloudflare Access.** See the next subsection.
-6. **Terms and privacy.** `/terms` and `/privacy` are drafts. Search `frontend/src/app/terms/page.tsx` and
-   `frontend/src/app/privacy/page.tsx` for `placeholder`, fill in the operator's name, a contact address, the minimum age,
-   the backup retention (a deleted account stays in backups for up to 12 months) and the fact that Clerk stores login
-   data in the US, then remove the "Draft" notice.
+6. **Terms and privacy.** `/terms` and `/privacy` name the operator, the contact address and the minimum age from
+   `LEGAL` in `frontend/src/utils/constants.ts`; they state the backup retention (up to 12 months), that Clerk stores
+   login data in the US, and that Stable Audio is used under the Stability AI Community License for non-commercial
+   research. Once someone responsible for the operator has read both, remove their "Draft" notice.
 7. **Offsite backup.** Accounts live in `app.db`. Set `BackupOffsiteDir` as described in [Data backups](#data-backups).
 8. **Licences.** Confirm whether your use of Stability AI models needs registration.
 

@@ -140,9 +140,10 @@ class JsonBodyGuard:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # The "lifespan" scope (start and stop of the API) has no headers: raising on it makes uvicorn skip the start-up
+        # code without an error.
         rule = json_rule(scope["method"], scope["path"]) if scope["type"] == "http" else None
-        headers = Headers(scope=scope)
-        if rule is None or not _has_body(headers):
+        if rule is None or not _has_body(Headers(scope=scope)):
             await self.app(scope, receive, send)
             return
         owner = _owner(scope)

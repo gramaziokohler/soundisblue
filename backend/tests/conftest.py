@@ -10,6 +10,11 @@ import pytest
 # child encodes stdout as cp1252 and crashes on characters such as "→".
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+# The per-network caps of free accounts (services/network_limits.py) count every test client as one network: many tests
+# make several accounts or generations from it, so they run uncapped. tests/test_signup_rules.py and
+# tests/test_generation_credits.py pass their own caps; test_signup_rules checks the real defaults in a child process.
+os.environ.setdefault("FREE_SIGNUPS_PER_NETWORK_PER_DAY", "1000000")
+os.environ.setdefault("FREE_GENERATIONS_PER_NETWORK_PER_DAY", "1000000")
 
 
 def pytest_configure(config):

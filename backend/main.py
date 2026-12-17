@@ -56,6 +56,7 @@ from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
 from services.email_service import EmailService
 from services.generation_credits import GenerationCredits, settle_stale_reservations
+from services.network_limits import NetworkLimits
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
 from services.model_version_impact_service import ModelVersionImpactService
@@ -149,7 +150,9 @@ ir_service = ImpulseResponseService()
 tts_service_instance = TTSService()
 
 # The free plan's credits and daily caps (services/generation_credits.py); members are never counted
-generation_credits = GenerationCredits(metadata_store)
+# Per-network daily caps of free accounts (new accounts, scene generations), shared by the sign-up and the credits
+network_limits = NetworkLimits(metadata_store)
+generation_credits = GenerationCredits(metadata_store, network=network_limits)
 init_plan_service(generation_credits)
 
 # Initialize routers with services
@@ -177,7 +180,7 @@ storage.init_storage_router(model_store)
 anechoic_sounds.init_anechoic_sounds_router(AnechoicSoundService())
 project_scene_service = ProjectSceneService(metadata_store)
 share.init_share_router(ShareService(metadata_store, project_service))
-auth_session_service = AuthSessionService(metadata_store)
+auth_session_service = AuthSessionService(metadata_store, network=network_limits)
 auth.init_auth_router(auth_session_service, generation_credits)
 clerk_webhooks.init_clerk_webhooks_router(auth_session_service)
 # Administration, access requests and account deletion (resumed at start and hourly in the lifespan)

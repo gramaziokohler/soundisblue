@@ -81,6 +81,8 @@ describe('decideGate', () => {
   it.each([
     ['email_unverified', 403],
     ['email_in_use', 409],
+    ['email_not_allowed', 403],
+    ['network_signup_limit', 429],
     ['rate_limited', 429],
     ['blocked', 403],
     ['deleting', 403],

@@ -239,6 +239,12 @@ last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, bec
 | --- | --- | --- |
 | `FREE_GENERATIONS` | 3 | Scene generations per free account, in total (an administrator can add more per user) |
 | `FREE_GENERATIONS_PER_DAY_ALL` | 100 | Free generations per UTC day, all free accounts together |
+| `FREE_GENERATIONS_PER_NETWORK_PER_DAY` | 6 | Free generations per UTC day from one network (below), all free accounts of it together; a refunded one is given back. Beyond: 429 `network_limit` |
+| `FREE_SIGNUPS_PER_NETWORK_PER_DAY` | 3 | New free accounts per UTC day from one network. Beyond: 429 `network_signup_limit`, no account is made |
+| `FREE_LIMIT_EXEMPT_NETWORKS` | `129.132.0.0/16,82.130.64.0/18,2001:67c:10ec::/48` | Comma-separated CIDRs that neither of the two network caps applies to (ETH Zurich). **Confirm these ranges** with ETH's network office before relying on them: one campus address is shared by hundreds of students |
+| `MEMBER_EMAIL_DOMAINS` | `ethz.ch` | Comma-separated domains whose verified emails (and their subdomains, such as `student.ethz.ch`) are full accounts (see Sign-up rules) |
+| `MEMBER_EMAIL_EXCLUDED_DOMAINS` | `lists.ethz.ch` | Domains (and their subdomains) that are never full accounts by the rule above: mailing-list hosts, whose addresses anyone reading the list could verify |
+| `NETWORK_HASH_SECRET` | made once, kept in `app.db` | Secret of the keyed hash that names a network in the counters. Set a long random text in `.env.local`: without it the secret sits in the database that holds the counters |
 | `FREE_STARTS_PER_DAY` | 10 | Generation starts per free account per day; a refunded start counts |
 | `FREE_STEP_RUNS` | 3 | Runs of foley, of speech and of orchestrate, each, per generation |
 | `FREE_CLIPS_PER_GENERATION`, `FREE_SPEECH_LINES_PER_GENERATION` | 60, 60 | Sound clips and speech lines per generation |
@@ -275,6 +281,31 @@ models. In Acoustics they keep Resonance (runs in the browser, calls no route) a
 (upload, list, play, delete their own): that upload counts as one use of the daily audio tools and stops at
 `FREE_MEDIA_MAX_BYTES` like every other upload; the other simulation types show greyed out with a lock. The table that
 decides it is `backend/config/access_policy.py`.
+
+### Sign-up rules
+
+Three rules apply when a person signs up (the first exchange of a Clerk login that has no account yet); none of them
+touches an account that exists:
+
+- **Throwaway email domains.** A new account whose verified email is at a domain of `backend/config/disposable_email_domains.txt`,
+  or at a subdomain of one, is refused with 403 `email_not_allowed` and no account is made. The file is the CC0 list
+  `disposable_email_blocklist.conf` of [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+  (its header names the source, licence and date). To refresh it, download the raw file from the `main` branch of that
+  repository, keep the header comment, replace the domains below it, and publish like any change; `master` deploys it
+  and `soundisblue restart api` loads it.
+- **Network caps.** A network is the client address as the API derives it (an IPv4 address, an IPv6 /64). Per UTC day a
+  network may create `FREE_SIGNUPS_PER_NETWORK_PER_DAY` free accounts and start `FREE_GENERATIONS_PER_NETWORK_PER_DAY`
+  scenes for all its free accounts together; members, and `FREE_LIMIT_EXEMPT_NETWORKS`, are never limited. The counters
+  are rows of `daily_usage` named `net:<HMAC>` of the day and the address under `NETWORK_HASH_SECRET`: no address is
+  stored, a new day has new names, and counters of earlier days are deleted. A change of the secret only restarts the
+  day's counts. Some people share an address (a campus, a company, mobile carriers), so raise the caps or exempt a
+  network when a group reports 429 `network_signup_limit` or `network_limit`.
+- **Member domains.** An account whose verified primary email is at a `MEMBER_EMAIL_DOMAINS` domain (or a subdomain;
+  `ethz.ch.evil.com` and `notethz.ch` are not) is created a member and is not counted against the network. A free,
+  active account of such an address becomes a member at its next sign-in (its access request is cleared, and the change
+  is in `admin_log` as `system:member-email-domain`). A member is never lowered, and a blocked account stays as it is.
+  An account whose plan an administrator (or this rule) ever set is never raised again: setting an ETH account to free
+  on `/admin` sticks.
 
 ### Preparation, in this order
 
@@ -488,6 +519,8 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `no_credits` (403), `generation_limit` (403) | All generations used, or one generation used all its runs, clips or lines | Grant extra generations |
 | `generation_running` (409) | A free account starts a second scene while one runs | Wait |
 | `daily_limit` (429) | A daily cap was reached, by the person or by all free accounts | Wait for the next UTC day, or raise the limit |
+| `network_signup_limit` (429), `network_limit` (429) | One network made `FREE_SIGNUPS_PER_NETWORK_PER_DAY` new accounts, or its free accounts started `FREE_GENERATIONS_PER_NETWORK_PER_DAY` scenes, today | Wait for the next UTC day, give the person a full account, or exempt the network |
+| `email_not_allowed` (403) | A new account's email is at a throwaway domain | The person signs up with a permanent address; the list is in Sign-up rules |
 | `project_limit` (403) | `FREE_PROJECTS_MAX` reached | Raise it or delete projects |
 | `bad_signature` (400, webhook) | Wrong `CLERK_WEBHOOK_SECRET`, or a clock more than 5 minutes off | Copy the secret again; check the host's time |
 

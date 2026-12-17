@@ -21,6 +21,7 @@ from services.auth_session_service import AuthSessionService
 from services.clerk_service import ClerkSession
 from services.generation_credits import GenerationCredits
 from services.metadata_store import MetadataStore, user_hash_for_email
+from services.network_limits import NetworkLimits
 from services.rate_limiter import ClientRateLimiter
 from tests.fixtures.clerk import ORIGIN, OTHER_ORIGIN, PUBLISHABLE_KEY, FakeClerk, new_rsa_key
 
@@ -564,3 +565,32 @@ def test_starting_in_another_mode_ends_every_login_session(env):
     assert env.service.note_auth_mode("cloudflare") == 1
     assert env.rows("SELECT * FROM auth_sessions") == []
     assert env.rows("SELECT value FROM app_settings WHERE key = 'auth_mode'") == [("cloudflare",)]
+
+
+# ── sign-up rules (utils/email_policy.py, services/network_limits.py) ─────
+def test_a_new_account_at_a_throwaway_domain_is_refused_at_the_exchange(env):
+    env.clerk.add_user("user_temp", "someone@mailinator.com")
+    browser = env.browser()
+    response = env.sign_in(browser, "user_temp")
+    assert response.status_code == 403 and code(response) == "email_not_allowed"
+    assert "permanent email address" in response.json()["detail"]
+    assert constants.AUTH_COOKIE not in response.headers.get("set-cookie", "")
+    assert env.rows("SELECT email FROM users") == []
+
+
+def test_a_network_past_its_daily_sign_ups_gets_no_new_account_but_may_sign_in_again(env, monkeypatch):
+    monkeypatch.setattr(env.service, "_network", NetworkLimits(env.metadata, secret="s", exempt=(),
+                                                               signups_per_day=1))
+    env.clerk.add_user("user_bob", "bob@example.com")
+    first = env.browser()
+    assert env.sign_in(first).status_code == 200
+    second = env.sign_in(env.browser(), "user_bob")
+    assert second.status_code == 429 and code(second) == "network_signup_limit"
+    assert env.rows("SELECT email FROM users") == [(ALICE,)]
+    assert env.sign_in(env.browser()).status_code == 200  # alice has an account: not a new one
+
+
+def test_a_new_account_at_a_member_domain_is_a_member_at_the_exchange(env):
+    env.clerk.add_user("user_eth", "student@student.ethz.ch")
+    response = env.sign_in(env.browser(), "user_eth")
+    assert response.status_code == 200 and response.json()["plan"] == "member"

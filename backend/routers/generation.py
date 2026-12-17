@@ -72,6 +72,7 @@ from config.constants import (
     ROOM_SOURCE_REQUEST,
     ROOM_SOURCE_SCENARIO,
 )
+from utils.client_address import client_ip
 from utils.llm_errors import llm_error_message
 from utils.request_numbers import clamped
 from utils.safe_path import file_in
@@ -649,7 +650,7 @@ async def update_analysis_object(
 async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_request: Request):
     """Enqueue scenarist agent. Poll GET /api/jobs/{job_id} for thought progress.
 
-    A free account's scene reserves a generation (403 "no_credits", 409 "generation_running", 429 "daily_limit"),
+    A free account's scene reserves a generation (403 "no_credits", 409 "generation_running", 429 "daily_limit" or "network_limit"),
     spent when the scenario exists, before the job reports it; refunded when the job ends otherwise."""
     account = account_of(http_request)
     screenshots = _reference_images(request.screenshots, account)
@@ -668,7 +669,7 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
             people_count = int(clamped(people_count, 0, FREE_SCENARIO_PEOPLE_MAX, "people_count"))
         likeliness = int(clamped(likeliness, SCENARIO_LIKELINESS_MIN, SCENARIO_LIKELINESS_MAX, "likeliness"))
     liveliness = request.liveliness
-    generation_id = await asyncio.to_thread(_credits.reserve, account)
+    generation_id = await asyncio.to_thread(_credits.reserve, account, client_ip(http_request))
 
     async def _run(job_id: str, run: _Run) -> None:
         partial: dict = {"kind": "scenarist", "thinking": "", "phase": "thinking", "items": []}

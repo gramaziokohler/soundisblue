@@ -3800,6 +3800,14 @@ export const AUTH_PROBLEMS = {
     title: 'This email address belongs to another account',
     text: 'Sign out, then sign in with the account that already uses this address.',
   },
+  email_not_allowed: {
+    title: 'Use a permanent email address',
+    text: 'Temporary mailboxes are not accepted. Sign out, then sign up with an address you keep.',
+  },
+  network_signup_limit: {
+    title: 'Too many new accounts from this connection today',
+    text: 'Try again tomorrow, or sign out and use the account you already have.',
+  },
   rate_limited: {
     title: 'Too many attempts',
     text: 'Wait a minute, then try again.',

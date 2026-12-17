@@ -17,6 +17,7 @@ from typing import BinaryIO, Iterable, Optional
 
 from config.constants import (
     DIRECTIVITY_SOUNDSCAPE_SUBDIR,
+    SCENE_JSON_MAX_BYTES,
     PROJECT_AUDIO_SUBDIR,
     PROJECT_FILES_URL_PREFIX,
     PROJECT_IR_SUBDIR,
@@ -31,6 +32,7 @@ from services import project_scene_files as files
 from services import simulation_owners
 from services.directivity_service import copy_library_files_to_project
 from services.grid_heatmap_store import drop_other_grids, restore_grids, save_grids, saved_bytes, saved_root
+from services.media_quota import media_quota
 from services.metadata_store import MetadataStore
 from services.model_versions import ModelStoreBusyError, ProjectNotFoundError
 from services.paths import project_dir
@@ -45,6 +47,13 @@ class SceneConflictError(Exception):
     def __init__(self, save_revision: int):
         super().__init__("This project was saved from another tab or device since you last loaded it.")
         self.save_revision = save_revision
+
+
+class SceneTooLargeError(Exception):
+    """The scene's JSON is larger than SCENE_JSON_MAX_BYTES."""
+
+    def __init__(self) -> None:
+        super().__init__(f"This scene is too large to save (more than {SCENE_JSON_MAX_BYTES // 1024**2} MB).")
 
 
 class SceneUnreadableError(Exception):
@@ -87,9 +96,11 @@ class ProjectSceneService:
         scene = self.read(space_id, project_id)
         missing: list[str] = []
         if scene is not None:
-            missing = files.recover_audio(folder, scene, space_id)
-            files.restore_irs(folder, space_id)
-            files.restore_analyses(folder)
+            with files.counting_copies() as copied:
+                missing = files.recover_audio(folder, scene, space_id)
+                files.restore_irs(folder, space_id)
+            media_quota.added(space_id, copied.nbytes)
+            files.restore_analyses(folder, space_id)
             try:
                 restore_grids(folder)
             except OSError as e:
@@ -106,16 +117,27 @@ class ProjectSceneService:
 
     # ── save ─────────────────────────────────────────────────────────────
     def save(
-        self, space_id: str, project_id: str, user_hash: str, request: SceneSaveRequest
+        self, space_id: str, project_id: str, user_hash: str, request: SceneSaveRequest, *, plan: Optional[str]
     ) -> SceneSaveResponse:
+        """Save the scene. A space that is full (services/media_quota.py, by ``plan``) still saves its JSON, without
+        copying more media into the project; SceneTooLargeError above SCENE_JSON_MAX_BYTES."""
         self.check_revision(space_id, project_id, request.base_revision)
         # Copied before the transaction, which must stay short. Files only add up: if the save turns out to be
         # stale after all, they are extra copies that no scene refers to.
-        audio, irs = self._copy_media(space_id, project_id, user_hash, request)
+        media_skipped = not media_quota.has_room(space_id, plan)
+        if not media_skipped:
+            with files.counting_copies() as copied:
+                audio, irs = self._copy_media(space_id, project_id, user_hash, request)
+            media_quota.added(space_id, copied.nbytes)
+        else:
+            logger.info("Space %s is full: the scene of project %s is saved without copying its media",
+                        space_id, project_id)
+            audio, irs = 0, 0
         revision = self.write(space_id, project_id, request.soundscape_data, request.base_revision)
         # Only now that the scene which no longer refers to them is the saved one.
         drop_other_grids(project_dir(space_id, project_id), _simulation_ids(request.soundscape_data))
-        return SceneSaveResponse(save_revision=revision, audio_files_copied=audio, ir_files_copied=irs)
+        return SceneSaveResponse(save_revision=revision, audio_files_copied=audio, ir_files_copied=irs,
+                                 media_skipped=media_skipped)
 
     def check_revision(self, space_id: str, project_id: str, base_revision: int) -> dict:
         """The project's row, if ``base_revision`` is its last save."""
@@ -134,7 +156,11 @@ class ProjectSceneService:
         tmp = folder / f"{SOUNDSCAPE_JSON_FILENAME}.{uuid.uuid4().hex}.tmp"
         try:
             scene.model_name = self.project(space_id, project_id)["name"]
-            tmp.write_text(json.dumps(scene.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8")
+            # Streamed to the file: the indented text of a large scene is millions of pieces, never held at once.
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(scene.model_dump(), f, indent=2, ensure_ascii=False)
+            if tmp.stat().st_size > SCENE_JSON_MAX_BYTES:
+                raise SceneTooLargeError()
             with self._metadata.transaction():
                 self.check_revision(space_id, project_id, base_revision)
                 revision = self._metadata.advance_save_revision(space_id, project_id)
@@ -157,7 +183,7 @@ class ProjectSceneService:
         # Only runs of this space: a scene may name any id, and the files of another space's run are not the caller's.
         runs = [s for s in _simulation_ids(request.soundscape_data) if s and simulation_owners.owns(s, space_id)]
         files.copy_results(folder, runs)
-        files.copy_analyses(folder, request.analysis_ids, request.scenario_ids)
+        files.copy_analyses(folder, space_id, request.analysis_ids, request.scenario_ids)
         try:
             save_grids(folder, runs)
             copy_library_files_to_project(user_hash, folder / DIRECTIVITY_SOUNDSCAPE_SUBDIR, request.directivity_ids)
@@ -166,23 +192,29 @@ class ProjectSceneService:
         return audio, irs
 
     # ── media uploads ────────────────────────────────────────────────────
-    def add_audio(self, space_id: str, project_id: str, sound_id: str, extension: str, content: BinaryIO) -> str:
+    def add_audio(self, space_id: str, project_id: str, sound_id: str, extension: str, content: BinaryIO, *,
+                  plan: Optional[str]) -> str:
         """Keep a sound that exists only in the browser; returns its file name. Each upload gets its own name, so two
-        cards never overwrite each other's."""
+        cards never overwrite each other's. 403 "storage_limit" when it does not fit in the space."""
         safe_id = "".join(c if c.isalnum() or c in "-_" else "_" for c in sound_id)
-        return self._add_media(space_id, project_id, f"{safe_id}_{uuid.uuid4().hex[:8]}{extension}", content)
+        return self._add_media(space_id, project_id, f"{safe_id}_{uuid.uuid4().hex[:8]}{extension}", content, plan)
 
-    def add_image(self, space_id: str, project_id: str, extension: str, content: BinaryIO) -> str:
+    def add_image(self, space_id: str, project_id: str, extension: str, content: BinaryIO, *,
+                  plan: Optional[str]) -> str:
         """Keep a scene's reference image, beside the sounds so that one base URL serves both."""
         name = f"{SCENE_IMAGE_FILENAME_PREFIX}_{uuid.uuid4().hex}{extension}"
-        return self._add_media(space_id, project_id, name, content)
+        return self._add_media(space_id, project_id, name, content, plan)
 
-    def _add_media(self, space_id: str, project_id: str, name: str, content: BinaryIO) -> str:
+    def _add_media(self, space_id: str, project_id: str, name: str, content: BinaryIO, plan: Optional[str]) -> str:
         self.project(space_id, project_id)
-        folder = project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / name, "wb") as f:
-            shutil.copyfileobj(content, f)
+        size = content.seek(0, 2)
+        content.seek(0)
+        with media_quota.check(space_id, plan, size) as room:  # released if the write fails
+            folder = project_dir(space_id, project_id) / PROJECT_AUDIO_SUBDIR
+            folder.mkdir(parents=True, exist_ok=True)
+            with open(folder / name, "wb") as f:
+                shutil.copyfileobj(content, f)
+            room.done(size)
         return name
 
     # ── stats ────────────────────────────────────────────────────────────

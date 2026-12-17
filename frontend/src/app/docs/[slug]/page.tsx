@@ -8,6 +8,7 @@ import { DocShell } from '@/components/docs/DocShell';
 import { DOC_ENTRIES, docParamId, findDocBySlug } from '@/content/docs';
 import { docParamDefaults } from '@/content/docs/defaults';
 import type { DocEntry, DocParam } from '@/types/docs';
+import { ROUTES } from '@/utils/routes';
 
 interface DocPageProps {
   params: Promise<{ slug: string }>;
@@ -79,7 +80,7 @@ export default async function DocPage({ params }: DocPageProps) {
   return (
     <DocShell>
       <nav className="doc-crumb" aria-label="Breadcrumb">
-        <Link href="/docs">Docs</Link> / Acoustics / Simulation types
+        <Link href={ROUTES.DOCS}>Docs</Link> / Acoustics / Simulation types
       </nav>
       <h1 className="doc-h1">{entry.title}</h1>
       <p className="doc-body doc-lead">{entry.lead}</p>

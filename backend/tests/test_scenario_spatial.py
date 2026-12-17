@@ -17,6 +17,7 @@ from utils.spatial import clamp_position, scenario_room_bounds
 
 MARGIN = 0.2
 STATED_ROOM = {"scenarios": [{"roomDimensions": [8, 10, 4]}]}
+SPACE = "0" * 32  # no analysis is read: the space only names the folder it would come from
 
 
 def _service() -> LLMService:
@@ -25,23 +26,23 @@ def _service() -> LLMService:
 
 
 def test_room_from_prompt_replaces_virtual_room():
-    meta = _load_furniture_list(None, None, STATED_ROOM)["meta"]
+    meta = _load_furniture_list(SPACE, None, None, STATED_ROOM)["meta"]
     assert meta["room_source"] == "scenario"
     assert meta["total_bounds"]["min"] == [-4, -5, 0]
     assert meta["total_bounds"]["max"] == [4, 5, 4]
 
 
 def test_room_precedence_and_fallbacks():
-    assert _load_furniture_list(None, None, None)["meta"]["room_source"] == "default"
+    assert _load_furniture_list(SPACE, None, None, None)["meta"]["room_source"] == "default"
     implausible = {"scenarios": [{"roomDimensions": [0.1, 10, 4]}]}
-    assert _load_furniture_list(None, None, implausible)["meta"]["room_source"] == "default"
+    assert _load_furniture_list(SPACE, None, None, implausible)["meta"]["room_source"] == "default"
     live = {"min": [0, 0, 0], "max": [20, 30, 5]}
-    assert _load_furniture_list(None, live, STATED_ROOM)["meta"]["room_source"] == "request"
+    assert _load_furniture_list(SPACE, None, live, STATED_ROOM)["meta"]["room_source"] == "request"
     assert scenario_room_bounds({"scenarios": [{"roomDimensions": []}]}) is None
 
 
 def test_clamp_position():
-    bounds = _load_furniture_list(None, None, STATED_ROOM)["meta"]["total_bounds"]
+    bounds = _load_furniture_list(SPACE, None, None, STATED_ROOM)["meta"]["total_bounds"]
     assert clamp_position([10, -9, 7], bounds, MARGIN) == [3.8, -4.8, 4.0]
     assert clamp_position([1, 2, 0.05], bounds, MARGIN) == [1.0, 2.0, 0.05]
     assert clamp_position(["a", 1, 2], bounds, MARGIN) == []
@@ -49,7 +50,7 @@ def test_clamp_position():
 
 
 def test_entry_positions_clamped_and_linked_left_empty():
-    furniture = _load_furniture_list(None, None, STATED_ROOM)
+    furniture = _load_furniture_list(SPACE, None, None, STATED_ROOM)
     entries = [{"position": [99, 0, 1.6]}, {"position": []}]
     LLMService._clamp_entry_positions(entries, furniture)
     assert entries == [{"position": [3.8, 0.0, 1.6]}, {"position": []}]
@@ -58,7 +59,7 @@ def test_entry_positions_clamped_and_linked_left_empty():
 def test_scenarist_prompt_infers_people_and_room():
     svc = _service()
     fc, has_furniture, extents, is_default = svc._scenarist_furniture_context(
-        _load_furniture_list(None, None, None)
+        _load_furniture_list(SPACE, None, None, None)
     )
     assert is_default and extents and not has_furniture
     _, inferred = svc._build_scenarist_prompts(
@@ -77,7 +78,7 @@ def test_scenarist_default_room_is_not_a_hard_limit():
     """With the virtual room, the prompt must not pin positions to its extents (the LLM kept
     6x10x3 m for "a large auditorium") and must always ask for the room it sized."""
     svc = _service()
-    fc, _, extents, _ = svc._scenarist_furniture_context(_load_furniture_list(None, None, None))
+    fc, _, extents, _ = svc._scenarist_furniture_context(_load_furniture_list(SPACE, None, None, None))
     system, user = svc._build_scenarist_prompts(
         "a conference in a large auditorium", fc, 30, None, 9,
         has_furniture=False, room_bounds=extents, room_is_default=True,
@@ -91,7 +92,7 @@ def test_scenarist_default_room_is_not_a_hard_limit():
 
 def test_foley_and_speech_prompts_carry_room_extents():
     svc = _service()
-    extents = svc._room_extents(_load_furniture_list(None, None, STATED_ROOM))
+    extents = svc._room_extents(_load_furniture_list(SPACE, None, None, STATED_ROOM))
     _, foley = svc._build_foley_prompts("{}", "{}", "balanced", room_extents=extents)
     _, speech = svc._build_speech_prompts("{}", "{}", language="French", room_extents=extents)
     for prompt in (foley, speech):

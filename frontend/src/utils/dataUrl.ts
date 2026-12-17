@@ -4,6 +4,8 @@
  */
 
 /** Read a Blob / File as a base64 data URI. */
+import { backendFetch } from '@/services/backendFetch';
+
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -15,7 +17,7 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 
 /** Blob of a data URI (or any fetchable URL). */
 export async function urlToBlob(url: string): Promise<Blob> {
-  const res = await fetch(url, { credentials: 'include' });
+  const res = await backendFetch(url);
   if (!res.ok) throw new Error(`Failed to fetch ${url} (${res.status})`);
   return res.blob();
 }

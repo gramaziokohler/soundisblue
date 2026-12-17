@@ -17,6 +17,8 @@
 
 import { useEffect, useMemo } from 'react';
 import { CardSelect, type CardSelectOption } from '@/components/ui/CardSelect';
+import { PlanLockNote } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 import { useDirectivityStore } from '@/store/directivityStore';
 import { DIRECTIVITY } from '@/utils/constants';
 import type { DirectivityRecord, SoundDirectivity } from '@/types/directivity';
@@ -44,6 +46,7 @@ function recordOption(record: DirectivityRecord, tag?: string): CardSelectOption
 }
 
 export function DirectivitySelect({ value, onChange, disabled = false, onBlueBackground = false }: DirectivitySelectProps) {
+  const { canSimulate } = usePlan();
   const presets = useDirectivityStore((s) => s.presets);
   const library = useDirectivityStore((s) => s.library);
   const snapshot = useDirectivityStore((s) => s.snapshot);
@@ -94,7 +97,8 @@ export function DirectivitySelect({ value, onChange, disabled = false, onBlueBac
       triggerStyle={onBlueBackground ? { color: 'var(--color-on-blue)', borderColor: 'var(--color-on-blue-muted)' } : undefined}
       menuFooter={(close) => (
         <div className="flex items-center justify-between gap-2">
-          <button
+          {!canSimulate && <PlanLockNote feature="directivity" className="flex-1 px-2" />}
+          {canSimulate && <button
             type="button"
             className="select-opt compact flex-1 text-left font-semibold"
             style={{ color: 'var(--color-primary)' }}
@@ -104,7 +108,7 @@ export function DirectivitySelect({ value, onChange, disabled = false, onBlueBac
             }}
           >
             {DIRECTIVITY.IMPORT_LABEL}
-          </button>
+          </button>}
           {library.length > 0 && (
             <button
               type="button"

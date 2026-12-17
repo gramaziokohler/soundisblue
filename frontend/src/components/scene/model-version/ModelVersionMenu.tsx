@@ -6,7 +6,9 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { selectIsUploading, useAcousticsSimulationStore, useModelStore } from '@/store';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
+import { planLockText } from '@/lib/plan/planAccess';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
 import { useSoundScenes } from '@/hooks/useSoundScenes';
 import { removalNote } from '@/lib/model/model-versions';
 import { MODEL_FILE_EXTENSIONS, MODEL_VERSION, SCENE_TRANSFER } from '@/utils/constants';
@@ -33,6 +35,7 @@ const ICONS = {
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z',
   projects: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
   options: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  lock: 'M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4',
   warnings: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01',
 } as const;
 
@@ -41,12 +44,21 @@ interface MenuRowProps {
   label: string;
   hint: ReactNode;
   disabled?: boolean;
+  /** A free account's row: it stays focusable and says why it does nothing. */
+  locked?: boolean;
   onClick: () => void;
 }
 
-function MenuRow({ icon, label, hint, disabled, onClick }: MenuRowProps) {
+function MenuRow({ icon, label, hint, disabled, locked = false, onClick }: MenuRowProps) {
   return (
-    <button type="button" role="menuitem" className="mv-row" disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      role="menuitem"
+      className={locked ? 'mv-row mv-muted' : 'mv-row'}
+      disabled={disabled}
+      aria-disabled={locked || undefined}
+      onClick={locked ? undefined : onClick}
+    >
       <svg width={ROW_ICON} height={ROW_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
         <path d={icon} />
       </svg>
@@ -67,6 +79,7 @@ function VersionList({ onClose }: { onClose: () => void }) {
   const headRevision = useModelStore((s) => s.headRevision);
   const simulations = useAcousticsSimulationStore((s) => s.simulationConfigs);
   const canEdit = useCanEdit();
+  const { canImport } = usePlan();
   const { fetchVersions, viewRevision } = useModelStore.getState();
 
   const visible = showAll ? versions : versions.slice(0, MODEL_VERSION.MENU_VISIBLE_VERSIONS);
@@ -96,6 +109,7 @@ function VersionList({ onClose }: { onClose: () => void }) {
             isCurrent={version.revision === loadedRevision}
             simulationCount={simulationsOn(version.revision)}
             canEdit={canEdit}
+            canRestore={canImport}
             onOpen={() => {
               viewRevision(version.revision);
               onClose();
@@ -141,6 +155,7 @@ export function ModelVersionMenu({
   const isUploading = useModelStore(selectIsUploading);
   const removed = useModelStore((s) => removalNote(s.versions));
   const canEdit = useCanEdit();
+  const { canImport } = usePlan();
   const sceneCount = useSoundScenes().length;
 
   useEffect(() => {
@@ -198,7 +213,10 @@ export function ModelVersionMenu({
             onClick={leaveWith(() => setModelDialog('warnings'))}
           />
         )}
-        {kind === 'model' && canEdit && (
+        {kind === 'model' && canEdit && !canImport && (
+          <MenuRow icon={ICONS.lock} label="Upload new version…" hint={planLockText('versions')} locked onClick={() => undefined} />
+        )}
+        {kind === 'model' && canEdit && canImport && (
           <>
             <input
               ref={fileInputRef}
@@ -228,7 +246,13 @@ export function ModelVersionMenu({
           </>
         )}
         {kind === 'project' && canEdit && (
-          <MenuRow icon={ICONS.upload} label="Attach a model…" hint="Upload a file" onClick={leaveWith(onOpenModelBrowser)} />
+          <MenuRow
+            icon={canImport ? ICONS.upload : ICONS.lock}
+            label="Attach a model…"
+            hint={canImport ? 'Upload a file' : planLockText('import')}
+            locked={!canImport}
+            onClick={leaveWith(onOpenModelBrowser)}
+          />
         )}
         <MenuRow
           icon={ICONS.send}

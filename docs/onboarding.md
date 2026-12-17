@@ -18,7 +18,7 @@ result binaurally or in ambisonics. An LLM (Gemini) can orchestrate the whole sc
 | Heavy jobs | Redis job store + resident workers (`gpu`, `cpu`, `sa3`, `pffdtd`) | `backend/services/job_store.py`, `backend/workers` |
 | Data | SQLite metadata (`backend/data/app.db`), projects, model geometry and media on disk (`backend/data/projects/`, transient `backend/temp/`) | `backend/services/model_store.py` |
 | Acoustics library | `compas_acoustics` (separate repo, fork `bouiz/compas_acoustics`) | pinned in `requirements.txt` |
-| Production | one Windows server, nssm services, Cloudflare Access + tunnel, auto-deploy from `master` | `deploy/PRODUCTION.md` |
+| Production | one Windows server, nssm services, Cloudflare tunnel, auto-deploy from `master`; login by Cloudflare Access today, by Clerk accounts (free and full plans) once `AUTH_MODE=clerk` is set | `deploy/PRODUCTION.md` |
 
 System overview: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Product term → file: [`docs/agents/GLOSSARY.md`](agents/GLOSSARY.md). A one-line-per-file map: [`docs/agents/MAP.md`](agents/MAP.md).
 
@@ -27,9 +27,10 @@ System overview: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Product term → file:
 1. Follow [`deploy/README.md`](../deploy/README.md) once: conda/mamba envs (`soundisblue`, `soundisblue-sa3`,
    `soundisblue-pffdtd`), Memurai (Redis), `pnpm install` in `frontend/`, `.env` keys.
 2. Start Redis, the backend, the frontend, and the workers you need — commands in
-   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000`.
+   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000/app` (`/` is the public landing page). There
+   is no login on the dev PC: with `AUTH_MODE` unset every account is a member.
 3. A scene to try things on: start a `cpu` worker, then upload any .3dm, .obj, .stl, .glb or .ply on Home. It
-   becomes a project at `http://localhost:3000/?project=<project_id>`.
+   becomes a project at `http://localhost:3000/app?project=<project_id>`.
 
 ## Day-to-day rules
 

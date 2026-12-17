@@ -6,7 +6,7 @@
  * restore in progress) can reach the server: `open` comes after the saved scene is in the stores.
  */
 
-import { SceneConflictError } from '@/utils/api-error';
+import { ApiError, SceneConflictError } from '@/utils/api-error';
 import { SCENE_SAVE } from '@/utils/constants';
 
 type SaveOutcome = 'saved' | 'conflict' | 'failed' | 'skipped';
@@ -58,6 +58,9 @@ export interface SceneSaver {
   overwrite: () => Promise<SaveOutcome>;
 }
 
+/** The server serves one scene save of a user at a time and answers 429 to one that waited too long. */
+const isBusy = (error: unknown) => error instanceof ApiError && error.status === SCENE_SAVE.BUSY_STATUS;
+
 export function createSceneSaver(deps: SceneSaverDeps): SceneSaver {
   let session: Session | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -76,19 +79,27 @@ export function createSceneSaver(deps: SceneSaverDeps): SceneSaver {
   const hasUnsavedChanges = () => session !== null && deps.fingerprint() !== session.savedFingerprint;
 
   const saveOnce = async (current: Session): Promise<SaveOutcome> => {
-    try {
-      const sent = await deps.send(current.projectId, current.saveRevision);
-      current.saveRevision = sent.saveRevision;
-      current.savedFingerprint = sent.fingerprint;
-      return 'saved';
-    } catch (error) {
-      if (session !== current) return 'skipped';
-      if (error instanceof SceneConflictError) {
-        current.conflictRevision = error.saveRevision;
-        return 'conflict';
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const sent = await deps.send(current.projectId, current.saveRevision);
+        current.saveRevision = sent.saveRevision;
+        current.savedFingerprint = sent.fingerprint;
+        return 'saved';
+      } catch (error) {
+        if (session !== current) return 'skipped';
+        if (error instanceof SceneConflictError) {
+          current.conflictRevision = error.saveRevision;
+          return 'conflict';
+        }
+        // Another save of this user (another tab) is still on the server: wait for it without a word.
+        if (isBusy(error) && attempt < SCENE_SAVE.BUSY_RETRY_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, SCENE_SAVE.BUSY_RETRY_DELAY_MS));
+          if (session !== current) return 'skipped';
+          continue;
+        }
+        deps.onError(error);
+        return 'failed';
       }
-      deps.onError(error);
-      return 'failed';
     }
   };
 

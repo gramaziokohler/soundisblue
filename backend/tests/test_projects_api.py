@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 import middleware.session as session
+from config import constants
 from config.constants import (
     MODEL_MAX_FILE_BYTES,
     MODEL_SIMULATION_VARIANT,
@@ -33,6 +34,7 @@ from config.constants import (
 )
 from routers import projects, storage
 from services import finished_simulations, model_import_worker, paths, project_events, project_service, upload_sessions
+from services.api_errors import ApiError, api_error_handler
 from services.job_store import AsyncJobStore, WorkerJobStore
 from services.metadata_store import MetadataStore
 from services.model_use import open_model_store
@@ -78,6 +80,7 @@ class Env:
         storage.init_storage_router(self.store)
         app = FastAPI()
         app.add_middleware(session.SessionMiddleware)
+        app.add_exception_handler(ApiError, api_error_handler)  # as main.py
         app.include_router(projects.router)
         app.include_router(storage.router)
         return app
@@ -855,3 +858,121 @@ def test_the_stream_of_a_project_without_a_model(env, alice):
         return frame
 
     assert asyncio.run(first_frame()) == 'event: model.head\ndata: {"revision":null,"source_kind":null}\n\n'
+
+
+# ── limits of the event streams ──────────────────────────────────────────
+def test_streams_are_limited_per_user_and_overall(env):
+    events = env.new_events()
+    leases = [events.lease("alice") for _ in range(constants.PROJECT_EVENTS_STREAMS_PER_USER)]
+    with pytest.raises(project_events.StreamLimitError):
+        events.lease("alice")
+    bob = events.lease("bob")  # someone else still gets one
+    leases[0].release()
+    leases[0].release()  # twice: still one
+    leases.append(events.lease("alice"))
+    with pytest.raises(project_events.StreamLimitError):
+        events.lease("alice")
+    for lease in [*leases, bob]:
+        lease.release()
+    assert constants.PROJECT_EVENTS_STREAMS_TOTAL == 2000
+    assert constants.PROJECT_EVENTS_STREAMS_FREE_TOTAL == 1000
+
+
+def test_free_accounts_together_hold_at_most_their_share(env, monkeypatch):
+    """Free accounts cost nothing to make: together they may not take the streams members need."""
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_TOTAL", 4)
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_FREE_TOTAL", 2)
+    events = env.new_events()
+    free = [events.lease(f"free{n}", free=True) for n in range(2)]
+    with pytest.raises(project_events.StreamLimitError):
+        events.lease("free9", free=True)
+    members = [events.lease(f"member{n}") for n in range(2)]
+    with pytest.raises(project_events.StreamLimitError):
+        events.lease("member9")
+    free[0].release()
+    members.append(events.lease("member9"))  # a member may use a place free accounts left
+    with pytest.raises(project_events.StreamLimitError):
+        events.lease("free9", free=True)
+    for lease in [*free, *members]:
+        lease.release()
+    assert events.lease("free9", free=True)
+
+
+def test_every_stream_of_the_process_shares_one_redis_connection(env, alice, monkeypatch):
+    first, second = alice.project(), alice.project()
+    subscriptions = []
+    open_pubsub = fakeredis.aioredis.FakeRedis.pubsub
+
+    def recorded(*args, **kwargs):
+        subscriptions.append(open_pubsub(*args, **kwargs))
+        return subscriptions[-1]
+
+    monkeypatch.setattr(fakeredis.aioredis.FakeRedis, "pubsub", recorded)
+    with serve(env) as url, httpx.Client(
+            base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
+        with client.stream("GET", f"/api/projects/{first}/events") as one, \
+                client.stream("GET", f"/api/projects/{second}/events") as two, \
+                client.stream("GET", f"/api/projects/{first}/events") as three:
+            lines = [stream.iter_lines() for stream in (one, two, three)]
+            assert [next_event(stream)[0] for stream in lines] == ["model.head"] * 3
+            (subscription,) = subscriptions
+            assert set(subscription.channels) == {f"project-events:{first}", f"project-events:{second}"}
+            env.events.publish(second, "model.revision", {"revision": 7, "source_kind": "upload"})
+            assert next_event(lines[1]) == ("model.revision", {"revision": 7, "source_kind": "upload"})
+    wait_until(lambda: subscription.connection is None)  # the last stream gave it back
+
+
+def test_a_stream_too_many_is_refused_with_429(env, alice, monkeypatch):
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_PER_USER", 1)
+    project_id = alice.project()
+    with serve(env) as url, httpx.Client(
+            base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
+        with client.stream("GET", f"/api/projects/{project_id}/events") as first:
+            lines = first.iter_lines()  # kept: dropping it would close the connection
+            assert next_event(lines)[0] == "model.head"
+            second = client.get(f"/api/projects/{project_id}/events")
+            assert second.status_code == 429 and second.json()["code"] == "rate_limited"
+        # The first one closed: its place is free again
+        wait_until(lambda: env.events._open.get(env.metadata.get_user_by_email("anon+alice@local")["user_hash"], 0) == 0)
+
+
+def test_a_blocked_account_loses_its_stream_at_once(env, alice):
+    from services.auth_session_service import forget_cached_sessions
+
+    project_id = alice.project()
+    with serve(env) as url, httpx.Client(
+            base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
+        with client.stream("GET", f"/api/projects/{project_id}/events") as response:
+            lines = response.iter_lines()
+            assert next_event(lines)[0] == "model.head"
+            user_hash = env.metadata.get_user_by_email("anon+alice@local")["user_hash"]
+            started = time.monotonic()
+            env.metadata.set_user_status(user_hash, "blocked")
+            forget_cached_sessions()  # what blocking does (services/admin_service.py)
+            assert [line for line in lines if line] == []  # the stream ended
+            assert time.monotonic() - started < constants.PROJECT_EVENTS_HEARTBEAT_S
+
+
+def test_every_heartbeat_checks_the_session_without_a_change_too(env, alice, monkeypatch):
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_HEARTBEAT_S", 0.2)
+    project_id = alice.project()
+    events = env.new_events()
+    allowed = [True]
+    checks = []
+
+    async def still_allowed() -> bool:
+        checks.append(1)
+        return allowed[0]
+
+    async def frames() -> list[str]:
+        read_head = partial(projects._service.head, env.space("alice"), project_id)
+        out = []
+        async for frame in events.stream(project_id, read_head, still_allowed, lambda: 0):
+            out.append(frame)
+            if len(out) == 2:
+                allowed[0] = False  # the session ended elsewhere (a script, the expiry)
+        return out
+
+    got = asyncio.run(asyncio.wait_for(frames(), 10))
+    assert got[0].startswith("event: model.head") and got[1] == ": ping\n\n" and len(got) == 2
+    assert len(checks) >= 2

@@ -7,7 +7,7 @@
 
 import { create } from 'zustand';
 import { devtools, persist, createJSONStorage } from 'zustand/middleware';
-import { UI_SIDEBAR_RESIZE } from '@/utils/constants';
+import { STORAGE_KEYS, UI_SIDEBAR_RESIZE } from '@/utils/constants';
 
 export interface RightSidebarStoreState {
   isExpanded: boolean;
@@ -53,7 +53,7 @@ export const useRightSidebarStore = create<RightSidebarStoreState>()(
       { name: 'rightSidebarStore' },
     ),
     {
-      name: 'soundisblue-right-sidebar',
+      name: STORAGE_KEYS.RIGHT_SIDEBAR,
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (state: RightSidebarStoreState) => ({

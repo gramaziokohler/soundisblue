@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCENE_SAVE } from '@/utils/constants';
-import { SceneConflictError } from '@/utils/api-error';
+import { ApiError, SceneConflictError } from '@/utils/api-error';
 import { createSceneSaver, type SceneSaverState } from './scene-saver';
 
 const DELAY = SCENE_SAVE.AUTOSAVE_DELAY_MS;
@@ -161,6 +161,32 @@ describe('failures and leaving', () => {
     expect(local.errors).toEqual([new Error('offline')]);
     expect(local.state).toEqual({ isSaving: false, hasConflict: false });
     expect(await saver.flush()).toBe(true);
+  });
+
+  it('tries again quietly while another save of the same user is still on the server (429)', async () => {
+    const { saver, send, local, server } = setup();
+    saver.open('p1', 0);
+    local.scene = 'a';
+    const busy = () => new ApiError('Another save is on its way', 429, 'rate_limited');
+    send.mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
+    const outcome = saver.save();
+    await vi.advanceTimersByTimeAsync(SCENE_SAVE.BUSY_RETRY_DELAY_MS * SCENE_SAVE.BUSY_RETRY_ATTEMPTS);
+    expect(await outcome).toBe('saved');
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(local.errors).toEqual([]);
+    expect(server.scene).toBe('a');
+  });
+
+  it('reports a server that stays busy after the retries', async () => {
+    const { saver, send, local } = setup();
+    saver.open('p1', 0);
+    local.scene = 'a';
+    send.mockRejectedValue(new ApiError('Another save is on its way', 429, 'rate_limited'));
+    const outcome = saver.save();
+    await vi.advanceTimersByTimeAsync(SCENE_SAVE.BUSY_RETRY_DELAY_MS * (SCENE_SAVE.BUSY_RETRY_ATTEMPTS + 1));
+    expect(await outcome).toBe('failed');
+    expect(send).toHaveBeenCalledTimes(SCENE_SAVE.BUSY_RETRY_ATTEMPTS + 1);
+    expect(local.errors).toHaveLength(1);
   });
 
   it('a save that could not send everything leaves the scene unsaved', async () => {

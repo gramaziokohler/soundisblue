@@ -3,9 +3,10 @@
 /** One version in the model menu: opens it, makes it the latest, or deletes it after a confirmation. */
 
 import { useState } from 'react';
-import { ArrowUpToLine, Check, Trash2 } from 'lucide-react';
+import { ArrowUpToLine, Check, Lock, Trash2 } from 'lucide-react';
 import { formatRelativeTime } from '@/components/scene/modelBrowserShared';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { planLockText } from '@/lib/plan/planAccess';
 import { IconButton } from '@/components/ui/IconButton';
 import { removalNote } from '@/lib/model/model-versions';
 import { useModelStore } from '@/store';
@@ -29,6 +30,8 @@ interface VersionRowProps {
   simulationCount: number;
   /** Restoring and deleting are offered for older versions only. */
   canEdit: boolean;
+  /** False for a free account: restoring a version imports it again (shown locked). */
+  canRestore?: boolean;
   onOpen: () => void;
 }
 
@@ -40,7 +43,9 @@ interface VersionRowProps {
  * <VersionRow version={v} isLatest={i === 0} isCurrent={v.revision === loaded} simulationCount={2} canEdit onOpen={open} />
  * ```
  */
-export function VersionRow({ version, isLatest, isCurrent, simulationCount, canEdit, onOpen }: VersionRowProps) {
+export function VersionRow({
+  version, isLatest, isCurrent, simulationCount, canEdit, canRestore = true, onOpen,
+}: VersionRowProps) {
   const [isConfirming, setIsConfirming] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,12 +93,20 @@ export function VersionRow({ version, isLatest, isCurrent, simulationCount, canE
         </button>
         {canChange && (
           <>
-            <IconButton
-              icon={<ArrowUpToLine />}
-              label={`Make ${label} the latest${removed ? `. ${removed}` : ''}`}
-              disabled={isBusy}
-              onClick={() => void run(() => restoreVersion(version.version))}
-            />
+            {canRestore ? (
+              <IconButton
+                icon={<ArrowUpToLine />}
+                label={`Make ${label} the latest${removed ? `. ${removed}` : ''}`}
+                disabled={isBusy}
+                onClick={() => void run(() => restoreVersion(version.version))}
+              />
+            ) : (
+              <IconButton
+                icon={<Lock />}
+                label={`Make ${label} the latest. ${planLockText('versions')}`}
+                onClick={() => undefined}
+              />
+            )}
             <IconButton
               icon={<Trash2 />}
               label={`Delete ${label}`}

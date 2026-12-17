@@ -19,6 +19,8 @@ import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
+import { PlanLockNote } from '@/components/ui/PlanLock';
+import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import type { PreflightStats, SimulationEngine } from '@/types/simulationPreflight';
 
@@ -33,6 +35,8 @@ export interface PreflightPanelControl {
   onRunAnyway?: () => void;
   onDismissBlocked?: () => void;
   disabled?: boolean;
+  /** A free account: the check is part of full accounts, so it is not offered (the lock says why). */
+  locked?: PlanFeature;
 }
 
 interface SimulationPreflightPanelProps extends PreflightPanelControl {
@@ -64,6 +68,7 @@ export function SimulationPreflightPanel({
   onRunAnyway,
   onDismissBlocked,
   disabled = false,
+  locked,
 }: SimulationPreflightPanelProps) {
   const entry = useSimulationPreflightStore((s) => s.entries[configId]);
   const previewConfigId = useSimulationPreflightStore((s) => s.previewConfigId);
@@ -98,13 +103,15 @@ export function SimulationPreflightPanel({
         <span className="flex-1" />
         <button
           type="button"
-          disabled={disabled}
+          disabled={disabled || (locked !== undefined && !isRunning)}
+          title={locked ? planLockText(locked) : undefined}
           onClick={() => (isRunning ? cancelPreflight(configId) : onRun())}
           className="cursor-pointer rounded border border-primary bg-transparent px-2 text-xxs font-semibold leading-4 text-primary transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isRunning ? 'Cancel' : isDone ? 'Re-check' : 'Check geometry'}
         </button>
       </div>
+      {locked && <PlanLockNote feature={locked} />}
 
       {runBlocked && isDone && onRunAnyway && onDismissBlocked && (
         <ConfirmDialog

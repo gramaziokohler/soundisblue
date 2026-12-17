@@ -184,7 +184,8 @@ propose the edit and wait for the user's OK.
 
 - Single sources of truth: `backend/config/constants.py` (all backend constants), `backend/models/schemas.py`
   (all Pydantic schemas), `frontend/src/utils/constants.ts`, `frontend/src/app/globals.css` (all CSS tokens).
-- `frontend/src/app/page.tsx` is intentionally one large `"use client"` orchestration page.
+- `frontend/src/app/app/page.tsx` (the app, at `/app`) is intentionally one large `"use client"` orchestration page;
+  `frontend/src/app/page.tsx` is the public landing page. Page addresses live in `frontend/src/utils/routes.ts`.
 - Import stores from the `@/store` barrel and types from `types/index.ts`. All backend calls go through
   `fetchWithErrorHandling()` in `services/api.ts`; jobs are polled via the unified `/api/jobs`.
 - Routers only validate, dispatch to a service, and return; `backend/utils/` holds stateless helpers.
@@ -237,8 +238,9 @@ The essentials (Cursor and other agents without the skill: follow these):
    (`workers/worker_main.py --role gpu|cpu|sa3|pffdtd`); LLM/TTS/model-analysis run as in-process
    asyncio tasks (`services/io_jobs.py`). Always return `{job_id, position, total}` immediately.
 3. **Scope all file writes to the user's space.** `request.state.session_id` is set by
-   `middleware/session.py` to the user's **space id** (`users.space_id`, random; identity comes from the
-   Cloudflare Access JWT email, or an anonymous session cookie in dev). Use it for every path, and build a path from
+   `middleware/session.py` to the user's **space id** (`users.space_id`, random; identity comes from
+   `AUTH_MODE`: a Clerk login exchanged for our session cookie, the Cloudflare Access JWT email, or an anonymous
+   session cookie in dev; see `.cursor/rules/identity.mdc`). Use it for every path, and build a path from
    anything a request sent only through `utils/safe_path.file_in`. A project, upload or export of another space
    answers 404.
 4. **TypeScript strict** — `pnpm build` must pass with 0 errors. No `any`.

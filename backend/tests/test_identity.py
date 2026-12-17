@@ -299,6 +299,7 @@ def test_me_does_not_tell_the_space_id(env):
     me = browser.get("/api/me")
     assert me.json() == {
         "email": "anon+token-1@local", "user_id": user_hash_for_email("anon+token-1@local"),
-        "display_name": "Anonymous",
+        "display_name": "Anonymous", "plan": "member", "status": "active", "is_admin": False, "auth_mode": "dev",
+        "terms_accepted": False, "generations": None,
     }
     assert browser.get("/who").json()["session_id"] not in me.text

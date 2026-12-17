@@ -106,5 +106,8 @@ class BugReportService:
         )
         return row
 
+    def still_open(self, report_ids: list[str]) -> set[str]:
+        return metadata_store.open_bug_reports(report_ids)
+
 
 bug_report_service = BugReportService()

@@ -23,6 +23,7 @@ from config.constants import (
     SCENE_TRANSFER_RENAME_HEX_LEN,
 )
 from models.schemas import SendScenesRequest, SendScenesResponse, SoundscapeData
+from services.media_quota import media_quota
 from services.paths import project_dir
 from services.project_scene_files import ANALYSIS_SUBDIR
 from services.project_scene_service import ProjectSceneService, SceneConflictError
@@ -88,12 +89,15 @@ class SceneTransferService:
     def __init__(self, scenes: ProjectSceneService):
         self._scenes = scenes
 
-    def send_scenes(self, space_id: str, source_id: str, request: SendScenesRequest) -> SendScenesResponse:
+    def send_scenes(
+        self, space_id: str, source_id: str, request: SendScenesRequest, *, plan: Optional[str]
+    ) -> SendScenesResponse:
         """Append copies of the source's saved scenes to the target's.
 
         The copies get fresh ids and lose their object links (the target has other geometry); positions are reset
         unless ``keep_positions``. The target's save revision moves on, so a tab that has it open is told at its
-        next save. SceneConflictError when the source was saved again since ``base_revision``.
+        next save. SceneConflictError when the source was saved again since ``base_revision``; 403 "storage_limit"
+        when the copied files do not fit in the space (services/media_quota.py, by ``plan``).
         """
         target_id = request.target_project_id
         self._scenes.check_revision(space_id, source_id, request.base_revision)
@@ -111,13 +115,14 @@ class SceneTransferService:
 
         for _ in range(SCENE_TRANSFER_ATTEMPTS):
             try:
-                return self._append(space_id, source_id, source, numbers, request)
+                return self._append(space_id, source_id, source, numbers, request, plan)
             except SceneConflictError:
                 continue  # the target was saved between our read and our write: merge with that
         raise SceneTransferError("The target project keeps changing. Close its other tabs and try again.")
 
     def _append(
-        self, space_id: str, source_id: str, source: dict, numbers: list[int], request: SendScenesRequest
+        self, space_id: str, source_id: str, source: dict, numbers: list[int], request: SendScenesRequest,
+        plan: Optional[str],
     ) -> SendScenesResponse:
         target_id = request.target_project_id
         revision = self._scenes.project(space_id, target_id)["save_revision"]
@@ -131,11 +136,15 @@ class SceneTransferService:
         apply_audio_renames(package, renames, missing)
         merged = SoundscapeData(**merge_package(target.model_dump(), package))
 
-        for name, path in copies.items():
-            _copy_new(path, target_dir / PROJECT_AUDIO_SUBDIR / name)
-        for name in package_analysis_files(package):
-            if path := _existing(source_dir / ANALYSIS_SUBDIR, name):
+        analyses = {name: path for name in package_analysis_files(package)
+                    if (path := _existing(source_dir / ANALYSIS_SUBDIR, name))}
+        incoming = sum(path.stat().st_size for path in [*copies.values(), *analyses.values()])
+        with media_quota.check(space_id, plan, incoming) as room:  # released if a copy fails
+            for name, path in copies.items():
+                _copy_new(path, target_dir / PROJECT_AUDIO_SUBDIR / name)
+            for name, path in analyses.items():
                 _copy_new(path, target_dir / ANALYSIS_SUBDIR / name)
+            room.done(incoming)
         self._scenes.write(space_id, target_id, merged, revision)
 
         logger.info("Sent %d scene(s) from project %s to %s", len(numbers), source_id, target_id)

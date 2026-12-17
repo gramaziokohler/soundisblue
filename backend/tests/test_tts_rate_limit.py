@@ -212,7 +212,7 @@ def _run_tts_job(monkeypatch, tmp_path, n_lines: int, fake_item):
     store = FakeJobStore()
     jobs: list = []
 
-    async def start_io_job(_type, _sid, coro_factory):
+    async def start_io_job(_type, _sid, coro_factory, **_options):
         jobs.append(coro_factory("job-1"))
         return "job-1"
 
@@ -223,9 +223,11 @@ def _run_tts_job(monkeypatch, tmp_path, n_lines: int, fake_item):
     monkeypatch.setattr(tts_router, "pick_voice", lambda *_a: "Kore")
     monkeypatch.setattr(tts_router, "resolve_language", lambda *_a: SimpleNamespace(language_code=None))
     monkeypatch.setattr(tts_router, "voice_catalog", SimpleNamespace(dialects=lambda: []))
+    monkeypatch.setattr(tts_router, "_credits", SimpleNamespace(record=lambda *_a: None))  # a member: recorded only
+    monkeypatch.setattr(tts_router, "media_quota", SimpleNamespace(check_room=lambda *_a: None))  # room enough
 
     request = TTSGenerationRequest(texts=[{"text": f"line {i}", "copy_index": i} for i in range(n_lines)])
-    req = SimpleNamespace(state=SimpleNamespace(session_id="ws", user_hash=None))
+    req = SimpleNamespace(state=SimpleNamespace(session_id="ws", user_hash=None, plan="member"))
 
     async def go():
         await tts_router.generate_tts(request, req)

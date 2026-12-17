@@ -15,35 +15,47 @@ wave solver (PFFDTD), or a hybrid of both. The browser auralises the
 impulse responses in real time (ambisonic convolution, binaural
 decoding, Web Audio). A saved project can be shared as a read-only link.
 
+Who may use what depends on the login mode (`AUTH_MODE`). In `clerk` mode anyone can sign up (login by Clerk) and
+gets a free account: a few scene generations in the app's virtual room, no model import and no simulations. A full
+(member) account has everything. Behind Cloudflare Access (`cloudflare` mode) every account is a member.
+
 ## System diagram
 
 ```
 Browser (Next.js 15)
-  editor  /?project=<id>         public share view  /share/<id>
+  editor  /app?project=<id>      public share view  /share/<id>
   - API calls, model meshes      - /api/public/* only (scene,
   - project events (SSE)           model, meshes, audio, IRs)
-  - ElevenLabs, direct
-  - viewer: @speckle/viewer, fed by our own loader
+  - viewer: @speckle/viewer,     public pages  /  /login  /signup
+    fed by our own loader          /docs  /terms  /privacy
+  account  /account              admin  /admin
         |                                |
         v HTTPS                          v
 ====================================================================
-Cloudflare Access (production only): verifies the identity JWT.
-Bypassed for /share, /api/public, _next and assets.
+Cloudflare Access: verifies the identity JWT. Until the switch to
+AUTH_MODE=clerk it guards the whole site (bypassed for the public
+pages above, /api/public, _next and assets). After it, Access
+guards only /admin and /api/admin.
 ====================================================================
         |
         v
 FastAPI API  (backend/main.py)
   session middleware: identity -> the user's space id
+    cloudflare mode: Access JWT; clerk mode: our login cookie
+  access table (config/access_policy.py): free or member
   routers -> services -> utils
   io jobs (in-process asyncio): LLM agents, TTS ----> Gemini API
   sound library search -----------------------------> BBC library
+  sound effects (members) --------------------------> ElevenLabs
+  login (clerk mode): token check, user, webhooks --> Clerk
      |                    |                    |
      | enqueue / poll     | SQL                | files
      v                    v                    v
   Redis job store     SQLite app.db      backend/data/  durable
-  queues: gpu, sa3,   users, projects,   backend/temp/  transient
-  cpu, simulation,    revisions, shares, (model blobs and manifests
-  pffdtd              reports            live under data/projects)
+  queues: gpu, sa3    users, identities, backend/temp/  transient
+  (+ a :free queue    login sessions,    (model blobs and manifests
+  each), cpu,         projects, shares,  live under data/projects)
+  simulation, pffdtd  credits, reports
   pub/sub: project events
      |
      | lease
@@ -117,6 +129,23 @@ FastAPI API  (backend/main.py)
   (`applyModelRevision`); the camera does not move. Older versions can
   be opened from the version menu; the 10 newest are kept.
 
+**Sign in (clerk mode)**
+- The browser signs in with Clerk, then `POST /api/auth/session` exchanges the Clerk token (valid 60 s) for our own
+  cookie `soundisblue_auth` (12 h; only its hash is stored in `auth_sessions`). Every later request carries only that
+  cookie. A request without a valid one answers 401; the API never makes an anonymous user in this mode.
+- The Clerk user id names the account (`user_identities`), not the email. Clerk webhooks
+  (`POST /api/webhooks/clerk`) end sessions and mark deleted users.
+
+**Generate a scene on a free account**
+- `POST /api/scenarist` reserves one credit (3 by default) in a transaction; the scenario spends it, a failure refunds
+  it. Foley, speech, orchestrate, sounds and TTS must name that generation and stay under per-generation caps
+  (`services/generation_credits.py`). Free GPU jobs wait in `<queue>:free`, behind the members' jobs.
+
+**Delete an account**
+- `DELETE /api/me` (a login at most 10 minutes old) or Clerk's `user.deleted` marks the account `deleting`, ends its
+  sessions, and removes in the background its jobs, share links, folders, database rows and Redis keys, then the Clerk
+  user (`services/account_deletion_service.py`). It resumes after an interruption.
+
 **Open a share link**
 - `/share/<id>` calls `GET /api/public/share/{id}`: the saved scene
   filtered by `share_filter.filter_soundscape`. The project's latest
@@ -129,6 +158,8 @@ FastAPI API  (backend/main.py)
 | State | Where | Lifetime |
 | --- | --- | --- |
 | Users, projects, model revisions, shares, bug reports | SQLite `backend/data/app.db` | durable |
+| Plans, credits (`generations`), daily counters, share reports | SQLite `backend/data/app.db` | durable |
+| Login sessions (`auth_sessions`, hashed) | SQLite `backend/data/app.db` | 12 h |
 | Saved scene, its audio, IRs, results | `backend/data/projects/<space_id>/<project_id>/` | durable |
 | Model geometry: manifests, mesh blobs, last source file | `…/<project_id>/model/` | durable (10 versions kept) |
 | Anechoic sample recordings (composer's single source mode) | `backend/data/anechoic_sounds/`, copied from the compas_acoustics package at startup | rebuilt from the package |
@@ -139,10 +170,12 @@ FastAPI API  (backend/main.py)
 | Camera | never persisted: each load frames the model | - |
 
 A user's private space is the unit of ownership.
-`middleware/session.py` derives the user from the Cloudflare Access
-email (in dev, from `AUTH_DEV_BYPASS` or an anonymous cookie), maps it
-to a random space id (`users.space_id`), and every saved file lives
-under it. Nothing is shared except read-only share links.
+`middleware/session.py` names the user (in `clerk` mode from our login
+cookie, in `cloudflare` mode from the Access email, in `dev` from
+`AUTH_DEV_BYPASS` or an anonymous cookie), maps it to a random space id
+(`users.space_id`), and every saved file lives under it. `/static` and
+`/project-files` serve a file only to its own space. Nothing is shared
+except read-only share links.
 
 ## Invariants
 
@@ -162,6 +195,9 @@ These restate the hard rules of [`AGENTS.md`](AGENTS.md).
   follow `docs/reference/model-format.md`.
 - The share view is read-only and anonymous: it calls only
   `/api/public/*`.
+- Every route has a level in `config/access_policy.py` (public, signed
+  in, scene, member, admin), read by one dependency on the whole app. A
+  free account never reaches a members-only route.
 - One source of truth per layer: `backend/config/constants.py`,
   `backend/models/schemas.py`, `frontend/src/utils/constants.ts`,
   `frontend/src/app/globals.css`.

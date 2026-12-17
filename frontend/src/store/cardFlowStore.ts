@@ -18,6 +18,7 @@ import { create } from 'zustand';
 import { devtools, persist } from 'zustand/middleware';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
 import { temporal } from 'zundo';
+import { STORAGE_KEYS } from '@/utils/constants';
 import { UNDO_HISTORY_LIMIT, undoEquality, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
 
 const cardFlowStorage: PersistStorage<CardFlowState> = {
@@ -174,7 +175,7 @@ export const useCardFlowStore = create<CardFlowState>()(
     { partialize: cardFlowPartialize, equality: undoEquality, limit: UNDO_HISTORY_LIMIT },
   ),
   {
-    name: 'soundisblue-cardflow-state',
+    name: STORAGE_KEYS.CARD_FLOW_STATE,
     storage: cardFlowStorage,
     skipHydration: true,
   },

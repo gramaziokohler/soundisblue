@@ -20,8 +20,9 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 
 from config.constants import (
     DIRECTIVITIES_PER_USER_MAX,
@@ -32,7 +33,7 @@ from config.constants import (
     PROJECT_ID_PATTERN,
 )
 from models.schemas import DirectivityInspectResult, DirectivityRecord, DirectivityRenameInput, JobEnqueueResponse
-from routers.model_deps import SpaceId
+from routers.model_deps import SpaceId, capped_form, form_file, form_value
 from services.directivity_formats import detect_format, inspect_file
 from services.directivity_service import balloon_bytes, delete_library_entry, library_dir, list_for_user, preview_for, to_api
 from services.job_store import job_store
@@ -88,13 +89,21 @@ async def list_directivities(request: Request) -> list[DirectivityRecord]:
     return list_for_user(_state(request, "user_hash"))
 
 
+def _too_large() -> str:
+    return f"File larger than {DIRECTIVITY_MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+
+
 @router.post("/me/directivities/inspect", response_model=DirectivityInspectResult)
-async def inspect_directivity(request: Request, file: UploadFile = File(...)) -> DirectivityInspectResult:
+async def inspect_directivity(request: Request) -> DirectivityInspectResult:
+    """Multipart field ``file``. Read after the access check, refused (413) past DIRECTIVITY_MAX_UPLOAD_BYTES while it
+    streams in (``capped_form``)."""
     _require_user(request)
-    try:
-        path, fmt = await _stage_upload(file)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    async with capped_form(request, DIRECTIVITY_MAX_UPLOAD_BYTES, _too_large()) as form:
+        file = form_file(form, "file")
+        try:
+            path, fmt = await _stage_upload(file)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     try:
         info = await run_in_threadpool(inspect_file, path, fmt)
     except ValueError as exc:
@@ -107,22 +116,26 @@ async def inspect_directivity(request: Request, file: UploadFile = File(...)) ->
 
 
 @router.post("/me/directivities/import", response_model=JobEnqueueResponse)
-async def import_directivity(
-    request: Request,
-    file: UploadFile = File(...),
-    name: str = Form(...),
-    sofa_source: Optional[str] = Form(None),
-) -> JobEnqueueResponse:
+async def import_directivity(request: Request) -> JobEnqueueResponse:
+    """Multipart fields ``file``, ``name`` (required) and ``sofa_source``. Read after the access check, refused (413)
+    past DIRECTIVITY_MAX_UPLOAD_BYTES while it streams in (``capped_form``)."""
     user_hash = _require_user(request)
-    name = name.strip()
-    if not name or len(name) > DIRECTIVITY_NAME_MAX_LEN:
-        raise HTTPException(status_code=400, detail=f"Name must be 1-{DIRECTIVITY_NAME_MAX_LEN} characters")
-    if metadata_store.count_user_directivities(user_hash) >= DIRECTIVITIES_PER_USER_MAX:
-        raise HTTPException(status_code=400, detail=f"You can save at most {DIRECTIVITIES_PER_USER_MAX} directivities")
-    try:
-        path, fmt = await _stage_upload(file)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    async with capped_form(request, DIRECTIVITY_MAX_UPLOAD_BYTES, _too_large()) as form:
+        file = form_file(form, "file")
+        name = form_value(form, "name", str, None)
+        sofa_source = form_value(form, "sofa_source", str, None)
+        if name is None:
+            raise HTTPException(status_code=422, detail="The request needs a name")
+        name = name.strip()
+        if not name or len(name) > DIRECTIVITY_NAME_MAX_LEN:
+            raise HTTPException(status_code=400, detail=f"Name must be 1-{DIRECTIVITY_NAME_MAX_LEN} characters")
+        if metadata_store.count_user_directivities(user_hash) >= DIRECTIVITIES_PER_USER_MAX:
+            raise HTTPException(status_code=400,
+                                detail=f"You can save at most {DIRECTIVITIES_PER_USER_MAX} directivities")
+        try:
+            path, fmt = await _stage_upload(file)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
     dest_dir = library_dir(user_hash)
     dest_dir.mkdir(parents=True, exist_ok=True)
     payload = {

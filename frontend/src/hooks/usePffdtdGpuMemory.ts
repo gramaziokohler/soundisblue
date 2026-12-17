@@ -3,6 +3,7 @@
 /** Hook that polls the backend for the GPU memory a wave solve can use, with one poll shared by all callers. */
 
 import { useEffect, useState } from 'react';
+import { usePlan } from '@/hooks/usePlan';
 import { apiService } from '@/services/api';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { PFFDTD } from '@/utils/constants';
@@ -23,13 +24,15 @@ function load(): void {
 /**
  * GPU memory a wave solve can use now (GET /api/pffdtd/gpu-memory), refreshed every
  * PFFDTD.GPU_MEMORY_POLL_MS while a caller is mounted (the wave-based / hybrid card settings).
- * null until the first answer, or when the request fails.
+ * null until the first answer, or when the request fails, and for a free account (simulations are locked, the
+ * backend refuses the request).
  */
 export function usePffdtdGpuMemory(): PffdtdGpuMemory | null {
   const [memory, setMemory] = useState<PffdtdGpuMemory | null>(latest);
+  const { canSimulate } = usePlan();
 
   useEffect(() => {
-    if (isShareViewActive()) return; // visitors run nothing
+    if (isShareViewActive() || !canSimulate) return; // visitors and free accounts run nothing
     subscribers.add(setMemory);
     if (timer === null) {
       load();
@@ -42,7 +45,7 @@ export function usePffdtdGpuMemory(): PffdtdGpuMemory | null {
         timer = null;
       }
     };
-  }, []);
+  }, [canSimulate]);
 
-  return memory;
+  return canSimulate ? memory : null;
 }

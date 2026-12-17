@@ -2,6 +2,8 @@
 
 /** Bottom bar of the scene with playback transport, time readout, volume, render style and utility buttons. */
 
+import { AccountButton } from '@/components/auth/AccountButton';
+import { ShareActions } from '@/components/share/ShareActions';
 import { BarButton } from '@/components/ui/BarButton';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon, RefreshIcon } from '@/components/ui/Icon';
@@ -22,6 +24,7 @@ import { useHomeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { CircleHelp, Headphones } from 'lucide-react';
 import { APP_BRAND, SCENE_BOTTOM_BAR, SHARE_VIEW } from '@/utils/constants';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { ROUTES } from '@/utils/routes';
 import { setPreferredPlaybackTarget } from '@/lib/shortcuts/shortcut-targets';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
 
@@ -181,7 +184,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
           <button
             type="button"
             className="scene-bottom-bar__brand"
-            onClick={() => { window.location.href = window.location.origin; }}
+            onClick={() => { window.location.assign(ROUTES.APP); }}
           >
             {APP_BRAND}
           </button>
@@ -446,6 +449,8 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             icon={<CircleHelp size={ICON} strokeWidth={2} aria-hidden="true" />}
           />
         )}
+        {/* Share view: "Make your own" and "Report", in the bar so they never cover the player. */}
+        {!canEdit && <ShareActions iconSize={ICON} />}
         {/* Stores plus the activated card's run results, fetched through the public share URL in the share view. */}
         <RtMeterButton />
         {canEdit && (
@@ -464,6 +469,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
             </svg>
           }
         />
+        <AccountButton iconSize={ICON} />
         </>
         )}
       </div>

@@ -26,7 +26,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from config.constants import APP_DB_PATH, PROJECT_ID_BYTES, SHARE_ID_BYTES
+from config.constants import (
+    APP_DB_PATH,
+    GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_FOLEY,
+    GENERATION_COUNTER_ORCHESTRATE,
+    GENERATION_COUNTER_SPEECH,
+    GENERATION_COUNTER_SPEECH_LINES,
+    GENERATION_STATUS_RESERVED,
+    GENERATION_STATUS_SPENT,
+    PLAN_MEMBER,
+    PROJECT_ID_BYTES,
+    RESERVED_EMAIL_SUFFIXES,
+    SHARE_ID_BYTES,
+    SHARE_REPORT_STATUS_CLOSED,
+    SHARE_REPORT_STATUS_OPEN,
+    USER_HASH_BYTES,
+    USER_STATUS_ACTIVE,
+    USER_STATUS_BLOCKED,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +61,69 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+def like_escape(text: str) -> str:
+    """``text`` for a LIKE pattern with ``ESCAPE '\\'``: its own %, _ and backslashes match literally."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user_hash     TEXT PRIMARY KEY,
     email         TEXT UNIQUE NOT NULL,
     display_name  TEXT,
     created_at    TEXT NOT NULL,
-    space_id      TEXT  -- private space, see ensure_space_id(); unique index in _migrate()
+    space_id      TEXT,  -- private space, see ensure_space_id(); unique index in _migrate()
+    -- Accounts (docs/plans/2026-12-16-public-accounts.md). The same columns are added to older files by _migrate(),
+    -- which makes their users members. Every insert of this code names the plan; the default is 'member' because
+    -- the code from before plans (a rollback) inserts users without one, and all of those are members.
+    plan              TEXT NOT NULL DEFAULT 'member',   -- 'free' | 'member'
+    status            TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'blocked' | 'deleting'
+    extra_generations INTEGER NOT NULL DEFAULT 0,
+    terms_accepted_at TEXT,
+    -- Free generations an earlier, deleted account of the same email used (account_tombstones): they count toward
+    -- the limit of this one.
+    prior_generations INTEGER NOT NULL DEFAULT 0
+);
+
+-- What is kept of a deleted account, only when it was blocked or had used free generations, so that deleting an
+-- account does not reset a block or the free generations: the SHA-256 of the lower-cased email, nothing else about
+-- the person. Purged ACCOUNT_TOMBSTONE_RETENTION_DAYS after the deletion (services/account_deletion_service.py).
+CREATE TABLE IF NOT EXISTS account_tombstones (
+    email_hash         TEXT PRIMARY KEY,
+    blocked            INTEGER NOT NULL DEFAULT 0,
+    generations_used   INTEGER NOT NULL DEFAULT 0,
+    extra_generations  INTEGER NOT NULL DEFAULT 0,
+    deleted_at         TEXT NOT NULL
+);
+
+-- Which login names which user: (provider, subject) -> user_hash, e.g. ('clerk', 'user_…'). The login provider's id,
+-- not the email, names the account; one identity per provider and user.
+CREATE TABLE IF NOT EXISTS user_identities (
+    provider      TEXT NOT NULL,
+    subject       TEXT NOT NULL,
+    user_hash     TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    PRIMARY KEY (provider, subject),
+    UNIQUE (provider, user_hash)
+);
+
+-- Facts of the server itself, by key: the login mode of the last start ("auth_mode": a start in another mode ends
+-- every login session, services/auth_session_service.note_auth_mode). No user data.
+CREATE TABLE IF NOT EXISTS app_settings (
+    key           TEXT PRIMARY KEY,
+    value         TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+
+-- Our login sessions (AUTH_MODE=clerk, services/auth_session_service.py): only the SHA-256 of the cookie is kept.
+-- expires_at and auth_time are Unix seconds; auth_time (the login's first factor) is NULL when unknown.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash          TEXT PRIMARY KEY,
+    user_hash           TEXT NOT NULL,
+    provider_session_id TEXT,
+    created_at          TEXT NOT NULL,
+    expires_at          INTEGER NOT NULL,
+    auth_time           INTEGER
 );
 
 -- No code reads or writes the tables from here to `blob_refs`: they held shared workspaces, invites and links to
@@ -248,13 +322,83 @@ CREATE TABLE IF NOT EXISTS project_shares (
     share_id      TEXT PRIMARY KEY,
     project_id    TEXT NOT NULL,
     created_at    TEXT NOT NULL,
-    revoked_at    TEXT
+    revoked_at    TEXT,
+    blocked_at    TEXT  -- an administrator revoked it after a report: the project may not be shared again
 );
 
+-- Reports of shared projects (POST /api/public/share/{share_id}/report). No address or identity of the reporter.
+-- project_id is cleared when the owner's account is deleted; the report stays.
+CREATE TABLE IF NOT EXISTS share_reports (
+    id          TEXT PRIMARY KEY,
+    share_id    TEXT NOT NULL,
+    project_id  TEXT,
+    reason      TEXT NOT NULL,
+    details     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',   -- 'open' | 'closed'
+    closed_at   TEXT
+);
+
+-- A free account asks for a full one (POST /api/access-request); the row goes when the user becomes a member.
+CREATE TABLE IF NOT EXISTS access_requests (
+    user_hash   TEXT PRIMARY KEY,
+    message     TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+-- Every change an administrator makes (services/admin_service.py). Values are plans, statuses and numbers, never an
+-- email; a deleted user's hash is replaced by 'deleted'.
+CREATE TABLE IF NOT EXISTS admin_log (
+    id          INTEGER PRIMARY KEY,
+    created_at  TEXT NOT NULL,
+    admin_hash  TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    old_value   TEXT,
+    new_value   TEXT
+);
+
+-- Scene generations of free accounts (services/generation_credits.py): one row per POST /api/scenarist, 'reserved'
+-- until its scenario exists ('spent') or it ends otherwise ('refunded'); the counts are what its steps used.
+CREATE TABLE IF NOT EXISTS generations (
+    id                TEXT PRIMARY KEY,
+    user_hash         TEXT NOT NULL,
+    status            TEXT NOT NULL,       -- 'reserved' | 'spent' | 'refunded'
+    created_at        TEXT NOT NULL,
+    settled_at        TEXT,
+    foley_runs        INTEGER DEFAULT 0,
+    speech_runs       INTEGER DEFAULT 0,
+    orchestrate_runs  INTEGER DEFAULT 0,
+    clips             INTEGER DEFAULT 0,
+    speech_lines      INTEGER DEFAULT 0,
+    job_id            TEXT                 -- the scenarist job of a reserved generation (settle_stale_reservations)
+);
+
+-- Which generation a scenario belongs to (its own, or the one of the scenario it was duplicated from).
+CREATE TABLE IF NOT EXISTS generation_scenarios (
+    scenario_id    TEXT PRIMARY KEY,
+    generation_id  TEXT NOT NULL
+);
+
+-- Daily counters by UTC day: scope is a user_hash, or 'all' for the whole app.
+CREATE TABLE IF NOT EXISTS daily_usage (
+    day    TEXT NOT NULL,
+    scope  TEXT NOT NULL,
+    key    TEXT NOT NULL,
+    count  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, scope, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_generations_user ON generations(user_hash, status);
+CREATE INDEX IF NOT EXISTS idx_generations_status ON generations(status);
 CREATE INDEX IF NOT EXISTS idx_projects_space ON projects(space_id);
 CREATE INDEX IF NOT EXISTS idx_project_shares_project ON project_shares(project_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_provider_session ON auth_sessions(provider_session_id);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_created ON bug_reports(created_at);
+CREATE INDEX IF NOT EXISTS idx_share_reports_share ON share_reports(share_id, status);
+CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at);
 CREATE INDEX IF NOT EXISTS idx_custom_voices_user ON custom_voices(user_hash);
 CREATE INDEX IF NOT EXISTS idx_user_materials_user ON user_materials(user_hash);
 CREATE INDEX IF NOT EXISTS idx_user_directivities_user ON user_directivities(user_hash);
@@ -266,8 +410,19 @@ CREATE INDEX IF NOT EXISTS idx_model_shares_ws ON model_shares(workspace_id, mod
 """
 
 
+_GENERATION_COUNTERS = frozenset({
+    GENERATION_COUNTER_FOLEY, GENERATION_COUNTER_SPEECH, GENERATION_COUNTER_ORCHESTRATE, GENERATION_COUNTER_CLIPS,
+    GENERATION_COUNTER_SPEECH_LINES,
+})
+
+
 def new_project_id() -> str:
     return secrets.token_hex(PROJECT_ID_BYTES)
+
+
+def new_space_id() -> str:
+    """A random private space id (``SPACE_ID_PATTERN``), never derived from the email."""
+    return _new_id()
 
 
 class MetadataStore:
@@ -302,8 +457,25 @@ class MetadataStore:
         user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "space_id" not in user_cols:
             conn.execute("ALTER TABLE users ADD COLUMN space_id TEXT")
+        for column, ddl in (
+            # Everyone who had an account before there were plans keeps everything, and so does a user the code
+            # from before plans inserts after a rollback.
+            ("plan", f"TEXT NOT NULL DEFAULT '{PLAN_MEMBER}'"),
+            ("status", f"TEXT NOT NULL DEFAULT '{USER_STATUS_ACTIVE}'"),
+            ("extra_generations", "INTEGER NOT NULL DEFAULT 0"),
+            ("terms_accepted_at", "TEXT"),
+            ("prior_generations", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in user_cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {ddl}")
+        generation_cols = {r["name"] for r in conn.execute("PRAGMA table_info(generations)").fetchall()}
+        if "job_id" not in generation_cols:
+            conn.execute("ALTER TABLE generations ADD COLUMN job_id TEXT")
         # SQLite cannot add a UNIQUE column, so the constraint is an index on old and new files alike.
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_space ON users(space_id)")
+        share_cols = {r["name"] for r in conn.execute("PRAGMA table_info(project_shares)").fetchall()}
+        if "blocked_at" not in share_cols:
+            conn.execute("ALTER TABLE project_shares ADD COLUMN blocked_at TEXT")
 
     def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -367,18 +539,45 @@ class MetadataStore:
             return self._execute(sql, params)
 
     # ── users ────────────────────────────────────────────────────────────
-    def get_or_create_user(self, email: str, display_name: Optional[str] = None) -> dict:
+    # A user is found by the email column, never by hashing the email: an account made by a login provider has a
+    # random user_hash, and must be found again when the API runs behind Cloudflare Access (a rollback).
+    def get_or_create_user(self, email: str, display_name: Optional[str] = None, *, plan: str = PLAN_MEMBER) -> dict:
+        """The user with this email, created on the first visit (Cloudflare Access, dev and anonymous users: members).
+
+        A new user's hash is the email's hash, unless a user of another email holds it (a login account that
+        changed its email away), then it is random: the old owner's space never passes to the next one."""
         email = email.strip().lower()
-        uh = user_hash_for_email(email)
-        rows = self._query("SELECT * FROM users WHERE user_hash = ?", (uh,))
-        if rows:
-            return dict(rows[0])
-        default_name = display_name or email.split("@")[0]
+        user = self.get_user_by_email(email)
+        if user is not None:
+            return user
+        with self.transaction():
+            user = self.get_user_by_email(email)
+            if user is not None:
+                return user
+            user_hash = user_hash_for_email(email)
+            if self.get_user(user_hash) is not None:
+                user_hash = None
+            return self.create_user(email, display_name or email.split("@")[0], plan=plan, user_hash=user_hash)
+
+    def get_user_by_email(self, email: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM users WHERE email = ?", (email.strip().lower(),))
+        return dict(rows[0]) if rows else None
+
+    def create_user(
+        self, email: str, display_name: Optional[str], *, plan: str, user_hash: Optional[str] = None,
+        space_id: Optional[str] = None, status: str = USER_STATUS_ACTIVE, prior_generations: int = 0,
+    ) -> dict:
+        """Insert a user (``user_hash`` None: random). Fails when the email is taken: look it up first, in the same
+        transaction()."""
+        user_hash = user_hash or secrets.token_hex(USER_HASH_BYTES)
+        email = email.strip().lower()
         self._execute(
-            "INSERT OR IGNORE INTO users (user_hash, email, display_name, created_at) VALUES (?, ?, ?, ?)",
-            (uh, email, default_name, _now()),
+            "INSERT INTO users (user_hash, email, display_name, created_at, space_id, plan, status, prior_generations) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_hash, email, display_name or email.split("@")[0], _now(), space_id, plan, status,
+             int(prior_generations)),
         )
-        return dict(self._query("SELECT * FROM users WHERE user_hash = ?", (uh,))[0])
+        return dict(self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))[0])
 
     def get_user(self, user_hash: str) -> Optional[dict]:
         rows = self._query("SELECT * FROM users WHERE user_hash = ?", (user_hash,))
@@ -390,12 +589,227 @@ class MetadataStore:
         if user and not user["space_id"]:
             # "IS NULL" lets only one of two simultaneous first requests write; both read the stored value.
             self._execute(
-                "UPDATE users SET space_id = ? WHERE user_hash = ? AND space_id IS NULL", (_new_id(), user_hash)
+                "UPDATE users SET space_id = ? WHERE user_hash = ? AND space_id IS NULL", (new_space_id(), user_hash)
             )
             user = self.get_user(user_hash)
         if not user:
             raise ValueError(f"unknown user: {user_hash}")
         return user["space_id"]
+
+    def set_user_email(self, user_hash: str, email: str) -> None:
+        """Change a user's email; check first, in the same transaction(), that no other user has it."""
+        self._execute_in_transaction("UPDATE users SET email = ? WHERE user_hash = ?", (email.strip().lower(), user_hash))
+
+    def set_user_display_name(self, user_hash: str, display_name: str) -> None:
+        self._execute("UPDATE users SET display_name = ? WHERE user_hash = ?", (display_name, user_hash))
+
+    def set_user_status(self, user_hash: str, status: str) -> bool:
+        """'active', 'blocked' or 'deleting'; False for an unknown user."""
+        return self._execute("UPDATE users SET status = ? WHERE user_hash = ?", (status, user_hash)) > 0
+
+    def set_user_plan(self, user_hash: str, plan: str) -> bool:
+        return self._execute("UPDATE users SET plan = ? WHERE user_hash = ?", (plan, user_hash)) > 0
+
+    def set_user_extra_generations(self, user_hash: str, extra: int) -> bool:
+        return self._execute(
+            "UPDATE users SET extra_generations = ? WHERE user_hash = ?", (int(extra), user_hash)) > 0
+
+    def users_with_status(self, status: str) -> list[str]:
+        return [r["user_hash"] for r in self._query("SELECT user_hash FROM users WHERE status = ?", (status,))]
+
+    def accept_terms(self, user_hash: str) -> None:
+        """Record when the user accepted the terms, the first time only."""
+        self._execute(
+            "UPDATE users SET terms_accepted_at = ? WHERE user_hash = ? AND terms_accepted_at IS NULL",
+            (_now(), user_hash),
+        )
+
+    # ── login identities ─────────────────────────────────────────────────
+    def get_user_by_identity(self, provider: str, subject: str) -> Optional[dict]:
+        rows = self._query(
+            "SELECT u.* FROM user_identities i JOIN users u ON u.user_hash = i.user_hash "
+            "WHERE i.provider = ? AND i.subject = ?",
+            (provider, subject),
+        )
+        return dict(rows[0]) if rows else None
+
+    def get_identity_subject(self, provider: str, user_hash: str) -> Optional[str]:
+        """The login of this provider that names the user, if any."""
+        rows = self._query(
+            "SELECT subject FROM user_identities WHERE provider = ? AND user_hash = ?", (provider, user_hash)
+        )
+        return rows[0]["subject"] if rows else None
+
+    def add_user_identity(self, provider: str, subject: str, user_hash: str) -> None:
+        """Link a login to a user, inside the transaction() that checked neither is linked yet."""
+        self._execute_in_transaction(
+            "INSERT INTO user_identities (provider, subject, user_hash, created_at) VALUES (?, ?, ?, ?)",
+            (provider, subject, user_hash, _now()),
+        )
+
+    # ── login sessions ───────────────────────────────────────────────────
+    def create_auth_session(
+        self, token_hash: str, user_hash: str, provider_session_id: Optional[str], expires_at: int,
+        auth_time: Optional[int],
+    ) -> None:
+        self._execute(
+            "INSERT INTO auth_sessions (token_hash, user_hash, provider_session_id, created_at, expires_at, auth_time) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (token_hash, user_hash, provider_session_id, _now(), int(expires_at), auth_time),
+        )
+
+    def get_auth_session(self, token_hash: str) -> Optional[dict]:
+        """The session with its user's ids, email, plan and status; None when it does not exist (expired or not)."""
+        rows = self._query(
+            "SELECT s.token_hash, s.provider_session_id, s.expires_at, s.auth_time, u.user_hash, u.space_id, "
+            "u.email, u.display_name, u.plan, u.status FROM auth_sessions s JOIN users u ON u.user_hash = s.user_hash "
+            "WHERE s.token_hash = ?",
+            (token_hash,),
+        )
+        return dict(rows[0]) if rows else None
+
+    def delete_auth_session(self, token_hash: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
+
+    def delete_auth_sessions_of_provider_session(self, provider_session_id: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE provider_session_id = ?", (provider_session_id,))
+
+    def delete_auth_sessions_of_user(self, user_hash: str) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE user_hash = ?", (user_hash,))
+
+    def purge_expired_auth_sessions(self, now: int) -> int:
+        return self._execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (int(now),))
+
+    def delete_all_auth_sessions(self) -> int:
+        return self._execute("DELETE FROM auth_sessions")
+
+    # ── settings of the server (app_settings) ───────────────────────────
+    def get_setting(self, key: str) -> Optional[str]:
+        rows = self._query("SELECT value FROM app_settings WHERE key = ?", (key,))
+        return rows[0]["value"] if rows else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            (key, value, _now()),
+        )
+
+    # ── scene generations (services/generation_credits.py) ──────────────
+    def count_generations(self, user_hash: str) -> dict[str, int]:
+        """The user's generations by status."""
+        rows = self._query(
+            "SELECT status, COUNT(*) AS n FROM generations WHERE user_hash = ? GROUP BY status", (user_hash,)
+        )
+        return {r["status"]: int(r["n"]) for r in rows}
+
+    def create_generation(self, generation_id: str, user_hash: str, status: str,
+                          created_at: Optional[str] = None) -> None:
+        """Inside the transaction() that checked the user may start one."""
+        self._execute_in_transaction(
+            "INSERT INTO generations (id, user_hash, status, created_at) VALUES (?, ?, ?, ?)",
+            (generation_id, user_hash, status, created_at or _now()),
+        )
+
+    def get_generation(self, generation_id: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM generations WHERE id = ?", (generation_id,))
+        return dict(rows[0]) if rows else None
+
+    def generations_with_status(self, status: str) -> list[dict]:
+        return [dict(r) for r in self._query(
+            "SELECT id, user_hash, created_at, job_id FROM generations WHERE status = ?", (status,))]
+
+    def set_generation_job(self, generation_id: str, job_id: str) -> None:
+        self._execute("UPDATE generations SET job_id = ? WHERE id = ?", (job_id, generation_id))
+
+    def remove_generation_scenario(self, scenario_id: str, generation_id: str) -> None:
+        self._execute("DELETE FROM generation_scenarios WHERE scenario_id = ? AND generation_id = ?",
+                      (scenario_id, generation_id))
+
+    def settle_generation(self, generation_id: str, from_status: str, to_status: str) -> bool:
+        """Move a generation from ``from_status`` to ``to_status``; False when it is not in ``from_status`` (any more):
+        of two settlements racing, exactly one changes the row."""
+        return self._execute(
+            "UPDATE generations SET status = ?, settled_at = ? WHERE id = ? AND status = ?",
+            (to_status, _now(), generation_id, from_status),
+        ) > 0
+
+    def add_generation_scenario(self, scenario_id: str, generation_id: str) -> None:
+        self._execute(
+            "INSERT OR IGNORE INTO generation_scenarios (scenario_id, generation_id) VALUES (?, ?)",
+            (scenario_id, generation_id),
+        )
+
+    def find_scenario_generation(self, user_hash: str, scenario_id: str, status: str) -> Optional[dict]:
+        """The generation of ``status`` that ``scenario_id`` belongs to, if it is the user's."""
+        rows = self._query(
+            "SELECT g.* FROM generation_scenarios s JOIN generations g ON g.id = s.generation_id "
+            "WHERE s.scenario_id = ? AND g.user_hash = ? AND g.status = ?",
+            (scenario_id, user_hash, status),
+        )
+        return dict(rows[0]) if rows else None
+
+    def add_to_generation(self, generation_id: str, column: str, amount: int, cap: Optional[int] = None) -> bool:
+        """Add ``amount`` (may be negative; never below 0) to a counted column, only while the result stays within
+        ``cap``: the check and the change are one statement. False when nothing changed."""
+        if column not in _GENERATION_COUNTERS:
+            raise ValueError(f"not a counted column of a generation: {column}")
+        sql = f"UPDATE generations SET {column} = MAX(0, COALESCE({column}, 0) + ?) WHERE id = ?"
+        params: tuple = (amount, generation_id)
+        if cap is not None:
+            sql += f" AND COALESCE({column}, 0) + ? <= ?"
+            params += (amount, cap)
+        return self._execute(sql, params) > 0
+
+    def get_daily_usage(self, day: str, scope: str, key: str) -> int:
+        rows = self._query("SELECT count FROM daily_usage WHERE day = ? AND scope = ? AND key = ?", (day, scope, key))
+        return int(rows[0]["count"]) if rows else 0
+
+    def add_daily_usage(self, day: str, scope: str, key: str, amount: int) -> None:
+        self._execute(
+            "INSERT INTO daily_usage (day, scope, key, count) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(day, scope, key) DO UPDATE SET count = count + excluded.count",
+            (day, scope, key, amount),
+        )
+
+    def take_daily_usage(self, day: str, scope: str, key: str, amount: int) -> None:
+        """Give ``amount`` of a daily counter back (never below 0)."""
+        self._execute("UPDATE daily_usage SET count = MAX(0, count - ?) WHERE day = ? AND scope = ? AND key = ?",
+                      (int(amount), day, scope, key))
+
+    def count_used_generations(self, user_hash: str) -> int:
+        """Generations the user has used: reserved or spent, plus those of an earlier account (prior_generations)."""
+        rows = self._query(
+            "SELECT (SELECT COUNT(*) FROM generations WHERE user_hash = ? AND status IN (?, ?)) "
+            "+ COALESCE((SELECT prior_generations FROM users WHERE user_hash = ?), 0) AS n",
+            (user_hash, GENERATION_STATUS_RESERVED, GENERATION_STATUS_SPENT, user_hash),
+        )
+        return int(rows[0]["n"])
+
+    # ── what is kept of deleted accounts ─────────────────────────────────
+    def put_account_tombstone(self, email_hash: str, blocked: bool, generations_used: int,
+                              extra_generations: int) -> None:
+        """Keep (or raise) what a deleted account leaves behind; inside the transaction() that read it."""
+        self._execute(
+            "INSERT INTO account_tombstones (email_hash, blocked, generations_used, extra_generations, deleted_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(email_hash) DO UPDATE SET "
+            "blocked = MAX(blocked, excluded.blocked), "
+            "generations_used = MAX(generations_used, excluded.generations_used), "
+            "extra_generations = MAX(extra_generations, excluded.extra_generations), "
+            "deleted_at = excluded.deleted_at",
+            (email_hash, int(bool(blocked)), int(generations_used), int(extra_generations), _now()),
+        )
+
+    def get_account_tombstone(self, email_hash: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM account_tombstones WHERE email_hash = ?", (email_hash,))
+        return dict(rows[0]) if rows else None
+
+    def delete_account_tombstone(self, email_hash: str) -> None:
+        self._execute("DELETE FROM account_tombstones WHERE email_hash = ?", (email_hash,))
+
+    def purge_account_tombstones(self, deleted_before: str) -> int:
+        """Remove what is kept of accounts deleted before ``deleted_before`` (ISO time)."""
+        return self._execute("DELETE FROM account_tombstones WHERE deleted_at < ?", (deleted_before,))
 
     # ── projects ─────────────────────────────────────────────────────────
     def create_project(
@@ -463,6 +877,10 @@ class MetadataStore:
             for table in ("project_shares", "project_revisions", "projects"):
                 self._execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
             return row
+
+    def count_projects(self, space_id: str) -> int:
+        rows = self._query("SELECT COUNT(*) AS n FROM projects WHERE space_id = ?", (space_id,))
+        return int(rows[0]["n"])
 
     def space_model_bytes(self, space_id: str) -> int:
         """Model storage used by the space, over all its projects."""
@@ -588,6 +1006,14 @@ class MetadataStore:
              page_url, project_id, user_agent, app_version, json.dumps(context), screenshot_path),
         )
         return dict(self._query("SELECT * FROM bug_reports WHERE id = ?", (report_id,))[0])
+
+    def open_bug_reports(self, report_ids: list[str]) -> set[str]:
+        """Those of ``report_ids`` that are still open."""
+        if not report_ids:
+            return set()
+        marks = ",".join("?" * len(report_ids))
+        rows = self._query(f"SELECT id FROM bug_reports WHERE status = 'open' AND id IN ({marks})", tuple(report_ids))
+        return {r["id"] for r in rows}
 
     def list_bug_reports(self, limit: int = 50, status: Optional[str] = None) -> list[dict]:
         """Most recent bug reports first, optionally filtered by status."""
@@ -815,13 +1241,180 @@ class MetadataStore:
         )
 
     def resolve_share(self, share_id: str) -> Optional[dict]:
-        """The project an active link shows; None for an unknown and for a revoked link."""
+        """The project an active link shows; None for an unknown and for a revoked link, and while the owner's account
+        is not active (blocked, being deleted)."""
         rows = self._query(
             "SELECT p.* FROM project_shares s JOIN projects p ON p.project_id = s.project_id "
-            "WHERE s.share_id = ? AND s.revoked_at IS NULL",
-            (share_id,),
+            "WHERE s.share_id = ? AND s.revoked_at IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM users u WHERE u.space_id = p.space_id AND u.status != ?)",
+            (share_id, USER_STATUS_ACTIVE),
         )
         return dict(rows[0]) if rows else None
+
+    def project_share_blocked(self, project_id: str) -> bool:
+        """An administrator revoked a link of the project after a report: it may not be shared again."""
+        rows = self._query(
+            "SELECT 1 FROM project_shares WHERE project_id = ? AND blocked_at IS NOT NULL LIMIT 1", (project_id,))
+        return bool(rows)
+
+    def block_share(self, share_id: str) -> bool:
+        """Revoke a link (if it is not already) and keep its project from being shared again; False: no such link."""
+        now = _now()
+        return self._execute(
+            "UPDATE project_shares SET revoked_at = COALESCE(revoked_at, ?), blocked_at = COALESCE(blocked_at, ?) "
+            "WHERE share_id = ?",
+            (now, now, share_id),
+        ) > 0
+
+    def revoke_space_shares(self, space_id: str) -> int:
+        """Revoke every active link of the space's projects."""
+        return self._execute(
+            "UPDATE project_shares SET revoked_at = ? WHERE revoked_at IS NULL AND project_id IN "
+            "(SELECT project_id FROM projects WHERE space_id = ?)",
+            (_now(), space_id),
+        )
+
+    # ── reports of shared projects ───────────────────────────────────────
+    def count_open_share_reports(self, share_id: str) -> int:
+        rows = self._query(
+            "SELECT COUNT(*) AS n FROM share_reports WHERE share_id = ? AND status = ?",
+            (share_id, SHARE_REPORT_STATUS_OPEN),
+        )
+        return int(rows[0]["n"])
+
+    def add_share_report(self, share_id: str, project_id: str, reason: str, details: str) -> str:
+        report_id = _new_id()
+        self._execute(
+            "INSERT INTO share_reports (id, share_id, project_id, reason, details, created_at, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (report_id, share_id, project_id, reason, details, _now(), SHARE_REPORT_STATUS_OPEN),
+        )
+        return report_id
+
+    def list_share_reports(self, limit: int) -> list[dict]:
+        """Open reports first, then newest; with the project's name and whether its link still works."""
+        rows = self._query(
+            "SELECT r.id, r.share_id, r.reason, r.details, r.created_at, r.status, "
+            "COALESCE(p.name, '') AS project_name, "
+            "(s.share_id IS NOT NULL AND s.revoked_at IS NULL) AS share_active "
+            "FROM share_reports r LEFT JOIN project_shares s ON s.share_id = r.share_id "
+            "LEFT JOIN projects p ON p.project_id = r.project_id "
+            "ORDER BY (r.status = ?) DESC, r.created_at DESC, r.id DESC LIMIT ?",
+            (SHARE_REPORT_STATUS_OPEN, limit),
+        )
+        return [{**dict(r), "share_active": bool(r["share_active"])} for r in rows]
+
+    def get_share_report(self, report_id: str) -> Optional[dict]:
+        rows = self._query("SELECT * FROM share_reports WHERE id = ?", (report_id,))
+        return dict(rows[0]) if rows else None
+
+    def close_share_report(self, report_id: str) -> bool:
+        return self._execute(
+            "UPDATE share_reports SET status = ?, closed_at = COALESCE(closed_at, ?) WHERE id = ?",
+            (SHARE_REPORT_STATUS_CLOSED, _now(), report_id),
+        ) > 0
+
+    # ── access requests ──────────────────────────────────────────────────
+    def upsert_access_request(self, user_hash: str, message: str) -> None:
+        self._execute(
+            "INSERT INTO access_requests (user_hash, message, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_hash) DO UPDATE SET message = excluded.message, created_at = excluded.created_at",
+            (user_hash, message, _now()),
+        )
+
+    def delete_access_request(self, user_hash: str) -> None:
+        self._execute("DELETE FROM access_requests WHERE user_hash = ?", (user_hash,))
+
+    # ── administration ───────────────────────────────────────────────────
+    def add_admin_log(self, admin_hash: str, action: str, target: str, old_value: Optional[str],
+                      new_value: Optional[str]) -> None:
+        self._execute(
+            "INSERT INTO admin_log (created_at, admin_hash, action, target, old_value, new_value) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (_now(), admin_hash, action, target, old_value, new_value),
+        )
+
+    def list_admin_log(self) -> list[dict]:
+        return [dict(r) for r in self._query("SELECT * FROM admin_log ORDER BY id")]
+
+    @staticmethod
+    def _real_users(alias: str) -> tuple[str, tuple]:
+        """SQL condition (and its parameters) leaving out anonymous browsers and load-test users."""
+        sql = " AND ".join(f"{alias}.email NOT LIKE ? ESCAPE '\\'" for _ in RESERVED_EMAIL_SUFFIXES)
+        return sql, tuple("%" + like_escape(suffix) for suffix in RESERVED_EMAIL_SUFFIXES)
+
+    def admin_overview(self, day: str) -> dict:
+        """Accounts by plan and status, and what they did on ``day`` (UTC, YYYY-MM-DD)."""
+        real, params = self._real_users("u")
+        users = self._query(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(u.plan = ?), 0) AS member, COALESCE(SUM(u.plan != ?), 0) AS free, "
+            f"COALESCE(SUM(u.status = ?), 0) AS blocked FROM users u WHERE {real}",
+            (PLAN_MEMBER, PLAN_MEMBER, USER_STATUS_BLOCKED, *params),
+        )[0]
+        usage = {r["key"]: int(r["n"]) for r in self._query(
+            "SELECT d.key, SUM(d.count) AS n FROM daily_usage d JOIN users u ON u.user_hash = d.scope "
+            f"WHERE d.day = ? AND {real} GROUP BY d.key",
+            (day, *params),
+        )}
+        signups = self._query(
+            f"SELECT COUNT(*) AS n FROM users u WHERE substr(u.created_at, 1, 10) = ? AND {real}", (day, *params))
+        return {"users": {k: int(users[k]) for k in ("total", "free", "member", "blocked")},
+                "usage": usage, "signups": int(signups[0]["n"])}
+
+    def admin_users(self, query: str, after: Optional[tuple[int, str, str]], limit: int,
+                    user_hash: Optional[str] = None) -> list[dict]:
+        """Accounts in one statement (no query per user): those with an open access request first, then newest, by
+        ``(has_request, created_at, user_hash)`` descending; ``after`` is the key of the last row of the previous
+        page. ``query`` matches the email or the name (its LIKE wildcards are taken literally). ``user_hash``: that
+        account only."""
+        real, params = self._real_users("u")
+        has_request = "(a.user_hash IS NOT NULL)"
+        where = [real]
+        args: list = [GENERATION_STATUS_RESERVED, GENERATION_STATUS_SPENT, *params]
+        if query:
+            pattern = f"%{like_escape(query)}%"
+            where.append("(u.email LIKE ? ESCAPE '\\' OR u.display_name LIKE ? ESCAPE '\\')")
+            args += [pattern, pattern]
+        if after is not None:
+            where.append(f"({has_request} < ? OR ({has_request} = ? AND (u.created_at < ? OR "
+                         "(u.created_at = ? AND u.user_hash < ?))))")
+            args += [after[0], after[0], after[1], after[1], after[2]]
+        if user_hash is not None:
+            where.append("u.user_hash = ?")
+            args.append(user_hash)
+        rows = self._query(
+            "SELECT u.user_hash, u.email, u.display_name, u.plan, u.status, u.extra_generations, u.created_at, "
+            f"a.message AS access_request, {has_request} AS has_request, "
+            "(SELECT COUNT(*) FROM generations g WHERE g.user_hash = u.user_hash AND g.status IN (?, ?)) "
+            "+ COALESCE(u.prior_generations, 0) AS generations_used, "
+            "(SELECT COUNT(*) FROM projects p WHERE p.space_id = u.space_id) AS projects "
+            "FROM users u LEFT JOIN access_requests a ON a.user_hash = u.user_hash "
+            f"WHERE {' AND '.join(where)} "
+            f"ORDER BY {has_request} DESC, u.created_at DESC, u.user_hash DESC LIMIT ?",
+            (*args, limit),
+        )
+        return [dict(r) for r in rows]
+
+    # ── account deletion (services/account_deletion_service.py) ─────────
+    def table_columns(self) -> dict[str, list[str]]:
+        """Every table of the database with its columns."""
+        tables = [r["name"] for r in self._query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        return {t: [c["name"] for c in self._query(f"PRAGMA table_info({t})")] for t in tables}
+
+    def bug_reports_of(self, user_hash: str, email: str, space_id: Optional[str]) -> list[dict]:
+        rows = self._query(
+            "SELECT id, screenshot_path FROM bug_reports WHERE user_hash = ? OR user_email = ? OR workspace_id = ?",
+            (user_hash, email, space_id or user_hash),
+        )
+        return [dict(r) for r in rows]
+
+    def run_statements(self, statements: list[tuple[str, dict]]) -> list[int]:
+        """Run the given statements (SQL written by the caller, never from a request; named parameters) as one
+        transaction; returns the rows each changed."""
+        with self.transaction():
+            return [self._execute(sql, params) for sql, params in statements]
 
     def close(self) -> None:
         with self._lock:

@@ -110,8 +110,13 @@ def test_migration_is_additive_only(old_db):
         new_columns, new_rows = after[table]
         assert new_columns[: len(columns)] == columns, table
         assert [{c: r[c] for c in columns} for r in new_rows] == rows, table
-    assert set(after) - set(before) == {"projects", "project_revisions", "project_shares"}
-    assert set(after["users"][0]) - set(before["users"][0]) == {"space_id"}
+    assert set(after) - set(before) == {
+        "projects", "project_revisions", "project_shares", "user_identities", "auth_sessions", "generations",
+        "generation_scenarios", "daily_usage", "share_reports", "access_requests", "admin_log", "account_tombstones",
+        "app_settings"}
+    assert set(after["users"][0]) - set(before["users"][0]) == {
+        "space_id", "plan", "status", "extra_generations", "terms_accepted_at", "prior_generations"}
+    assert {row["plan"] for row in after["users"][1]} == {"member"}  # everyone from before plans keeps everything
     changed = [t for t in before if after[t][0] != before[t][0]]
     assert changed == ["users"]
 
@@ -126,8 +131,20 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
         "project_id", "revision", "parent_revision", "version", "session_id", "geometry_deleted", "source_kind",
         "file_name", "n_objects", "n_triangles", "created_at",
     ]
-    assert tables["project_shares"][0] == ["share_id", "project_id", "created_at", "revoked_at"]
+    assert tables["project_shares"][0] == ["share_id", "project_id", "created_at", "revoked_at", "blocked_at"]
     assert "space_id" in tables["users"][0]
+    assert tables["generations"][0] == [
+        "id", "user_hash", "status", "created_at", "settled_at", "foley_runs", "speech_runs", "orchestrate_runs",
+        "clips", "speech_lines", "job_id",
+    ]
+    assert tables["account_tombstones"][0] == [
+        "email_hash", "blocked", "generations_used", "extra_generations", "deleted_at"]
+    assert tables["generation_scenarios"][0] == ["scenario_id", "generation_id"]
+    assert tables["daily_usage"][0] == ["day", "scope", "key", "count"]
+    assert tables["share_reports"][0] == [
+        "id", "share_id", "project_id", "reason", "details", "created_at", "status", "closed_at"]
+    assert tables["access_requests"][0] == ["user_hash", "message", "created_at"]
+    assert tables["admin_log"][0] == ["id", "created_at", "admin_hash", "action", "target", "old_value", "new_value"]
 
 
 def test_migration_is_idempotent(old_db):
@@ -449,3 +466,25 @@ def test_other_threads_of_the_process_wait_for_the_transaction(store):
     other.join(WAIT_S)
     project = store.get_project(SPACE_A, pid)
     assert (project["name"], project["model_revision"]) == ("From the other thread", None)
+
+
+# ── the plan column's default (a rollback runs code that inserts users without a plan) ──
+def test_a_user_inserted_without_a_plan_is_a_member(tmp_path):
+    import sqlite3
+    from services.metadata_store import MetadataStore
+    fresh = tmp_path / "fresh.db"
+    MetadataStore(str(fresh)).init_db()
+    old = tmp_path / "old.db"
+    with sqlite3.connect(old) as con:
+        con.execute("CREATE TABLE users (user_hash TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, display_name TEXT, "
+                    "created_at TEXT NOT NULL)")
+        con.execute("INSERT INTO users VALUES ('h1', 'old@example.com', 'Old', 'then')")
+    con.close()
+    MetadataStore(str(old)).init_db()
+    for path in (fresh, old):
+        with sqlite3.connect(path) as con:
+            con.execute("INSERT INTO users (user_hash, email, display_name, created_at) "
+                        "VALUES ('h2', 'new@example.com', 'New', 'now')")
+            plans = dict(con.execute("SELECT email, plan FROM users").fetchall())
+        con.close()
+        assert set(plans.values()) == {"member"}, (path, plans)

@@ -9,6 +9,8 @@ export class ApiError extends Error {
     message: string,
     /** HTTP status, or null when no response arrived. */
     readonly status: number | null,
+    /** `code` of a refusal (`{detail, code}`: `signed_out`, `members_only`, …), when the backend sent one. */
+    readonly code: string | null = null,
   ) {
     super(message);
   }

@@ -3,7 +3,7 @@
 import type { JobRecord, JobType } from '@/types';
 import { apiService } from '@/services/api';
 import { useModelStore } from '@/store/modelStore';
-import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
+import { JOB_RECOVERY_MAX_AGE_MS, STORAGE_KEYS } from '@/utils/constants';
 
 /**
  * In-flight job tracker.
@@ -17,7 +17,7 @@ import { JOB_RECOVERY_MAX_AGE_MS } from '@/utils/constants';
  * the backend job hash, so another tab or device — whose browser has no local
  * record — can reattach the job to the same cards.
  */
-const STORAGE_KEY = 'soundisblue-inflight-jobs';
+const STORAGE_KEY = STORAGE_KEYS.INFLIGHT_JOBS;
 
 /**
  * Records are kept for JOB_RECOVERY_MAX_AGE_MS after submission: a simulation can

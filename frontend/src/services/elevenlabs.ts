@@ -1,9 +1,13 @@
 /**
  * ElevenLabs Sound Effects Frontend Service
  *
- * Generates sound effects directly in the browser using the ElevenLabs JS SDK.
- * Returns a blob URL that can be used as an audio source — same pattern as
- * uploaded and library sounds.
+ * Generates sound effects and returns a blob URL that can be used as an audio source — same pattern as
+ * uploaded and library sounds. Two paths (`lib/audio/elevenlabsAudio.ts` chooses):
+ * - a key typed in Advanced Settings → API Tokens (`setElevenLabsApiKey`): the browser calls ElevenLabs with the
+ *   JS SDK, as it always did;
+ * - otherwise the server's key, through `POST /api/elevenlabs/sound-effects` (members only), which sends the same
+ *   request and answers the audio with its content type.
+ * Neither: the error says to add a key in Settings or to ask the administrator.
  *
  * Duration defaults to unset (the model picks the optimal length from the
  * prompt). The caller decides when to send an explicit length — background beds
@@ -12,14 +16,17 @@
  *
  * Output is requested as raw PCM at AUDIO_SAMPLE_RATE (`pcm_<rate>`), which
  * arrives as interleaved stereo; it is downmixed to mono and wrapped in a WAV
- * header, so ElevenLabs sounds match the app's master rate losslessly. If the account's tier rejects PCM output, it falls back to the
- * SDK default (MP3 44.1 kHz), which the AudioContext resamples on decode.
+ * header, so ElevenLabs sounds match the app's master rate losslessly. If the account's tier rejects PCM output, it
+ * falls back to the default MP3 44.1 kHz, which the AudioContext resamples on decode. Both paths decode the answer
+ * with `elevenLabsAudioBlob`.
  *
- * Requires: NEXT_PUBLIC_ELEVENLABS_API_KEY set in .env.local
+ * No key is built into the bundle: a NEXT_PUBLIC_ variable would hand it to every visitor.
  */
 
 import { ElevenLabs, ElevenLabsClient, ElevenLabsError } from "@elevenlabs/elevenlabs-js";
-import { pcm16ToWavBlob } from "@/lib/audio/utils/wav-encode";
+import { DIRECT_PCM_CONTENT_TYPE, MP3_CONTENT_TYPE, elevenLabsAudioBlob } from "@/lib/audio/elevenlabsAudio";
+import { apiService } from "@/services/api";
+import { currentElevenLabsPath, elevenLabsAvailability, setUserKeySet } from "@/services/elevenlabsAvailability";
 import {
   AUDIO_SAMPLE_RATE,
   DEFAULT_PROMPT_INFLUENCE,
@@ -27,7 +34,7 @@ import {
   ELEVENLABS_DURATION_MIN,
   ELEVENLABS_FORMAT_REJECTED_STATUSES,
   ELEVENLABS_MODEL_ID,
-  ELEVENLABS_PCM_CHANNELS,
+  ELEVENLABS_UNAVAILABLE,
 } from "@/utils/constants";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -62,22 +69,18 @@ let _runtimeApiKey: string | null = null;
 export function setElevenLabsApiKey(key: string): void {
   _runtimeApiKey = key.trim() || null;
   _client = null; // force re-init on next use
+  setUserKeySet(_runtimeApiKey !== null);
 }
 
-/** True if a key is available (env var or runtime override). */
+/** True if the user has typed a key in Settings. */
 export function isElevenLabsKeySet(): boolean {
-  return !!(_runtimeApiKey || process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY);
+  return elevenLabsAvailability().userKeySet;
 }
 
 function getClient(): ElevenLabsClient {
   if (!_client) {
-    const apiKey = _runtimeApiKey || process.env.NEXT_PUBLIC_ELEVENLABS_API_KEY;
-    if (!apiKey) {
-      throw new Error(
-        "ElevenLabs: API key not set. " +
-          "Add it in Advanced Settings → API Tokens, or set NEXT_PUBLIC_ELEVENLABS_API_KEY in frontend/.env.local."
-      );
-    }
+    const apiKey = _runtimeApiKey;
+    if (!apiKey) throw new Error(ELEVENLABS_UNAVAILABLE);
     _client = new ElevenLabsClient({ apiKey });
   }
   return _client;
@@ -87,24 +90,6 @@ function getClient(): ElevenLabsClient {
 
 /** Raw PCM at the master rate — a compile error here means ElevenLabs has no such PCM rate. */
 const PCM_OUTPUT_FORMAT = `pcm_${AUDIO_SAMPLE_RATE}` as const;
-
-/**
- * Average interleaved int16 PCM channels into mono int16 (little-endian).
- * ElevenLabs PCM is stereo (ELEVENLABS_PCM_CHANNELS); the app only uses mono.
- */
-function downmixPcm16ToMono(pcm: Uint8Array, channels: number): Uint8Array {
-  if (channels <= 1) return pcm;
-  const src = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-  const frames = Math.floor(pcm.byteLength / (2 * channels));
-  const out = new Uint8Array(frames * 2);
-  const dst = new DataView(out.buffer);
-  for (let f = 0; f < frames; f++) {
-    let sum = 0;
-    for (let c = 0; c < channels; c++) sum += src.getInt16((f * channels + c) * 2, true);
-    dst.setInt16(f * 2, Math.round(sum / channels), true);
-  }
-  return out;
-}
 
 async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
   const reader = stream.getReader();
@@ -127,6 +112,44 @@ async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint
   return bytes;
 }
 
+/** `duration_seconds` only within the accepted range; otherwise ElevenLabs guesses the optimal duration. */
+function requestedDuration(durationSeconds: number | undefined): number | undefined {
+  return durationSeconds !== undefined &&
+    durationSeconds >= ELEVENLABS_DURATION_MIN &&
+    durationSeconds <= ELEVENLABS_DURATION_MAX
+    ? durationSeconds
+    : undefined;
+}
+
+/** The browser calls ElevenLabs with the key typed in Settings. */
+async function generateDirect(request: ElevenLabs.CreateSoundEffectRequest): Promise<Blob> {
+  const client = getClient();
+  try {
+    // The SDK returns a Web ReadableStream<Uint8Array>
+    const stream = await client.textToSoundEffects.convert({ ...request, outputFormat: PCM_OUTPUT_FORMAT });
+    return elevenLabsAudioBlob(await readStreamBytes(stream as ReadableStream<Uint8Array>), DIRECT_PCM_CONTENT_TYPE);
+  } catch (err) {
+    if (!(err instanceof ElevenLabsError && err.statusCode !== undefined && ELEVENLABS_FORMAT_REJECTED_STATUSES.has(err.statusCode))) {
+      throw err;
+    }
+    console.warn(`[ElevenLabs] ${PCM_OUTPUT_FORMAT} rejected (${err.statusCode}); falling back to default MP3`);
+    const stream = await client.textToSoundEffects.convert(request);
+    return elevenLabsAudioBlob(await readStreamBytes(stream as ReadableStream<Uint8Array>), MP3_CONTENT_TYPE);
+  }
+}
+
+/** The server makes the sound with its own key: the same request, the audio comes back with its content type. */
+async function generateOnServer(request: ElevenLabs.CreateSoundEffectRequest): Promise<Blob> {
+  const { bytes, contentType } = await apiService.elevenLabsSoundEffect({
+    text: request.text,
+    model_id: ELEVENLABS_MODEL_ID,
+    duration_seconds: request.durationSeconds ?? null,
+    prompt_influence: request.promptInfluence ?? DEFAULT_PROMPT_INFLUENCE,
+    loop: request.loop ?? false,
+  });
+  return elevenLabsAudioBlob(bytes, contentType);
+}
+
 /**
  * Generate a single sound effect via the ElevenLabs API.
  *
@@ -145,8 +168,6 @@ export async function generateSoundEffect(
     promptInfluence = DEFAULT_PROMPT_INFLUENCE,
   } = options;
 
-  const client = getClient();
-
   // Typed against the SDK request: the SDK validates `modelId` against its own
   // enum before sending, so an id the installed SDK doesn't know throws locally
   // (no HTTP call). Typing the request makes that a compile error instead.
@@ -154,32 +175,13 @@ export async function generateSoundEffect(
     text,
     // Pinned explicitly — the API's implicit default may lag the latest model.
     modelId: ELEVENLABS_MODEL_ID,
-    // Only pass duration_seconds when it is within the accepted range —
-    // otherwise omit it so ElevenLabs guesses the optimal duration (None).
-    durationSeconds:
-      durationSeconds !== undefined &&
-      durationSeconds >= ELEVENLABS_DURATION_MIN &&
-      durationSeconds <= ELEVENLABS_DURATION_MAX
-        ? durationSeconds
-        : undefined,
+    durationSeconds: requestedDuration(durationSeconds),
     loop,
     promptInfluence: promptInfluence,
   };
 
-  let blob: Blob;
-  try {
-    // The SDK returns a Web ReadableStream<Uint8Array>
-    const stream = await client.textToSoundEffects.convert({ ...request, outputFormat: PCM_OUTPUT_FORMAT });
-    const pcm = await readStreamBytes(stream as ReadableStream<Uint8Array>);
-    blob = pcm16ToWavBlob(downmixPcm16ToMono(pcm, ELEVENLABS_PCM_CHANNELS), AUDIO_SAMPLE_RATE);
-  } catch (err) {
-    if (!(err instanceof ElevenLabsError && err.statusCode !== undefined && ELEVENLABS_FORMAT_REJECTED_STATUSES.has(err.statusCode))) {
-      throw err;
-    }
-    console.warn(`[ElevenLabs] ${PCM_OUTPUT_FORMAT} rejected (${err.statusCode}); falling back to default MP3`);
-    const stream = await client.textToSoundEffects.convert(request);
-    const mp3 = await readStreamBytes(stream as ReadableStream<Uint8Array>);
-    blob = new Blob([mp3 as BlobPart], { type: "audio/mpeg" });
-  }
+  const path = await currentElevenLabsPath();
+  if (path === null) throw new Error(ELEVENLABS_UNAVAILABLE);
+  const blob = path === 'direct' ? await generateDirect(request) : await generateOnServer(request);
   return URL.createObjectURL(blob);
 }

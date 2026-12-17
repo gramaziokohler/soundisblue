@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { connectProjectEvents, type ProjectEventsConnection, type ProjectEventsStatus } from '@/lib/model/project-events';
 import { apiService } from '@/services/api';
+import { checkSession } from '@/services/backendFetch';
 import { useModelStore } from '@/store';
 import { isShareViewActive } from '@/store/shareViewStore';
 
@@ -31,6 +32,7 @@ export function followOpenProject(onStatus: (status: ProjectEventsStatus) => voi
           open: () => apiService.openProjectEvents(nextId),
           onHead: (revision) => useModelStore.getState().receiveHead(nextId, revision),
           onStatus,
+          beforeReconnect: checkSession,
         })
       : null;
     if (!nextId) onStatus('idle');

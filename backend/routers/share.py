@@ -13,15 +13,34 @@ Two routers:
 from typing import Any, Callable, Coroutine, ParamSpec, TypeVar
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import ValidationError
 from fastapi.responses import FileResponse, Response
 from fastapi.routing import APIRoute
 
-from config.constants import PUBLIC_SHARE_PREFIX
-from models.schemas import ModelManifest, ModelMeshesRequest, PublicShareResponse, ShareLinkResponse, SoundscapeData
-from routers.model_deps import SpaceId, in_thread
+from config.constants import (
+    API_ERROR_RATE_LIMITED,
+    AUTH_RATE_MAX_CLIENTS,
+    PUBLIC_SHARE_PREFIX,
+    SHARE_REPORT_MAX_BODY_BYTES,
+    SHARE_REPORT_RATE_GLOBAL,
+    SHARE_REPORT_RATE_PER_CLIENT,
+    SHARE_REPORT_RATE_WINDOW_S,
+)
+from models.schemas import (
+    ModelManifest,
+    ModelMeshesRequest,
+    PublicShareResponse,
+    ShareLinkResponse,
+    ShareReportCreate,
+    SoundscapeData,
+)
+from routers.model_deps import SpaceId, capped_body, in_thread
 from routers.pyroomacoustics import get_materials as get_pyroomacoustics_materials
 from services.model_versions import ProjectNotFoundError
+from services.api_errors import ApiError
+from services.rate_limiter import ClientRateLimiter
 from services.share_service import ShareNotFound, ShareService
+from utils.client_address import client_ip
 
 
 class _NoStoreRoute(APIRoute):
@@ -45,6 +64,13 @@ P = ParamSpec("P")
 T = TypeVar("T")
 
 _shares: ShareService
+# Reports: per client address (none is stored) and over everyone, so a flood cannot fill the moderation queue.
+_report_limiter = ClientRateLimiter(
+    per_client=SHARE_REPORT_RATE_PER_CLIENT,
+    overall=SHARE_REPORT_RATE_GLOBAL,
+    window_s=SHARE_REPORT_RATE_WINDOW_S,
+    max_clients=AUTH_RATE_MAX_CLIENTS,
+)
 
 
 def init_share_router(shares: ShareService) -> None:
@@ -119,6 +145,23 @@ async def get_share_materials(share_id: str):
     materials a shared simulation uses travel in the payload's snapshot."""
     await _public(_shares.project, share_id)
     return await get_pyroomacoustics_materials()
+
+
+@router.post("/{share_id}/report", status_code=204)
+async def report_share(share_id: str, request: Request) -> Response:
+    """A visitor reports a shared project: ``{reason: illegal | privacy | copyright | other, details}`` (at most
+    SHARE_REPORT_DETAILS_MAX_CHARS). 204, also when the link already has SHARE_REPORTS_OPEN_PER_SHARE_MAX open reports
+    (then nothing is stored); 404 for an unknown or revoked link; 429 "rate_limited" past the per-address or overall
+    limit; 413 for a body above SHARE_REPORT_MAX_BODY_BYTES. Nothing about the visitor is stored."""
+    if not _report_limiter.allow(client_ip(request)):
+        raise ApiError(429, "Too many reports. Try again later.", API_ERROR_RATE_LIMITED)
+    body = await capped_body(request, SHARE_REPORT_MAX_BODY_BYTES, "The report is too long.")
+    try:
+        report = ShareReportCreate.model_validate_json(body)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="The report needs a reason and short details.") from exc
+    await _public(_shares.report, share_id, report.reason, report.details.strip())
+    return Response(status_code=204)
 
 
 @router.get("/{share_id}/results/{simulation_id}")

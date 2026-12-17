@@ -7,11 +7,12 @@ import { importIrs } from './import-irs';
 import { rayTracing } from './ray-tracing';
 import { shoebox } from './shoebox';
 import { wave } from './wave';
+import { ROUTES } from '@/utils/routes';
 
 /** In the order the types are offered when you add a simulation. */
 export const DOC_ENTRIES: readonly DocEntry[] = [shoebox, rayTracing, wave, hybrid, importIrs];
 
-const DOCS_ROOT = '/docs';
+const DOCS_ROOT = ROUTES.DOCS;
 
 /** Id of one parameter: `simulation.ray-tracing.n_rays`. */
 export const docParamId = (entry: DocEntry, key: string): string => `${entry.id}.${key}`;

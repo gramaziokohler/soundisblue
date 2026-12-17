@@ -6,14 +6,21 @@ project outside it raises ProjectNotFoundError, like one that does not exist.
 
 import threading
 from collections import OrderedDict
-from typing import Iterable
+from typing import Iterable, Optional
 
-from config.constants import MODEL_MESH_BATCH_BYTES, MODEL_MESH_INDEX_CACHE_SIZE
+from config.constants import (
+    API_ERROR_PROJECT_LIMIT,
+    FREE_PROJECTS_MAX,
+    MODEL_MESH_BATCH_BYTES,
+    MODEL_MESH_INDEX_CACHE_SIZE,
+)
 from models.schemas import ModelHeadEvent, ProjectInfo, ProjectRevisionInfo
+from services.api_errors import ApiError
 from services.metadata_store import MetadataStore
 from services.model_content import sizes_of
 from services.model_store import ModelStore
 from services.model_versions import MissingBlobsError, ProjectNotFoundError, RevisionNotFoundError, live_rows
+from services.plan_service import is_member
 from services.project_events import ProjectEvents
 
 _LENGTH_BYTES = 4
@@ -39,8 +46,15 @@ class ProjectService:
     def list_projects(self, space_id: str) -> list[ProjectInfo]:
         return [ProjectInfo(**row) for row in self._metadata.list_projects(space_id)]
 
-    def create(self, space_id: str, name: str) -> ProjectInfo:
-        return ProjectInfo(**self._metadata.create_project(space_id, name))
+    def create(self, space_id: str, name: str, plan: Optional[str]) -> ProjectInfo:
+        """A new project; a free account's space holds at most FREE_PROJECTS_MAX (403 "project_limit")."""
+        if is_member(plan):
+            return ProjectInfo(**self._metadata.create_project(space_id, name))
+        with self._metadata.transaction():
+            if self._metadata.count_projects(space_id) >= FREE_PROJECTS_MAX:
+                raise ApiError(403, f"A free account keeps at most {FREE_PROJECTS_MAX} projects. Delete one first.",
+                               API_ERROR_PROJECT_LIMIT)
+            return ProjectInfo(**self._metadata.create_project(space_id, name))
 
     def update(self, space_id: str, project_id: str, changes: dict) -> ProjectInfo:
         """Apply the given ones of ``name``, ``import_units`` and ``import_up_axis`` (values already validated)."""

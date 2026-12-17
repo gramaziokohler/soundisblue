@@ -14,11 +14,11 @@ from config.constants import (
     CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS,
     CLIENT_DIAGNOSTICS_RATE_PER_CLIENT,
     CLIENT_DIAGNOSTICS_RATE_WINDOW_S,
-    CLIENT_IP_HEADER,
 )
 from models.schemas import ClientDiagnosticEvent
 from services.client_diagnostics_service import client_diagnostics_service
 from services.rate_limiter import ClientRateLimiter
+from utils.client_address import client_ip
 
 router = APIRouter(prefix="/api/public", tags=["client-diagnostics"])
 
@@ -30,15 +30,10 @@ _limiter = ClientRateLimiter(
 )
 
 
-def _client(request: Request) -> str:
-    """The visitor's address: Cloudflare's header in production (the socket peer is the tunnel), else the peer."""
-    return request.headers.get(CLIENT_IP_HEADER) or (request.client.host if request.client else "") or "unknown"
-
-
 @router.post("/client-diagnostics", status_code=204)
 async def record_client_diagnostic(event: ClientDiagnosticEvent, request: Request) -> Response:
     """Append one crash / emergency event to the client-diagnostics log. 429 past the rate limit."""
-    if not _limiter.allow(_client(request)):
+    if not _limiter.allow(client_ip(request)):  # CF-Connecting-IP only from nginx or the tunnel on this machine
         raise HTTPException(status_code=429, detail="Too many diagnostic reports; try again in a minute.")
     await asyncio.to_thread(
         client_diagnostics_service.record,

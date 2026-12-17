@@ -1,6 +1,6 @@
 ---
 description: Identity and private spaces: what request.state.session_id is, what must never leave the owner, and the load-test identity mapping
-globs: backend/middleware/session.py,backend/services/access_service.py,backend/services/metadata_store.py,backend/routers/model_deps.py,backend/routers/auth.py,scripts/loadtest/**
+globs: backend/middleware/session.py,backend/services/access_service.py,backend/services/metadata_store.py,backend/routers/model_deps.py,backend/routers/auth.py,backend/routers/admin.py,backend/routers/clerk_webhooks.py,backend/middleware/static_files.py,backend/config/access_policy.py,backend/services/clerk_service.py,backend/services/auth_session_service.py,backend/services/plan_service.py,backend/services/generation_credits.py,backend/services/account_deletion_service.py,backend/services/media_access.py,frontend/src/components/auth/**,frontend/src/lib/auth/**,frontend/src/services/backendFetch.ts,scripts/loadtest/**
 ---
 
 # Identity and Private Spaces
@@ -13,11 +13,25 @@ invites. Every user has one private space, and nothing is shared except read-onl
 - Routes of the project store take it as `SpaceId` (`routers/model_deps.py`). A project, upload or export of another
   space answers 404, never 403.
 - Libraries and settings (materials, directivities, voices, preferences) are keyed by `request.state.user_hash`.
-- `/static` and `/project-files` check no identity: the space id in the address is the only guard. It may appear in the
-  owner's media addresses and nowhere else in a response, and never in a share payload.
-- The session cookie only names an anonymous user (no Cloudflare Access). Never accept or hand out a space id as a
-  credential, and never fall back to a value the client sent: a request whose identity fails is refused (503).
-- `/api/public`, media and `/api/healthz` have no identity: `session_id` is `""` and `user_hash` is `None` there.
+- `AUTH_MODE` (`access_service.auth_mode()`) decides who the caller is: `cloudflare` (Access JWT), `clerk` (our
+  `soundisblue_auth` cookie, made once from a Clerk login) or `dev`. In clerk mode a request without a session is
+  refused, never anonymous, and a change needs our `Origin`. The Clerk id names the account (`user_identities`), never
+  the email: look a user up by the `email` column, not by hashing it.
+- **Every new route needs an entry in `config/access_policy.py`** (checked by `plan_service.enforce_access`): a route that
+  changes something and has none is refused to free accounts and fails `tests/test_access_policy.py`. Imports, simulations
+  and tools that cost money are `MEMBER`. Branches with new routes must add theirs (`feat/rhino-live-sync`, PR 101: member only).
+- A new table or folder that holds a user's data goes into the registry of `services/account_deletion_service.py`.
+- A route with a body over 12 MB (1 MB under `/api/public`), or that reads its body itself, needs an entry in
+  `config/body_limits.py` (`upload=True` for files; any other body is checked as JSON). No limit may be shared by all
+  users in a way one of them can use up; uploaded audio is decoded only through `utils/audio_guard.py`.
+- `AUTH_MODE` unset without Cloudflare Access serves this computer only (403 `not_local`); LAN tests set `AUTH_MODE=dev`.
+- `/static` and `/project-files` serve a file only to its owner (`services/media_access.py`), except in dev mode; a save
+  copies only what that rule allows, in every mode. The space id may appear in the owner's media addresses and nowhere else in a response, and never in a share payload.
+- Never accept or hand out a space id as a credential, and never fall back to a value the client sent: a request whose
+  identity fails is refused.
+- `/api/public` and `/api/healthz` have no identity: `session_id` is `""` and `user_hash` is `None` there.
+- Never import `main` inside a pytest process (it loads the .env files and injects services): use
+  `tests/fixtures/main_app_probe.py`.
 - The tables of the old workspaces (`sessions`, `workspaces`, `workspace_members`, `invites`, `model_workspace(s)`,
   `model_shares`, `blobs`, `blob_refs`) stay in the schema for a rollback. No app code reads or writes them.
 

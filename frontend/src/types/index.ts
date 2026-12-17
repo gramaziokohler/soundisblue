@@ -365,3 +365,15 @@ export type {
   ModelVersionRegion,
   ModelVersionTolerance,
 } from './modelRevisionImpact';
+export type {
+  AdminOverview,
+  AdminReport,
+  AdminUser,
+  AdminUserChange,
+  AdminUsersPage,
+  AuthConfig,
+  AuthMode,
+  GenerationAllowance,
+  Me,
+  ShareReportReason,
+} from './account';

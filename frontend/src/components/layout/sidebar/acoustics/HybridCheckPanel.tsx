@@ -30,6 +30,8 @@ import { ToggleField } from '@/components/ui/ToggleField';
 import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
+import { PlanLockNote } from '@/components/ui/PlanLock';
+import { planLockText } from '@/lib/plan/planAccess';
 import type { PreflightPanelControl } from './SimulationPreflightPanel';
 import type { PreflightStats } from '@/types/simulationPreflight';
 
@@ -92,6 +94,7 @@ export function HybridCheckPanel({
   onRunAnyway,
   onDismissBlocked,
   disabled = false,
+  locked,
   onStart,
   startDisabled = false,
   startDisabledReason,
@@ -122,7 +125,8 @@ export function HybridCheckPanel({
   const recheck = (
     <button
       type="button"
-      disabled={disabled}
+      disabled={disabled || (locked !== undefined && !isRunning)}
+      title={locked ? planLockText(locked) : undefined}
       onClick={() => (isRunning ? cancelPreflight(configId) : onRun())}
       className="flex shrink-0 cursor-pointer items-center gap-1 rounded border border-primary bg-transparent px-2 text-xxs font-semibold leading-4 text-primary transition-colors hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
     >
@@ -133,6 +137,7 @@ export function HybridCheckPanel({
 
   return (
     <div className="card-stack">
+      {locked && <PlanLockNote feature={locked} />}
       {/* 1. Status */}
       {isRunning ? (
         <div className="card-field">

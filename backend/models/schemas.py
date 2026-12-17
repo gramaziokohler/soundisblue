@@ -13,6 +13,10 @@ from config.constants import CA_DIFFRACTION_DEFAULT
 from config.constants import CA_RAY_ENERGY_THRESHOLD_DB_DEFAULT
 from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
+from config.constants import DELETE_SOUNDS_MAX
+from config.constants import GENERATE_SOUNDS_MAX
+from config.constants import SCENE_SAVE_REFERENCES_MAX
+from config.constants import TTS_TEXTS_MAX
 from config.constants import MESH_HASH_PATTERN
 from config.constants import MODEL_FILE_NAME_MAX_CHARS
 from config.constants import MODEL_MANIFEST_FORMAT
@@ -44,6 +48,18 @@ from config.constants import SCENE_LIVELINESS_LEVELS
 from config.constants import SCENARIO_DEFAULT_DURATION_S
 from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
+from config.constants import ELEVENLABS_DEFAULT_PROMPT_INFLUENCE
+from config.constants import ELEVENLABS_TEXT_MAX_CHARS
+from config.constants import ACCESS_REQUEST_MESSAGE_MAX_CHARS
+from config.constants import ADMIN_EXTRA_GENERATIONS_MAX
+from config.constants import PLAN_FREE
+from config.constants import PLAN_MEMBER
+from config.constants import SHARE_REPORT_DETAILS_MAX_CHARS
+from config.constants import SHARE_REPORT_REASONS
+from config.constants import SHARE_REPORT_STATUS_CLOSED
+from config.constants import SHARE_REPORT_STATUS_OPEN
+from config.constants import USER_STATUS_ACTIVE
+from config.constants import USER_STATUS_BLOCKED
 from config.constants import FOLEY_SOUND_DETAIL_LEVELS
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_ANGLE_DEG
 from config.constants import MODEL_VERSION_TOLERANCE_MAX_AREA_RATIO
@@ -77,12 +93,15 @@ from pydantic import model_validator
 
 
 class SoundGenerationRequest(BaseModel):
-    sounds: list[dict]
+    sounds: list[dict] = Field(max_length=GENERATE_SOUNDS_MAX)
     bounding_box: dict | None = None
     apply_denoising: bool = False
     trim_silence: bool = False
     audio_model: str = DEFAULT_AUDIO_MODEL
     base_dbfs: float = DEFAULT_DBFS
+    # The scene generation the sounds belong to (a scenario id it made): required of a free account, whose sounds
+    # are counted per generation (services/generation_credits.py); ignored for members.
+    scenario_id: str | None = None
 
 
 class DeleteGeneratedSoundsRequest(BaseModel):
@@ -92,7 +111,7 @@ class DeleteGeneratedSoundsRequest(BaseModel):
     foley/speech prompts would otherwise dedup to the existing files on disk.
     """
 
-    urls: list[str] = []
+    urls: list[str] = Field(default_factory=list, max_length=DELETE_SOUNDS_MAX)
 
 
 # ─── Unified job store (Redis) ─────────────────────────────────────────────────
@@ -773,22 +792,25 @@ class SoundscapeData(BaseModel):
     model_revision: Optional[int] = None
     created_at: str = ""  # ISO datetime
     global_settings: SoundscapeGlobalSettings = SoundscapeGlobalSettings()
-    sound_configs: list[SoundscapeSoundConfig] = []
-    sound_events: list[SoundscapeSoundEvent] = []
+    # Each list of items holds at most SCENE_SAVE_REFERENCES_MAX of them (checked before its items are built: one item
+    # with defaults costs about a kilobyte, so a body of empty items must not make millions).
+    sound_configs: list[SoundscapeSoundConfig] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
+    sound_events: list[SoundscapeSoundEvent] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Simulation persistence (all optional, backward-compatible)
-    receivers: list[SoundscapeReceiver] = []
-    grid_listeners: list[SoundscapeGridListener] = []
+    receivers: list[SoundscapeReceiver] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
+    grid_listeners: list[SoundscapeGridListener] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     selected_receiver_id: Optional[str] = None
-    simulation_configs: list[SoundscapeSimulationConfig] = []
+    simulation_configs: list[SoundscapeSimulationConfig] = Field(default_factory=list,
+                                                                 max_length=SCENE_SAVE_REFERENCES_MAX)
     active_simulation_index: Optional[int] = None
     # Live acoustic region of the model (survives refresh / re-open)
     acoustic_region: Optional[SoundscapeAcousticSelection] = None
     # Read-only snapshot of the owner's custom materials assigned in this soundscape,
     # so collaborators resolve names/colours and can re-run simulations.
-    custom_materials: list[CustomMaterial] = []
+    custom_materials: list[CustomMaterial] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Read-only snapshot of the library directivities assigned to sounds of this
     # soundscape (their balloons are copied into <model>/directivities/ on save).
-    directivities: list[DirectivityRecord] = []
+    directivities: list[DirectivityRecord] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # Analysis state persistence
     analysis_state: Optional[dict] = None
     # Resonance audio persistence
@@ -829,11 +851,12 @@ class SoundscapeData(BaseModel):
 class SceneSaveRequest(BaseModel):
     """Body of PUT /api/projects/{project_id}/scene"""
     soundscape_data: SoundscapeData
-    audio_urls: list[str] = []  # Audio file URLs to copy
-    ir_urls: list[str] = []  # IR file URLs to copy
-    analysis_ids: list[str] = []  # Analysis result IDs to persist
-    scenario_ids: list[str] = []  # Scenario IDs to persist
-    directivity_ids: list[str] = []  # Library directivities whose balloon files to copy
+    audio_urls: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Audio files to copy
+    ir_urls: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # IR files to copy
+    analysis_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Analyses to keep
+    scenario_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)  # Scenarios to keep
+    # Library directivities whose balloon files to copy
+    directivity_ids: list[str] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
     # The project's save_revision this scene is based on; 409 when another tab has saved since
     base_revision: int = Field(ge=0)
 
@@ -842,6 +865,9 @@ class SceneSaveResponse(BaseModel):
     save_revision: int
     audio_files_copied: int
     ir_files_copied: int
+    # The space is full (services/media_quota.py): the scene JSON is saved, its new media are not copied into the
+    # project, so they vanish with temp/ after 24 h unless room is made. The interface says so once.
+    media_skipped: bool = False
 
 
 class SceneLoadResponse(BaseModel):
@@ -1415,11 +1441,13 @@ class ScenarioDuplicateResponse(BaseModel):
 # ============================================================================
 
 class TTSGenerationRequest(BaseModel):
-    texts: list[dict]
+    texts: list[dict] = Field(max_length=TTS_TEXTS_MAX)
     output_dir: str = "./temp/static/sounds/generated/tts"
     url_prefix: str = "/static/sounds/generated/tts"
     language: Optional[str] = None
     tts_model: Optional[str] = None
+    # As SoundGenerationRequest.scenario_id: required of a free account, whose speech lines are counted.
+    scenario_id: Optional[str] = None
 
 
 class TTSDialect(BaseModel):
@@ -1898,6 +1926,7 @@ class TokenUpdateRequest(BaseModel):
     google_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
+    elevenlabs_api_key: Optional[str] = None
 
 
 class TokenStatusResponse(BaseModel):
@@ -1905,4 +1934,126 @@ class TokenStatusResponse(BaseModel):
     google_api_key_set: bool
     openai_api_key_set: bool
     anthropic_api_key_set: bool
+    elevenlabs_api_key_set: bool = False
     can_edit: bool
+
+
+class AuthConfigResponse(BaseModel):
+    """GET /api/public/auth-config: how the browser signs in. Public: the publishable key is public by design."""
+    auth_mode: str  # "cloudflare" | "clerk" | "dev"
+    clerk_publishable_key: Optional[str] = None  # set in clerk mode only
+
+
+class GenerationAllowance(BaseModel):
+    """A free account's scene generations (services/generation_credits.py)."""
+    used: int  # reserved + spent
+    limit: int  # FREE_GENERATIONS + granted ones
+    running: bool  # one is being generated now
+
+
+class CurrentUser(BaseModel):
+    """GET /api/me (and the answer of POST /api/auth/session): who the caller is. Never the space id."""
+    email: Optional[str] = None
+    user_id: Optional[str] = None
+    display_name: Optional[str] = None
+    plan: Optional[str] = None  # "free" | "member"
+    status: Optional[str] = None  # "active" | "blocked" | "deleting"
+    is_admin: bool = False
+    auth_mode: str = ""  # "cloudflare" | "clerk" | "dev"
+    terms_accepted: bool = False
+    generations: Optional[GenerationAllowance] = None  # free accounts only; null for members
+
+
+class ElevenLabsSoundEffectRequest(BaseModel):
+    """POST /api/elevenlabs/sound-effects (services/elevenlabs_service.py): the browser's former SDK request."""
+    text: str = Field(..., min_length=1, max_length=ELEVENLABS_TEXT_MAX_CHARS)
+    # Seconds; sent to ElevenLabs only within ELEVENLABS_DURATION_MIN_S..MAX_S, else the model picks the length.
+    duration_seconds: Optional[float] = None
+    loop: bool = False
+    prompt_influence: float = Field(ELEVENLABS_DEFAULT_PROMPT_INFLUENCE, ge=0.0, le=1.0)
+
+
+# ── Reports of shared projects, access requests, administration (routers/admin.py) ──────────────────────────────
+class ShareReportCreate(BaseModel):
+    """POST /api/public/share/{share_id}/report: why a visitor reports a shared project. No identity is stored."""
+    model_config = ConfigDict(extra="forbid")
+    reason: Literal[SHARE_REPORT_REASONS]
+    details: str = Field("", max_length=SHARE_REPORT_DETAILS_MAX_CHARS)
+
+
+class AccessRequestCreate(BaseModel):
+    """POST /api/access-request: a free account asks the administrator for a full one."""
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field("", max_length=ACCESS_REQUEST_MESSAGE_MAX_CHARS)
+
+
+class AdminUserCounts(BaseModel):
+    total: int
+    free: int
+    member: int
+    blocked: int
+
+
+class AdminToday(BaseModel):
+    """What accounts did today (UTC day)."""
+    generations: int
+    sound_clips: int
+    speech_lines: int
+    signups: int
+
+
+class AdminOverview(BaseModel):
+    """GET /api/admin/overview. Anonymous browsers and load-test users are not counted."""
+    users: AdminUserCounts
+    today: AdminToday
+    free_generations_per_day: int  # FREE_GENERATIONS_PER_DAY_ALL: all free users together
+
+
+class AdminUser(BaseModel):
+    """One account in GET /api/admin/users, and the answer of PATCH /api/admin/users/{user_id}. Never the space id."""
+    user_id: str  # the user_hash
+    email: str
+    display_name: Optional[str] = None
+    plan: str
+    status: str
+    extra_generations: int
+    generations_used: int  # reserved + spent scene generations
+    projects: int
+    created_at: str
+    access_request: Optional[str] = None  # the text of an open access request
+
+
+class AdminUsersPage(BaseModel):
+    users: list[AdminUser]
+    next_cursor: Optional[str] = None
+
+
+class AdminUserChange(BaseModel):
+    """PATCH /api/admin/users/{user_id}: only the given fields change."""
+    model_config = ConfigDict(extra="forbid")
+    plan: Optional[Literal[(PLAN_FREE, PLAN_MEMBER)]] = None
+    status: Optional[Literal[(USER_STATUS_ACTIVE, USER_STATUS_BLOCKED)]] = None
+    extra_generations: Optional[int] = Field(None, ge=0, le=ADMIN_EXTRA_GENERATIONS_MAX)
+
+
+class AdminReport(BaseModel):
+    id: str
+    share_id: str
+    project_name: str  # "" once the project or its owner's account was deleted
+    reason: str
+    details: str
+    created_at: str
+    status: Literal[(SHARE_REPORT_STATUS_OPEN, SHARE_REPORT_STATUS_CLOSED)]
+    share_active: bool
+
+
+class AdminReports(BaseModel):
+    """GET /api/admin/reports: open ones first, then newest."""
+    reports: list[AdminReport]
+
+
+class AdminReportClose(BaseModel):
+    """POST /api/admin/reports/{report_id}/close. ``revoke_share``: also revoke the link and keep the project from
+    being shared again."""
+    model_config = ConfigDict(extra="forbid")
+    revoke_share: bool = False

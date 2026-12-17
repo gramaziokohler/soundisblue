@@ -11,7 +11,7 @@ vi.mock('@/store', () => ({
   useSoundscapeStore: { getState: () => ({ soundscapeData: [{ id: 'e1', url: 'blob:sound' }] }) },
 }));
 
-const { uploadSceneMedia } = await import('@/lib/project/scene-media');
+const { createMediaSkippedNotice, uploadSceneMedia } = await import('@/lib/project/scene-media');
 
 beforeEach(() => {
   uploadSceneAudio.mockReset();
@@ -30,8 +30,36 @@ describe('uploadSceneMedia', () => {
     expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: text });
   });
 
+  it('passes on the server’s text when the space is full', async () => {
+    const text = 'Your projects and sounds use all the space your account has (1 GB). Delete projects you no longer need to make room.';
+    uploadSceneAudio.mockRejectedValue(new ApiError(text, 403, 'storage_limit'));
+    expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: text });
+  });
+
   it('gives no refusal for a failure that another try may fix', async () => {
     uploadSceneAudio.mockRejectedValue(new ApiError('Save sound failed (HTTP 503)', 503));
     expect(await uploadSceneMedia('p1')).toEqual({ filenames: {}, isComplete: false, refusal: undefined });
+  });
+});
+
+describe('createMediaSkippedNotice', () => {
+  it('tells once while saves skip the media, and again only after one kept them', () => {
+    const show = vi.fn();
+    const notice = createMediaSkippedNotice(show);
+    notice('p1', true);
+    notice('p1', true);
+    notice('p1', true);
+    expect(show).toHaveBeenCalledTimes(1);
+    notice('p1', false);
+    notice('p1', true);
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells again for another project', () => {
+    const show = vi.fn();
+    const notice = createMediaSkippedNotice(show);
+    notice('p1', true);
+    notice('p2', true);
+    expect(show).toHaveBeenCalledTimes(2);
   });
 });

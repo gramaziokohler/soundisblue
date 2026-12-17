@@ -17,12 +17,21 @@ import { HoverTip } from '@/components/ui/HoverTip';
 import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
+import { StabilityNotice } from '@/components/ui/StabilityNotice';
+import { planLockText } from '@/lib/plan/planAccess';
+import { GenerationCredits } from '@/components/plan/GenerationCredits';
 import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
+import { usePlan } from '@/hooks/usePlan';
+import { useElevenLabsAvailable } from '@/hooks/useElevenLabsAvailable';
+import { modelForPlan, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
 import { defaultSceneOptions, useAnalysisStore, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
 import { chooseModel } from '@/lib/user-preferences-sync';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import {
+  AUDIO_MODEL_ELEVENLABS,
   AUDIO_MODEL_NAMES,
+  AUDIO_MODEL_SA3,
+  ELEVENLABS_UNAVAILABLE,
   FOLEY_SOUND_DETAIL_HINT,
   FOLEY_SOUND_DETAIL_OPTIONS,
   IMAGE_PREVIEW,
@@ -83,8 +92,16 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   // Models are the Advanced Settings ones, read live: the Home composer can mount
   // before the user preferences load, so a snapshot at mount would go stale.
   // Picking one here changes (and persists) the Advanced Settings model.
-  const audioModel = useSoundscapeStore((s) => s.audioModel);
-  const llmModel = useSoundscapeStore((s) => s.llmModel);
+  // A free account uses the default models whatever is chosen; it sees which, locked.
+  const access = usePlan();
+  const audioModel = modelForPlan(access, 'audioModel', useSoundscapeStore((s) => s.audioModel));
+  const llmModel = modelForPlan(access, 'llmModel', useSoundscapeStore((s) => s.llmModel));
+  const elevenLabsAvailable = useElevenLabsAvailable();
+  // A free account with no generation left, or one running, cannot start another.
+  const startBlock = sceneStartBlock(access);
+  const startBlockText = sceneStartBlockText(startBlock);
+  // Writing another space typology re-runs the model analysis, a members' feature (model analysis).
+  const canReanalyze = hasModel && access.canImport;
   // Space typology = title of the analysis new scenes reuse (the newest one).
   const analyzedTitle = useAnalysisStore((s) => analyzedSpaceTitle(s.analysisConfigs[latestAnalyzedContextIndex(s.analysisConfigs)]));
 
@@ -101,7 +118,7 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
 
   const patch = (p: Partial<SceneWorkflowOptions>) => setOptions((o) => ({ ...o, ...p }));
   // With a model loaded or an image attached, the scenario can be built without text.
-  const canSend = prompt.trim().length > 0 || hasModel || !!options.image;
+  const canSend = (prompt.trim().length > 0 || hasModel || !!options.image) && startBlock === null;
   // Speech on = allowed; the scenarist still decides whether anyone talks.
   const speechOn = options.includeSpeech;
   // Atmosphere chip: click cycles calm → normal → lively.
@@ -113,7 +130,7 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   const speechLanguage = options.speechLanguage || appSpeechLanguage;
   // The analysis re-runs only for a typology the user wrote that differs from the analyzed title.
   const typedTypology = options.spaceTypology.trim();
-  const typologyChanged = hasModel && typedTypology !== '' && typedTypology !== analyzedTitle;
+  const typologyChanged = canReanalyze && typedTypology !== '' && typedTypology !== analyzedTitle;
 
   const submit = () => {
     if (!canSend) return;
@@ -208,32 +225,42 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
     void languageResolver.resolve(v || appSpeechLanguage);
   };
 
+  const lockedModels: NestedMenuItem[] = [{ kind: 'label', key: 'models-locked', label: planLockText('models') }];
+  const audioModelItems: NestedMenuItem[] = SIMPLE_MODE.AUDIO_MODEL_OPTIONS.map((m): NestedMenuItem =>
+    // ElevenLabs needs a key typed in Settings or one on the server: without either it says how to get one.
+    m === AUDIO_MODEL_ELEVENLABS && !elevenLabsAvailable
+      ? { kind: 'label', key: m, label: `${AUDIO_MODEL_NAMES[m]}: needs a key`, title: ELEVENLABS_UNAVAILABLE }
+      : {
+          kind: 'radio',
+          key: m,
+          label: AUDIO_MODEL_NAMES[m] ?? m,
+          checked: audioModel === m,
+          onSelect: () => chooseModel('audioModel', m),
+        },
+  );
+
   const menuItems: NestedMenuItem[] = [
     {
       kind: 'submenu',
       key: 'audio-model',
       label: 'Text-to-audio model',
       hint: AUDIO_MODEL_NAMES[audioModel],
-      items: SIMPLE_MODE.AUDIO_MODEL_OPTIONS.map((m) => ({
-        kind: 'radio' as const,
-        key: m,
-        label: AUDIO_MODEL_NAMES[m] ?? m,
-        checked: audioModel === m,
-        onSelect: () => chooseModel('audioModel', m),
-      })),
+      items: access.canUseMemberTools ? audioModelItems : lockedModels,
     },
     {
       kind: 'submenu',
       key: 'llm-model',
       label: 'LLM model',
       hint: LLM_MODEL_NAMES[llmModel],
-      items: SIMPLE_MODE.LLM_MODEL_OPTIONS.map((m) => ({
-        kind: 'radio' as const,
-        key: m,
-        label: LLM_MODEL_NAMES[m] ?? m,
-        checked: llmModel === m,
-        onSelect: () => chooseModel('llmModel', m),
-      })),
+      items: access.canUseMemberTools
+        ? SIMPLE_MODE.LLM_MODEL_OPTIONS.map((m) => ({
+          kind: 'radio' as const,
+          key: m,
+          label: LLM_MODEL_NAMES[m] ?? m,
+          checked: llmModel === m,
+          onSelect: () => chooseModel('llmModel', m),
+        }))
+        : lockedModels,
     },
     {
       kind: 'submenu',
@@ -295,7 +322,7 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
       ? ([{ kind: 'action', key: 'remove-image', label: 'Remove image', onSelect: () => patch({ image: null }) }] as NestedMenuItem[])
       : []),
     // The analyzed space typology; writing another one re-runs the model analysis on send.
-    ...(hasModel
+    ...(canReanalyze
       ? ([
           {
             kind: 'text',
@@ -416,18 +443,18 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
           </span>
         )}
         <HoverTip
-          label={prompt.trim()
+          label={startBlockText ?? (prompt.trim()
             ? 'Generate scene (Enter)'
             : options.image
               ? 'Generate a scene from the image (Enter)'
-              : 'Generate a scene from the model (Enter)'}
+              : 'Generate a scene from the model (Enter)')}
         >
           <button
             type="button"
             className="bubble-send ml-auto"
             onClick={submit}
             disabled={!canSend}
-            aria-label="Generate scene"
+            aria-label={startBlockText ? `Generate scene. ${startBlockText}` : 'Generate scene'}
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 13V3M3.5 7.5L8 3l4.5 4.5" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
@@ -436,6 +463,8 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
         </HoverTip>
       </div>
       {speechOn && <TtsLanguageStatus resolver={languageResolver} />}
+      <GenerationCredits />
+      {audioModel === AUDIO_MODEL_SA3 && <StabilityNotice />}
       {menu && <NestedMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
     </div>
   );

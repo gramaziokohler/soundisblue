@@ -23,6 +23,8 @@ import {
   stableAudioSignature,
 } from '@/lib/audio/fx/stable-audio-render';
 import { Spinner } from '@/components/ui/Spinner';
+import { PlanLockNote } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 import { Badge } from '@/components/ui/Badge';
 import { NumberField } from '@/components/ui/NumberField';
 import { FxParamSlider } from './FxParamSlider';
@@ -44,6 +46,8 @@ const PLACEHOLDERS: Record<StableAudioModeName, string> = {
 
 export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, onCommit }: StableAudioEditorProps) {
   const chains = useSoundFxStore((s) => s.chains);
+  // Stable Audio restyle and inpaint is a members' tool: a free account sees it locked.
+  const { canUseMemberTools } = usePlan();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [advanced, setAdvanced] = useState(false);
@@ -70,6 +74,7 @@ export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, o
   };
 
   const canGenerate =
+    canUseMemberTools &&
     !busy &&
     sourceDuration > 0 &&
     (mode !== STABLE_AUDIO_MODES.INPAINT || params.regions.length > 0);
@@ -201,6 +206,7 @@ export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, o
         </div>
       )}
 
+      {!canUseMemberTools && <PlanLockNote feature="transform" />}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"

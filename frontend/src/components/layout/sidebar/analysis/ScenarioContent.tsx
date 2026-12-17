@@ -15,6 +15,8 @@ import { ScenarioResultContent } from './ScenarioResultContent';
 import { AUDIO_PLAYBACK, likelinessToSurprise, SCENARIO_PEOPLE, SCENARIO_SURPRISE, SCENARIO_TIMELINE, SCENE_EDIT, SIMPLE_MODE } from '@/utils/constants';
 import { SceneEditChat } from '@/components/sceneEdit/SceneEditChat';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
+import { PlanLockButton } from '@/components/ui/PlanLock';
 import {
   ID_HEX_DOT_RE,
   OBJECT_REF_RE,
@@ -157,6 +159,7 @@ export function ScenarioAfterView({ config, index }: { config: ScenarioConfig; i
   // no longer shown here — the sounds live in the Sounds step.
   const sentToSounds = useCardFlowStore((s) => s.usageAdvanced.has(index));
   const canEdit = useCanEdit();
+  const { canUseMemberTools } = usePlan();
 
   // Always show scenario events — foley sounds are shown in the Sounds step, not here
   const scenarios = config.scenarioResult?.scenarios ?? [];
@@ -213,7 +216,8 @@ export function ScenarioAfterView({ config, index }: { config: ScenarioConfig; i
       )}
     </div>
     {/* Scene edit chat (same chat as Simple mode; it explains when there is nothing to edit yet). */}
-    {canEdit && <ScenarioEditChatSection index={index} />}
+    {canEdit && canUseMemberTools && <ScenarioEditChatSection index={index} />}
+    {canEdit && !canUseMemberTools && <PlanLockButton label={SCENE_EDIT.TITLE} feature="sceneEdit" />}
     </div>
   );
 }

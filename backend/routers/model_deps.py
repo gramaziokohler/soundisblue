@@ -10,13 +10,18 @@ from contextlib import asynccontextmanager, contextmanager
 from typing import Annotated, AsyncIterator, Callable, Iterator, ParamSpec, TypeVar
 
 from fastapi import Depends, HTTPException, Request
+from pydantic import TypeAdapter, ValidationError
 from redis.exceptions import RedisError
 from starlette.datastructures import FormData
+from starlette.datastructures import UploadFile as FormFile
 from starlette.types import Message
 
+from config.constants import API_ERROR_TOO_LARGE
 from services import model_versions as store_errors
+from services.api_errors import ApiError
 from services import project_exports as export_errors
 from services import upload_sessions as upload_errors
+from utils.request_numbers import BadNumber
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -100,3 +105,48 @@ async def capped_form(request: Request, max_bytes: int, too_large: str) -> Async
         yield form
     finally:
         await form.close()
+
+
+async def capped_body(request: Request, max_bytes: int, too_large: str) -> bytes:
+    """The raw body of a request, refused (413 "too_large") as soon as it is known to exceed ``max_bytes``: a declared
+    length above it before anything is read, else while it streams in. The route must declare no body parameter."""
+    refusal = ApiError(413, too_large, API_ERROR_TOO_LARGE)
+    declared = request.headers.get("content-length")
+    if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
+        raise refusal
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > max_bytes:
+            raise refusal
+    return bytes(body)
+
+
+def form_file(form: FormData, name: str) -> FormFile:
+    """The uploaded file ``name`` of a ``capped_form``, else 422 like a missing ``File(...)`` parameter."""
+    value = form.get(name)
+    if not isinstance(value, FormFile):
+        raise HTTPException(status_code=422, detail=f"The request needs the file {name}")
+    return value
+
+
+def number_or_400(check: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """A check of ``utils/request_numbers.py``; its BadNumber answers 400 with the check's text."""
+    try:
+        return check(*args, **kwargs)
+    except BadNumber as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+def form_value(form: FormData, name: str, kind: type[T], default: T) -> T:
+    """The field ``name`` of a ``capped_form`` read as ``kind`` the way a ``Form(...)`` parameter is ("true", "1",
+    "-18.5"), ``default`` when it is absent, else 422."""
+    value = form.get(name)
+    if value is None:
+        return default
+    try:
+        if not isinstance(value, str):
+            raise ValueError(name)
+        return TypeAdapter(kind).validate_python(value)
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid value for {name}") from exc

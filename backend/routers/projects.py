@@ -8,8 +8,10 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from starlette.background import BackgroundTask
 
-from config.constants import MODEL_REVISION_MAX
+from config.constants import API_ERROR_RATE_LIMITED, MODEL_REVISION_MAX
+from middleware.session import still_signed_in
 from models.schemas import (
     ModelManifest,
     ModelMeshesRequest,
@@ -28,9 +30,13 @@ from models.schemas import (
     UploadStatusResponse,
 )
 from routers.model_deps import SpaceId, http_errors, in_thread
+from services.api_errors import ApiError
+from services.auth_session_service import account_changes
+from services.media_quota import media_quota
+from services.plan_service import account_of
 from services.model_store import ModelStore
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
-from services.project_events import ProjectEvents
+from services.project_events import ProjectEvents, StreamLimitError
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
 
@@ -61,8 +67,8 @@ async def list_projects(space_id: SpaceId) -> list[ProjectInfo]:
 
 
 @router.post("/projects", response_model=ProjectInfo, status_code=201)
-async def create_project(body: ProjectCreateRequest, space_id: SpaceId) -> ProjectInfo:
-    return await in_thread(_service.create, space_id, body.name)
+async def create_project(body: ProjectCreateRequest, request: Request, space_id: SpaceId) -> ProjectInfo:
+    return await in_thread(_service.create, space_id, body.name, account_of(request).plan)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectInfo)
@@ -74,13 +80,15 @@ async def update_project(project_id: str, body: ProjectUpdateRequest, space_id: 
 @router.delete("/projects/{project_id}", response_model=StorageFreeResponse)
 async def delete_project(project_id: str, space_id: SpaceId) -> StorageFreeResponse:
     """Delete the project and everything in it. There is no way back."""
-    return StorageFreeResponse(freed_bytes=await in_thread(_service.delete, space_id, project_id))
+    freed = await in_thread(_service.delete, space_id, project_id)
+    media_quota.forget(space_id)
+    return StorageFreeResponse(freed_bytes=freed)
 
 
 # ── uploads ──────────────────────────────────────────────────────────────
 @router.post("/uploads", response_model=UploadStartResponse, status_code=201)
-async def start_upload(body: UploadStartRequest, space_id: SpaceId) -> UploadStatusResponse:
-    return await in_thread(_uploads.start, space_id, body)
+async def start_upload(body: UploadStartRequest, request: Request, space_id: SpaceId) -> UploadStatusResponse:
+    return await in_thread(_uploads.start, space_id, body, account_of(request).plan)
 
 
 @router.get("/uploads/{upload_id}", response_model=UploadStatusResponse)
@@ -104,10 +112,10 @@ async def put_upload_part(upload_id: str, n: int, request: Request, space_id: Sp
 
 
 @router.post("/uploads/{upload_id}/complete", response_model=UploadCompleteResponse)
-async def complete_upload(upload_id: str, space_id: SpaceId) -> UploadCompleteResponse:
+async def complete_upload(upload_id: str, request: Request, space_id: SpaceId) -> UploadCompleteResponse:
     """Queue the import (poll ``GET /api/jobs/{job_id}``). Call it again after the job said ``needs_space``."""
     with http_errors():
-        return await _uploads.complete(space_id, upload_id)
+        return await _uploads.complete(space_id, upload_id, account_of(request).plan)
 
 
 # ── model ────────────────────────────────────────────────────────────────
@@ -149,7 +157,9 @@ async def restore_version(project_id: str, version: Version, space_id: SpaceId) 
 @router.delete("/projects/{project_id}/model/versions/{version}", response_model=StorageFreeResponse)
 async def delete_version(project_id: str, version: Version, space_id: SpaceId) -> StorageFreeResponse:
     """Delete an older version; the latest one goes only with its project (409)."""
-    return StorageFreeResponse(freed_bytes=await in_thread(_store.delete_version, space_id, project_id, version))
+    freed = await in_thread(_store.delete_version, space_id, project_id, version)
+    media_quota.forget(space_id)
+    return StorageFreeResponse(freed_bytes=freed)
 
 
 @router.post("/projects/{project_id}/model/impact", response_model=ModelRevisionImpactResponse)
@@ -171,22 +181,35 @@ async def get_revision_impact(
 
 
 @router.post("/projects/{project_id}/model/reimport", response_model=ModelReimportResponse)
-async def reimport_model(project_id: str, body: ModelReimportRequest, space_id: SpaceId) -> ModelReimportResponse:
+async def reimport_model(
+    project_id: str, body: ModelReimportRequest, request: Request, space_id: SpaceId
+) -> ModelReimportResponse:
     """Queue another import of the file uploaded last, with other units or another up axis, as a new version. 404 when
     the project keeps no uploaded file. Poll the job like that of an upload."""
     with http_errors():
-        return await _uploads.reimport(space_id, project_id, body.model_dump(exclude_unset=True))
+        return await _uploads.reimport(
+            space_id, project_id, body.model_dump(exclude_unset=True), account_of(request).plan)
 
 
 # ── events ───────────────────────────────────────────────────────────────
 @router.get("/projects/{project_id}/events", response_class=StreamingResponse)
-async def project_event_stream(project_id: str, space_id: SpaceId) -> StreamingResponse:
+async def project_event_stream(project_id: str, request: Request, space_id: SpaceId) -> StreamingResponse:
     """Server-sent events: ``model.head`` (ModelHeadEvent) at once, then ``model.revision`` (ModelRevisionEvent)
-    whenever the head moves; a comment every 15 s keeps proxies from closing the connection."""
+    whenever the head moves; a comment every 15 s keeps proxies from closing the connection.
+
+    429 "rate_limited" past PROJECT_EVENTS_STREAMS_PER_USER open streams of the user (or the server's total, or the
+    share of all free accounts). The
+    stream ends when its caller may no longer be served (signed out, blocked, being deleted): services/project_events.py.
+    """
     read_head = partial(_service.head, space_id, project_id)
     await in_thread(read_head)  # 404 before the stream starts
+    try:
+        lease = _events.lease(getattr(request.state, "user_hash", None) or space_id, free=account_of(request).free)
+    except StreamLimitError as exc:
+        raise ApiError(429, str(exc), API_ERROR_RATE_LIMITED) from None
     return StreamingResponse(
-        _events.stream(project_id, read_head),
+        _events.stream(project_id, read_head, partial(still_signed_in, request), account_changes, lease),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        background=BackgroundTask(lease.release),  # also when the stream never started
     )

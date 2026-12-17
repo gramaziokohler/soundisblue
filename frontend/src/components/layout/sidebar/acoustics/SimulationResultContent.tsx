@@ -11,6 +11,7 @@
 'use client';
 
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ImpulseResponseUpload } from '@/components/audio/ImpulseResponseUpload';
 import type { SimulationConfig } from '@/types/acoustics';
@@ -167,6 +168,8 @@ export function SimulationResultContent({
   onIRPeaksChange,
 }: SimulationResultContentProps) {
   const canEdit = useCanEdit();
+  // Uploading impulse responses is a members' feature (free accounts get the pairs without upload rows).
+  const { canSimulate } = usePlan();
   const simulationConfig = config as any;
 
   const sourceReceiverIRMapping: SourceReceiverIRMapping | undefined = simulationConfig.sourceReceiverIRMapping;
@@ -600,7 +603,7 @@ export function SimulationResultContent({
         pairDefinitions={canEdit ? listedPairs : undefined}
         availableSourceCount={availableSourceCount}
         availableReceiverCount={availableReceiverCount}
-        allowPairUploads={canEdit && allowPairUploads}
+        allowPairUploads={canEdit && canSimulate && allowPairUploads}
         onPairIRUploaded={canEdit ? onPairIRUploaded : undefined}
         onPairAssignmentCleared={canEdit ? onPairAssignmentCleared : undefined}
         singleIRPerListener={singleIRPerListener}

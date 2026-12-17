@@ -5,11 +5,12 @@ GET /api/jobs/{job_id} and applies the resulting ops (frontend/src/utils/sceneEd
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
 from config.constants import JOB_TYPE_LLM
 from models.schemas import JobEnqueueResponse, SceneEditRequest
-from routers.generation import _make_on_progress, _session_id
+from routers.generation import _make_on_progress
+from routers.model_deps import SpaceId
 from services.io_jobs import start_io_job
 from services.job_store import job_store
 from services.llm_service import LLMCancelled
@@ -27,7 +28,7 @@ def init_scene_edit_router(service: SceneEditService) -> None:
 
 
 @router.post("/api/scene-edit", response_model=JobEnqueueResponse)
-async def scene_edit(request: SceneEditRequest, req: Request):
+async def scene_edit(request: SceneEditRequest, space_id: SpaceId):
     """Enqueue the scene edit agent. Poll GET /api/jobs/{job_id}; the result is a SceneEditResult."""
 
     async def _run(job_id: str) -> None:
@@ -46,5 +47,5 @@ async def scene_edit(request: SceneEditRequest, req: Request):
             return
         await job_store.complete(job_id, result)
 
-    job_id = await start_io_job(JOB_TYPE_LLM, _session_id(req), _run)
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)

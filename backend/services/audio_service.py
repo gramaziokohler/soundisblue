@@ -14,6 +14,7 @@ from utils.audio_processing import (
     trim_to_noise_region,
     ensure_mono,
 )
+from utils.audio_guard import read_audio
 from utils.resampling import resample_tensor_to
 from config.constants import (
     TANGOFLUX_MODEL_NAME,
@@ -232,7 +233,7 @@ class AudioService:
         from utils.audio_processing import apply_denoising as denoise_audio
         
         # Read the existing audio file
-        audio_np, sample_rate = sf.read(file_path)
+        audio_np, sample_rate = read_audio(file_path)
 
         # Force mono — all generated sounds are mono, but reprocessing
         # may be called on files that were inadvertently saved as stereo.
@@ -279,9 +280,7 @@ class AudioService:
             target_dbfs: Target volume level in dBFS (default -18 dBFS)
             apply_denoising: Whether to apply spectral-gating denoising before calibration
         """
-        import soundfile as sf
-
-        audio_np, sample_rate = sf.read(input_path)
+        audio_np, sample_rate = read_audio(input_path)
 
         # Force mono — merge channels if the source is stereo or multi-channel.
         audio_np = ensure_mono(audio_np)
@@ -327,7 +326,7 @@ class AudioService:
         """
         import soundfile as sf
 
-        audio_np, sample_rate = sf.read(input_path)
+        audio_np, sample_rate = read_audio(input_path)
         audio_np = ensure_mono(audio_np)
 
         if apply_noise_reduction:

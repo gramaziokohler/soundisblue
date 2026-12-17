@@ -28,6 +28,12 @@ import { formatBytes } from "@/utils/formatBytes";
 import { useTextGenerationStore } from "@/store/textGenerationStore";
 import { useSoundscapeStore, useSceneWorkflowStore, useModelStore } from "@/store";
 import { setElevenLabsApiKey, isElevenLabsKeySet } from "@/services/elevenlabs";
+import { setServerKeySet } from "@/services/elevenlabsAvailability";
+import { usePlan } from "@/hooks/usePlan";
+import { useElevenLabsAvailable } from "@/hooks/useElevenLabsAvailable";
+import { modelForPlan } from "@/lib/plan/planAccess";
+import { PlanLockNote } from "@/components/ui/PlanLock";
+import { StabilityNotice } from "@/components/ui/StabilityNotice";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
 import { useAudioControlsStore } from "@/store/audioControlsStore";
 import { useUIStore, type AdvancedSettingsFocusTarget } from "@/store/uiStore";
@@ -42,6 +48,7 @@ import {
   UI_BORDER_RADIUS,
   AUDIO_MODEL_TANGOFLUX,
   AUDIO_MODEL_SA3,
+  ELEVENLABS_UNAVAILABLE,
   AUDIO_MODEL_ELEVENLABS,
   AUDIO_MODEL_NAMES,
   AUDIO_MODEL_DESCRIPTIONS,
@@ -397,8 +404,9 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const [anthropicKey, setAnthropicKey] = useState("");
   const [elevenlabsKey, setElevenlabsKey] = useState("");
   const [elevenlabsSet, setElevenlabsSet] = useState(() => isElevenLabsKeySet());
+  const [elevenlabsServerKey, setElevenlabsServerKey] = useState("");
 
-  const savedRef = useRef({ google: "", openai: "", anthropic: "", elevenlabs: "" });
+  const savedRef = useRef({ google: "", openai: "", anthropic: "", elevenlabs: "", elevenlabsServer: "" });
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -413,9 +421,12 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
       if (googleKey) update.google_api_key = googleKey;
       if (openaiKey) update.openai_api_key = openaiKey;
       if (anthropicKey) update.anthropic_api_key = anthropicKey;
+      if (elevenlabsServerKey) update.elevenlabs_api_key = elevenlabsServerKey;
 
       if (status?.can_edit && Object.keys(update).length > 0) {
-        setStatus(await apiService.updateTokens(update));
+        const next = await apiService.updateTokens(update);
+        setStatus(next);
+        setServerKeySet(next.elevenlabs_api_key_set ?? false);
       }
 
       if (elevenlabsKey) {
@@ -423,7 +434,13 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
         setElevenlabsSet(true);
       }
 
-      savedRef.current = { google: googleKey, openai: openaiKey, anthropic: anthropicKey, elevenlabs: elevenlabsKey };
+      savedRef.current = {
+        google: googleKey,
+        openai: openaiKey,
+        anthropic: anthropicKey,
+        elevenlabs: elevenlabsKey,
+        elevenlabsServer: elevenlabsServerKey,
+      };
       setSaveMsg("Saved");
       setTimeout(() => {
         if (window.confirm("Reload the page to apply the new tokens? (unsaved data will be lost)")) {
@@ -438,9 +455,9 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
     }
   };
 
-  const { google: gv, openai: ov, anthropic: av, elevenlabs: ev } = savedRef.current;
+  const { google: gv, openai: ov, anthropic: av, elevenlabs: ev, elevenlabsServer: esv } = savedRef.current;
   const hasChanges =
-    googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev;
+    googleKey !== gv || openaiKey !== ov || anthropicKey !== av || elevenlabsKey !== ev || elevenlabsServerKey !== esv;
 
   if (!loaded) {
     return <p className="text-[10px] text-secondary-hover">Loading tokens…</p>;
@@ -449,6 +466,7 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const googleSet = status?.google_api_key_set ?? false;
   const openaiSet = status?.openai_api_key_set ?? false;
   const anthropicSet = status?.anthropic_api_key_set ?? false;
+  const elevenlabsServerSet = status?.elevenlabs_api_key_set ?? false;
   // The server keys serve every user: only an administrator may change them (the ElevenLabs key is this browser's).
   const canEditServerKeys = status?.can_edit ?? false;
 
@@ -469,8 +487,12 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
         <TokenInput label="ANTHROPIC_API_KEY" value={anthropicKey} onChange={setAnthropicKey} isSet={anthropicSet} disabled={!canEditServerKeys} />
       </TokenGroup>
 
-      <TokenGroup title="ElevenLabs" href="https://elevenlabs.io/app/settings/api-keys" icon={AudioLines} isSet={elevenlabsSet} searchQuery={searchQuery} searchTerms={["elevenlabs", "token", "api key"]}>
-        <TokenInput label="ELEVENLABS_API_KEY" value={elevenlabsKey} onChange={setElevenlabsKey} isSet={elevenlabsSet} />
+      <TokenGroup title="ElevenLabs" href="https://elevenlabs.io/app/settings/api-keys" icon={AudioLines} isSet={elevenlabsSet || elevenlabsServerSet} searchQuery={searchQuery} searchTerms={["elevenlabs", "token", "api key"]}>
+        {/* Your key stays in this browser; the server's key serves the members who typed none. */}
+        <TokenInput label="ELEVENLABS_API_KEY (this browser)" value={elevenlabsKey} onChange={setElevenlabsKey} isSet={elevenlabsSet} />
+        {canEditServerKeys && (
+          <TokenInput label="ELEVENLABS_API_KEY (server)" value={elevenlabsServerKey} onChange={setElevenlabsServerKey} isSet={elevenlabsServerSet} />
+        )}
       </TokenGroup>
 
       <div className="flex items-center gap-2 mt-1">
@@ -613,7 +635,13 @@ export function AdvancedSettingsSection({
 
   const ttsLanguage = useAudioControlsStore((s) => s.ttsLanguage);
   const setTtsLanguage = useAudioControlsStore((s) => s.setTtsLanguage);
-  const ttsModel = useSoundscapeStore((s) => s.ttsModel);
+  // A free account uses the default models: the pickers show them, locked.
+  const planAccess = usePlan();
+  const modelsLocked = !planAccess.canUseMemberTools;
+  const elevenLabsAvailable = useElevenLabsAvailable();
+  const ttsModel = modelForPlan(planAccess, 'ttsModel', useSoundscapeStore((s) => s.ttsModel));
+  const shownLlmModel = modelForPlan(planAccess, 'llmModel', llmModel);
+  const shownAudioModel = modelForPlan(planAccess, 'audioModel', audioModel);
   // A model picked here is the user's choice: it is persisted, while untouched
   // models keep following the constants.ts defaults (lib/user-preferences-sync).
   const handleTtsModelChange = (v: string) => chooseModel('ttsModel', v);
@@ -853,7 +881,8 @@ export function AdvancedSettingsSection({
                 <div className="flex flex-col gap-0.5">
                   <label className="text-[10px] text-secondary-hover">LLM model</label>
                   <CardSelect
-                    value={llmModel}
+                    value={shownLlmModel}
+                    disabled={modelsLocked}
                     onChange={handleLlmModelChange}
                     options={LLM_MODEL_OPTIONS.map((m) => {
                       const installed = isProviderInstalled(m, llmProviders);
@@ -872,6 +901,7 @@ export function AdvancedSettingsSection({
                   <CardSelect
                     forceMenu
                     value={ttsModel}
+                    disabled={modelsLocked}
                     onChange={handleTtsModelChange}
                     options={TTS_AVAILABLE_MODELS.map((m) => ({
                       value: m,
@@ -901,7 +931,8 @@ export function AdvancedSettingsSection({
                   <label className="text-[10px] text-secondary-hover">Text-to-audio Model</label>
                   <CardSelect
                     forceMenu
-                    value={audioModel}
+                    value={shownAudioModel}
+                    disabled={modelsLocked}
                     onChange={handleAudioModelChange}
                     options={[
                       {
@@ -917,10 +948,14 @@ export function AdvancedSettingsSection({
                       {
                         value: AUDIO_MODEL_ELEVENLABS,
                         label: AUDIO_MODEL_NAMES[AUDIO_MODEL_ELEVENLABS],
-                        title: AUDIO_MODEL_DESCRIPTIONS[AUDIO_MODEL_ELEVENLABS],
+                        // Offered with a key typed here or the server's; otherwise it says how to get one.
+                        title: elevenLabsAvailable ? AUDIO_MODEL_DESCRIPTIONS[AUDIO_MODEL_ELEVENLABS] : ELEVENLABS_UNAVAILABLE,
+                        disabled: !elevenLabsAvailable,
                       },
                     ]}
                   />
+                  {modelsLocked && <PlanLockNote feature="models" />}
+                  {shownAudioModel === AUDIO_MODEL_SA3 && <StabilityNotice />}
                 </div>
               )}
               {isVisible('diffusion-steps', 'negative-prompt', 'noise-reduction', 'trim-silence') && (

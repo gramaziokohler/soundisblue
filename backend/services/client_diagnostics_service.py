@@ -15,12 +15,31 @@ from typing import Any, Optional
 from config.constants import (
     CLIENT_DIAGNOSTICS_LOG,
     CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES,
+    CLIENT_DIAGNOSTICS_MAX_DETAILS_DEPTH,
+    CLIENT_DIAGNOSTICS_MAX_DETAILS_ITEMS,
     CLIENT_DIAGNOSTICS_MAX_LOG_BYTES,
     CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS,
 )
 from models.schemas import ClientDiagnosticEvent
 
 logger = logging.getLogger(__name__)
+
+
+def _within_shape(details: Any) -> bool:
+    """At most CLIENT_DIAGNOSTICS_MAX_DETAILS_DEPTH levels and CLIENT_DIAGNOSTICS_MAX_DETAILS_ITEMS values, counted
+    without recursion (a deep value must not exhaust the stack before it is measured)."""
+    pending = [(details, 0)]
+    items = 0
+    while pending:
+        node, depth = pending.pop()
+        items += 1
+        if depth > CLIENT_DIAGNOSTICS_MAX_DETAILS_DEPTH or items > CLIENT_DIAGNOSTICS_MAX_DETAILS_ITEMS:
+            return False
+        if isinstance(node, dict):
+            pending.extend((value, depth + 1) for value in node.values())
+        elif isinstance(node, list):
+            pending.extend((value, depth + 1) for value in node)
+    return True
 
 
 class ClientDiagnosticsService:
@@ -36,11 +55,15 @@ class ClientDiagnosticsService:
         user_agent: Optional[str],
         user_hash: Optional[str],
     ) -> None:
-        """Append one event. Oversized ``details`` are replaced by a marker, never rejected."""
+        """Append one event. Oversized ``details`` (too deep, too many values, too many bytes) are replaced by a
+        marker, never rejected."""
         details: Any = event.details
-        encoded_details = json.dumps(details, default=str)
-        if len(encoded_details.encode("utf-8")) > CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES:
-            details = {"truncated": True, "bytes": len(encoded_details)}
+        if not _within_shape(details):
+            details = {"truncated": True, "reason": "shape"}
+        else:
+            encoded_details = json.dumps(details, default=str)
+            if len(encoded_details.encode("utf-8")) > CLIENT_DIAGNOSTICS_MAX_DETAILS_BYTES:
+                details = {"truncated": True, "bytes": len(encoded_details)}
 
         line = json.dumps(
             {

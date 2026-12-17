@@ -5,6 +5,10 @@
 import React, { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Eye } from 'lucide-react';
 import { useCanEdit } from '@/hooks/useCanEdit';
+import { usePlan } from '@/hooks/usePlan';
+import { sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
+import { planLockText } from '@/lib/plan/planAccess';
+import { GenerationCredits } from '@/components/plan/GenerationCredits';
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
 import { buildSavedVisibilityRows } from '@/utils/savedObjectVisibility';
 import type {
@@ -121,6 +125,10 @@ export function UsageSection({
   activeContextOriginalIndex,
 }: UsageSectionProps) {
   const canEdit = useCanEdit();
+  // Free account: sound prompts outside a scene are locked; a scenario needs a generation left and none running.
+  const planAccess = usePlan();
+  const { canUseMemberTools } = planAccess;
+  const scenarioBlockText = sceneStartBlockText(sceneStartBlock(planAccess));
   const canReorderScenes = useCanReorderScenes();
   // Controlled expansion state: filtered index within usageConfigs
   const [filteredExpandedIndex, setFilteredExpandedIndex] = useState<number | null>(null);
@@ -397,10 +405,15 @@ export function UsageSection({
   const availableTypes: CardTypeOption[] = useMemo(
     () => [
       { type: 'scenario', label: CARD_TYPE_LABELS['scenario'], enabled: true },
-      { type: 'text', label: CARD_TYPE_LABELS['text'], enabled: true },
+      {
+        type: 'text',
+        label: CARD_TYPE_LABELS['text'],
+        enabled: canUseMemberTools,
+        disabledTooltip: planLockText('singlePrompt'),
+      },
       { type: 'freeform', label: 'Placeholder usage', enabled: true },
     ],
-    [],
+    [canUseMemberTools],
   );
 
   const getBeforeContent = useCallback(
@@ -604,8 +617,8 @@ export function UsageSection({
           onRevertSettings={isRegenerable ? () => handleRevertSettings(config, originalIndex) : undefined}
           modifiedSettings={isRegenerable && configHasResult ? getModifiedGenerationFields(config) : undefined}
           onRegenerate={
-            config.type === 'scenario' ? () => handleRegenerateScenario(originalIndex)
-              : config.type === 'text' ? () => handleRegenerateText(originalIndex)
+            config.type === 'scenario' && scenarioBlockText === null ? () => handleRegenerateScenario(originalIndex)
+              : config.type === 'text' && canUseMemberTools ? () => handleRegenerateText(originalIndex)
               : undefined
           }
           onRun={config.type === 'freeform' ? async () => onAdvanceToSounds(originalIndex, title) : async () => onRun(originalIndex)}
@@ -613,14 +626,20 @@ export function UsageSection({
           actionButtonLabel={actionButtonLabel}
           actionIsAi={config.type === 'scenario' || config.type === 'text'}
           actionButtonDisabled={
-            config.type === 'text' &&
-            !(config as TextAnalysisConfig).textInput.trim() &&
-            !((config as TextAnalysisConfig).useAnalysisResult && textHasParentAnalysis(originalIndex))
+            (config.type === 'text' && !canUseMemberTools) ||
+            (config.type === 'scenario' && scenarioBlockText !== null) ||
+            (config.type === 'text' &&
+              !(config as TextAnalysisConfig).textInput.trim() &&
+              !((config as TextAnalysisConfig).useAnalysisResult && textHasParentAnalysis(originalIndex)))
           }
           actionButtonDisabledReason={
-            config.type === 'text' &&
-            !(config as TextAnalysisConfig).textInput.trim() &&
-            !((config as TextAnalysisConfig).useAnalysisResult && textHasParentAnalysis(originalIndex))
+            config.type === 'text' && !canUseMemberTools
+              ? planLockText('singlePrompt')
+              : config.type === 'scenario' && scenarioBlockText !== null
+              ? scenarioBlockText
+              : config.type === 'text' &&
+                !(config as TextAnalysisConfig).textInput.trim() &&
+                !((config as TextAnalysisConfig).useAnalysisResult && textHasParentAnalysis(originalIndex))
               ? 'Please enter a text description'
               : undefined
           }
@@ -630,9 +649,9 @@ export function UsageSection({
             config.type === 'scenario' && (config as ScenarioConfig).scenarioResult ? (
               <div className="flex gap-1">
                 <RegenerateButton
-                  title="Regenerate scenario with the same data"
+                  title={scenarioBlockText ?? 'Regenerate scenario with the same data'}
                   onClick={() => handleRegenerateScenario(originalIndex)}
-                  disabled={cardAnalyzing}
+                  disabled={cardAnalyzing || scenarioBlockText !== null}
                 />
                 {(config as ScenarioConfig).foleyResult && usageAdvanced.has(originalIndex) ? (
                   <RegenerateButton
@@ -643,9 +662,9 @@ export function UsageSection({
               </div>
             ) : config.type === 'text' && configHasResult ? (
               <RegenerateButton
-                title="Regenerate sound prompts with the same data"
+                title={canUseMemberTools ? 'Regenerate sound prompts with the same data' : planLockText('singlePrompt')}
                 onClick={() => handleRegenerateText(originalIndex)}
-                disabled={cardAnalyzing}
+                disabled={cardAnalyzing || !canUseMemberTools}
               />
             ) : undefined
           }
@@ -685,11 +704,16 @@ export function UsageSection({
       handleRegenerateText,
       handleRevertSettings,
       textHasParentAnalysis,
+      canUseMemberTools,
+      scenarioBlockText,
     ],
   );
 
   const header = (
-    <div className="text-xs font-medium text-primary">Usage cards</div>
+    <div className="flex flex-col gap-1">
+      <div className="text-xs font-medium text-primary">Usage cards</div>
+      <GenerationCredits />
+    </div>
   );
 
   return (

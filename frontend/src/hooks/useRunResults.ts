@@ -2,6 +2,7 @@
 
 /** Hook that loads a simulation run's results JSON (pair results, solve time, sound paths, grid heatmaps). */
 
+import { backendFetch } from '@/services/backendFetch';
 import { useEffect, useState } from 'react';
 import { simulationResultsJsonUrl } from '@/services/api';
 import type { RunPairResult } from '@/lib/acoustics/band-metrics';
@@ -38,7 +39,7 @@ const resultsJsonCache = new Map<string, Promise<RunResultsJson | null>>();
 function fetchRunResultsJson(url: string): Promise<RunResultsJson | null> {
   const cached = resultsJsonCache.get(url);
   if (cached) return cached;
-  const request = fetch(url)
+  const request = backendFetch(url)
     .then((response) => (response.ok ? (response.json() as Promise<RunResultsJson>) : null))
     .catch(() => null)
     .then((json) => {

@@ -4,6 +4,7 @@ import type { RenderStyle } from '@/types/speckle-scene';
 import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
+import { OLD_MODEL_QUERY_PARAM, PROJECT_QUERY_PARAM } from '@/utils/routes';
 
 // ============================================================================
 // API Configuration
@@ -476,6 +477,16 @@ export const STORAGE_KEYS = {
   VIEW_MODE: 'soundisblue-view-mode',
   /** Privacy notice acknowledgement (localStorage). */
   PRIVACY_ACK: 'soundisblue-privacy-ack',
+  /** cardFlowStore's Zustand persist entry. */
+  CARD_FLOW_STATE: 'soundisblue-cardflow-state',
+  /** audioControlsStore's Zustand persist entry. */
+  AUDIO_CONTROLS: 'soundisblue-audio-controls',
+  /** rightSidebarStore's Zustand persist entry. */
+  RIGHT_SIDEBAR: 'soundisblue-right-sidebar',
+  /** Jobs to resume after a reload (lib/job-tracker.ts, localStorage). */
+  INFLIGHT_JOBS: 'soundisblue-inflight-jobs',
+  /** Pending grid-point IR jobs (hooks/useGridPointIR.ts, sessionStorage). */
+  GRID_POINT_IR_JOBS: 'soundisblue-grid-point-ir-jobs',
 } as const;
 
 /** "beta" superscript on the bottom-bar wordmark (components/scene/BetaBadge.tsx). */
@@ -798,6 +809,9 @@ export const ELEVENLABS_DURATION_MAX = 30;
 // HTTP statuses ElevenLabs returns when an output format (e.g. pcm_48000) isn't
 // allowed for the account's plan → fall back to the default MP3 format.
 export const ELEVENLABS_FORMAT_REJECTED_STATUSES: ReadonlySet<number> = new Set([400, 403, 422]);
+// Neither a key typed in Settings nor the server's key (services/elevenlabsAvailability.ts).
+export const ELEVENLABS_UNAVAILABLE =
+  'ElevenLabs needs a key. Add yours in Settings, API tokens, or ask the administrator to add one for the server.';
 export const DEFAULT_PROMPT_INFLUENCE = 0.3;
 export const PROMPT_INFLUENCE_MIN = 0;
 export const PROMPT_INFLUENCE_MAX = 1;
@@ -3648,9 +3662,9 @@ export const MODEL_REVISIONS_SEEN = {
 
 // Opening a project of the local model store by URL (hooks/useProjectSession.ts).
 export const LOCAL_PROJECT = {
-  QUERY_PARAM: 'project',
+  QUERY_PARAM: PROJECT_QUERY_PARAM,
   /** What page links named before projects; nothing reads it any more. */
-  OLD_MODEL_QUERY_PARAM: 'model_id',
+  OLD_MODEL_QUERY_PARAM,
   OLD_MODEL_LINK:
     'This link points to a model from before projects. Open a project from the list or upload the model again.',
   NOT_FOUND: 'This project does not exist or belongs to someone else.',
@@ -3673,16 +3687,276 @@ export const LOCAL_PROJECT = {
 } as const;
 
 /** Saving the open project's scene (`lib/project/scene-saver.ts`). */
+/** Sounds per POST /api/reprocess-sounds (backend REPROCESS_SOUNDS_MAX); a longer list is sent in parts. */
+export const REPROCESS_BATCH_SIZE = 50;
+
 export const SCENE_SAVE = {
   /** Autosave waits this long after the last change. */
   AUTOSAVE_DELAY_MS: 3000,
   /** Saves tried when the content keeps changing while everything must be on the server. */
   FLUSH_ATTEMPTS: 2,
+  /** 429 of a save: another save of this user is still on the server (backend SCENE_SAVE_WAIT_S). */
+  BUSY_STATUS: 429,
+  /** Quiet retries of a save the server was too busy for, and the wait before each. */
+  BUSY_RETRY_ATTEMPTS: 3,
+  BUSY_RETRY_DELAY_MS: 2000,
   FAILED: 'The project could not be saved',
   MEDIA_MISSING: 'A sound or image could not be uploaded. It is tried again with the next save.',
+  /** The save answered `media_skipped`: the account's space is full (backend services/media_quota.py). */
+  MEDIA_SKIPPED:
+    'The scene is saved, but new sounds are not kept: your space is full. Delete projects to make room, or the new sounds are lost after 24 hours.',
   CONFLICT_TITLE: 'This project was saved somewhere else',
   CONFLICT_TEXT:
     'Another tab or device saved this project after you opened it here. Keep one of the two versions; the other one is lost.',
   CONFLICT_LOAD: 'Load the saved version',
   CONFLICT_OVERWRITE: 'Keep mine and overwrite',
+} as const;
+
+/** Login, session renewal and the account gate (`components/auth/`, `services/backendFetch.ts`). */
+export const AUTH = {
+  /** Our session cookie lives 12 h: an active tab renews it after 11, before media elements start failing. */
+  RENEW_AFTER_MS: 11 * 60 * 60 * 1000,
+  /** How often an open tab looks at the age of its session. */
+  RENEW_CHECK_INTERVAL_MS: 60 * 1000,
+  /** Wait after a renewal ahead of time that did not work, before the next try. */
+  RENEW_RETRY_MS: 5 * 60 * 1000,
+  /** When this browser last exchanged a Clerk token for our cookie (localStorage, ms since epoch). */
+  SESSION_STARTED_STORAGE_KEY: 'soundisblue-auth-session-at',
+  /** The Clerk session our cookie was made from: another one means another login, so the cookie is exchanged. */
+  CLERK_SESSION_STORAGE_KEY: 'soundisblue-auth-clerk-session',
+  /** The last account signed in on this browser (localStorage): another one clears the per-user keys. */
+  LAST_USER_STORAGE_KEY: 'soundisblue-last-user-id',
+  /** Clerk's script that has not loaded by then is unreachable: the gate and the login page say so, with Try again. */
+  CLERK_LOAD_TIMEOUT_MS: 20 * 1000,
+  /** Waits before each new try of a renewal that failed for a temporary reason (offline, 429, 5xx); the last repeats. */
+  RENEW_RETRY_DELAYS_MS: [5 * 1000, 15 * 1000, 30 * 1000, 60 * 1000],
+  /** Web Lock held around an exchange, so the tabs of a browser never exchange in turn. */
+  RENEW_LOCK_NAME: 'soundisblue-session-renewal',
+  /** A page still here this long after it asked to leave stayed (the user cancelled "Leave site?"). */
+  LEAVE_CANCEL_RESET_MS: 5 * 1000,
+  /** sessionStorage: when this tab last reloaded into the gate's explanation (a 403 blocked / deleting). */
+  GATE_RELOAD_STORAGE_KEY: 'soundisblue-auth-gate-reload',
+  /** sessionStorage: when this tab last reloaded because Cloudflare Access answered instead of the backend. */
+  ACCESS_RELOAD_STORAGE_KEY: 'soundisblue-auth-access-reload',
+  /** One reload per reason within this time: a second one would be a loop. */
+  RELOAD_GUARD_MS: 60 * 1000,
+  /** sessionStorage: the auth mode last read, so a page outside Clerk mode opens without waiting for it. */
+  AUTH_MODE_STORAGE_KEY: 'soundisblue-auth-mode',
+  /** The auth-config request gives up after this long. */
+  CONFIG_TIMEOUT_MS: 8 * 1000,
+  /** Waits between tries of the auth config while "Connecting…" shows (a backend restart takes up to a minute). */
+  CONFIG_RETRY_DELAYS_MS: [1000, 2000, 4000, 8000, 15 * 1000, 15 * 1000, 15 * 1000],
+  /** Then the unreachable panel shows and the config is tried again this often. */
+  CONFIG_UNREACHABLE_RETRY_MS: 15 * 1000,
+  /** Sign-out waits this long for the scene to be saved before it asks what to do. */
+  LOGOUT_SAVE_TIMEOUT_MS: 10 * 1000,
+  CHECKING: 'Checking your login…',
+  CONNECTING: 'Connecting…',
+  RENEW_RETRYING: 'Your login could not be renewed. It is tried again in a moment.',
+  LOGOUT_UNSAVED_TITLE: 'Sign out without saving?',
+  LOGOUT_UNSAVED_TEXT: 'Your latest changes could not be saved. If you sign out now, they are lost.',
+  LOGOUT_UNSAVED_CONFIRM: 'Sign out anyway',
+  ACCOUNT_TITLE: 'Account',
+  SIGN_OUT: 'Sign out',
+  SIGN_IN_AGAIN: 'Sign in again',
+  TRY_AGAIN: 'Try again',
+  HOME: 'Back to the home page',
+  TERMS_TITLE: 'Terms and privacy',
+  TERMS_TEXT: 'Before you start, please read and accept the terms of use and the privacy notice.',
+  TERMS_ACCEPT: 'Accept and continue',
+  TERMS_FAILED: 'Your acceptance could not be saved. Try again.',
+  TERMS_LINK: 'Terms of use',
+  PRIVACY_LINK: 'Privacy notice',
+} as const;
+
+/** What the account gate says when it cannot open the app, and what the user can do next. */
+export const AUTH_PROBLEMS = {
+  blocked: {
+    title: 'This account is blocked',
+    text: 'You cannot use the app with this account. Sign out to use another one.',
+  },
+  deleting: {
+    title: 'This account is being deleted',
+    text: 'Its projects are being removed. Sign out to use another account.',
+  },
+  email_unverified: {
+    title: 'Your email address is not verified',
+    text: 'Verify your email address with the link Clerk sent you, then try again.',
+  },
+  email_in_use: {
+    title: 'This email address belongs to another account',
+    text: 'Sign out, then sign in with the account that already uses this address.',
+  },
+  rate_limited: {
+    title: 'Too many attempts',
+    text: 'Wait a minute, then try again.',
+  },
+  unreachable: {
+    title: 'The server cannot be reached',
+    text: 'Check your connection, then try again.',
+  },
+  refused: {
+    title: 'You could not be signed in',
+    text: 'Try again, or sign out and sign in once more.',
+  },
+} as const;
+
+/**
+ * Free accounts (Clerk mode): what is locked and why (`hooks/usePlan.ts`, `components/ui/PlanLock.tsx`), the scene
+ * generations left, and the access request. Members, and the cloudflare and dev modes, never see any of it.
+ */
+export const PLAN = {
+  /** The one line every locked control shows and says to a screen reader. */
+  LOCKED: 'Part of full accounts',
+  /** Models a free account always uses, whatever a picker or a saved scene names (the backend's free defaults). */
+  FREE_MODELS: {
+    llmModel: DEFAULT_LLM_MODEL,
+    audioModel: AUDIO_MODEL_SA3,
+    ttsModel: DEFAULT_TTS_MODEL,
+  },
+  /** What each locked feature is, after "Part of full accounts:". */
+  FEATURES: {
+    import: 'importing models and project files',
+    versions: 'model versions',
+    analysis: 'model analysis',
+    simulation: 'acoustic simulations',
+    impulseResponses: 'impulse response uploads',
+    directivity: 'source directivities',
+    sceneEdit: 'editing a scene by prompt',
+    customVoices: 'custom voices',
+    singlePrompt: 'sounds outside a scene',
+    library: 'the sound library',
+    transform: 'Stable Audio restyle and inpaint',
+    soundEvents: 'sound event detection',
+    models: 'choosing the AI models',
+  },
+  IMPORT_DROP_REFUSED: 'Importing models and project files is part of full accounts.',
+  FIRST_START_HINT: 'A generation is used once the scenario is written.',
+  NO_GENERATIONS_LEFT: 'You have used all your scene generations.',
+  EXISTING_STAY: 'Your scenes stay usable: play, mix, edit, share and export them as before.',
+  RUNNING: 'A scene is being generated. Wait until it is done to start the next one.',
+  REQUEST_ACCESS: 'Request access',
+  REQUEST_TITLE: 'Request a full account',
+  REQUEST_TEXT: 'Say in a few words what you would like to do. The administrator reads every request.',
+  REQUEST_PLACEHOLDER: 'What I would like to use Sound is blue for…',
+  REQUEST_SEND: 'Send request',
+  REQUEST_SENT: 'Your request was sent. You will hear back by email.',
+  REQUEST_FAILED: 'Your request could not be sent. Try again.',
+  REQUEST_MAX_CHARS: 1000,
+  /**
+   * After a scene stopped or failed the backend gives the generation back a moment later: the account is read again
+   * after each wait while it still says one runs (about 30 s in all).
+   */
+  SETTLE_DELAYS_MS: [500, 1000, 2000, 4000, 8000, 8000, 8000],
+} as const;
+
+/** "2 of 3 generations left". */
+export const generationsLeftLabel = (left: number, limit: number): string =>
+  `${left} of ${limit} generation${limit === 1 ? '' : 's'} left`;
+
+/** The account page (/account). */
+export const ACCOUNT_PAGE = {
+  TITLE: 'Your account',
+  OPEN_APP: 'Open the app',
+  SECTION_ACCOUNT: 'Account',
+  SECTION_PROFILE: 'Email and devices',
+  SECTION_GENERATIONS: 'Generations',
+  SECTION_STORAGE: 'Storage',
+  SECTION_PROJECTS: 'Projects',
+  SECTION_DELETE: 'Delete account',
+  EMAIL: 'Email',
+  PLAN: 'Plan',
+  MEMBER_SINCE: 'Member since',
+  PLAN_NAMES: { free: 'Free', member: 'Full account' },
+  PROFILE_LOADING: 'Loading your login details…',
+  MEMBER_GENERATIONS: 'Your account has no limit on scene generations.',
+  STORAGE_FAILED: 'The storage use could not be read.',
+  STORAGE_MANAGE: 'Free up space',
+  PROJECTS_TEXT:
+    'Open a project to continue in the app. To keep a copy, choose Export project file in its menu: it saves a .sibproj file.',
+  DELETE_TEXT:
+    'This removes your account, every project, model, sound and share link, and your login. It cannot be undone.',
+  DELETE_BACKUPS: 'Backups keep copies for up to 12 months, then they are gone too.',
+  DELETE_KEPT: 'A coded form of your email address is kept for 12 months to prevent repeated free accounts.',
+  DELETE_EXPORT_FIRST: 'Export the projects you want to keep first.',
+  DELETE_CONFIRM_LABEL: 'Type your email address to confirm',
+  DELETE_BUTTON: 'Delete my account',
+  DELETING: 'Deleting…',
+  DELETE_STARTED: 'Your account is being deleted. You are signed out now.',
+  DELETE_NOT_FRESH: 'For your safety, sign in again, then delete the account within 10 minutes.',
+  DELETE_FAILED: 'The account could not be deleted. Try again.',
+  /** Clerk's own profile also offers to delete the login: ours removes the data too, so it replaces Clerk's. */
+  CLERK_DELETE_SUPERSEDED: 'To delete your account, use Delete account below.',
+} as const;
+
+/** The administration page (/admin). */
+export const ADMIN_PAGE = {
+  TITLE: 'Administration',
+  NOT_FOUND_TITLE: 'Page not found',
+  NOT_FOUND_TEXT: 'There is nothing at this address.',
+  LOAD_FAILED: 'This could not be loaded. Try again.',
+  SECTION_OVERVIEW: 'Today',
+  SECTION_USERS: 'Users',
+  SECTION_REPORTS: 'Reports',
+  USERS_TOTAL: 'Users',
+  USERS_FREE: 'Free',
+  USERS_MEMBER: 'Full accounts',
+  USERS_BLOCKED: 'Blocked',
+  TODAY_GENERATIONS: 'Generations',
+  TODAY_CLIPS: 'Sound clips',
+  TODAY_SPEECH: 'Speech lines',
+  TODAY_SIGNUPS: 'Sign-ups',
+  FREE_PER_DAY: 'Free generations a day, all users',
+  SEARCH: 'Search by email or name',
+  NO_USERS: 'No user matches.',
+  LOAD_MORE: 'Show more',
+  ACCESS_REQUEST: 'Access request',
+  PROJECTS: 'Projects',
+  USED: 'Generations used',
+  EXTRA: 'Extra generations',
+  SAVE: 'Save',
+  MAKE_MEMBER: 'Make full account',
+  MAKE_FREE: 'Make free',
+  BLOCK: 'Block',
+  UNBLOCK: 'Unblock',
+  BLOCK_CONFIRM: (email: string) => `Block ${email}? They are signed out and cannot sign in until you unblock them.`,
+  MEMBER_CONFIRM: (email: string) => `Make ${email} a full account? They can import models, simulate and use every tool.`,
+  FREE_CONFIRM: (email: string) =>
+    `Make ${email} a free account? Their projects stay, but importing, simulations and the members' tools are locked.`,
+  CHANGE_FAILED: 'The change could not be saved.',
+  NO_REPORTS: 'No reports.',
+  CLOSE: 'Close',
+  REVOKE_AND_CLOSE: 'Revoke link and close',
+  REVOKE_CONFIRM: (project: string) => `Revoke the share link of "${project}"? Anyone who has it can no longer open it.`,
+  LINK_REVOKED: 'Link revoked',
+  CLOSED: 'Closed',
+  REPORT_REASONS: {
+    illegal: 'Illegal content',
+    privacy: 'Privacy',
+    copyright: 'Copyright',
+    other: 'Other',
+  },
+} as const;
+
+/** "Make your own" and "Report" in the public share view (`components/share/ShareActions.tsx`). */
+export const SHARE_ACTIONS = {
+  MAKE_YOUR_OWN: 'Make your own',
+  MAKE_YOUR_OWN_TITLE: 'Open Sound is blue in a new tab',
+  REPORT: 'Report',
+  REPORT_TITLE: 'Report this project',
+  REPORT_TEXT: 'Tell us what is wrong with this shared project. We review every report.',
+  REPORT_REASON: 'Reason',
+  REPORT_DETAILS: 'Details (optional)',
+  REPORT_SEND: 'Send report',
+  REPORT_SENT: 'Thank you. Your report was sent.',
+  REPORT_FAILED: 'The report could not be sent. Try again.',
+  REPORT_TOO_MANY: 'Too many reports from this connection. Try again later.',
+  REPORT_MAX_CHARS: 1000,
+} as const;
+
+/** The Stability AI notice where Stable Audio generates sounds and on the docs (licence: public/assets/licenses). */
+export const STABILITY_NOTICE = {
+  TEXT: 'Powered by Stability AI',
+  LICENSE_URL: '/assets/licenses/NOTICE.txt',
+  LICENSE_LABEL: 'Licence',
 } as const;

@@ -7,6 +7,8 @@ import { pauseStore, commitStore, globalUndo, globalRedo } from '@/store';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Notice } from '@/components/ui/Notice';
+import { PlanLockButton } from '@/components/ui/PlanLock';
+import { usePlan } from '@/hooks/usePlan';
 
 /**
  * LibraryMode Component
@@ -29,6 +31,7 @@ export function LibraryMode({
   onLibrarySearch,
   onLibrarySoundSelect,
 }: LibraryModeProps) {
+  const { canUseMemberTools } = usePlan();
   const isSearching = config.librarySearchState?.isSearching;
   const results = config.librarySearchState?.results;
   const searchError = config.librarySearchState?.error;
@@ -60,13 +63,14 @@ export function LibraryMode({
           className="flex-1 h-12 p-2 text-xs rounded-lg bg-secondary-lighter text-foreground border border-secondary-light focus:border-primary focus:ring-1 focus:ring-primary outline-none"
           rows={2}
         />
-        <button
+        {!canUseMemberTools && <PlanLockButton label="Search" feature="library" />}
+        {canUseMemberTools && <button
           onClick={() => onLibrarySearch?.(index)}
           disabled={!config.prompt.trim() || isSearching}
           className="px-2 py-2 text-xs font-medium text-white rounded-lg bg-primary disabled:bg-secondary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           {isSearching ? 'Searching...' : 'Search'}
-        </button>
+        </button>}
       </div>
 
       {/* Search results */}

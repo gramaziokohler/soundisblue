@@ -11,6 +11,7 @@
  * Undo covers cards, generated events and global settings (see the Undo section).
  */
 
+import { backendFetch } from '@/services/backendFetch';
 import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { devtools } from 'zustand/middleware';
@@ -60,6 +61,7 @@ import {
   SOUND_GEN_CONCURRENCY,
 } from '@/utils/constants';
 import { mapWithConcurrency } from '@/utils/concurrency';
+import { reprocessBatches } from '@/utils/reprocessBatches';
 import { loadAudioFile, revokeAudioUrl } from '@/lib/audio/utils/audio-upload';
 import { parseTriggerExpression } from '@/lib/audio/utils/trigger-ref';
 import { createSoundEventFromUpload, generatedEventFieldsFromConfig } from '@/utils/event-factory';
@@ -75,6 +77,10 @@ import {
 } from '@/utils/generationSignature';
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
+import { currentPlanAccess, planModel } from '@/lib/plan/currentPlan';
+import { planLockText } from '@/lib/plan/planAccess';
+import { groupByScenario, scenarioIdOfBatch } from '@/utils/generationScenario';
+import { usageCards } from './usageCardsLookup';
 import { notifySectionError } from './errorsStore';
 import { openModelBounds } from './openModel';
 import { useAudioControlsStore } from './audioControlsStore';
@@ -272,6 +278,12 @@ function trackGenerationTargets(targetIndices?: number[]): void {
   syncSoundGenActivity();
 }
 
+/** `scenario_id` of a generation request: the one scenario its cards belong to (`utils/generationScenario.ts`). */
+function scenarioIdOf(configs: readonly SoundGenerationConfig[]): { scenario_id?: string } {
+  const scenarioId = scenarioIdOfBatch(configs, usageCards());
+  return scenarioId ? { scenario_id: scenarioId } : {};
+}
+
 /** Untrack an invocation's targeted cards (paired with trackGenerationTargets). */
 function untrackGenerationTargets(targetIndices?: number[]): void {
   if (targetIndices === undefined) {
@@ -351,7 +363,7 @@ async function calibrateBlobUrl(
   trimSilence: boolean = false,
 ): Promise<{ url: string; noise_trim?: [number, number] | null }> {
   const blob =
-    typeof blobOrUrl === 'string' ? await fetch(blobOrUrl).then((r) => r.blob()) : blobOrUrl;
+    typeof blobOrUrl === 'string' ? await backendFetch(blobOrUrl).then((r) => r.blob()) : blobOrUrl;
   const { url, noise_trim } = await apiService.calibrateAudio(blob, dbfs, applyDenoising, trimSilence);
   return { url, noise_trim };
 }
@@ -1634,8 +1646,16 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             trimSilence,
             applyNoiseReduction,
           } = get();
-          // Per-invocation model: concurrent scenes may each use a different one.
-          const audioModel = options?.audioModel ?? get().audioModel;
+          // A free account's request names one scenario: a batch across scenes runs as one invocation per scene.
+          if (currentPlanAccess().isFree) {
+            const groups = groupByScenario(targetIndices ?? soundConfigs.map((_, i) => i), soundConfigs, usageCards());
+            if (groups.length > 1) {
+              await Promise.all(groups.map((group) => get().handleGenerateInternal(group, options)));
+              return;
+            }
+          }
+          // Per-invocation model: concurrent scenes may each use a different one (a free account: the default).
+          const audioModel = planModel('audioModel', options?.audioModel ?? get().audioModel);
           const geometryBounds = openModelBounds();
 
           // Identify already-generated config indices
@@ -1667,12 +1687,28 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               config.uploadedAudioUrl,
           );
 
-          const libraryConfigs = withIndices.filter(
+          const libraryCandidates = withIndices.filter(
             ({ config, originalIndex }) =>
               !alreadyGenerated.has(originalIndex) &&
               config.type === 'library' &&
               config.selectedLibrarySound,
           );
+          // A free account: the library is part of full accounts and the backend refuses its downloads. Those cards
+          // are not sent; each says why on the card.
+          const canUseLibrary = currentPlanAccess().canUseMemberTools;
+          const libraryConfigs = canUseLibrary ? libraryCandidates : [];
+          const lockedLibraryIndices = new Set(canUseLibrary ? [] : libraryCandidates.map(({ originalIndex }) => originalIndex));
+          if (lockedLibraryIndices.size > 0) {
+            set(
+              (s) => ({
+                soundConfigs: s.soundConfigs.map((c, i) =>
+                  lockedLibraryIndices.has(i) ? { ...c, error: planLockText('library') } : c,
+                ),
+              }),
+              false,
+              'soundscape/libraryLocked',
+            );
+          }
 
           const catalogConfigs = withIndices.filter(
             ({ config, originalIndex }) =>
@@ -1851,7 +1887,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             // (same pattern as "Assign materials first" on simulation cards).
             const invalidIndices = new Set(
               withIndices
-                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex))
+                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex) && !lockedLibraryIndices.has(originalIndex))
                 .map(({ originalIndex }) => originalIndex),
             );
             set(
@@ -1980,6 +2016,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   trim_silence: trimSilence,
                   audio_model: audioModel,
                   base_dbfs: globalBaseDbfs,
+                  ...scenarioIdOf(generationConfigs.map(({ config }) => config)),
                 });
                 if (controller.signal.aborted) {
                   apiService.cancelSoundGeneration(generation_id);
@@ -2129,7 +2166,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       bumpSamples(originalIndex, 1);
                       return null;
                     }
-                    const dlRes = await fetch(`${API_BASE_URL}/api/library/download`, {
+                    const dlRes = await backendFetch(`${API_BASE_URL}/api/library/download`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
@@ -2179,7 +2216,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       bumpSamples(originalIndex, 1);
                       return null;
                     }
-                    const dlRes = await fetch(config.selectedCatalogSound.url, {
+                    const dlRes = await backendFetch(config.selectedCatalogSound.url, {
                       signal: controller.signal,
                     });
                     if (!dlRes.ok) throw new Error('Failed to download catalog sound');
@@ -2273,7 +2310,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 const { generation_id } = await apiService.generateTTS({
                   texts: ttsTexts,
                   language: useAudioControlsStore.getState().ttsLanguage,
-                  tts_model: get().ttsModel,
+                  tts_model: planModel('ttsModel', get().ttsModel),
+                  ...scenarioIdOf(ttsConfigs.map(({ config }) => config)),
                 });
                 if (controller.signal.aborted) {
                   apiService.cancelTTSGeneration(generation_id);
@@ -2753,10 +2791,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             soundscapeData,
             applyNoiseReduction,
             trimSilence,
-            audioModel,
             globalNegativePrompt,
             regeneratingIndices,
           } = state;
+          const audioModel = planModel('audioModel', state.audioModel);
           const geometryBounds = openModelBounds();
 
           // Prevent duplicate regeneration
@@ -2862,6 +2900,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               trim_silence: trimSilence,
               audio_model: audioModel,
               base_dbfs: useAudioControlsStore.getState().globalBaseDbfs,
+              ...scenarioIdOf([config]),
             });
             if (!result) throw new Error('Failed to submit regeneration');
             const { generation_id } = result;
@@ -2987,7 +3026,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           if (state.regeneratingVariantIndices.includes(targetIndex)) return;
 
           const isTts = config.type === 'text-to-speech';
-          const { soundscapeData, applyNoiseReduction, trimSilence, audioModel } = state;
+          const { soundscapeData, applyNoiseReduction, trimSilence } = state;
+          const audioModel = planModel('audioModel', state.audioModel);
           const data = soundscapeData || [];
 
           // Ordered variants for this card — matches the VariantsBar letter order.
@@ -3060,7 +3100,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   total_copies: speechLines?.length ?? target.total_copies ?? 1,
                 }],
                 language: useAudioControlsStore.getState().ttsLanguage,
-                tts_model: get().ttsModel,
+                tts_model: planModel('ttsModel', get().ttsModel),
+                ...scenarioIdOf([config]),
               });
               _activeTtsJobIds.add(generation_id);
               recordInflightJob(generation_id, 'tts', {
@@ -3127,6 +3168,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 trim_silence: trimSilence,
                 audio_model: audioModel,
                 base_dbfs: useAudioControlsStore.getState().globalBaseDbfs,
+                ...scenarioIdOf([config]),
               });
               if (!result) throw new Error('Failed to submit regeneration');
               const { generation_id } = result;
@@ -3273,16 +3315,20 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           if (!soundscapeData || soundscapeData.length === 0) return;
 
           try {
-            const soundUrls = soundscapeData.map((s: any) => s.url);
-            const response = await fetch(`${API_BASE_URL}/api/reprocess-sounds`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ sound_urls: soundUrls, apply_denoising: applyDenoising, trim_silence: trimSilence }),
-            });
-
-            if (!response.ok) {
-              const err = await response.json();
-              throw new Error(err.detail || 'Failed to reprocess sounds');
+            // Each sound once, in parts the server accepts (backend REPROCESS_SOUNDS_MAX)
+            const noiseTrims: Record<string, unknown> = {};
+            for (const soundUrls of reprocessBatches(soundscapeData.map((s: any) => s.url))) {
+              const response = await backendFetch(`${API_BASE_URL}/api/reprocess-sounds`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sound_urls: soundUrls, apply_denoising: applyDenoising, trim_silence: trimSilence }),
+              });
+              if (!response.ok) {
+                const err = await response.json();
+                throw new Error(err.detail || 'Failed to reprocess sounds');
+              }
+              const data = await response.json();
+              if (data?.noise_trims && typeof data.noise_trims === 'object') Object.assign(noiseTrims, data.noise_trims);
             }
 
             const timestamp = Date.now();
@@ -3294,15 +3340,11 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
 
             // Re-apply backend-detected trim regions (the files were rewritten by reprocessing,
             // so their noise boundaries may have shifted).
-            const data = await response.json();
-            const noiseTrims = data?.noise_trims;
-            if (noiseTrims && typeof noiseTrims === 'object') {
-              const trimEvents = Object.entries(noiseTrims).map(([url, nt]) => {
-                const ev = soundscapeData.find((s: any) => s.url === url);
-                return ev ? { id: ev.id, noise_trim: nt } : null;
-              }).filter(Boolean);
-              applyTrimRegions(trimEvents);
-            }
+            const trimEvents = Object.entries(noiseTrims).map(([url, nt]) => {
+              const ev = soundscapeData.find((s: any) => s.url === url);
+              return ev ? { id: ev.id, noise_trim: nt } : null;
+            }).filter(Boolean);
+            applyTrimRegions(trimEvents);
           } catch (error) {
             const msg = error instanceof Error ? error.message : 'Failed to reprocess sounds';
             set(
@@ -3701,7 +3743,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           );
 
           try {
-            const response = await fetch(`${API_BASE_URL}/api/library/search`, {
+            const response = await backendFetch(`${API_BASE_URL}/api/library/search`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ prompt, max_results: LIBRARY_MAX_SEARCH_RESULTS }),

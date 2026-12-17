@@ -14,6 +14,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { apiService } from '@/services/api';
 import {
   useAcousticsSimulationStore,
@@ -53,6 +55,7 @@ export function usePffdtdFreeMovement(): void {
   const receivers = useReceiversStore((s) => s.receivers);
   const soundscapeData = useSoundscapeStore((s) => s.soundscapeData);
 
+  const { canSimulate } = usePlan();
   const pending = useRef(new Map<string, PendingMove>());
   const derivedKeys = useRef(new Set<string>());
 
@@ -103,6 +106,12 @@ export function usePffdtdFreeMovement(): void {
     }
 
     for (const m of moved) {
+      // A free account: the nearest point's IR is a simulation request, which the backend refuses. The moved
+      // object says why it keeps its old IR.
+      if (!canSimulate) {
+        setObjectStatus(simulationId, m.objectId, { state: 'error', label: m.label, message: planLockText('simulation') });
+        continue;
+      }
       const signature = positionSignature(m.position);
       const prev = pending.current.get(m.objectId);
       if (prev?.signature === signature) continue; // already requested (or failed) for this spot
@@ -117,7 +126,7 @@ export function usePffdtdFreeMovement(): void {
       pending.current.set(m.objectId, entry);
       setObjectStatus(simulationId, m.objectId, { state: 'pending', label: m.label });
     }
-  }, [simulationId, configId, mode, positions, receivers, sounds, setObjectStatus]);
+  }, [simulationId, configId, mode, positions, receivers, sounds, setObjectStatus, canSimulate]);
 }
 
 /** What a request needs from the hook (refs and the status setter). */

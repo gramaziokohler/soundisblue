@@ -1,6 +1,6 @@
 ---
 description: Sidebar wizard flow, card linkage system, generation states, page.tsx orchestration
-globs: frontend/src/components/layout/**,frontend/src/components/simple/**,frontend/src/store/cardFlowStore.ts,frontend/src/store/uiStore.ts,frontend/src/store/sceneWorkflowStore.ts,frontend/src/app/page.tsx
+globs: frontend/src/components/layout/**,frontend/src/components/simple/**,frontend/src/store/cardFlowStore.ts,frontend/src/store/uiStore.ts,frontend/src/store/sceneWorkflowStore.ts,frontend/src/app/app/page.tsx
 ---
 
 # Frontend UX Rules
@@ -221,7 +221,7 @@ that stores a result calls `captureGenerationSignature`. Fields that change with
 
 ## page.tsx — Intentionally Large
 
-`frontend/src/app/page.tsx` imports 17+ stores and wires all global effects and callbacks.
+`frontend/src/app/app/page.tsx` (the app, at `/app`) imports 17+ stores and wires all global effects and callbacks.
 This is the **orchestration layer** by design — it owns the single-mount lifecycle contract for
 the entire app.
 

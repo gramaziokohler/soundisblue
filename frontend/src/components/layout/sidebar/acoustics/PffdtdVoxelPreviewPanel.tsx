@@ -22,6 +22,8 @@ import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { PFFDTD_VISUALS } from '@/utils/constants';
+import { PlanLockNote } from '@/components/ui/PlanLock';
+import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
 import { pffdtdMaterialColor, resolvePffdtdMaterial } from '@/lib/acoustics/pffdtd-materials';
 import type { PffdtdProblemSeverity, PffdtdVoxelPreviewPayload } from '@/types/pffdtd';
 
@@ -32,6 +34,8 @@ export interface VoxelPreviewControl {
   /** Launch the preview with the card's current inputs. */
   onRun: () => void;
   disabled?: boolean;
+  /** A free account: the preview is part of full accounts, so it is not offered (the lock says why). */
+  locked?: PlanFeature;
 }
 
 interface PffdtdVoxelPreviewPanelProps extends VoxelPreviewControl {
@@ -61,7 +65,13 @@ function gridLine(grid: PffdtdVoxelPreviewPayload['grid']): string {
   ].join(' · ');
 }
 
-export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, disabled = false }: PffdtdVoxelPreviewPanelProps) {
+export function PffdtdVoxelPreviewPanel({
+  configId,
+  currentSignature,
+  onRun,
+  disabled = false,
+  locked,
+}: PffdtdVoxelPreviewPanelProps) {
   const entry = usePffdtdVisualsStore((s) => s.voxelPreviews[configId]);
   const overlay = usePffdtdVisualsStore((s) => s.overlay);
   const setOverlay = usePffdtdVisualsStore((s) => s.setOverlay);
@@ -129,7 +139,13 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
       </button>
     </HoverTip>
   ) : (
-    <button type="button" disabled={disabled} onClick={onRun} className={BUTTON_OFF}>
+    <button
+      type="button"
+      disabled={disabled || locked !== undefined}
+      title={locked ? planLockText(locked) : undefined}
+      onClick={onRun}
+      className={BUTTON_OFF}
+    >
       {payload ? 'Re-preview' : 'Preview voxels'}
     </button>
   );
@@ -153,6 +169,7 @@ export function PffdtdVoxelPreviewPanel({ configId, currentSignature, onRun, dis
         )}
         {button}
       </div>
+      {locked && (!payload || isStale) && <PlanLockNote feature={locked} />}
 
       {isRunning && (
         <div className="card-field">

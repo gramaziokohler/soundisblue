@@ -1501,7 +1501,6 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
 
     if (saved.type === 'model-analysis') {
       config.liveScreenshots = [];
-      config.liveScreenshotFilenames = [];
       config.modelEntities = [];
       if (saved.analysisResult) config.analysisResult = saved.analysisResult;
     }

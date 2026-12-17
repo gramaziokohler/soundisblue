@@ -15,16 +15,18 @@
  */
 
 import { useEffect, useState } from 'react';
+import { usePlan } from '@/hooks/usePlan';
+import { planLockText } from '@/lib/plan/planAccess';
 import { apiService } from '@/services/api';
 import { useAcousticsSimulationStore } from '@/store';
 import { importPyroomIRFiles } from '@/utils/acousticMetrics';
-import { GRID_HEATMAP } from '@/utils/constants';
+import { GRID_HEATMAP, STORAGE_KEYS } from '@/utils/constants';
 import { gridPointOf } from '@/utils/gridListenerPoints';
 import type { GridPointIRState } from '@/types/gridHeatmap';
 import type { SourceReceiverIRMapping } from '@/types/audio';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 
-const GRID_POINT_IR_JOBS_KEY = 'soundisblue-grid-point-ir-jobs';
+const GRID_POINT_IR_JOBS_KEY = STORAGE_KEYS.GRID_POINT_IR_JOBS;
 
 function pendingJobs(): Record<string, string> {
   try {
@@ -106,11 +108,14 @@ export function useGridPointIR(
   const point = pointId ? gridPointOf(pointId) : null;
   const held = !!pointId && holdsPoint(mapping, sourceIds, pointId);
   const sourceKey = sourceIds.join('|');
+  const { canSimulate } = usePlan();
 
   useEffect(() => {
     if (!simulationId || !pointId || !point) { setState({ state: 'idle', error: null }); return; }
     if (held) { setState({ state: 'ready', error: null }); return; }
     if (!enabled) { setState({ state: 'idle', error: null }); return; }
+    // A free account: rendering a point's IRs is a simulation, which the backend refuses. Say so on the point.
+    if (!canSimulate) { setState({ state: 'error', error: planLockText('simulation') }); return; }
     let cancelled = false;
     const key = `${simulationId}:${pointId}`;
     setState({ state: 'rendering', error: null });
@@ -144,7 +149,7 @@ export function useGridPointIR(
     return () => { cancelled = true; };
     // `point` is derived from pointId; the display names only label the imported IRs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [configId, simulationId, pointId, held, enabled, sourceKey]);
+  }, [configId, simulationId, pointId, held, enabled, sourceKey, canSimulate]);
 
   // The point's paths without rendering: its IRs may already be held (a reload, a cached render)
   const [, setPathsLoaded] = useState(0);

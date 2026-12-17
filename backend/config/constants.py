@@ -1052,6 +1052,11 @@ PYROOMACOUSTICS_UNIT_CHECK_MAX_DISTANCE_M = 100.0  # Above this → model likely
 
 # RIR Export
 PYROOMACOUSTICS_RIR_DIR = str(BACKEND_DIR / "temp" / "static" / "pyroomacoustics_rir")
+PYROOMACOUSTICS_RIR_URL_PREFIX = "/static/pyroomacoustics_rir"
+# IR files are named "<prefix><simulation_id>_…" (pyroomacoustics_worker, grid_point_ir_service; pffdtd_job,
+# hybrid_single_part, pffdtd_free): /static serves one only to a space that owns the simulation.
+PYROOMACOUSTICS_IR_FILE_PREFIX = "sim_"
+PFFDTD_IR_FILE_PREFIX = "pffdtd_"
 
 # ============================================================================
 # Directory Configuration - Temporary Files
@@ -1366,6 +1371,34 @@ SCENE_AUDIO_EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aa
 # One sound kept in a project (POST /api/projects/{id}/scene/audio), the whole request: like the other request bodies,
 # well under the 100 MB request cap of the Cloudflare tunnel. Checked while the body streams in.
 SCENE_AUDIO_MAX_BYTES = 64 * 1024**2
+# One upload to the audio routes (calibrate, FX post-process, sound-event analysis and extraction) and to the impulse
+# response upload, the whole request. Checked while the body streams in (routers/model_deps.capped_form).
+AUDIO_UPLOAD_MAX_BYTES = 90 * 1024**2
+IR_UPLOAD_MAX_BYTES = 90 * 1024**2
+# Decoding an uploaded or user-named audio file (utils/audio_guard.py): a few hundred KB of FLAC can hold hours of
+# silence, so the header is checked first and the decode is cut off at these limits (413 "too_large"). Well above what
+# the interface makes (clips of seconds to minutes, IRs of up to 16 channels and seconds): 20 minutes, 64 channels
+# (7th-order ambisonics), 384 kHz, 60 million samples over all channels (480 MB as float64, about twice that while it is put together).
+AUDIO_DECODE_MAX_SECONDS = float(os.environ.get("AUDIO_DECODE_MAX_SECONDS", str(20 * 60)))
+AUDIO_DECODE_MAX_CHANNELS = int(os.environ.get("AUDIO_DECODE_MAX_CHANNELS", "64"))
+AUDIO_DECODE_MAX_SAMPLE_RATE = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLE_RATE", "384000"))
+AUDIO_DECODE_MAX_SAMPLES = int(os.environ.get("AUDIO_DECODE_MAX_SAMPLES", "60000000"))
+AUDIO_DECODE_BLOCK_FRAMES = 65536  # frames decoded at a time, so a file whose header lies is cut off early
+# Decodes running at once in the API process (calibrate, post-process, reprocess, SED extraction, IR upload), one per
+# user; the others wait their turn, users in turn (services/audio_decode.py). A user with this many decodes waiting
+# already is refused (429 "rate_limited").
+AUDIO_DECODE_MAX_PARALLEL = int(os.environ.get("AUDIO_DECODE_MAX_PARALLEL", "2"))
+AUDIO_DECODE_QUEUE_PER_USER = int(os.environ.get("AUDIO_DECODE_QUEUE_PER_USER", "4"))
+# Lists in a request whose every item costs work (a decode, a clip, a speech line, a file copy): far above what the
+# interface sends (the variants of one card, the sounds of one scene), so that one request cannot hold the server.
+# Reprocess: different sounds of one request (duplicates dropped; the interface sends larger lists in parts, frontend
+# REPROCESS_BATCH_SIZE), each one use of a free account's FREE_AUDIO_TOOLS_PER_DAY.
+REPROCESS_SOUNDS_MAX = int(os.environ.get("REPROCESS_SOUNDS_MAX", "50"))
+SED_EXTRACT_SEGMENTS_MAX = int(os.environ.get("SED_EXTRACT_SEGMENTS_MAX", "500"))  # all detection segments together
+GENERATE_SOUNDS_MAX = int(os.environ.get("GENERATE_SOUNDS_MAX", "500"))  # sound configs of POST /api/generate-sounds
+TTS_TEXTS_MAX = int(os.environ.get("TTS_TEXTS_MAX", "500"))  # lines of POST /api/generate-tts
+DELETE_SOUNDS_MAX = int(os.environ.get("DELETE_SOUNDS_MAX", "2000"))  # POST /api/delete-generated-sounds
+SCENE_SAVE_REFERENCES_MAX = int(os.environ.get("SCENE_SAVE_REFERENCES_MAX", "10000"))  # each list of a scene save
 # Ids are part of file paths: services/paths.py and models/schemas.py accept nothing else.
 PROJECT_ID_BYTES = 8  # secrets.token_hex(8) -> 16 lowercase hex characters
 PROJECT_ID_PATTERN = r"^[0-9a-f]{16}$"
@@ -1390,6 +1423,15 @@ PROJECT_EVENTS_CHANNEL_PREFIX = "project-events:"
 PROJECT_EVENTS_HEARTBEAT_S = 15
 PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
 PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
+# Open streams: per user (a few tabs; the browser opens one per open project), for the whole server, and of that for
+# all free accounts together (members keep the rest); 429 "rate_limited" beyond, and the browser tries again later with
+# growing delays. All streams of the process share one Redis pub/sub connection, so each costs one socket: the API's
+# Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector loop, whose
+# select() takes at most 512 sockets).
+PROJECT_EVENTS_STREAMS_PER_USER = int(os.environ.get("PROJECT_EVENTS_STREAMS_PER_USER", "6"))
+PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "2000"))
+PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "1000"))
+PROJECT_EVENTS_QUEUE_MAX = 100  # messages waiting for one stream; a stream that does not read ends instead
 PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
 PROJECT_EVENT_REVISION = "model.revision"  # the head moved
 
@@ -1715,10 +1757,311 @@ CF_ACCESS_JWKS_CACHE_TTL_S = int(os.environ.get("CF_ACCESS_JWKS_CACHE_TTL_S", "3
 # every freshly issued token, so only older sessions resolve and new logins
 # silently fall back to anonymous. Default 60 s.
 CF_ACCESS_JWT_LEEWAY_S = int(os.environ.get("CF_ACCESS_JWT_LEEWAY_S", "60"))
-# Administrators: comma-separated emails (case-insensitive) of verified Access identities that may change the
-# server's API keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may,
-# once Access is configured; without Access (local development) everyone may.
+# Administrators: comma-separated emails (case-insensitive) of verified identities that may change the server's API
+# keys (POST /api/tokens). Read at request time (services/access_service.is_admin). Empty: nobody may, except in
+# AUTH_MODE=dev, where everyone may.
 ADMIN_EMAILS_ENV = "ADMIN_EMAILS"
+
+# Login mode (services/access_service.auth_mode, read at request time; checked at start-up by check_auth_config):
+#   cloudflare  the Cloudflare Access JWT names the user (anonymous fallback and CF_ACCESS_REQUIRE as before);
+#   clerk       our own session cookie, made from a Clerk login (POST /api/auth/session); no session, no service;
+#   dev         the dev bypass or an anonymous cookie, local development only (refused when Access is configured).
+# Unset: "cloudflare" when CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are set, else "dev". Any other value: no start.
+AUTH_MODE_ENV = "AUTH_MODE"
+AUTH_MODE_CLOUDFLARE = "cloudflare"
+AUTH_MODE_CLERK = "clerk"
+AUTH_MODE_DEV = "dev"
+AUTH_MODES = (AUTH_MODE_CLOUDFLARE, AUTH_MODE_CLERK, AUTH_MODE_DEV)
+# Secure cookies (anonymous and login). Browsers treat http://localhost as secure; false only for plain-HTTP LAN tests.
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "true").lower() in ("true", "1", "yes")
+
+# Clerk (AUTH_MODE=clerk, services/clerk_service.py). The values are read from the environment when used and are
+# never logged; the API refuses to start in clerk mode while one is missing.
+CLERK_ISSUER_ENV = "CLERK_ISSUER"  # https://<frontend api host>, exactly the tokens' `iss`
+CLERK_SECRET_KEY_ENV = "CLERK_SECRET_KEY"  # Backend API key (sk_…)
+CLERK_AUTHORIZED_PARTIES_ENV = "CLERK_AUTHORIZED_PARTIES"  # comma-separated exact origins of the app
+CLERK_WEBHOOK_SECRET_ENV = "CLERK_WEBHOOK_SECRET"  # Svix signing secret (whsec_…)
+# Publishable key (pk_…): public by design, handed to the browser by GET /api/public/auth-config.
+CLERK_PUBLISHABLE_KEY_ENV = "CLERK_PUBLISHABLE_KEY"
+CLERK_REQUIRED_ENV = (CLERK_ISSUER_ENV, CLERK_SECRET_KEY_ENV, CLERK_PUBLISHABLE_KEY_ENV, CLERK_AUTHORIZED_PARTIES_ENV,
+                      CLERK_WEBHOOK_SECRET_ENV)
+AUTH_PROVIDER_CLERK = "clerk"  # user_identities.provider
+CLERK_JWKS_PATH = "/.well-known/jwks.json"
+CLERK_JWKS_CACHE_TTL_S = 3600
+CLERK_JWKS_TIMEOUT_S = 10
+# Signing keys of Clerk and Cloudflare Access (services/jwks_cache.py): kept CLERK_JWKS_CACHE_TTL_S /
+# CF_ACCESS_JWKS_CACHE_TTL_S; a token naming a key id the set lacks makes at most one download per issuer in this
+# interval, and the id is remembered as unknown (briefly, a bounded number), so random ids cannot make every request
+# download the keys.
+JWKS_MIN_DOWNLOAD_INTERVAL_S = 30.0
+JWKS_UNKNOWN_KID_TTL_S = 30.0
+JWKS_UNKNOWN_KIDS_MAX = 1000
+CF_ACCESS_JWKS_TIMEOUT_S = 10
+CLERK_JWT_ALGORITHMS = ["RS256"]  # never an HMAC algorithm: the key is public
+CLERK_JWT_LEEWAY_S = 10
+CLERK_JWT_REQUIRED_CLAIMS = ["exp", "nbf", "iat", "iss", "sub", "sid"]
+CLERK_TOKEN_MAX_CHARS = 8192
+CLERK_SESSION_STATUS_PENDING = "pending"  # `sts`: signed in but a task (e.g. choosing an organisation) is open
+CLERK_SESSION_STATUS_ACTIVE = "active"  # GET /v1/sessions/{id}: the only status a login may be made from
+CLERK_API_BASE_URL = "https://api.clerk.com/v1"
+CLERK_API_TIMEOUT_S = 10.0
+CLERK_EMAIL_VERIFIED = "verified"
+# Ids go into Backend API URLs and the database: nothing else is accepted.
+CLERK_USER_ID_PATTERN = r"^user_[A-Za-z0-9]{1,64}$"
+CLERK_SESSION_ID_PATTERN = r"^sess_[A-Za-z0-9]{1,64}$"
+
+# Our login session (AUTH_MODE=clerk, services/auth_session_service.py): a random cookie whose SHA-256 is stored in
+# auth_sessions. Not renewed by use: after AUTH_SESSION_MAX_AGE_S the browser exchanges a fresh Clerk token.
+AUTH_COOKIE = "soundisblue_auth"
+AUTH_SESSION_TOKEN_BYTES = 32
+AUTH_SESSION_MAX_AGE_S = 12 * 60 * 60
+# Sessions the API process keeps in memory. Logout, webhook revocations and blocking clear them at once in this
+# process; a change made by another process (a script) is seen after at most this long.
+AUTH_SESSION_CACHE_TTL_S = 30.0
+AUTH_SESSION_CACHE_MAX = 10_000
+# A login session is checked with Clerk again (GET /v1/sessions/{id}) at most this often, behind a request and never
+# delaying it: one Clerk ended (revoked from another device, expired) is removed; Clerk not answering changes nothing.
+AUTH_SESSION_RECHECK_S = float(os.environ.get("AUTH_SESSION_RECHECK_S", str(15 * 60)))
+AUTH_SESSION_RECHECKS_RUNNING_MAX = 32  # checks in flight at once; beyond, the next request of a session asks again
+APP_SETTING_AUTH_MODE = "auth_mode"  # app_settings: the mode of the last start (another one ends every login session)
+AUTH_SESSION_PATH = "/api/auth/session"
+AUTH_LOGOUT_PATH = "/api/auth/logout"
+CLERK_WEBHOOK_PATH = "/api/webhooks/clerk"
+HEALTHZ_PATH = "/api/healthz"
+AUTH_SAFE_METHODS = ("GET", "HEAD", "OPTIONS")  # every other method needs an Origin in CLERK_AUTHORIZED_PARTIES
+
+# Accounts (users.plan / users.status)
+PLAN_FREE = "free"
+PLAN_MEMBER = "member"  # every account from before Clerk, and every Cloudflare Access / dev user
+USER_STATUS_ACTIVE = "active"
+USER_STATUS_BLOCKED = "blocked"
+USER_STATUS_DELETING = "deleting"
+USER_HASH_BYTES = 32  # a random user_hash has the length of an email hash (64 hex characters)
+
+# ─── Free plan (config/access_policy.py, services/plan_service.py, services/generation_credits.py) ───────────────
+# A free account makes FREE_GENERATIONS scene generations (plus users.extra_generations, granted by an administrator):
+# POST /api/scenarist reserves one, a scenario spends it, anything else refunds it. Every number can be overridden in
+# the environment. Members (every account of the cloudflare and dev modes) are never counted; their daily totals are
+# recorded in daily_usage.
+FREE_GENERATIONS = int(os.environ.get("FREE_GENERATIONS", "3"))
+FREE_GENERATIONS_PER_DAY_ALL = int(os.environ.get("FREE_GENERATIONS_PER_DAY_ALL", "100"))  # all free users together
+FREE_STARTS_PER_DAY = int(os.environ.get("FREE_STARTS_PER_DAY", "10"))  # per free user, refunded starts included
+FREE_STEP_RUNS = int(os.environ.get("FREE_STEP_RUNS", "3"))  # runs of foley, speech and orchestrate per generation
+FREE_CLIPS_PER_GENERATION = int(os.environ.get("FREE_CLIPS_PER_GENERATION", "60"))
+FREE_SPEECH_LINES_PER_GENERATION = int(os.environ.get("FREE_SPEECH_LINES_PER_GENERATION", "60"))
+# Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together, per UTC day.
+FREE_AUDIO_TOOLS_PER_DAY = int(os.environ.get("FREE_AUDIO_TOOLS_PER_DAY", "200"))
+FREE_PROJECTS_MAX = int(os.environ.get("FREE_PROJECTS_MAX", "20"))
+# Media a space may hold (services/media_quota.py): everything under data/projects/<space>, plus the space's generated
+# sounds and impulse responses. Checked before a scene upload, a save's media copy, sending scenes, and the routes that
+# make sounds (403 "storage_limit"); the scene JSON itself is still saved at the limit. Members have a limit too, so
+# that one account cannot fill the disk. The sum is cached per space, raised by our writes, dropped on deletes, and
+# measured again after MEDIA_USAGE_CACHE_TTL_S (workers and the temp janitor write and delete without telling).
+FREE_MEDIA_MAX_BYTES = int(os.environ.get("FREE_MEDIA_MAX_BYTES", str(1024**3)))
+MEDIA_STORAGE_LIMIT_BYTES = int(os.environ.get("MEDIA_STORAGE_LIMIT_BYTES", str(50 * 1024**3)))
+MEDIA_USAGE_CACHE_TTL_S = float(os.environ.get("MEDIA_USAGE_CACHE_TTL_S", "600"))
+# Largest scene JSON a save writes (413 above). The largest seen on the dev PC is 4.2 MB (simulation results inside).
+SCENE_JSON_MAX_BYTES = int(os.environ.get("SCENE_JSON_MAX_BYTES", str(64 * 1024**2)))
+# The body of a scene save (PUT /api/projects/{id}/scene), as the browser sends it (compact JSON). The largest real one
+# is 1.3 MB (the 4.2 MB scene above); a parse and save cost up to about 18 times the body (tests/test_json_body_guard.py),
+# so 16 MB keeps one save under 300 MB.
+SCENE_SAVE_MAX_BODY_BYTES = int(os.environ.get("SCENE_SAVE_MAX_BODY_BYTES", str(16 * 1024**2)))
+# What a free request may ask for (cut down on the server; the interface's defaults are well below):
+FREE_CLIP_MAX_DURATION_S = float(os.environ.get("FREE_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
+FREE_SEED_COPIES_MAX = int(os.environ.get("FREE_SEED_COPIES_MAX", str(MAX_SEED_COPIES)))
+FREE_PROMPT_MAX_CHARS = int(os.environ.get("FREE_PROMPT_MAX_CHARS", "2000"))  # scene prompt, sound prompt, edit
+FREE_TTS_LINE_MAX_CHARS = int(os.environ.get("FREE_TTS_LINE_MAX_CHARS", "1000"))
+FREE_REFERENCE_IMAGES_MAX = int(os.environ.get("FREE_REFERENCE_IMAGES_MAX", "3"))
+FREE_REFERENCE_IMAGE_MAX_BYTES = int(os.environ.get("FREE_REFERENCE_IMAGE_MAX_BYTES", str(SCENE_IMAGE_MAX_BYTES)))
+FREE_AGENT_INPUT_MAX_CHARS = int(os.environ.get("FREE_AGENT_INPUT_MAX_CHARS", "500000"))  # orchestrate's JSON inputs
+# A free scene request's numbers are cut into the ranges the interface offers (frontend SCENARIO_TIMELINE,
+# SCENARIO_PEOPLE, SIMPLE_MODE.SCENARIO_LIKELINESS_*); members' are passed on as they come.
+SCENARIO_DURATION_MIN_S = 30
+FREE_SCENARIO_DURATION_MAX_S = int(os.environ.get("FREE_SCENARIO_DURATION_MAX_S", "600"))
+FREE_SCENARIO_PEOPLE_MAX = int(os.environ.get("FREE_SCENARIO_PEOPLE_MAX", "20"))
+SCENARIO_LIKELINESS_MIN = 1
+SCENARIO_LIKELINESS_MAX = 10
+NOISE_REDUCTION_STRENGTH_MIN = 0.0  # noisereduce prop_decrease: a fraction
+NOISE_REDUCTION_STRENGTH_MAX = 1.0
+# Hard limits of every generated clip, members' included (routers/sounds.py clip plans; 400 outside them, and for a
+# number that is not finite). Well above what the interface offers: steps 10-100 (advanced settings), guidance 0-10
+# (TangoFlux) or 0-1 (Stable Audio 3), a card's duration 1-30 s (sound beds 30 s), padding 6 s.
+SOUND_STEPS_MIN = 1
+SOUND_STEPS_MAX = int(os.environ.get("SOUND_STEPS_MAX", "200"))
+SOUND_GUIDANCE_MIN = 0.0
+SOUND_GUIDANCE_MAX = float(os.environ.get("SOUND_GUIDANCE_MAX", "20"))
+SOUND_CLIP_MIN_DURATION_S = 0.1
+SOUND_CLIP_MAX_DURATION_S = float(os.environ.get("SOUND_CLIP_MAX_DURATION_S", str(STABLE_AUDIO_MAX_DURATION_S)))
+SOUND_DURATION_PADDING_MAX_S = float(os.environ.get("SOUND_DURATION_PADDING_MAX_S", "30"))
+# The multipliers of a clip plan, checked for every sound before anything is built (400 outside): copies of one sound
+# (the interface offers 1-MAX_SEED_COPIES), the clips of one request, and the texts every clip of a sound repeats in
+# the job's payload (prompt, negative prompt, display name).
+SOUND_SEED_COPIES_MAX = int(os.environ.get("SOUND_SEED_COPIES_MAX", str(2 * MAX_SEED_COPIES)))
+SOUND_CLIPS_PER_REQUEST_MAX = int(os.environ.get("SOUND_CLIPS_PER_REQUEST_MAX", "1000"))
+SOUND_TEXT_MAX_CHARS = int(os.environ.get("SOUND_TEXT_MAX_CHARS", "4000"))
+REGENERATION_TOKEN_MAX_CHARS = 32  # a free sound's "_regeneration_ts" (a Date.now() value), kept for its file name hash
+# Everyone: the agents read the first REFERENCE_IMAGES_USED images (services/llm_service.py), and an image larger
+# than a scene may save (SCENE_IMAGE_MAX_BYTES) has no use.
+REFERENCE_IMAGES_USED = 3
+REFERENCE_IMAGE_MAX_BYTES = SCENE_IMAGE_MAX_BYTES
+# generations.status
+GENERATION_STATUS_RESERVED = "reserved"
+GENERATION_STATUS_SPENT = "spent"
+GENERATION_STATUS_REFUNDED = "refunded"
+# A reservation older than this whose scenarist job has ended or no longer exists is refunded (with the job reaper,
+# services/generation_credits.settle_stale_reservations).
+GENERATION_RESERVATION_STALE_S = float(os.environ.get("GENERATION_RESERVATION_STALE_S", "120"))
+# A free account's agent job (scenarist, foley, speech, orchestrate) running longer than this is stopped as a server
+# failure: its credit or count is given back (routers/generation.py).
+FREE_AGENT_JOB_TIMEOUT_S = float(os.environ.get("FREE_AGENT_JOB_TIMEOUT_S", "900"))
+# Counted columns of a generation
+GENERATION_COUNTER_FOLEY = "foley_runs"
+GENERATION_COUNTER_SPEECH = "speech_runs"
+GENERATION_COUNTER_ORCHESTRATE = "orchestrate_runs"
+GENERATION_COUNTER_CLIPS = "clips"
+GENERATION_COUNTER_SPEECH_LINES = "speech_lines"
+# daily_usage(day, scope, key): UTC days; scope is a user_hash, or USAGE_SCOPE_ALL for the whole app.
+USAGE_SCOPE_ALL = "all"
+USAGE_GENERATION_STARTS = "generation_starts"  # per user (members too)
+USAGE_FREE_GENERATION_STARTS = "free_generation_starts"  # scope "all": starts of every free user
+USAGE_CLIPS = "clips"
+USAGE_SPEECH_LINES = "speech_lines"
+USAGE_AUDIO_TOOLS = "audio_tools"
+# Free users' GPU jobs wait in "<queue>:free", which workers lease after the members' queue (services/job_store.py).
+FREE_QUEUE_SUFFIX = ":free"
+# A free GPU job that has waited longer than this since it was FIRST queued (job hash "first_queued_at", kept across
+# clip yields and requeues) is leased before the members' queue, at most one such job between two members' jobs
+# (WorkerJobStore.lease): free jobs are served later, never starved. The turn is a Redis key per members' queue,
+# "<queue>" + FREE_QUEUE_TURN_SUFFIX, set while the last job leased from that pair was such a free one. A job taken
+# that way runs up to FREE_STARVED_CLIPS clips before it yields its slot again (WorkerJobStore.others_waiting).
+FREE_QUEUE_MAX_WAIT_S = float(os.environ.get("FREE_QUEUE_MAX_WAIT_S", "900"))
+FREE_QUEUE_TURN_SUFFIX = ":free_turn"
+FREE_STARVED_CLIPS = int(os.environ.get("FREE_STARVED_CLIPS", "5"))
+# Free accounts' in-process jobs (services/io_jobs.py) first take a slot of their own, smaller pool, then a shared one:
+# free jobs never hold every shared slot.
+FREE_LLM_MAX_CONCURRENT = int(os.environ.get("FREE_LLM_MAX_CONCURRENT", "3"))
+FREE_TTS_MAX_CONCURRENT = int(os.environ.get("FREE_TTS_MAX_CONCURRENT", "8"))
+# Starts of foley, speech and orchestrate per free user and UTC day, counted at start and never given back: a run
+# cancelled after its model started keeps its generation's count too, and this ends a start-and-cancel loop of runs
+# cancelled before their model started (those give the generation's count back).
+FREE_STEP_STARTS_PER_DAY = int(os.environ.get("FREE_STEP_STARTS_PER_DAY", "60"))
+USAGE_STEP_STARTS = "step_starts"
+
+# ─── Account deletion, reports of shared projects, access requests, administration ─────────────────────────────────
+# DELETE /api/me (services/account_deletion_service.py): only with a login whose first factor is at most this old.
+ACCOUNT_DELETION_FRESH_LOGIN_S = 600
+ACCOUNT_DELETION_JOB_WAIT_S = 60.0  # how long the deletion waits for the space's running jobs to stop
+ACCOUNT_DELETION_JOB_POLL_S = 1.0
+ACCOUNT_DELETION_RETRY_INTERVAL_S = 3600.0  # accounts left in 'deleting' are taken up again at start and this often
+# account_tombstones (the email's SHA-256 of a deleted account that was blocked or had used free generations) are
+# purged this long after the deletion; the privacy page says 12 months.
+ACCOUNT_TOMBSTONE_RETENTION_DAYS = int(os.environ.get("ACCOUNT_TOMBSTONE_RETENTION_DAYS", "365"))
+# A user_hash: SHA-256 of an email, or USER_HASH_BYTES random bytes, both 64 hex characters.
+USER_HASH_PATTERN = r"^[0-9a-f]{64}$"
+# Any id an owner record of a simulation may be named by (services/simulation_owners.py accepts these).
+SIMULATION_OWNER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
+BUG_REPORT_ID_PATTERN = r"^[0-9a-f]{32}$"  # uuid4 hex (services/bug_report_service.py)
+# Reports of shared projects (POST /api/public/share/{share_id}/report). No address is stored.
+SHARE_REPORT_REASONS = ("illegal", "privacy", "copyright", "other")
+SHARE_REPORT_DETAILS_MAX_CHARS = 1000
+SHARE_REPORT_MAX_BODY_BYTES = 8 * 1024
+SHARE_REPORT_RATE_PER_CLIENT = 5
+SHARE_REPORT_RATE_GLOBAL = 200
+SHARE_REPORT_RATE_WINDOW_S = 3600.0
+SHARE_REPORTS_OPEN_PER_SHARE_MAX = 50  # beyond this the route still answers 204, without storing
+SHARE_REPORT_STATUS_OPEN = "open"
+SHARE_REPORT_STATUS_CLOSED = "closed"
+# Access requests (POST /api/access-request): a free account asks for a full one.
+ACCESS_REQUEST_MESSAGE_MAX_CHARS = 1000
+# Administration (routers/admin.py, services/admin_service.py)
+ADMIN_USERS_PAGE_SIZE = 50
+ADMIN_USERS_QUERY_MAX_CHARS = 200
+ADMIN_CURSOR_MAX_CHARS = 512
+ADMIN_REPORTS_MAX = 200
+ADMIN_EXTRA_GENERATIONS_MAX = 1000
+ADMIN_LOG_DELETED_USER = "deleted"  # what admin_log keeps of a user whose account was deleted
+
+# ElevenLabs sound effects on the server (services/elevenlabs_service.py, POST /api/elevenlabs/sound-effects). The key
+# is read from the environment when used (an administrator can set it like the other keys, POST /api/tokens); never
+# logged nor returned. The request mirrors frontend/src/services/elevenlabs.ts.
+ELEVENLABS_API_KEY_ENV = "ELEVENLABS_API_KEY"
+ELEVENLABS_API_URL = "https://api.elevenlabs.io/v1/sound-generation"
+ELEVENLABS_MODEL_ID = "eleven_text_to_sound_v3"  # = frontend ELEVENLABS_MODEL_ID
+ELEVENLABS_DURATION_MIN_S = 0.5  # duration_seconds is sent only within this range; else the model picks the length
+ELEVENLABS_DURATION_MAX_S = 30.0
+ELEVENLABS_DEFAULT_PROMPT_INFLUENCE = 0.3
+ELEVENLABS_PCM_CHANNELS = 2  # pcm_<rate> answers are interleaved stereo int16; the server downmixes to mono
+ELEVENLABS_FORMAT_REJECTED_STATUSES = (400, 403, 422)  # a tier without PCM output: retried as the default MP3
+ELEVENLABS_TEXT_MAX_CHARS = 4000
+ELEVENLABS_TIMEOUT_S = 120.0
+ELEVENLABS_MAX_RESPONSE_BYTES = 32 * 1024**2
+
+# Clerk webhooks (routers/clerk_webhooks.py): Svix signatures, "v1,<base64 HMAC-SHA256>" of "<id>.<timestamp>.<body>".
+CLERK_WEBHOOK_MAX_BYTES = 256 * 1024
+CLERK_WEBHOOK_TOLERANCE_S = 300
+# Deliveries already processed (by svix-id), acknowledged again without running: a signed delivery stays valid for the
+# tolerance on either side of its timestamp, so it is remembered twice that long, at most this many.
+CLERK_WEBHOOK_SEEN_KEEP_S = 2 * CLERK_WEBHOOK_TOLERANCE_S
+CLERK_WEBHOOK_SEEN_MAX = 10_000
+SVIX_ID_HEADER = "svix-id"
+SVIX_TIMESTAMP_HEADER = "svix-timestamp"
+SVIX_SIGNATURE_HEADER = "svix-signature"
+SVIX_SECRET_PREFIX = "whsec_"
+SVIX_SIGNATURE_VERSION = "v1"
+
+# Rate limits (services/rate_limiter.ClientRateLimiter, 429 "rate_limited"). Per client address before login, per
+# user after it. Saving the scene (every 3 s), model upload parts and mesh reads are never counted.
+# Sign-in exchanges: 300 a minute per address (a class signs in behind one network address), 20 per Clerk user once
+# its token verified, and an address with 60 failed exchanges in a minute is refused for the rest of it. No limit over
+# all addresses: an attacker could use it up for everybody (failures cost him nothing).
+AUTH_EXCHANGE_RATE_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_CLIENT", "300"))
+AUTH_EXCHANGE_RATE_PER_SUBJECT = int(os.environ.get("AUTH_EXCHANGE_RATE_PER_SUBJECT", "20"))
+AUTH_EXCHANGE_FAILED_PER_CLIENT = int(os.environ.get("AUTH_EXCHANGE_FAILED_PER_CLIENT", "60"))
+CLERK_WEBHOOK_RATE_PER_CLIENT = 300
+CLERK_WEBHOOK_RATE_GLOBAL = 1200
+USER_CHANGE_RATE_PER_USER = 300
+USER_CHANGE_RATE_GLOBAL = 100_000
+AUTH_RATE_WINDOW_S = 60.0
+AUTH_RATE_MAX_CLIENTS = 10_000
+USER_CHANGE_RATE_EXEMPT = (
+    ("PUT", r"^/api/projects/[^/]+/scene$"),
+    ("PUT", r"^/api/uploads/[^/]+/parts/[^/]+$"),
+    ("POST", r"^/api/projects/[^/]+/model/meshes$"),
+)
+
+# The `code` of a refusal ({"detail": <text for the user>, "code": <one of these>}, services/api_errors.py).
+API_ERROR_SIGNED_OUT = "signed_out"
+API_ERROR_BLOCKED = "blocked"
+API_ERROR_DELETING = "deleting"
+API_ERROR_BAD_ORIGIN = "bad_origin"
+API_ERROR_RATE_LIMITED = "rate_limited"
+API_ERROR_EMAIL_UNVERIFIED = "email_unverified"
+API_ERROR_EMAIL_IN_USE = "email_in_use"
+API_ERROR_LOGIN_UNAVAILABLE = "login_unavailable"
+API_ERROR_BAD_SIGNATURE = "bad_signature"
+API_ERROR_BAD_EVENT = "bad_event"
+API_ERROR_TOO_LARGE = "too_large"
+API_ERROR_TIMEOUT = "timeout"  # a request body that took too long to arrive
+API_ERROR_NOT_FOUND = "not_found"
+API_ERROR_IDENTITY_UNAVAILABLE = "identity_unavailable"
+API_ERROR_NOT_LOCAL = "not_local"  # implicit dev mode: a request that is not from this computer
+# The free plan (config/access_policy.py, services/generation_credits.py)
+API_ERROR_MEMBERS_ONLY = "members_only"
+API_ERROR_NO_CREDITS = "no_credits"
+API_ERROR_DAILY_LIMIT = "daily_limit"
+API_ERROR_GENERATION_RUNNING = "generation_running"
+API_ERROR_GENERATION_LIMIT = "generation_limit"
+API_ERROR_PROJECT_LIMIT = "project_limit"
+API_ERROR_STORAGE_LIMIT = "storage_limit"
+# Account deletion and administration
+API_ERROR_LOGIN_NOT_FRESH = "login_not_fresh"
+API_ERROR_OWN_ACCOUNT = "own_account"
+API_ERROR_SHARE_BLOCKED = "share_blocked"
+API_ERROR_BAD_CURSOR = "bad_cursor"
+# A service of the server that is not set up, or answered with an error (services/elevenlabs_service.py)
+API_ERROR_NOT_CONFIGURED = "not_configured"
+API_ERROR_UPSTREAM_QUOTA = "upstream_quota"
+API_ERROR_UPSTREAM = "upstream_error"
 
 # Load testing through Cloudflare Access (scripts/loadtest/). A service-token JWT
 # carries `common_name` (the token's client id) but no `email`. When that client
@@ -1731,6 +2074,8 @@ LOADTEST_SERVICE_TOKEN_IDS = frozenset(
 LOADTEST_USER_HEADER = "X-Loadtest-User"
 LOADTEST_EMAIL_DOMAIN = "loadtest.local"
 LOADTEST_USER_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
+# Addresses of identities no login may take over: anonymous browsers (anon+<token>@local) and load-test users.
+RESERVED_EMAIL_SUFFIXES = ("@local", f"@{LOADTEST_EMAIL_DOMAIN}")
 
 # Names an anonymous user (no Cloudflare Access, middleware/session.py). A signed-in user gets none.
 SESSION_COOKIE = "soundisblue_session"
@@ -1809,9 +2154,19 @@ APP_DB_PATH = str(BACKEND_DIR / "data" / "app.db")
 # Durable: rows in app.db (`bug_reports`), screenshots under data/ — never temp/.
 BUG_REPORTS_DIR = BACKEND_DIR / "data" / "bug_reports"
 BUG_REPORT_MAX_DESCRIPTION_CHARS = 5000
-BUG_REPORT_MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024
+# A JPEG of the window at pixel ratio 1, quality 0.8 (frontend BUG_REPORT): about 3 MB on a 5K screen at most.
+BUG_REPORT_MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 BUG_REPORT_MAX_CONTEXT_BYTES = 256 * 1024
 BUG_REPORT_SCREENSHOT_BASENAME = "screenshot"
+# Reports per sender (its account, or its address without one), counted in this process only: an anonymous report
+# counts too, though nothing of its sender is stored. 429 "rate_limited" above. No limit over all senders (one sender
+# could use it up for everybody). Anonymous reports: at most BUG_REPORTS_OPEN_PER_ADDRESS still open per address (an
+# IPv6 one by its /64), known to this process only. Also refused (503) when the server's disk is down to its reserve
+# (MODEL_DISK_MIN_FREE_GB), like every other upload.
+BUG_REPORTS_PER_MINUTE = int(os.environ.get("BUG_REPORTS_PER_MINUTE", "3"))
+BUG_REPORTS_PER_DAY = int(os.environ.get("BUG_REPORTS_PER_DAY", "10"))
+BUG_REPORTS_OPEN_PER_ADDRESS = int(os.environ.get("BUG_REPORTS_OPEN_PER_ADDRESS", "5"))
+BUG_REPORTS_DAY_S = 24 * 60 * 60.0
 
 # ============================================================================
 # Client diagnostics (routers/client_diagnostics.py, services/client_diagnostics_service.py)
@@ -1830,6 +2185,50 @@ CLIENT_DIAGNOSTICS_RATE_GLOBAL = 300
 CLIENT_DIAGNOSTICS_RATE_WINDOW_S = 60.0
 CLIENT_DIAGNOSTICS_RATE_MAX_CLIENTS = 10_000  # clients remembered; the oldest are forgotten beyond this
 CLIENT_IP_HEADER = "CF-Connecting-IP"  # set by Cloudflare at its edge, replacing what the visitor sent
+CLIENT_IPV6_PREFIX = 64  # an IPv6 client is counted by its /64 network (utils/client_address.client_ip)
+# AUTH_MODE unset without Cloudflare Access (an implicit dev mode) answers this computer only (utils/client_address.
+# request_is_local): a loopback peer, one of these Host names (port aside), and none of the headers Cloudflare adds.
+LOCAL_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]"})
+CLOUDFLARE_REQUEST_HEADERS = ("cf-ray", "cf-connecting-ip")
+# Bigger details of a diagnostic event are replaced by a marker (nested deeper than this, or with more values).
+CLIENT_DIAGNOSTICS_MAX_DETAILS_DEPTH = 8
+CLIENT_DIAGNOSTICS_MAX_DETAILS_ITEMS = 2000
+CLIENT_DIAGNOSTICS_MAX_BODY_BYTES = 64 * 1024  # the whole request: the fields above and their JSON
+
+# ============================================================================
+# Request bodies (config/body_limits.py, middleware/body_limit.py): 413 "too_large" above the limit of the route
+# ============================================================================
+# Every request: a declared Content-Length above the limit is refused before the app runs, a body without one is cut
+# off while it streams in. Routes that need more are listed in config/body_limits.py with the reason. nginx's
+# client_max_body_size must be at least the largest of them that the tunnel lets through (deploy/PRODUCTION.md).
+BODY_LIMIT_PUBLIC_BYTES = int(os.environ.get("BODY_LIMIT_PUBLIC_BYTES", str(1024**2)))  # /api/public/*
+# JSON routes. The largest list they take is 4 x MODEL_MAX_OBJECTS region ids (Rhino GUIDs: about 8 MB); text that
+# needs 4 bytes a character in memory costs about 10 times the body to parse, so 12 MB stays under 150 MB.
+BODY_LIMIT_DEFAULT_BYTES = int(os.environ.get("BODY_LIMIT_DEFAULT_BYTES", str(12 * 1024**2)))
+BODY_LIMIT_MESH_HASH_BYTES = 64  # one hash of a mesh request in JSON (32 hex characters, quotes, comma), rounded up
+# JSON bodies (middleware/body_limit.JsonBodyGuard, utils/json_shape.py): before anything parses one, its structure
+# characters ('[', '{', ','; those in strings count too) and its nesting are counted in the raw bytes; 413 "too_large"
+# above the route's cap. Parsing costs memory per value, not per byte: 23 MB of small nested lists took 1.2 GB. The
+# largest real scene (dev PC, 2026-12-16): 4.2 MB, 106,480 structure characters, depth 11; the scene's cap is about 9
+# times that. The default covers the largest lists other routes accept: 4 x MODEL_MAX_OBJECTS region ids plus
+# MODEL_MAX_OBJECTS layers, mesh hashes and objects of an analysis.
+JSON_STRUCTURE_MAX_SCENE = int(os.environ.get("JSON_STRUCTURE_MAX_SCENE", "1000000"))
+JSON_STRUCTURE_MAX_DEFAULT = int(os.environ.get("JSON_STRUCTURE_MAX_DEFAULT", "400000"))
+JSON_DEPTH_MAX = int(os.environ.get("JSON_DEPTH_MAX", "64"))
+# Bytes of JSON bodies being read and handled at once in the API process (each costs a few times its size while it is
+# parsed); beyond, requests wait their turn, one user after the other, instead of being refused.
+JSON_PARSE_BUDGET_BYTES = int(os.environ.get("JSON_PARSE_BUDGET_BYTES", str(128 * 1024**2)))
+# A body is received before it takes anything of that budget, so that a slow client holds up nobody else: each user (or
+# address) may have this many bodies arriving at once, and each one this long to arrive (408 after it).
+JSON_BODIES_ARRIVING_PER_USER = int(os.environ.get("JSON_BODIES_ARRIVING_PER_USER", "8"))
+JSON_BODY_TIMEOUT_S = float(os.environ.get("JSON_BODY_TIMEOUT_S", "120"))
+JSON_GUARD_INLINE_BYTES = 64 * 1024  # a larger body is measured in a thread, off the event loop
+# One scene save per user at a time (tabs of one user); a second one waits this long for it, then 429 "rate_limited",
+# and the frontend's saver tries again quietly (frontend SCENE_SAVE.BUSY_RETRY_*).
+SCENE_SAVE_WAIT_S = float(os.environ.get("SCENE_SAVE_WAIT_S", "5"))
+# A validation error (422) answers its first few problems, without the input they were found in.
+VALIDATION_ERRORS_MAX = 20
+VALIDATION_TEXT_MAX_CHARS = 200
 
 # ============================================================================
 # Model versions & update impact (services/model_version_impact_service.py, routers/projects.py)
@@ -1875,7 +2274,7 @@ BACKUP_SQLITE_SOURCES = (
     ("study/study_log.db", BACKEND_DIR / "data" / "study" / "study_log.db"),
 )
 # Left out of the DB change check (still copied): rewritten on every visit.
-BACKUP_SQLITE_VOLATILE_TABLES = ("sessions",)
+BACKUP_SQLITE_VOLATILE_TABLES = ("sessions", "auth_sessions")
 BACKUP_TREE_SOURCES = (
     ("projects", Path(PROJECTS_DATA_DIR)),
     ("soundscapes", Path(SOUNDSCAPE_DATA_DIR)),

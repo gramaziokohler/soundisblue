@@ -1,17 +1,25 @@
 """API router for impulse response management"""
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Request
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from typing import Optional
+import asyncio
 import json
 import os
+import shutil
 import tempfile
+import traceback
 
+from config.constants import IR_UPLOAD_MAX_BYTES
 from models.schemas import (
     ImpulseResponseMetadata,
     ImpulseResponseListResponse
 )
+from routers.model_deps import SpaceId, capped_form, form_file, form_value
 from services.impulse_response_service import ImpulseResponseService
-from services.io_jobs import run_blocking
+from services.media_quota import media_quota
+from services.plan_service import account_of
+from services.audio_decode import run_decode
 
 # Router will be initialized in main.py
 router = APIRouter()
@@ -25,15 +33,12 @@ def init_impulse_response_router(service: ImpulseResponseService):
 
 
 @router.post("/api/impulse-responses/upload", response_model=ImpulseResponseMetadata)
-async def upload_impulse_response(
-    req: Request,
-    file: UploadFile = File(...),
-    name: str = Form(...),
-    acoustic_metrics: Optional[str] = Form(None),
-    measure: bool = Form(True),  # False: no acoustic analysis (a grid point's on-demand IR: the heatmap has them)
-):
+async def upload_impulse_response(req: Request, space_id: SpaceId):
     """
     Upload an impulse response file
+
+    Multipart: ``file``, ``name``, ``acoustic_metrics``, ``measure`` (False: no acoustic analysis, for a grid point's
+    on-demand IR: the heatmap has them); at most IR_UPLOAD_MAX_BYTES in all (cut off while it streams in).
 
     Accepts WAV files with 1, 2, 4, or 16+ channels.
     Files with >16 channels will be truncated to first 16 channels (TOA).
@@ -51,53 +56,61 @@ async def upload_impulse_response(
     """
     if not ir_service:
         raise HTTPException(status_code=500, detail="IR service not initialized")
+    await asyncio.to_thread(media_quota.check_room, space_id, account_of(req).plan)  # 403 "storage_limit"
 
-    # Validate file type
-    if not file.filename.endswith('.wav'):
-        raise HTTPException(
-            status_code=400,
-            detail="Only WAV files are supported"
-        )
-    known_metrics = None
-    if acoustic_metrics:
-        try:
-            parsed = json.loads(acoustic_metrics)
-        except json.JSONDecodeError:
-            raise HTTPException(status_code=400, detail="acoustic_metrics must be JSON")
-        if not isinstance(parsed, dict):
-            raise HTTPException(status_code=400, detail="acoustic_metrics must be an object")
-        known_metrics = {k: v for k, v in parsed.items()
-                         if k in ("acoustic_parameters", "acoustic_parameters_bands") and isinstance(v, dict)}
-
-    # Save uploaded file to temporary location
+    too_large = f"The impulse response file is larger than {IR_UPLOAD_MAX_BYTES // 1024**2} MB."
+    tmp_path = None
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp_file:
-            content = await file.read()
-            tmp_file.write(content)
-            tmp_path = tmp_file.name
+        async with capped_form(req, IR_UPLOAD_MAX_BYTES, too_large) as form:
+            file = form_file(form, "file")
+            name = form_value(form, "name", str, None)
+            acoustic_metrics = form_value(form, "acoustic_metrics", str, None)
+            measure = form_value(form, "measure", bool, True)
+            if name is None:
+                raise HTTPException(status_code=422, detail="The request needs a name")
+
+            # Validate file type
+            if not (file.filename or "").endswith('.wav'):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only WAV files are supported"
+                )
+            known_metrics = None
+            if acoustic_metrics:
+                try:
+                    parsed = json.loads(acoustic_metrics)
+                except json.JSONDecodeError:
+                    raise HTTPException(status_code=400, detail="acoustic_metrics must be JSON")
+                if not isinstance(parsed, dict):
+                    raise HTTPException(status_code=400, detail="acoustic_metrics must be an object")
+                known_metrics = {k: v for k, v in parsed.items()
+                                 if k in ("acoustic_parameters", "acoustic_parameters_bands") and isinstance(v, dict)}
+
+            # Save uploaded file to temporary location
+            with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp_file:
+                tmp_path = tmp_file.name
+                await run_in_threadpool(shutil.copyfileobj, file.file, tmp_file)
 
         # Process IR file (into the caller's space); measuring it is CPU work, off the event loop
-        space_id = getattr(getattr(req, "state", None), "session_id", None)
-        metadata, output_path = await run_blocking(
+        metadata, output_path = await run_decode(space_id,  # 413 "too_large" above the decode limits
             ir_service.process_ir_file, tmp_path, name, space_id, known_metrics, measure,
         )
-        
-        # Clean up temp file
-        os.unlink(tmp_path)
-        
         return metadata
-        
-    except ValueError as e:
+
+    except HTTPException:
+        raise
+    except ValueError as e:  # the file's channel layout: no path in these messages
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=500, 
-            detail=f"Error processing IR file: {str(e)}"
-        )
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Error processing IR file")
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 @router.get("/api/impulse-responses", response_model=ImpulseResponseListResponse)
-async def list_impulse_responses(req: Request):
+async def list_impulse_responses(space_id: SpaceId):
     """
     List all available impulse responses
     
@@ -108,18 +121,15 @@ async def list_impulse_responses(req: Request):
         raise HTTPException(status_code=500, detail="IR service not initialized")
     
     try:
-        space_id = getattr(getattr(req, "state", None), "session_id", None)
         irs = ir_service.list_impulse_responses(space_id)
         return ImpulseResponseListResponse(impulse_responses=irs)
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error listing impulse responses: {str(e)}"
-        )
+    except Exception:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Error listing impulse responses")
 
 
 @router.delete("/api/impulse-responses/{ir_id}")
-async def delete_impulse_response(ir_id: str, req: Request):
+async def delete_impulse_response(ir_id: str, space_id: SpaceId):
     """
     Delete an impulse response
     
@@ -133,16 +143,11 @@ async def delete_impulse_response(ir_id: str, req: Request):
         raise HTTPException(status_code=500, detail="IR service not initialized")
     
     try:
-        space_id = getattr(getattr(req, "state", None), "session_id", None)
         deleted = ir_service.delete_impulse_response(ir_id, space_id)
-        if not deleted:
-            raise HTTPException(status_code=404, detail=f"Impulse response '{ir_id}' not found")
-        
-        return {"message": f"Impulse response '{ir_id}' deleted successfully"}
-    except ValueError as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error deleting impulse response: {str(e)}"
-        )
+    except Exception:  # its ValueError holds the file's path
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Error deleting impulse response")
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Impulse response '{ir_id}' not found")
+    media_quota.forget(space_id)
+    return {"message": f"Impulse response '{ir_id}' deleted successfully"}

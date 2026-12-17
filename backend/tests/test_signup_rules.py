@@ -243,6 +243,8 @@ def test_a_bad_exempt_entry_is_ignored():
     ("A@ETHZ.CH", True),
     ("a@student.ethz.ch", True),
     ("a@deep.student.ethz.ch", True),
+    ("a@arch.ethz.ch", True),  # the architecture department, named by the operator
+    ("a@arch.ethz.ch.evil.com", False),
     ("a@ethz.ch.evil.com", False),
     ("a@notethz.ch", False),
     ("a@evilethz.ch", False),

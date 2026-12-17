@@ -39,7 +39,7 @@ export type CardColor =
  * Card types - identifies the category of card (single source of truth)
  *
  * Analysis types: 'audio', 'text'
- * Sound types: 'text-to-audio', 'upload', 'library', 'sample-audio'
+ * Sound types: 'text-to-audio', 'upload', 'catalog', 'sample-audio'
  * Acoustics types: 'resonance', 'pyroomacoustics', 'pffdtd', 'hybrid', 'import-irs'
  */
 export type CardType =
@@ -48,7 +48,6 @@ export type CardType =
   | 'text-to-audio'
   | 'text-to-speech'
   | 'upload'
-  | 'library'
   | 'catalog'
   | 'sample-audio'
   | 'resonance'
@@ -71,7 +70,6 @@ export const CARD_TYPE_LABELS: Record<CardType, string> = {
   'text-to-audio': 'Text-to-Audio',
   'text-to-speech': 'Text-to-Speech',
   'upload': 'Upload custom audio',
-  'library': 'Library Sound',
   'catalog': 'Catalog Sound',
   'sample-audio': 'Sample Audio',
   'resonance': 'Shoebox simulation',
@@ -102,8 +100,6 @@ export const CARD_TYPE_DESCRIPTIONS: Record<CardType, string> = {
     'Convert typed text into spoken audio via a TTS model. Each line becomes a speech segment managed by the variants bar. Choose the spoken language in Advanced settings.',
   'upload':
     'Import a .wav, .mp3 audio file. The first',
-  'library':
-    'Search the Freesound / BBC Sound Effects API and use a pre-recorded clip as the source.',
   'catalog':
     'Pick from a curated built-in catalog of sounds — no network or LLM required.',
   'sample-audio': 'A dry-recorded sound sample.',

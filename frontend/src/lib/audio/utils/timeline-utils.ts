@@ -223,12 +223,6 @@ function getSoundColor(metadata: SoundMetadata): string {
     return 'var(--color-material-start)';
   }
 
-  // Library sounds (from BBC or Freesound)
-  // Check if URL contains library indicators
-  if (soundEvent.url && (soundEvent.url.includes('library') || soundEvent.url.includes('bbc') || soundEvent.url.includes('freesound'))) {
-    return 'var(--color-success)';
-  }
-
   // Text-to-Audio (TangoFlux generated)
   return 'var(--color-primary)';
 }

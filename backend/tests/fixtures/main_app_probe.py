@@ -97,7 +97,7 @@ def _as_dev_member(folder: str) -> dict:
         _use_store(patch, folder)
         client = TestClient(main.app)
         return {"plan": client.get("/api/me").json().get("plan"),
-                "library_search": client.post("/api/library/search", json={}).status_code}
+                "scene_edit": client.post("/api/scene-edit", json={}).status_code}
     finally:
         patch.undo()
 

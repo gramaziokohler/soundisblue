@@ -43,8 +43,6 @@ export function buildSoundGenerationSectionProps(
     onReprocessSounds: props.onReprocessSounds,
     onUploadAudio: props.onUploadAudio,
     onClearUploadedAudio: props.onClearUploadedAudio,
-    onLibrarySearch: props.onLibrarySearch,
-    onLibrarySoundSelect: props.onLibrarySoundSelect,
     onStartLinkingEntity: props.onStartLinkingEntity,
     onCancelLinkingEntity: props.onCancelLinkingEntity,
     onFinishLinkingEntity: props.onFinishLinkingEntity,

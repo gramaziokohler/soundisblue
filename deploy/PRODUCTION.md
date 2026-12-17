@@ -250,7 +250,7 @@ Limits for everyone (same file; `soundisblue restart api` after a change):
 | `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
 
 Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
-chat, custom voices, single prompts outside a scene, sound-library search or ElevenLabs; they run the default
+chat, custom voices, single prompts outside a scene or ElevenLabs; they run the default
 models. The table that decides it is `backend/config/access_policy.py`.
 
 ### Preparation, in this order
@@ -274,8 +274,7 @@ models. The table that decides it is `backend/config/access_policy.py`.
    the backup retention (a deleted account stays in backups for up to 12 months) and the fact that Clerk stores login
    data in the US, then remove the "Draft" notice.
 7. **Offsite backup.** Accounts live in `app.db`. Set `BackupOffsiteDir` as described in [Data backups](#data-backups).
-8. **Licences.** Confirm that the BBC library licence allows public use (it stays members-only until then) and whether
-   your use of Stability AI models needs registration.
+8. **Licences.** Confirm whether your use of Stability AI models needs registration.
 
 ### Cloudflare Access around the switch
 

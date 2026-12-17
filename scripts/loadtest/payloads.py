@@ -88,8 +88,3 @@ BROWSE_GETS = (
     "/api/impulse-responses",
     "/api/queue/status",
 )
-LIBRARY_QUERIES = ("rain", "footsteps", "birds", "traffic", "crowd", "wind")
-
-
-def library_search_payload(query: str) -> dict:
-    return {"prompt": query, "max_results": 5}

@@ -13,13 +13,13 @@ import { cardEventId } from "@/utils/config-id";
 /**
  * Create a SoundEvent from a configuration and audio URL.
  *
- * Used for uploaded and library sounds.
+ * Used for uploaded sounds.
  *
  * @param config - Sound generation configuration
  * @param url - Audio file URL (blob or HTTP)
  * @param originalIndex - Original index in the config array
  * @param totalSounds - Total number of sounds being generated (all modes combined)
- * @param idPrefix - ID prefix ('uploaded' or 'library')
+ * @param idPrefix - ID prefix ('uploaded')
  * @returns Complete SoundEvent object
  */
 export function createSoundEventFromUpload(
@@ -52,9 +52,6 @@ export function createSoundEventFromUpload(
   if (idPrefix === 'uploaded' && config.uploadedAudioInfo?.filename) {
     // For uploaded audio, use the filename (without extension)
     displayName = config.uploadedAudioInfo.filename.replace(/\.[^/.]+$/, '');
-  } else if (idPrefix === 'library' && config.selectedLibrarySound?.description) {
-    // For library sounds, use the description
-    displayName = config.selectedLibrarySound.description;
   } else if (config.display_name) {
     // Fallback to config display_name if no source-specific name available
     displayName = config.display_name;
@@ -69,11 +66,7 @@ export function createSoundEventFromUpload(
   // Determine prompt
   let prompt = config.prompt;
   if (!prompt) {
-    if (idPrefix === 'library' && config.selectedLibrarySound?.description) {
-      prompt = config.selectedLibrarySound.description;
-    } else {
-      prompt = `${idPrefix.charAt(0).toUpperCase() + idPrefix.slice(1)} audio`;
-    }
+    prompt = `${idPrefix.charAt(0).toUpperCase() + idPrefix.slice(1)} audio`;
   }
 
   return {
@@ -89,7 +82,7 @@ export function createSoundEventFromUpload(
     total_copies: 1,
     volume_dbfs: config.dbfs ?? DEFAULT_SOUND_CONFIG.dbfs, // Default to -18 dBFS
     interval_seconds: config.interval_seconds ?? DEFAULT_SOUND_CONFIG.interval_seconds, // 0 = back-to-back auto loop
-    isUploaded: true, // Mark as uploaded/library sound
+    isUploaded: true, // Mark as uploaded sound
     // Include entity_index (primary) and entity_indices (all) if entities are present.
     // For entities with a Speckle ID but no numeric index, use originalIndex as a sentinel
     // so SoundSphereManager treats the sound as entity-linked (no floating sphere).

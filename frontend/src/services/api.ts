@@ -331,7 +331,6 @@ export interface ServiceVersions {
   tangoflux: ServiceVersionInfo;
   audioldm2: ServiceVersionInfo;
   stable_audio_3: ServiceVersionInfo;
-  bbc: ServiceVersionInfo;
   llm_providers: LLMProviders;
   yamnet: ServiceVersionInfo;
   'gemini-tts': ServiceVersionInfo;

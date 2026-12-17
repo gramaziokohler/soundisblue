@@ -53,7 +53,6 @@ delete_screenshots
 delete_sed_segment
 directivity_balloon
 directivity_preview
-download_library_sound
 duplicate_scenario
 extract_sed_segments
 foley_artist
@@ -110,7 +109,6 @@ run_simulation
 save_screenshot
 save_scene
 scenarist
-search_library
 send_scenes
 set_job_client_meta
 speech_agent

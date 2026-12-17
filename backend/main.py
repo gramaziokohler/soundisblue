@@ -69,7 +69,7 @@ from services.directivity_service import ensure_presets_built
 from services.anechoic_sound_service import AnechoicSoundService
 
 # Import routers
-from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, library_search, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs, admin, anechoic_sounds
+from routers import generation, sounds, stable_audio, sed_analysis, sed_extract, reprocess, impulse_responses, pffdtd, pffdtd_free, pyroomacoustics, simulation_deps, simulation_preflight, acoustics_engines, hybrid, tokens, tts, tts_voices, loop_analysis, jobs, auth, preferences, materials, directivities, bug_reports, share, client_diagnostics, scene_edit, projects, project_archive, project_scene, storage, clerk_webhooks, elevenlabs, admin, anechoic_sounds
 
 # Import constants
 from config.constants import (
@@ -393,7 +393,6 @@ app.include_router(sounds.router)
 app.include_router(stable_audio.router)
 app.include_router(sed_analysis.router)
 app.include_router(sed_extract.router)
-app.include_router(library_search.router)
 app.include_router(reprocess.router)
 app.include_router(impulse_responses.router)
 app.include_router(pffdtd.router)
@@ -425,7 +424,6 @@ def get_service_versions(llm_model: str = None):
     from services.compas_acoustics_engine import get_service_version_info as compas_acoustics_version_info
     from services.audio_service import AudioService
     from services.stable_audio_service import StableAudioService
-    from services.bbc_service import get_service_version_info as bbc_version_info
     from services.llm_service import LLMService
     from services.sed_service import SEDService
     from services.pffdtd_job import pffdtd_available
@@ -436,7 +434,6 @@ def get_service_versions(llm_model: str = None):
         "compas_acoustics": compas_acoustics_version_info(),
         "tangoflux": AudioService.get_service_version_info(),
         "stable_audio_3": StableAudioService.get_service_version_info(),
-        "bbc": bbc_version_info(),
         "llm_providers": LLMService.get_service_version_info(),
         "yamnet": SEDService.get_service_version_info(),
         "pffdtd": {"name": "PFFDTD (vendored, CUDA)", "version": PFFDTD_VERSION, "available": pffdtd_available() is None},

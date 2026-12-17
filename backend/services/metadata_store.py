@@ -343,7 +343,8 @@ CREATE TABLE IF NOT EXISTS share_reports (
 CREATE TABLE IF NOT EXISTS access_requests (
     user_hash   TEXT PRIMARY KEY,
     message     TEXT NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    notified_at TEXT                             -- when the administrators were last emailed about this request
 );
 
 -- Every change an administrator makes (services/admin_service.py). Values are plans, statuses and numbers, never an
@@ -476,6 +477,9 @@ class MetadataStore:
         share_cols = {r["name"] for r in conn.execute("PRAGMA table_info(project_shares)").fetchall()}
         if "blocked_at" not in share_cols:
             conn.execute("ALTER TABLE project_shares ADD COLUMN blocked_at TEXT")
+        request_cols = {r["name"] for r in conn.execute("PRAGMA table_info(access_requests)").fetchall()}
+        if "notified_at" not in request_cols:
+            conn.execute("ALTER TABLE access_requests ADD COLUMN notified_at TEXT")
 
     def _query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -1315,12 +1319,26 @@ class MetadataStore:
         ) > 0
 
     # ── access requests ──────────────────────────────────────────────────
-    def upsert_access_request(self, user_hash: str, message: str) -> None:
-        self._execute(
-            "INSERT INTO access_requests (user_hash, message, created_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(user_hash) DO UPDATE SET message = excluded.message, created_at = excluded.created_at",
-            (user_hash, message, _now()),
-        )
+    def upsert_access_request(self, user_hash: str, message: str) -> bool:
+        """Store the account's request (one per account, the latest text kept). True when it is new or its text
+        changed: sending the same text again only renews its date."""
+        with self.transaction():
+            old = self._query("SELECT message FROM access_requests WHERE user_hash = ?", (user_hash,))
+            self._execute(
+                "INSERT INTO access_requests (user_hash, message, created_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_hash) DO UPDATE SET message = excluded.message, created_at = excluded.created_at",
+                (user_hash, message, _now()),
+            )
+            return not old or old[0]["message"] != message
+
+    def claim_access_notification(self, user_hash: str, now: str, not_after: str) -> bool:
+        """Mark the request as announced at ``now`` unless it was announced at ``not_after`` or later. True when
+        this call claimed it (one winner when two arrive together)."""
+        return self._execute(
+            "UPDATE access_requests SET notified_at = ? WHERE user_hash = ? "
+            "AND (notified_at IS NULL OR notified_at <= ?)",
+            (now, user_hash, not_after),
+        ) > 0
 
     def delete_access_request(self, user_hash: str) -> None:
         self._execute("DELETE FROM access_requests WHERE user_hash = ?", (user_hash,))

@@ -360,6 +360,8 @@ class AuthSessionService:
         user = store.get_user(user_hash)
         if user is None or user["plan"] != PLAN_FREE or user["status"] != USER_STATUS_ACTIVE:
             return
+        if store.has_plan_decision(user_hash):  # an administrator set this account free: that decision stands
+            return
         store.set_user_plan(user_hash, PLAN_MEMBER)
         store.delete_access_request(user_hash)
         store.add_admin_log(ADMIN_LOG_MEMBER_EMAIL_DOMAIN, "plan", user_hash, PLAN_FREE, PLAN_MEMBER)

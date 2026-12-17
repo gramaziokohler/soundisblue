@@ -291,6 +291,14 @@ def test_a_raise_that_already_happened_is_not_logged_again(env):
     assert len(env.store.list_admin_log()) == 1
 
 
+def test_an_administrators_plan_decision_is_never_undone_at_sign_in(env):
+    free = env.account("demoted@ethz.ch", PLAN_FREE, "user_demoted")
+    env.store.add_admin_log("admin_hash", "plan", free["user_hash"], PLAN_MEMBER, PLAN_FREE)  # an admin set it free
+    user = env.service.link_account("user_demoted", ClerkUser("demoted@ethz.ch", "Demoted"), HOME)
+    assert user["plan"] == PLAN_FREE
+    assert len(env.store.list_admin_log()) == 1  # nothing added
+
+
 def test_an_account_that_changes_to_a_member_address_is_raised(env):
     free = env.sign_up("someone@example.com", subject="user_x")
     user = env.service.link_account("user_x", ClerkUser("someone@student.ethz.ch", "Name"), HOME)

@@ -1347,6 +1347,11 @@ class MetadataStore:
             (_now(), admin_hash, action, target, old_value, new_value),
         )
 
+    def has_plan_decision(self, user_hash: str) -> bool:
+        """Whether the plan of this account was ever set by an administrator or by the member-domain rule."""
+        return bool(self._query(
+            "SELECT 1 FROM admin_log WHERE action = 'plan' AND target = ? LIMIT 1", (user_hash,)))
+
     def list_admin_log(self) -> list[dict]:
         return [dict(r) for r in self._query("SELECT * FROM admin_log ORDER BY id")]
 

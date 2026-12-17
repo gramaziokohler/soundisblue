@@ -279,6 +279,8 @@ touches an account that exists:
   `ethz.ch.evil.com` and `notethz.ch` are not) is created a member and is not counted against the network. A free,
   active account of such an address becomes a member at its next sign-in (its access request is cleared, and the change
   is in `admin_log` as `system:member-email-domain`). A member is never lowered, and a blocked account stays as it is.
+  An account whose plan an administrator (or this rule) ever set is never raised again: setting an ETH account to free
+  on `/admin` sticks.
 
 ### Preparation, in this order
 

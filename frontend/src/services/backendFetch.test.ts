@@ -76,6 +76,18 @@ describe('backendFetch credentials', () => {
   });
 });
 
+describe('backendFetch for a guest (no renewer is registered)', () => {
+  it('returns the 401 as it is and never leaves the page', async () => {
+    const { backendFetch, fetchImpl, leave, renew, renewal } = setup({ answers: [signedOut], renewer: false });
+    expect((await backendFetch(`${API}/api/me/preferences`)).status).toBe(401);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(renew).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
+    expect(renewal.enabled).toBe(false);
+    expect(renewal.status).toBe('ok');
+  });
+});
+
 describe('backendFetch session renewal', () => {
   it('renews once for parallel 401s and repeats each request once', async () => {
     const { backendFetch, fetchImpl, renew } = setup({ answers: [signedOut, signedOut, signedOut] });

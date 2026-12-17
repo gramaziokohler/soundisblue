@@ -4,6 +4,7 @@
 
 import { useEffect, useRef } from 'react';
 import { loadUserPreferences } from '@/lib/user-preferences-sync';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 
 /**
@@ -18,7 +19,7 @@ export function useUserPreferencesSync(): void {
     if (started.current) return;
     started.current = true;
     // Anonymous share viewers have no preferences (and no identity).
-    if (isShareViewActive()) return;
+    if (isShareViewActive() || isGuestActive()) return;
     void loadUserPreferences();
   }, []);
 }

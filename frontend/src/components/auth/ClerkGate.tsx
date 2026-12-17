@@ -5,17 +5,20 @@
  * once our session cookie names an active account, exchanging the Clerk token for the cookie when needed (an
  * account that has not accepted the terms yet gets a notice over the app: `TermsNotice`). Before the app mounts it clears another account's saved state and registers the session
  * renewal that every backend request then shares, across the browser's tabs too (one exchange at a time).
+ * A signed-out visitor of a page that allows guests (the fresh Home of the app) gets `GuestGate` instead of the login.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth, useClerk } from '@clerk/react';
 import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
+import { GuestGate } from '@/components/auth/GuestGate';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { RenewalNotice } from '@/components/auth/RenewalNotice';
 import { TermsNotice } from '@/components/auth/TermsNotice';
 import { useTimedOut } from '@/hooks/useTimedOut';
 import { clearPreviousAccount } from '@/lib/auth/accountSwitch';
 import { decideGate, type Answer } from '@/lib/auth/authGateDecision';
+import { guestMayOpen } from '@/lib/auth/guestAccess';
 import { settleGenerationsWhenVisible } from '@/lib/plan/currentPlan';
 import { authApi } from '@/services/authApi';
 import {
@@ -92,7 +95,7 @@ function adoptAccount(me: Me): void {
   useAccountStore.getState().setMe(me);
 }
 
-function Gate({ children }: { children: ReactNode }) {
+function Gate({ children, allowGuest }: { children: ReactNode; allowGuest: boolean }) {
   const { isLoaded, isSignedIn, getToken, sessionId } = useAuth();
   const { signOut } = useClerk();
   const [me, setMe] = useState<Answer<Me> | null>(null);
@@ -116,7 +119,15 @@ function Gate({ children }: { children: ReactNode }) {
         cookieMatches: isLoaded && isCookieOfSession(window.localStorage, sessionId),
         me,
         exchange: exchanged,
+        guestAllowed: guestMayOpen(allowGuest, window.location.search),
       });
+  // A guest who signs in (another tab, or Clerk completing a login here) starts over as that account: one new page,
+  // so no store of the guest page survives into it. Never from a page that was not a guest: no loop.
+  const wasGuest = useRef(false);
+  useEffect(() => {
+    if (step.kind === 'guest') wasGuest.current = true;
+    else if (wasGuest.current) window.location.reload();
+  }, [step.kind]);
 
   useEffect(() => {
     // Clerk goes to `redirectUrl` itself once signed out.
@@ -205,6 +216,7 @@ function Gate({ children }: { children: ReactNode }) {
     );
   }
   if (clerkTimedOut) return <AuthProblemPanel problem="unreachable" onRetry={reloadPage} />;
+  if (step.kind === 'guest') return <GuestGate>{children}</GuestGate>;
   if (step.kind === 'problem') {
     return <AuthProblemPanel problem={step.problem} onRetry={retry} onSignOut={isLoaded ? logout : undefined} />;
   }
@@ -216,13 +228,15 @@ const reloadPage = () => window.location.reload();
 
 interface ClerkGateProps {
   publishableKey: string;
+  /** The page shows its app to a signed-out visitor (the fresh Home); every other page sends them to the login. */
+  allowGuest?: boolean;
   children: ReactNode;
 }
 
-export default function ClerkGate({ publishableKey, children }: ClerkGateProps) {
+export default function ClerkGate({ publishableKey, allowGuest = false, children }: ClerkGateProps) {
   return (
     <ClerkRoot publishableKey={publishableKey}>
-      <Gate>{children}</Gate>
+      <Gate allowGuest={allowGuest}>{children}</Gate>
     </ClerkRoot>
   );
 }

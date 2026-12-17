@@ -6,6 +6,7 @@
 
 import { chooseElevenLabsPath, type ElevenLabsPath } from '@/lib/audio/elevenlabsAudio';
 import { apiService } from '@/services/api';
+import { isGuestActive } from '@/store/guestStore';
 
 interface Availability {
   userKeySet: boolean;
@@ -42,7 +43,8 @@ export function setServerKeySet(isSet: boolean): void {
 
 /** Ask the server once whether it has a key; a failure counts as no key until asked again. */
 export function loadServerKeyStatus(): Promise<void> {
-  if (state.serverKeySet !== null) return Promise.resolve();
+  // A signed-out visitor generates nothing: the key status stays unknown, and nothing is asked.
+  if (state.serverKeySet !== null || isGuestActive()) return Promise.resolve();
   loading ??= apiService
     .getTokenStatus()
     .then((status) => update({ serverKeySet: status.elevenlabs_api_key_set ?? false }))

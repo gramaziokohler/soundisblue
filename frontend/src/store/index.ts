@@ -58,6 +58,7 @@ export { useShareConfigStore, selectShareConfig, pruneShareConfig, linkKey, link
 export type { ShareLinkEnd } from './shareConfigStore';
 export { useShareViewStore, selectIsShareView } from './shareViewStore';
 export { useAccountStore } from './accountStore';
+export { useGuestStore } from './guestStore';
 
 export { useTransportTimeStore, selectTransportWholeSeconds } from './transportTimeStore';
 

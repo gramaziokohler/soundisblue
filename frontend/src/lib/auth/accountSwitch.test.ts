@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearPreviousAccount, PER_USER_STORAGE_KEYS } from '@/lib/auth/accountSwitch';
+import { clearAccountStateForGuest, clearPreviousAccount, PER_USER_STORAGE_KEYS } from '@/lib/auth/accountSwitch';
 import { AUTH, STORAGE_KEYS } from '@/utils/constants';
 import { COLOR_THEME_STORAGE_KEY } from '@/utils/color-theme';
 
@@ -66,5 +66,49 @@ describe('clearPreviousAccount', () => {
       ]),
     );
     expect(PER_USER_STORAGE_KEYS).not.toContain(COLOR_THEME_STORAGE_KEY);
+  });
+});
+
+describe('clearAccountStateForGuest', () => {
+  it('removes what the last account left behind, and forgets that account', () => {
+    const local = filled();
+    const session = filled();
+    local.setItem(AUTH.LAST_USER_STORAGE_KEY, 'alice');
+
+    expect(clearAccountStateForGuest([local, session])).toBe(true);
+
+    for (const key of PER_USER_STORAGE_KEYS) {
+      expect(local.getItem(key)).toBeNull();
+      expect(session.getItem(key)).toBeNull();
+    }
+    expect(local.getItem(AUTH.LAST_USER_STORAGE_KEY)).toBeNull();
+    expect(local.getItem(COLOR_THEME_STORAGE_KEY)).toBe('dark');
+  });
+
+  it('keeps what an earlier guest of this browser did: it goes on into the first account', () => {
+    const local = filled();
+    expect(clearAccountStateForGuest([local])).toBe(false);
+    expect(local.getItem(STORAGE_KEYS.INFLIGHT_JOBS)).toBe('x');
+    // A guest is nobody's account: it never writes the last user.
+    expect(local.getItem(AUTH.LAST_USER_STORAGE_KEY)).toBeNull();
+  });
+
+  it('keeps the draft a guest typed for the sign-up', () => {
+    const local = filled();
+    local.setItem(AUTH.LAST_USER_STORAGE_KEY, 'alice');
+    local.setItem(AUTH.GUEST_DRAFT_STORAGE_KEY, '{"prompt":"hi"}');
+    clearAccountStateForGuest([local]);
+    expect(local.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).toBe('{"prompt":"hi"}');
+  });
+
+  it('never touches the draft when a first account signs in after guest use', () => {
+    const local = filled();
+    local.setItem(AUTH.GUEST_DRAFT_STORAGE_KEY, '{"prompt":"hi"}');
+    expect(clearPreviousAccount('bob', [local])).toBe(false);
+    expect(local.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).toBe('{"prompt":"hi"}');
+    // And when another account was there before, the draft still stays: it is not a per-user key.
+    local.setItem(AUTH.LAST_USER_STORAGE_KEY, 'alice');
+    expect(clearPreviousAccount('carol', [local])).toBe(true);
+    expect(local.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).toBe('{"prompt":"hi"}');
   });
 });

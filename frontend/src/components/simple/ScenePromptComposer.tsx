@@ -26,6 +26,9 @@ import { useElevenLabsAvailable } from '@/hooks/useElevenLabsAvailable';
 import { modelForPlan, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
 import { defaultSceneOptions, useAnalysisStore, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
 import { chooseModel } from '@/lib/user-preferences-sync';
+import { applyDraftOptions, clearGuestDraft, draftOf, readGuestDraft, saveGuestDraft } from '@/lib/auth/guestDraft';
+import { requireAccount } from '@/lib/auth/requireAccount';
+import { useGuestStore } from '@/store/guestStore';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import {
   AUDIO_MODEL_ELEVENLABS,
@@ -55,6 +58,9 @@ const formatDuration = (s: number) => formatSceneDuration(s * MS_PER_SECOND);
 const IMAGE_TYPES = SIMPLE_MODE.IMAGE_ACCEPT.split(',');
 const isImageFile = (file: File) => IMAGE_TYPES.includes(file.type);
 const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+
+/** What a signed-out visitor typed before signing up (`lib/auth/guestDraft.ts`); null on the server and when there is none. */
+const savedGuestDraft = () => (typeof window === 'undefined' ? null : readGuestDraft(window.sessionStorage));
 
 export interface ScenePromptComposerProps {
   onSubmit: (prompt: string, options: SceneWorkflowOptions) => void;
@@ -105,8 +111,12 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   // Space typology = title of the analysis new scenes reuse (the newest one).
   const analyzedTitle = useAnalysisStore((s) => analyzedSpaceTitle(s.analysisConfigs[latestAnalyzedContextIndex(s.analysisConfigs)]));
 
-  const [prompt, setPrompt] = useState('');
-  const [options, setOptions] = useState<SceneWorkflowOptions>(() => defaultSceneOptions());
+  // After sign-up the prompt typed as a guest is still here; only the send needs the account.
+  const isGuest = useGuestStore((s) => s.isGuest);
+  const [prompt, setPrompt] = useState(() => savedGuestDraft()?.prompt ?? '');
+  const [options, setOptions] = useState<SceneWorkflowOptions>(() =>
+    applyDraftOptions(defaultSceneOptions(), savedGuestDraft()),
+  );
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
@@ -115,6 +125,13 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+  // A guest's text survives the trip through sign-up; an account has had its draft back by now.
+  useEffect(() => {
+    if (!isGuest) clearGuestDraft(window.sessionStorage);
+  }, [isGuest]);
+  useEffect(() => {
+    if (isGuest) saveGuestDraft(window.sessionStorage, draftOf(prompt, options));
+  }, [isGuest, prompt, options]);
 
   const patch = (p: Partial<SceneWorkflowOptions>) => setOptions((o) => ({ ...o, ...p }));
   // With a model loaded or an image attached, the scenario can be built without text.
@@ -134,6 +151,8 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
 
   const submit = () => {
     if (!canSend) return;
+    // The prompt stays in the box: a signed-out visitor is asked to sign up, and nothing is sent or cleared.
+    if (!requireAccount()) return;
     onSubmit(prompt.trim(), {
       ...options,
       audioModel,

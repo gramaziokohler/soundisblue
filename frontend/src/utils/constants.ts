@@ -3780,6 +3780,18 @@ export const AUTH = {
   TERMS_LINK: 'Terms of use',
   PRIVACY_LINK: 'Privacy notice',
   DOCS_LINK: 'Docs',
+  /** sessionStorage: what a signed-out visitor typed in the scene composer, kept for the trip through sign-up. */
+  GUEST_DRAFT_STORAGE_KEY: 'soundisblue-guest-draft',
+  /** The bottom bar's button for a signed-out visitor, and its tooltip. */
+  SIGN_UP_BUTTON: 'Sign up',
+  SIGN_UP_BUTTON_TITLE: 'Sign up to use Sound is blue',
+  /** The prompt a signed-out visitor gets when an action needs the server (generating, uploading, saving…). */
+  SIGN_UP_PROMPT_TITLE: 'Create a free account',
+  SIGN_UP_PROMPT_TEXT: 'Sign up to generate scenes and save your work. It takes a minute.',
+  SIGN_UP_PROMPT_SIGN_UP: 'Sign up',
+  SIGN_UP_PROMPT_SIGN_IN: 'Sign in',
+  SIGN_UP_PROMPT_CANCEL: 'Cancel',
+  SIGN_UP_PROMPT_TERMS_BEFORE: 'By signing up you accept the ',
 } as const;
 
 /** What the account gate says when it cannot open the app, and what the user can do next. */

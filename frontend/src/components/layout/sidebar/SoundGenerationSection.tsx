@@ -4,6 +4,7 @@
 
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { planLockText } from '@/lib/plan/planAccess';
 import { scenarioIdOfSound } from '@/utils/generationScenario';
 import { useMuteSolo } from '@/hooks/useMuteSolo';
@@ -323,6 +324,8 @@ export function SoundGenerationSection({
 
   // Handle type selection from dropdown
   const handleTypeSelect = useCallback(async (type: CardType) => {
+    // The bundled sample comes from the server: a signed-out visitor gets the sign-up prompt, and no card.
+    if (type === 'sample-audio' && !requireAccount()) return;
     const newOriginalIndex = soundConfigs.length; // new config will be appended at this index
     onAddConfig(type);
 

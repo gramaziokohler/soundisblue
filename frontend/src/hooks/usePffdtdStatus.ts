@@ -4,8 +4,9 @@
 
 import { useEffect, useState } from 'react';
 import { apiService } from '@/services/api';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
-import { SHARE_VIEW } from '@/utils/constants';
+import { AUTH, SHARE_VIEW } from '@/utils/constants';
 import type { PffdtdStatus } from '@/types/pffdtd';
 
 export interface UsePffdtdStatusReturn extends PffdtdStatus {
@@ -24,6 +25,8 @@ let cached: Promise<PffdtdStatus> | null = null;
 
 function fetchStatus(): Promise<PffdtdStatus> {
   if (isShareViewActive()) return Promise.resolve({ available: false, reason: SHARE_VIEW.BLOCKED_REQUEST });
+  // A signed-out visitor runs nothing here: say so without asking the server (it answers 401).
+  if (isGuestActive()) return Promise.resolve({ available: false, reason: AUTH.SIGN_UP_BUTTON_TITLE });
   if (!cached) {
     cached = apiService.getPffdtdStatus().catch((err: unknown) => {
       cached = null;

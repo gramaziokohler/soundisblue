@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { usePlan } from '@/hooks/usePlan';
 import { apiService } from '@/services/api';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { PFFDTD } from '@/utils/constants';
 import type { PffdtdGpuMemory } from '@/types/pffdtd';
@@ -32,7 +33,7 @@ export function usePffdtdGpuMemory(): PffdtdGpuMemory | null {
   const { canSimulate } = usePlan();
 
   useEffect(() => {
-    if (isShareViewActive() || !canSimulate) return; // visitors and free accounts run nothing
+    if (isShareViewActive() || isGuestActive() || !canSimulate) return; // visitors and free accounts run nothing
     subscribers.add(setMemory);
     if (timer === null) {
       load();

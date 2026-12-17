@@ -6,6 +6,7 @@ import { useCallback, useState } from 'react';
 import { discoverRunningJobs, reconcileFinishedSimulations } from '@/hooks/useJobRecovery';
 import { homeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { useProjectEvents } from '@/hooks/useProjectEvents';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { adoptHomeStage, openSavedProject, projectIdFromUrl } from '@/lib/project/open-project';
 import { projectUrl, ROUTES } from '@/utils/routes';
 import { resetUndoAfterLoad, type MutableFlag } from '@/lib/project/scene-restore';
@@ -115,6 +116,8 @@ export function useProjectSession({
 
   /** Run one change of projects; a failure leaves the page as it is. */
   const exclusively = useCallback(async (failure: string, work: () => Promise<void>) => {
+    // Every project is the account's: a signed-out visitor gets the sign-up prompt, and nothing is created.
+    if (!requireAccount()) return;
     setIsBusy(true);
     try {
       await work();

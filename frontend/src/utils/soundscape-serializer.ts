@@ -102,23 +102,24 @@ function restorePffdtdSettings(s: SoundscapeSimulationSettings | undefined): Pff
 }
 
 /**
- * Coerce a persisted schedule to numbers. The backend `SoundscapeSoundEvent`
- * schema requires `list[float]`, but a stale localStorage / legacy payload can
- * carry `MM:SS` strings or numeric strings that would otherwise fail save
- * validation ("Input should be a valid number"). `MM:SS` is parsed, numbers and
- * numeric strings pass through; anything unparseable is dropped.
- */
-/**
  * Card types that no longer exist, and the one a saved card of that type becomes. A 'library' card (a sound searched in the removed sound library) was
  * an upload in disguise: its audio was copied into the project, so it restores as an upload card holding that clip.
  */
 const REMOVED_CARD_TYPES: Readonly<Record<string, SoundGenerationConfig['type']>> = { library: 'upload' };
 
 function restoreCardType(type: string | undefined): SoundGenerationConfig['type'] {
-  if (type && type in REMOVED_CARD_TYPES) return REMOVED_CARD_TYPES[type];
+  // Own keys only: `in` would also match Object.prototype names such as "constructor".
+  if (type && Object.prototype.hasOwnProperty.call(REMOVED_CARD_TYPES, type)) return REMOVED_CARD_TYPES[type];
   return type as SoundGenerationConfig['type'];
 }
 
+/**
+ * Coerce a persisted schedule to numbers. The backend `SoundscapeSoundEvent`
+ * schema requires `list[float]`, but a stale localStorage / legacy payload can
+ * carry `MM:SS` strings or numeric strings that would otherwise fail save
+ * validation ("Input should be a valid number"). `MM:SS` is parsed, numbers and
+ * numeric strings pass through; anything unparseable is dropped.
+ */
 function toNumericTimestamps(ts: unknown): number[] | undefined {
   if (!Array.isArray(ts) || ts.length === 0) return undefined;
   const out: number[] = [];

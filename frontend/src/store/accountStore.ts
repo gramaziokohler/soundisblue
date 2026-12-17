@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { runSignOut, type ClerkSignOut, type SceneLeave, type SignOutResult } from '@/lib/auth/signOutFlow';
+import { requestAccessState, withAccessRequested } from '@/lib/plan/requestAccess';
 import { authApi } from '@/services/authApi';
 import { sessionRenewal } from '@/services/sessionRenewal';
 import type { AuthMode, Me } from '@/types';
@@ -20,11 +21,18 @@ interface AccountState {
   clerkSignOut: ClerkSignOut | null;
   /** The open project's scene saver, registered by `useSceneSave` so that signing out saves it first. */
   sceneLeave: SceneLeave | null;
+  /** The "request a full account" dialog, mounted once by the account gate; any lock or button opens it. */
+  requestAccessOpen: boolean;
 
   setAuthMode: (mode: AuthMode) => void;
   setMe: (me: Me) => void;
   setClerkSignOut: (signOut: ClerkSignOut | null) => void;
   setSceneLeave: (leave: SceneLeave | null) => void;
+  /** Open the dialog; does nothing unless this account can still ask (a free account in Clerk mode, not yet sent). */
+  openRequestAccess: () => void;
+  closeRequestAccess: () => void;
+  /** The request was sent: the account says so until the next read of `GET /api/me` confirms it. */
+  markAccessRequested: () => void;
   /** Read the account again (`GET /api/me`); null when that fails. Only the latest read is kept. */
   load: () => Promise<Me | null>;
   /**
@@ -44,11 +52,18 @@ export const useAccountStore = create<AccountState>()(
       authMode: null,
       clerkSignOut: null,
       sceneLeave: null,
+      requestAccessOpen: false,
 
       setAuthMode: (authMode) => set({ authMode }, false, 'account/setAuthMode'),
       setMe: (me) => set({ me }, false, 'account/setMe'),
       setClerkSignOut: (clerkSignOut) => set({ clerkSignOut }, false, 'account/setClerkSignOut'),
       setSceneLeave: (sceneLeave) => set({ sceneLeave }, false, 'account/setSceneLeave'),
+      openRequestAccess: () => {
+        if (requestAccessState(get().authMode, get().me) !== 'available') return;
+        set({ requestAccessOpen: true }, false, 'account/openRequestAccess');
+      },
+      closeRequestAccess: () => set({ requestAccessOpen: false }, false, 'account/closeRequestAccess'),
+      markAccessRequested: () => set({ me: withAccessRequested(get().me) }, false, 'account/markAccessRequested'),
 
       load: async () => {
         const sequence = ++loadSequence;
@@ -75,7 +90,7 @@ export const useAccountStore = create<AccountState>()(
           },
           { skipSave },
         );
-        if (result === 'signed-out') set({ me: null }, false, 'account/logout');
+        if (result === 'signed-out') set({ me: null, requestAccessOpen: false }, false, 'account/logout');
         return result;
       },
     }),

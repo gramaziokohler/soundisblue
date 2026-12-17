@@ -2,18 +2,19 @@
 
 /**
  * A free account's scene generations where a scene starts: "2 of 3 generations left", the one-line hint before the
- * first one, why a start is not possible now (none left, or one running), and "Request access" at zero. Shows
- * nothing for members and outside Clerk mode.
+ * first one, why a start is not possible now (none left, or one running), and "Request a full account" at zero.
+ * Shows nothing for members and outside Clerk mode.
  */
 
-import { useState } from 'react';
-import { RequestAccessDialog } from '@/components/plan/RequestAccessDialog';
+import { RequestAccessButton } from '@/components/plan/RequestAccessButton';
 import { usePlan } from '@/hooks/usePlan';
 import { generationsLeft, sceneStartBlock } from '@/lib/plan/planAccess';
 import { PLAN, generationsLeftLabel } from '@/utils/constants';
 
 export interface GenerationCreditsProps {
   className?: string;
+  /** False where the request is offered anyway (the account page): no second button for it. */
+  showRequest?: boolean;
 }
 
 /**
@@ -22,9 +23,8 @@ export interface GenerationCreditsProps {
  * <GenerationCredits />
  * ```
  */
-export function GenerationCredits({ className = '' }: GenerationCreditsProps) {
+export function GenerationCredits({ className = '', showRequest = true }: GenerationCreditsProps) {
   const access = usePlan();
-  const [asking, setAsking] = useState(false);
   const { generations } = access;
   if (!access.isFree || generations === null) return null;
 
@@ -41,12 +41,9 @@ export function GenerationCredits({ className = '' }: GenerationCreditsProps) {
           <p className="m-0">
             {PLAN.NO_GENERATIONS_LEFT} {PLAN.EXISTING_STAY}
           </p>
-          <button type="button" className="bubble-chip self-start" onClick={() => setAsking(true)}>
-            {PLAN.REQUEST_ACCESS}
-          </button>
+          {showRequest && <RequestAccessButton variant="chip" className="self-start" />}
         </>
       )}
-      {asking && <RequestAccessDialog onClose={() => setAsking(false)} />}
     </div>
   );
 }

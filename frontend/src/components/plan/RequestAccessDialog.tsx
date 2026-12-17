@@ -1,28 +1,29 @@
 'use client';
 
-/** "Request access": a free account asks the administrator for a full account (`POST /api/access-request`). */
+/**
+ * "Request a full account": a free account asks the administrator for one (`POST /api/access-request`). Mounted once
+ * by the account gate and opened through `useAccountStore().openRequestAccess()`.
+ */
 
 import { useId, useState } from 'react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Notice } from '@/components/ui/Notice';
 import { authApi } from '@/services/authApi';
+import { useAccountStore } from '@/store';
 import { ApiError } from '@/utils/api-error';
 import { FORM_FIELD_CLASS, PLAN } from '@/utils/constants';
 
-export interface RequestAccessDialogProps {
-  onClose: () => void;
-}
-
 /**
  * One open request per user: sending again is accepted and changes nothing, so the dialog never says "already sent".
+ * After a send the account is marked (`me.access_requested`), so every entry point shows "Request sent".
  *
  * Usage:
  * ```tsx
- * {asking && <RequestAccessDialog onClose={() => setAsking(false)} />}
+ * {open && <RequestAccessDialog onClose={closeRequestAccess} />}
  * ```
  */
-export function RequestAccessDialog({ onClose }: RequestAccessDialogProps) {
+export function RequestAccessDialog({ onClose }: { onClose: () => void }) {
   const fieldId = useId();
   const [message, setMessage] = useState('');
   const [state, setState] = useState<'editing' | 'sending' | 'sent'>('editing');
@@ -33,6 +34,7 @@ export function RequestAccessDialog({ onClose }: RequestAccessDialogProps) {
     setError(null);
     try {
       await authApi.requestAccess(message.trim());
+      useAccountStore.getState().markAccessRequested();
       setState('sent');
     } catch (err) {
       console.warn('[plan] access request failed:', err);

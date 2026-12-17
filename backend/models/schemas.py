@@ -1969,6 +1969,7 @@ class CurrentUser(BaseModel):
     auth_mode: str = ""  # "cloudflare" | "clerk" | "dev"
     terms_accepted: bool = False
     generations: Optional[GenerationAllowance] = None  # free accounts only; null for members
+    access_requested: bool = False  # a free account in clerk mode with an open request for a full account
 
 
 class ElevenLabsSoundEffectRequest(BaseModel):

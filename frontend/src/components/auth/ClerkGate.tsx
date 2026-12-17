@@ -13,6 +13,7 @@ import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { RenewalNotice } from '@/components/auth/RenewalNotice';
 import { TermsNotice } from '@/components/auth/TermsNotice';
+import { RequestAccessHost } from '@/components/plan/RequestAccessHost';
 import { useTimedOut } from '@/hooks/useTimedOut';
 import { clearPreviousAccount } from '@/lib/auth/accountSwitch';
 import { decideGate, type Answer } from '@/lib/auth/authGateDecision';
@@ -201,6 +202,7 @@ function Gate({ children }: { children: ReactNode }) {
         {children}
         <RenewalNotice />
         <TermsNotice />
+        <RequestAccessHost />
       </>
     );
   }

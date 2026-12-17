@@ -488,3 +488,12 @@ def test_a_user_inserted_without_a_plan_is_a_member(tmp_path):
             plans = dict(con.execute("SELECT email, plan FROM users").fetchall())
         con.close()
         assert set(plans.values()) == {"member"}, (path, plans)
+
+
+def test_an_account_has_an_access_request_until_it_is_deleted(store):
+    assert store.has_access_request("h1") is False
+    store.upsert_access_request("h1", "please")
+    assert store.has_access_request("h1") is True
+    assert store.has_access_request("h2") is False  # another account's request is not this one's
+    store.delete_access_request("h1")
+    assert store.has_access_request("h1") is False

@@ -1,0 +1,28 @@
+# Pressing "Ready for review" on a PR is the user's merge decision: this turns on GitHub auto-merge (squash), so
+# the PR merges by itself once the required checks of its base branch pass (master: frontend, backend lint,
+# pytest). A PR opened directly as non-draft gets auto-merge too. Agents open drafts and never mark them ready.
+# pull_request_target runs this file from the base branch with a write token and never checks out the PR's code.
+# A merge into master deploys to production (the supervisor pulls it).
+name: auto-merge-on-ready
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enable squash auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Enabling fails when the PR is already mergeable (checks green): merge it directly then.
+          # Branch protection still blocks a direct merge whose required checks have not passed.
+          gh pr merge "$PR" --repo "$REPO" --auto --squash || gh pr merge "$PR" --repo "$REPO" --squash

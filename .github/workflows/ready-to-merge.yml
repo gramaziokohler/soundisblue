@@ -1,5 +1,6 @@
-# When every pr-checks job passes on a PR's latest commit, mark the PR ready for review and comment that it can
-# be merged. The comment is the user's "ready to merge" notification (GitHub mail / app); agents never poll CI.
+# When every pr-checks job passes on a PR's latest commit, comment that it can be merged. The comment is the
+# user's "ready to merge" notification (GitHub mail / app); agents never poll CI. It never marks the PR ready:
+# pressing Ready is the user's merge decision (auto-merge-on-ready.yml).
 # Red checks do not notify here: the agent's Auto-fix wakes on them, fixes and pushes again.
 # workflow_run workflows only run from the default branch, so this takes effect once merged into master.
 name: ready-to-merge
@@ -16,7 +17,7 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - name: Mark ready and comment
+      - name: Comment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -26,5 +27,10 @@ jobs:
           pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number,headRefOid \
             --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number")
           if [ -z "$pr" ]; then echo "No open PR at $HEAD_SHA (a newer commit is being checked)"; exit 0; fi
-          gh pr ready "$pr" --repo "$REPO" || true
-          gh pr comment "$pr" --repo "$REPO" --body "All checks are green on \`${HEAD_SHA:0:7}\`: ready to merge."
+          draft=$(gh pr view "$pr" --repo "$REPO" --json isDraft --jq .isDraft)
+          if [ "$draft" = "true" ]; then
+            msg="All checks are green on \`${HEAD_SHA:0:7}\`: press **Ready for review** to merge."
+          else
+            msg="All checks are green on \`${HEAD_SHA:0:7}\`: auto-merge is on, merging."
+          fi
+          gh pr comment "$pr" --repo "$REPO" --body "$msg"

@@ -141,12 +141,16 @@ assigned to `bouiz` (`gh pr create --assignee bouiz`; GitHub refuses `--reviewer
 into `master`, which **deploys to production**; "hotfix" is the only direct commit to `master`. Titles
 `Area: statement`. Pull with rebase. The devflow hook asks before any push/commit/merge on `master` and denies
 force-pushes and `--no-verify`. After pushing a fix, the agent turns on Auto-fix for its PR, fixes red checks
-itself and never polls CI; `.github/workflows/ready-to-merge.yml` marks the PR ready and comments once every
-check is green, which is the user's cue to merge. (user's rule, 2026-12-04) Every feature or fix the user asks
+itself and never polls CI; `.github/workflows/ready-to-merge.yml` comments once every check is green.
+Every PR merges by auto-merge: the user pressing **Ready for review** is the merge decision, and
+`.github/workflows/auto-merge-on-ready.yml` then turns on squash auto-merge, so the PR merges once the required
+checks pass (at once if they already have). Agents therefore always open PRs as drafts and never mark one ready
+(`gh pr ready`) nor open one as non-draft, which would merge it. (user's rules, 2026-12-04 and 2026-12-17)
+Every feature or fix the user asks
 for goes on a new branch of its own, in its own worktree when other sessions share the checkout (they switch its
 branch: seen 2026-12-16). On it the agent works without asking: commits, pushes, opens a draft PR, turns on
-Auto-fix, fixes red checks, merges into its own branches. The user is asked once, at the end: the squash-merge into
-`master`, when every check is green. (user's rules, 2026-12-05 and 2026-12-16) That wait is for `master` only: an agent may merge into any other
+Auto-fix, fixes red checks, merges into its own branches. The merge into `master` is the user's: they press Ready.
+(user's rules, 2026-12-05 and 2026-12-16) That wait is for `master` only: an agent may merge into any other
 branch (`git merge`, or `gh pr merge` on a PR whose base is not `master`/`main`) without asking; check the base
 with `gh pr view <n> --json baseRefName` first. (user's rule, 2026-12-14)
 

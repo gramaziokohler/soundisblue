@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { BubblePanel } from '@/components/ui/BubblePanel';
 import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
 import { ScenePromptComposer } from './ScenePromptComposer';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { useSceneWorkflowStore, useUIStore, useModelStore, selectHasProject } from '@/store';
 import { useHomeComposerStore } from '@/store/homeComposerStore';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
@@ -54,6 +55,8 @@ export function HomeSceneComposer() {
   }, [isOpen, onHomeStage]);
 
   const handleSubmit = useCallback((prompt: string, options: SceneWorkflowOptions) => {
+    // Before `startScene` makes its local cards: a signed-out visitor's send creates nothing.
+    if (!requireAccount()) return;
     const usageIndex = startScene(prompt, options);
     const home = useHomeComposerStore.getState();
     home.setSubmitted(usageIndex);

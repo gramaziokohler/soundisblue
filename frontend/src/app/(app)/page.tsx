@@ -72,6 +72,8 @@ import { useProjectSession } from "@/hooks/useProjectSession";
 import { useSceneSave } from "@/hooks/useSceneSave";
 import { reconcileEntityLinks } from "@/lib/model/reconcile-entity-links";
 import { clearScene } from "@/lib/project/scene-restore";
+import { requireAccount } from "@/lib/auth/requireAccount";
+import { isGuestActive } from "@/store/guestStore";
 import { dropOldModelLink } from "@/lib/project/open-project";
 import { openSharedProject } from "@/lib/project/open-shared-project";
 import { isFreshHomeUrl } from "@/utils/homeStage";
@@ -948,7 +950,7 @@ function HomeContent() {
 
   // Handler: Extract SED audio segments and inject them as upload-type sound cards
   const handleAudioExtract = useCallback(async (config: AudioAnalysisConfig, originalIndex: number) => {
-    if (!config.audioFile) return;
+    if (!config.audioFile || !requireAccount()) return;
     const result = analysis.analysisResults.find((r) => r.configIndex === originalIndex);
     if (!result) return;
     const selectedPrompts = result.prompts.filter((p) => p.selected);
@@ -1241,6 +1243,8 @@ function HomeContent() {
   // Saving and leaving
   // ============================================================================
   const handleSave = useCallback(() => {
+    // A signed-out visitor has nothing to save to: the sign-up prompt, not the naming dialog.
+    if (!requireAccount()) return;
     if (useModelStore.getState().project) void saver.save();
     else setIsNamingProject(true);
   }, [saver]);
@@ -1984,6 +1988,8 @@ function HomeContent() {
   useEffect(() => {
     if (!recoveryResolved || cleanupDoneRef.current) return;
     cleanupDoneRef.current = true;
+    // A signed-out visitor has no files on the server to clean (and no session to ask with).
+    if (isGuestActive()) return;
     if (hasInflightJobs || recoveredSomething) {
       console.log('[page:cleanup] Skipping cleanup — in-flight/recovered jobs present');
       return;
@@ -2212,7 +2218,7 @@ function HomeContent() {
           <SpeckleScene
             isBootstrappingModel={isBootstrappingModel || projectState.isOpening}
             onUploadNewVersion={(file) => { void projects.uploadModel(file); }}
-            onSendScenes={() => setShowSendScenesModal(true)}
+            onSendScenes={() => { if (requireAccount()) setShowSendScenesModal(true); }}
             onContinueUpload={() => { void projects.continueUpload(); }}
             onStartLinkingEntity={handleStartLinkingEntity}
             onFinishLinkingEntity={handleFinishLinkingEntity}

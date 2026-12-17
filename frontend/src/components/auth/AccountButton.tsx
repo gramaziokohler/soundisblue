@@ -2,8 +2,10 @@
 
 /**
  * Account entry of the scene bottom bar (Clerk mode only): the signed-in email, the account page, the administration
- * page for administrators, and Sign out. Nothing is shown in the other modes, where the backend names the user and
- * there is no session to end. Signing out saves the open scene first; when that fails it asks before going on.
+ * page for administrators, and Sign out. A signed-out visitor gets a "Sign up" button in its place, which goes to the
+ * login page (what they typed stays: `lib/auth/guestDraft.ts`). Nothing is shown in the other modes, where the backend
+ * names the user and there is no session to end. Signing out saves the open scene first; when that fails it asks
+ * before going on.
  */
 
 import { useCallback, useState } from 'react';
@@ -12,9 +14,9 @@ import { ActionMenu, type ActionMenuItem } from '@/components/ui/ActionMenu';
 import { BarButton } from '@/components/ui/BarButton';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModalShell } from '@/components/ui/ModalShell';
-import { useAccountStore } from '@/store';
+import { useAccountStore, useGuestStore } from '@/store';
 import { ACCOUNT_PAGE, ADMIN_PAGE, AUTH } from '@/utils/constants';
-import { ROUTES } from '@/utils/routes';
+import { loginUrl, ROUTES } from '@/utils/routes';
 
 interface AccountButtonProps {
   /** Icon size of the bar's buttons. */
@@ -24,6 +26,7 @@ interface AccountButtonProps {
 export function AccountButton({ iconSize }: AccountButtonProps) {
   const me = useAccountStore((s) => s.me);
   const authMode = useAccountStore((s) => s.authMode);
+  const isGuest = useGuestStore((s) => s.isGuest);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const [askUnsaved, setAskUnsaved] = useState(false);
   const close = useCallback(() => setAnchor(null), []);
@@ -33,6 +36,17 @@ export function AccountButton({ iconSize }: AccountButtonProps) {
     if (result === 'unsaved') setAskUnsaved(true);
   }, []);
 
+  if (isGuest) {
+    return (
+      <BarButton
+        primary
+        title={AUTH.SIGN_UP_BUTTON_TITLE}
+        label={AUTH.SIGN_UP_BUTTON}
+        icon={<CircleUser size={iconSize} strokeWidth={2} aria-hidden="true" />}
+        onClick={() => window.location.assign(loginUrl(ROUTES.APP))}
+      />
+    );
+  }
   if (authMode !== 'clerk' || !me) return null;
 
   const items: ActionMenuItem[] = [

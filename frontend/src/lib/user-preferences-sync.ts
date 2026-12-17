@@ -18,6 +18,7 @@
 import type { UserPreferences } from '@/types';
 import type { ColorThemePreference } from '@/utils/color-theme';
 import { apiService } from '@/services/api';
+import { isGuestActive } from '@/store/guestStore';
 import { useUIStore, useAudioControlsStore, useSoundscapeStore, runAsLoad } from '@/store';
 import {
   DEFAULT_ACCENT_COLOR_HEX,
@@ -210,6 +211,8 @@ export function reapplyUserPreferences(): void {
 
 /** Fetch and apply the current user's preferences. Idempotent per session. */
 export async function loadUserPreferences(): Promise<void> {
+  // A signed-out visitor has no preferences, and nothing of theirs is saved: no read, no subscription, no PUT.
+  if (isGuestActive()) return;
   ensureSubscribed();
   try {
     const prefs = await apiService.getUserPreferences();

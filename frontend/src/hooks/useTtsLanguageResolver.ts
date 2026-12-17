@@ -4,6 +4,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
+import { isGuestActive } from '@/store/guestStore';
 import type { TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
 import { TTS_LANGUAGE } from '@/utils/constants';
 
@@ -34,7 +36,9 @@ export interface UseTtsLanguageResolverReturn {
 
 // Shared across every input on the page — the dialect list rarely changes.
 let dialectsPromise: Promise<TtsDialectsResponse> | null = null;
-function loadDialects(force = false): Promise<TtsDialectsResponse> {
+export function loadDialects(force = false): Promise<TtsDialectsResponse | null> {
+  // A signed-out visitor has no custom voices to suggest, and the list is the server's.
+  if (isGuestActive()) return Promise.resolve(null);
   if (!dialectsPromise || force) {
     dialectsPromise = apiService.listTtsDialects().catch((err) => {
       dialectsPromise = null;
@@ -72,7 +76,7 @@ export function useTtsLanguageResolver(): UseTtsLanguageResolverReturn {
   useEffect(() => {
     mounted.current = true;
     loadDialects()
-      .then((d) => mounted.current && setDialects(d))
+      .then((d) => mounted.current && d && setDialects(d))
       .catch(() => { /* suggestions are optional */ });
     return () => {
       mounted.current = false;
@@ -87,6 +91,8 @@ export function useTtsLanguageResolver(): UseTtsLanguageResolverReturn {
       setMatch(null);
       return null;
     }
+    // A signed-out visitor has no voice library to check the language against.
+    if (isGuestActive()) return null;
     setResolving(true);
     try {
       const result = await apiService.resolveTtsLanguage(trimmed);
@@ -103,6 +109,7 @@ export function useTtsLanguageResolver(): UseTtsLanguageResolverReturn {
   }, []);
 
   const createCustomVoice = useCallback(async (dialect: string, description: string, languageCode?: string) => {
+    if (!requireAccount()) return;
     setError(null);
     setCreating({ dialect, progress: 0, status: 'Starting…' });
     try {

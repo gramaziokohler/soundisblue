@@ -57,6 +57,7 @@ import {
   normalizeSoundCategory,
   type SoundCategoryKey,
   SOUND_GEN_CONCURRENCY,
+  AUTH,
 } from '@/utils/constants';
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { reprocessBatches } from '@/utils/reprocessBatches';
@@ -75,6 +76,7 @@ import {
 } from '@/utils/generationSignature';
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { currentPlanAccess, planModel } from '@/lib/plan/currentPlan';
 import { groupByScenario, scenarioIdOfBatch } from '@/utils/generationScenario';
 import { usageCards } from './usageCardsLookup';
@@ -1509,6 +1511,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleTypeChange: async (index, type) => {
+          // The bundled sample comes from the server: a signed-out visitor gets the sign-up prompt, the card keeps its type.
+          if (type === 'sample-audio' && !requireAccount()) return;
           const { soundConfigs } = get();
           const config = soundConfigs[index];
           let updated: SoundGenerationConfig;
@@ -1626,6 +1630,9 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleGenerateInternal: async (targetIndices, options) => {
+          // Every generation is the account's (the server answers 401): a signed-out visitor gets the sign-up prompt
+          // and no pending state, before any card is marked as generating.
+          if (!requireAccount()) return { error: AUTH.SIGN_UP_BUTTON_TITLE };
           const {
             soundConfigs,
             soundscapeData,
@@ -2693,6 +2700,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleRegenerateSingle: async (targetIndex) => {
+          if (!requireAccount()) return;
           const state = get();
           const config = state.soundConfigs[targetIndex];
           if (!config) return;
@@ -2930,6 +2938,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         regenerateVariantInPlace: async (targetIndex, variantIdx, newPrompt) => {
+          if (!requireAccount()) return;
           const state = get();
           const config = state.soundConfigs[targetIndex];
           if (!config) return;

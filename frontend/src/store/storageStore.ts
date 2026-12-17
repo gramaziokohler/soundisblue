@@ -15,6 +15,7 @@ import {
 } from '@/lib/project/storage-selection';
 import { apiService } from '@/services/api';
 import { useModelStore } from '@/store/modelStore';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import type { StorageUsageResponse } from '@/types';
 
@@ -76,7 +77,7 @@ export const useStorageStore = create<StorageState>()(
         isDeleting: false,
 
         load: async () => {
-          if (isShareViewActive()) return; // the storage is the owner's
+          if (isShareViewActive() || isGuestActive()) return; // the storage is the owner's
           const request = ++loadRequest;
           set({ isLoading: true }, false, 'storage/load');
           try {

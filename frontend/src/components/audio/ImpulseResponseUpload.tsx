@@ -10,7 +10,9 @@ import { IRPreviewContent, IRPreviewPanel } from "@/components/audio/IRPreviewPa
 import { bandMetricsOfIR, withBandHeadline } from "@/lib/acoustics/band-metrics";
 import { MiniIRWaveform } from "@/components/audio/MiniIRWaveform";
 import { useUIStore } from "@/store";
+import { isGuestActive } from "@/store/guestStore";
 import { isShareViewActive } from "@/store/shareViewStore";
+import { requireAccount } from "@/lib/auth/requireAccount";
 import { FileDropRow } from "@/components/ui/FileDropRow";
 import { apiService } from "@/services/api";
 import { useApiErrorHandler } from "@/hooks/useApiErrorHandler";
@@ -242,7 +244,8 @@ export function ImpulseResponseUpload({
   const loadImpulseResponses = async () => {
     // Share view: no IR library (it is per user); the card's mapping carries the
     // IRs, already pointing at the share's public IR route.
-    if (isShareViewActive()) return;
+    // A signed-out visitor has no IR library either.
+    if (isShareViewActive() || isGuestActive()) return;
     setIsLoading(true);
     setError(null);
     try {
@@ -395,7 +398,7 @@ export function ImpulseResponseUpload({
 
   const uploadPairIR = async (files: FileList | File[], sourceId: string, receiverId: string) => {
     const file = Array.from(files)[0];
-    if (!file) return;
+    if (!file || !requireAccount()) return;
 
     setIsUploading(true);
     setError(null);
@@ -447,7 +450,7 @@ export function ImpulseResponseUpload({
   // ── Single-IR-per-listener upload (applies one IR to all of a listener's pairs) ──
   const uploadListenerIR = async (files: FileList | File[], pairs: SourceReceiverPair[]) => {
     const file = Array.from(files)[0];
-    if (!file || pairs.length === 0) return;
+    if (!file || pairs.length === 0 || !requireAccount()) return;
 
     setIsUploading(true);
     setError(null);

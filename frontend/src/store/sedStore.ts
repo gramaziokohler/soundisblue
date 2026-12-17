@@ -11,6 +11,7 @@ import { temporal } from 'zundo';
 import { devtools } from 'zustand/middleware';
 import type { SEDAudioInfo, DetectedSound, SEDAnalysisOptions } from '@/types';
 import { loadAudioFileWithBuffer } from '@/lib/audio/utils/audio-info';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { DEFAULT_DBFS, LLM_SUGGESTED_INTERVAL_SECONDS, DEFAULT_DURATION_SECONDS } from '@/utils/constants';
 import { apiService } from '@/services/api';
 import { startPolling, createPollRegistry } from '@/lib/poll-until-done';
@@ -95,6 +96,8 @@ export const useSEDStore = create<SEDStoreState>()(
         },
 
         analyzeSoundEvents: async (file, numSounds) => {
+          // Sound event detection runs on the server: a signed-out visitor gets the sign-up prompt and no "Uploading…".
+          if (!requireAccount()) return;
           set(
             { isSEDAnalyzing: true, sedError: null, sedProgress: 'Uploading audio file...' },
             false,

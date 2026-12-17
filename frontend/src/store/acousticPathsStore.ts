@@ -10,6 +10,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { apiService } from '@/services/api';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import type { EngineCapabilities } from '@/lib/acoustics/geometric-engine';
 import type { AcousticPathsFocus, AcousticPathsPayload } from '@/types/acousticPaths';
@@ -73,7 +74,7 @@ export const useAcousticPathsStore = create<AcousticPathsStoreState>()(
       capabilitiesLoaded: false,
 
       loadCapabilities: async () => {
-        if (get().capabilitiesLoaded || isShareViewActive()) return; // visitors run nothing
+        if (get().capabilitiesLoaded || isShareViewActive() || isGuestActive()) return; // visitors run nothing
         set({ capabilitiesLoaded: true }, false, 'paths/capabilitiesRequested');
         try {
           const capabilities = await apiService.getAcousticsEngines();

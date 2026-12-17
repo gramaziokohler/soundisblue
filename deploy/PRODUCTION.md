@@ -191,6 +191,17 @@ redirect to `/`), media files answer only to their owner, and the ElevenLabs key
 | `clerk` | Our cookie `soundisblue_auth`, made from a Clerk login. No cookie: 401, never an anonymous user. | `AUTH_MODE=clerk` |
 | `dev` | The dev bypass or an anonymous cookie. The API refuses to start in this mode while Access is configured. Left unset (no `AUTH_MODE`, no Access), it answers this computer only: another device, another host name than `localhost` / `127.0.0.1` / `[::1]`, or a request through Cloudflare gets 403 `not_local`. The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) exist in this mode only. | Unset and no Access settings (this computer only), or `AUTH_MODE=dev` (LAN tests) |
 
+**`/` is open to signed-out visitors, as a Home preview.** In clerk mode a visitor without a Clerk session who opens
+`https://soundisblue.com/` sees the real Home stage (the rotating room and the scene composer) instead of the login. It
+is read-only in effect: the API still answers 401 `signed_out` to every route but `/api/public/*`, `/api/healthz`,
+`/api/auth/*` and the Clerk webhook, and no route was made public for it. The page makes no server call of its own (no
+`/api/me`, preferences, storage, or session exchange) and registers no session renewer, so a 401 never sends it to the
+login. Anything that needs the server (send in the composer, uploading a model, opening or saving a project, the
+project list, storage, bug reports, simulations, saving settings keys) opens the "Create a free account" prompt, and a
+"Sign up" button sits in the bottom bar. What the visitor typed in the composer is kept in `sessionStorage` and is back
+after sign-up. A project address (`/?project=…`), `/account` and `/admin` still go to the login. Cloudflare and dev
+modes are unchanged.
+
 ### Environment variables
 
 Put every value in `.env.local` (untracked), never in `.env`, in git or in a chat. Only names are listed here.
@@ -416,6 +427,11 @@ next restart; put it in `.env.local` to keep it.
 With a Clerk account that is not an administrator, in a private window unless stated:
 
 - [ ] **Sign up** with Google, then with an email code. The app opens at `/` at once, with a small notice at the bottom ("By using Sound is blue you accept the Terms of use and the Privacy notice", with OK); it does not come back on the next load.
+- [ ] **Signed-out visitor.** In a private window (no Clerk session) open `https://soundisblue.com/`: Home shows with the room
+  rotating and the composer, with no redirect to `/login` and no 401 in the browser's network tab (only
+  `/api/public/*`, `/api/auth/logout` and the Clerk calls). Type a prompt and press send: the "Create a free account"
+  prompt opens and nothing starts. Choose Sign up, create the account: back on `/`, the prompt text is still in the
+  composer. `/?project=<id>` and `/account` still go to the login.
 - [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
   scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
   how many are left.

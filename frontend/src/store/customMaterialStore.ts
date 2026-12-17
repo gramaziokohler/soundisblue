@@ -20,6 +20,8 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { CUSTOM_MATERIAL } from '@/utils/constants';
 import type {
@@ -82,8 +84,8 @@ export const useCustomMaterialStore = create<CustomMaterialStoreState>()(
       load: async (force = false) => {
         const { status } = get();
         if (!force && (status === 'loading' || status === 'ready')) return;
-        // The anonymous share view has no library — only the payload's snapshot.
-        if (isShareViewActive()) {
+        // The anonymous share view and a signed-out visitor have no library — only the payload's snapshot.
+        if (isShareViewActive() || isGuestActive()) {
           set({ status: 'ready', error: null }, false, 'customMaterial/loaded');
           return;
         }
@@ -129,9 +131,15 @@ export const useCustomMaterialStore = create<CustomMaterialStoreState>()(
       setSnapshot: (materials) => set({ snapshot: materials }, false, 'customMaterial/setSnapshot'),
 
       dialog: null,
-      openEditor: (options = {}) =>
-        set({ dialog: { kind: 'editor', ...options } }, false, 'customMaterial/openEditor'),
-      openManager: () => set({ dialog: { kind: 'manager' } }, false, 'customMaterial/openManager'),
+      // The library is the account's: a signed-out visitor gets the sign-up prompt instead of a dialog.
+      openEditor: (options = {}) => {
+        if (!requireAccount()) return;
+        set({ dialog: { kind: 'editor', ...options } }, false, 'customMaterial/openEditor');
+      },
+      openManager: () => {
+        if (!requireAccount()) return;
+        set({ dialog: { kind: 'manager' } }, false, 'customMaterial/openManager');
+      },
       closeDialog: () =>
         set(
           (s) => ({

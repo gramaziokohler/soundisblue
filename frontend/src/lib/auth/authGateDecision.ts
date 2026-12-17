@@ -26,11 +26,15 @@ export interface GateState {
   me: Answer<Me> | null;
   /** The exchange of the Clerk token for our cookie; null until tried. Tried once per page load. */
   exchange: Answer<null> | null;
+  /** The page shows its app to a visitor without an account (`guestMayOpen`). */
+  guestAllowed: boolean;
 }
 
 export type GateStep =
   | { kind: 'wait' }
   | { kind: 'open' }
+  /** Signed out on a page that allows guests: the app opens without an account (`GuestGate`). */
+  | { kind: 'guest' }
   | { kind: 'load-me' }
   | { kind: 'exchange' }
   | { kind: 'login' }
@@ -70,7 +74,7 @@ export function decideGate(state: GateState): GateStep {
   if (!state.clerkLoaded) return { kind: 'wait' };
   // Clerk says who sits at the browser. A cookie left by somebody else's login never opens the app: without a
   // Clerk session it is dropped, and for another Clerk session it is replaced before anything is read with it.
-  if (!state.clerkSignedIn) return { kind: 'login' };
+  if (!state.clerkSignedIn) return state.guestAllowed ? { kind: 'guest' } : { kind: 'login' };
   if (exchange === null && !state.cookieMatches) return { kind: 'exchange' };
   // A failed exchange left the old cookie in place: stop here, never read anything with it.
   if (exchange !== null && exchange.kind !== 'ok') return problem(problemOf(exchange));

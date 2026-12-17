@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import type { CleanParams, CompressorParams, DelayParams, DriveParams, FxChain, FxInstance, GainParams, GateParams, LimiterParams, NoiseReductionParams, PitchParams, StableAudioParams, TrimSilenceParams } from '@/lib/audio/fx/fx-types';
 import { stableAudioModeFor } from '@/lib/audio/fx/fx-types';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { SOUND_FX } from '@/utils/constants';
 import { notifyError, useSoundFxStore } from '@/store';
 import { getStableAudioSource } from '@/lib/audio/fx/stable-audio-render';
@@ -235,6 +236,7 @@ function ServerPostProcessRow({
   const isStale = Boolean(params.renderedUrl) && params.renderedSignature !== signature;
 
   const handleProcess = async () => {
+    if (!requireAccount()) return;
     const srcBuffer = getStableAudioSource(soundId);
     if (!srcBuffer) {
       notifyError('Load a sound before processing');

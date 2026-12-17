@@ -6,6 +6,7 @@ import type { CSSProperties } from 'react';
 import { StorageUsageLine } from '@/components/scene/StorageUsageLine';
 import { PlanLockButton } from '@/components/ui/PlanLock';
 import { usePlan } from '@/hooks/usePlan';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { useUIStore } from '@/store';
 
 export interface HomeUploadPromptProps {
@@ -40,7 +41,7 @@ export function HomeUploadPrompt({ style }: HomeUploadPromptProps) {
       <button
         type="button"
         className="home-prompt__link"
-        onClick={() => useUIStore.getState().setShowLoadModelPanel(true)}
+        onClick={() => { if (requireAccount()) useUIStore.getState().setShowLoadModelPanel(true); }}
       >
         Load
       </button>{' '}

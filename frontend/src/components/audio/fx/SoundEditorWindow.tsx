@@ -31,6 +31,7 @@ import type { SoundEvent } from '@/types';
 import { SoundEditorCanvas } from './SoundEditorCanvas';
 import { FxStack } from './FxStack';
 import { Spinner } from '@/components/ui/Spinner';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 
 function formatTime(seconds: number): string {
@@ -249,7 +250,7 @@ export function SoundEditorWindow() {
   const handleStop = () => engineRef.current?.stop();
 
   const handleSave = async (targets: string[]) => {
-    if (!sourceBufferRef.current || !soundId) return;
+    if (!sourceBufferRef.current || !soundId || !requireAccount()) return;
     setSaving(true);
     try {
       const ids = targets.length > 0 ? targets : [soundId];

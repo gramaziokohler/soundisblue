@@ -28,7 +28,7 @@ import {
 } from '@/store/modelReviewSlice';
 import { createModelUploadSlice, type ModelUploadSlice } from '@/store/modelUploadSlice';
 import { isShareViewActive } from '@/store/shareViewStore';
-import type { ModelManifest, ModelWarning, ProjectInfo, ProjectRevisionInfo } from '@/types';
+import type { ModelManifest, ModelWarning, ProjectBusyReason, ProjectInfo, ProjectRevisionInfo } from '@/types';
 
 /** Live Rhino session on the open project. */
 interface PluginSession {
@@ -59,6 +59,8 @@ interface ModelRevisionState {
   versions: ProjectRevisionInfo[];
   versionsStatus: 'idle' | 'loading' | 'ready' | 'error';
   pluginSession: PluginSession | null;
+  /** Why the server refuses this tab's event stream, so live updates are paused; null while it is open. */
+  eventsBusy: ProjectBusyReason | null;
 }
 
 interface ModelRevisionActions {
@@ -103,6 +105,7 @@ interface ModelRevisionActions {
   /** The viewer that showed this project is gone: nothing is on screen, whatever it was doing. */
   detachViewer: (projectId: string) => void;
   setPluginSession: (session: PluginSession | null) => void;
+  setEventsBusy: (reason: ProjectBusyReason | null) => void;
 }
 
 export type ModelStoreState = ModelRevisionState & ModelRevisionActions & ModelReviewSlice & ModelUploadSlice;
@@ -121,6 +124,7 @@ const INITIAL_REVISION_STATE: ModelRevisionState = {
   versions: [],
   versionsStatus: 'idle',
   pluginSession: null,
+  eventsBusy: null,
 };
 
 const NO_ERROR = { updateError: null, failedRevision: null };
@@ -345,6 +349,7 @@ export const useModelStore = create<ModelStoreState>()(
       },
 
       setPluginSession: (pluginSession) => set({ pluginSession }, false, 'model/setPluginSession'),
+      setEventsBusy: (eventsBusy) => set({ eventsBusy }, false, 'model/setEventsBusy'),
     }),
     { name: 'modelStore' },
   ),

@@ -338,6 +338,7 @@ export type {
   ModelImportJob,
   ModelImportNeedsSpace,
   ModelImportResult,
+  ProjectBusyReason,
   ProjectExportResult,
   ProjectExportStart,
   ProjectInfo,

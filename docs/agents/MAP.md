@@ -583,7 +583,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `ImportOptionsDialog.tsx` — Dialog that reads the file uploaded last again with other units or another up axis, as a new version.
 - `ImportWarningsDialog.tsx` — Dialog that lists what the import of the version on screen skipped or changed: the problems, then the objects by layer.
 - `ModelDialogs.tsx` — Mounts the dialog about the model that `modelStore.modelDialog` names.
-- `ModelNotices.tsx` — Strips at the top of the viewer about the model: a failed update, the upload and its result, and the version banner.
+- `ModelNotices.tsx` — Strips at the top of the viewer about the model: a failed update, the upload and its result, the version banner, and paused live updates.
 - `ModelPill.tsx` — Bottom-bar pill showing the open model or project name, which opens the model version menu.
 - `ModelVersionBanner.tsx` — Strip at the top of the viewer that announces a loaded or a newer model version and offers review or load.
 - `ModelVersionMenu.tsx` — Upward popover of the model pill: the versions of the model, a new upload, its import options and warnings, and other projects.

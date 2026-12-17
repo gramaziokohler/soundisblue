@@ -408,13 +408,16 @@ describe('review', () => {
     expect(store().revealSimulation).toEqual({ configId: null, seq: 2 });
     store().setTolerance({ angle_deg: 3 });
     store().setPluginSession({ active: true, doc_name: 'hall.3dm' });
+    store().setEventsBusy('server_busy');
     store().openReview(4, 5);
     store().closeReview();
-    expect(store()).toMatchObject({ acknowledgedRows: ['row1'], review: null, pluginSession: { active: true } });
+    expect(store()).toMatchObject({
+      acknowledgedRows: ['row1'], review: null, pluginSession: { active: true }, eventsBusy: 'server_busy',
+    });
 
     store().openProject(project('p2', null));
     expect(store()).toMatchObject({
-      linkReconciliation: null, acknowledgedRows: [], revealSimulation: null, pluginSession: null,
+      linkReconciliation: null, acknowledgedRows: [], revealSimulation: null, pluginSession: null, eventsBusy: null,
       tolerance: { angle_deg: 3 }, // the user's setting, not the project's
     });
   });

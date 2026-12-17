@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Wraps the pages that need a login (/app, /account, /admin). It reads the backend's auth mode: in Cloudflare
+ * Wraps the pages that need a login (the app at /, /account, /admin). It reads the backend's auth mode: in Cloudflare
  * and dev mode the app opens as it always did; in Clerk mode it loads Clerk (only then) and lets `ClerkGate`
  * decide. Nothing inside mounts before the gate opens, so the app's mount effects never run signed out.
  *

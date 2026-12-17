@@ -3760,13 +3760,14 @@ export const AUTH = {
   SIGN_OUT: 'Sign out',
   SIGN_IN_AGAIN: 'Sign in again',
   TRY_AGAIN: 'Try again',
-  HOME: 'Back to the home page',
+  TERMS_DECLINE: 'Decline and sign out',
   TERMS_TITLE: 'Terms and privacy',
   TERMS_TEXT: 'Before you start, please read and accept the terms of use and the privacy notice.',
   TERMS_ACCEPT: 'Accept and continue',
   TERMS_FAILED: 'Your acceptance could not be saved. Try again.',
   TERMS_LINK: 'Terms of use',
   PRIVACY_LINK: 'Privacy notice',
+  DOCS_LINK: 'Docs',
 } as const;
 
 /** What the account gate says when it cannot open the app, and what the user can do next. */

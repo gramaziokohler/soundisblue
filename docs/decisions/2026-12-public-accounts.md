@@ -102,8 +102,9 @@ Prices below are the maintainer's figures of 2026-12-16; they were not re-checke
 
 ## Consequences
 
-- **What changes at the merge, with `AUTH_MODE` unset** (read in the code, not measured): `/` is a landing page and the
-  app is at `/app` (old `/?project=…` and `/?model_id=…` links redirect); `/static` and `/project-files` answer only
+- **What changes at the merge, with `AUTH_MODE` unset** (read in the code, not measured): the app stays at `/` and
+  there is no landing page (the first version put the app at `/app` and a landing page at `/`; the old `/app` links
+  redirect to `/`); `/static` and `/project-files` answer only
   to the owning space in the `cloudflare` mode too, so a file outside a space folder is no longer served; the ElevenLabs
   key is read on the server (`ELEVENLABS_API_KEY`), and `NEXT_PUBLIC_ELEVENLABS_API_KEY` is no longer read; changing the
   server's API keys is refused outside `dev` mode unless the caller is in `ADMIN_EMAILS`. Plans, credits and the Origin

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { LEGACY_APP_REDIRECTS, loginUrl, PRIVATE_PAGE_HEADERS, projectUrl, ROUTES, safeNext } from '@/utils/routes';
+import { APP_REDIRECTS, loginUrl, PRIVATE_PAGE_HEADERS, projectUrl, ROUTES, safeNext } from '@/utils/routes';
 
 describe('safeNext', () => {
   it.each([
-    ['/app', '/app'],
-    ['/app?project=abc', '/app?project=abc'],
-    ['/app?project=abc#x', '/app?project=abc#x'],
+    ['/', '/'],
+    ['/?project=abc', '/?project=abc'],
+    ['/?project=abc#x', '/?project=abc#x'],
     ['/account', '/account'],
-    ['/app?project=a&x=//y#z', '/app?project=a&x=//y#z'],
+    ['/?project=a&x=//y#z', '/?project=a&x=//y#z'],
+    ['/docs/x', '/docs/x'],
   ])('keeps the same-site path %s', (value, expected) => {
     expect(safeNext(value)).toBe(expected);
   });
@@ -21,9 +22,9 @@ describe('safeNext', () => {
     '///evil.example',
     '/\\evil.example',
     '\\\\evil.example',
-    'https://evil.example/app',
+    'https://evil.example/',
     'javascript:alert(1)',
-    ' /app',
+    ' /',
     '/\t/evil.example',
     '%2F%2Fevil.example',
     '/%2F%2Fevil.example',
@@ -31,7 +32,7 @@ describe('safeNext', () => {
     '/%252F%252Fevil.example',
     '/%E0%A4%A',
     '/login',
-    '/signup?next=/app',
+    '/signup?next=/',
     '/.//evil.example',
     '/..//evil.example',
     '/a/..//evil.example',
@@ -41,12 +42,12 @@ describe('safeNext', () => {
     '/.%2e//evil.example',
     '/%252e//evil.example',
     '/./\\evil.example',
-    '/app/./x',
-    '/app/../account',
+    '/docs/./x',
+    '/docs/../account',
     '/\t/evil.example',
     '/\n/evil.example',
-    '/app\r\n',
-  ])('falls back to the app for %j', (value) => {
+    '/\r\n',
+  ])('falls back to the app (/) for %j', (value) => {
     expect(safeNext(value)).toBe(ROUTES.APP);
   });
 });
@@ -89,33 +90,35 @@ describe('safeNext over generated values', () => {
 
 describe('page addresses', () => {
   it('opens a project inside the app', () => {
-    expect(projectUrl('a b')).toBe('/app?project=a%20b');
+    expect(projectUrl('a b')).toBe('/?project=a%20b');
   });
 
   it('carries a safe next through the login page', () => {
-    expect(loginUrl('/app?project=p1')).toBe('/login?next=%2Fapp%3Fproject%3Dp1');
-    expect(loginUrl('//evil.example')).toBe('/login?next=%2Fapp');
+    expect(loginUrl('/?project=p1')).toBe('/login?next=%2F%3Fproject%3Dp1');
+    expect(loginUrl('//evil.example')).toBe('/login?next=%2F');
   });
 });
 
 describe('private pages', () => {
   it('are never stored by the browser (Back after a sign-out)', () => {
     expect(PRIVATE_PAGE_HEADERS).toEqual(
-      ['/app', '/account', '/admin'].map((page) => ({
-        source: `${page}/:path*`,
+      ['/', '/account/:path*', '/admin/:path*'].map((source) => ({
+        source,
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       })),
     );
   });
+
+  it('name the app page exactly: a catch-all would reach the share pages and the assets', () => {
+    expect(PRIVATE_PAGE_HEADERS[0].source).toBe('/');
+    for (const rule of PRIVATE_PAGE_HEADERS) expect(rule.source).not.toBe('/:path*');
+  });
 });
 
-describe('old project links', () => {
-  it('send / with a project or an old model id to the app, keeping the query', () => {
-    expect(LEGACY_APP_REDIRECTS).toEqual([
-      { source: '/', has: [{ type: 'query', key: 'project' }], destination: '/app', permanent: false },
-      { source: '/', has: [{ type: 'query', key: 'model_id' }], destination: '/app', permanent: false },
-    ]);
+describe('old app address', () => {
+  it('sends /app and everything below it to the app, keeping the query', () => {
+    expect(APP_REDIRECTS).toEqual([{ source: '/app/:path*', destination: '/', permanent: false }]);
     // Next passes the query through unless the destination sets its own.
-    for (const rule of LEGACY_APP_REDIRECTS) expect(rule.destination).not.toContain('?');
+    for (const rule of APP_REDIRECTS) expect(rule.destination).not.toContain('?');
   });
 });

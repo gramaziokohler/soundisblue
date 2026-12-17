@@ -34,7 +34,6 @@ class Feature(str, Enum):
 
     IMPORT = "import"
     SIMULATION = "simulation"
-    LIBRARY = "library"
     TOOL = "tool"
 
 
@@ -48,7 +47,6 @@ class Rule:
 MEMBERS_ONLY_TEXT = {
     Feature.IMPORT: "Importing models and project files, and model analysis, are part of full accounts.",
     Feature.SIMULATION: "Acoustic simulations, impulse responses and source directivities are part of full accounts.",
-    Feature.LIBRARY: "The sound library is part of full accounts.",
     Feature.TOOL: "This tool is part of full accounts.",
 }
 
@@ -62,7 +60,6 @@ _METERED = Rule(Level.SIGNED_IN, metered=True)
 _SCENE = Rule(Level.SCENE)
 _IMPORT = Rule(Level.MEMBER, Feature.IMPORT)
 _SIMULATION = Rule(Level.MEMBER, Feature.SIMULATION)
-_LIBRARY = Rule(Level.MEMBER, Feature.LIBRARY)
 _TOOL = Rule(Level.MEMBER, Feature.TOOL)
 _ADMIN = Rule(Level.ADMIN)
 
@@ -155,9 +152,6 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/impulse-responses/upload"): _SIMULATION,
     ("POST", "/api/me/directivities/inspect"): _SIMULATION,
     ("POST", "/api/me/directivities/import"): _SIMULATION,
-    # ── members: the sound library ───────────────────────────────────────
-    ("POST", "/api/library/search"): _LIBRARY,
-    ("POST", "/api/library/download"): _LIBRARY,
     # ── members: other tools ─────────────────────────────────────────────
     ("POST", "/api/generate-prompts-stream"): _TOOL,
     ("POST", "/api/scene-edit"): _TOOL,

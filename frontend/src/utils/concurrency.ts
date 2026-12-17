@@ -1,7 +1,7 @@
 /**
  * Bounded-concurrency async mapping.
  *
- * Used by the sound-generation lanes (ElevenLabs, calibration, library, catalog)
+ * Used by the sound-generation lanes (ElevenLabs, calibration, catalog)
  * so a "Generate all" fans out across independent work items without unbounded
  * concurrency against an external API or the backend threadpool.
  */

@@ -98,7 +98,7 @@ def test_a_free_account_still_reaches_the_routes_open_to_it(probe):
 
 def test_a_member_of_dev_mode_is_not_refused(probe):
     assert probe["dev"]["plan"] == PLAN_MEMBER
-    assert probe["dev"]["library_search"] == 422  # past the policy: the empty body is refused
+    assert probe["dev"]["scene_edit"] == 422  # past the policy: the empty body is refused
 
 
 # ── at run time ──────────────────────────────────────────────────────────

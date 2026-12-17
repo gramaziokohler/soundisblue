@@ -5,7 +5,7 @@ Two pages for a person joining the project. Agents read `AGENTS.md` instead; thi
 ## What the app does
 
 A web app for designing the soundscape of an architectural space. You upload a 3D model file into a project, place
-sound sources and listeners, generate or search sounds (AI text-to-audio, Freesound, BBC), simulate the room
+sound sources and listeners, generate or pick sounds (AI text-to-audio, speech, the sound catalog), simulate the room
 acoustics (geometric engine *compas_acoustics*, wave solver *PFFDTD*, or a hybrid of both), and listen to the
 result binaurally or in ambisonics. An LLM (Gemini) can orchestrate the whole scene from a text prompt.
 

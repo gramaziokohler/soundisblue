@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from config.constants import PLAN_MEMBER
-from routers import generation, impulse_responses, library_search, reprocess, sed_analysis, sed_extract, sounds
+from routers import generation, impulse_responses, reprocess, sed_analysis, sed_extract, sounds
 from services import paths
 from services import project_scene_files as files
 from services.generation_credits import GenerationCredits
@@ -384,39 +384,3 @@ def test_the_screenshot_routes_are_gone():
     client = _client(_app(sounds.router), _space())
     for method in ("GET", "POST", "DELETE"):
         assert client.request(method, "/api/screenshot").status_code == 404
-
-
-@pytest.fixture
-def library(tmp_path, monkeypatch) -> Path:
-    root = tmp_path / "library"
-    monkeypatch.setattr(library_search, "TEMP_LIBRARY_DIR", str(root))
-    return root
-
-
-def test_a_library_download_leaves_no_file_behind(library, monkeypatch):
-    def download_sound(location, output_path):
-        output_path.write_bytes(b"RIFF-" + location.encode())
-        return True
-
-    monkeypatch.setattr(library_search, "download_sound", download_sound)
-    answer = _client(_app(library_search.router), _space()).post(
-        "/api/library/download", json={"location": "07001234", "description": "Rain on a roof"},
-    )
-
-    assert answer.status_code == 200 and answer.content == b"RIFF-07001234"
-    assert 'filename="Rain on a roof.wav"' in answer.headers["content-disposition"]
-    assert list(library.rglob("*")) == []
-
-
-def test_a_failed_library_download_leaves_no_file_and_no_path(library, monkeypatch):
-    def download_sound(_location, output_path):
-        output_path.write_bytes(b"half")
-        raise OSError(f"disk error at {output_path}")
-
-    monkeypatch.setattr(library_search, "download_sound", download_sound)
-    client = _client(_app(library_search.router), _space())
-
-    failed = client.post("/api/library/download", json={"location": "07001234", "description": "Rain"})
-    assert failed.status_code == 500 and str(library) not in failed.text and "disk error" not in failed.text
-    assert client.post("/api/library/download", json={"location": "../x", "description": "Rain"}).status_code == 400
-    assert list(library.rglob("*")) == []

@@ -65,7 +65,6 @@ const SIGNATURE_SPECS: Partial<Record<CardType, SignatureSpec>> = {
     speechLines: true,
     cardLevel: ['seed_copies', 'voice_style'],
   },
-  library: { fields: ['selectedLibrarySound'] },
   catalog: { fields: ['selectedCatalogSound'] },
   pyroomacoustics: {
     fields: ['settings', 'speckleMaterialAssignments', 'speckleScatteringAssignments'],
@@ -93,7 +92,6 @@ const MARK_KEY_ALIASES: Record<string, string> = {
   speckleMaterialAssignments: 'materials',
   speckleScatteringAssignments: 'materials',
   [CUSTOM_MATERIALS_KEY]: 'materials',
-  selectedLibrarySound: 'sound',
   selectedCatalogSound: 'sound',
 };
 

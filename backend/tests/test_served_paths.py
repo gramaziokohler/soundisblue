@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from routers import library_search, pffdtd, pyroomacoustics, sed_analysis
+from routers import pffdtd, pyroomacoustics, sed_analysis
 from services import simulation_owners
 
 SECRET = b"every user's space id"
@@ -46,7 +46,7 @@ def client(folders):
         request.state.session_id = SPACE
         return await call_next(request)
 
-    for module in (pyroomacoustics, pffdtd, library_search, sed_analysis):
+    for module in (pyroomacoustics, pffdtd, sed_analysis):
         app.include_router(module.router)
     return TestClient(app)
 
@@ -91,35 +91,6 @@ def test_a_simulation_id_is_no_search_pattern(client, engine):
 def test_a_field_file_name_never_leaves_the_folder(client, escape):
     answer = client.get("/api/pffdtd/get-result-file/run1/field", params={"name": f"pffdtd_run1_{escape}"})
     assert answer.status_code == 400
-
-
-@pytest.fixture
-def downloads(folders, monkeypatch):
-    """The library's folder; the download writes the file it is asked for. Returns the list of written paths."""
-    folder = folders / "temp" / "library"
-    folder.mkdir()
-    monkeypatch.setattr(library_search, "TEMP_LIBRARY_DIR", str(folder))
-    written = []
-
-    def download(location, path):
-        path.write_bytes(b"BBC")
-        written.append(path)
-        return True
-
-    monkeypatch.setattr(library_search, "download_sound", download)
-    return written
-
-
-def test_a_library_sound_is_downloaded(client, downloads):
-    answer = client.post("/api/library/download", json={"location": "07070175", "description": "Rain: on a roof"})
-    assert (answer.status_code, answer.content) == (200, b"BBC")
-
-
-@pytest.mark.parametrize("location", ESCAPES + ["../../secret", "..\\..\\secret"])
-def test_a_library_location_never_leaves_the_folder(client, downloads, location):
-    answer = client.post("/api/library/download", json={"location": location, "description": "x"})
-    assert answer.status_code == 400
-    assert downloads == []
 
 
 @pytest.mark.parametrize("name", ["hall.WAV", "x/../../../planted.py", "x\\..\\..\\..\\planted.py", "C:\\planted.py", "noextension"])

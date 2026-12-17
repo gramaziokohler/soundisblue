@@ -2,7 +2,7 @@
  * ElevenLabs Sound Effects Frontend Service
  *
  * Generates sound effects and returns a blob URL that can be used as an audio source — same pattern as
- * uploaded and library sounds. Two paths (`lib/audio/elevenlabsAudio.ts` chooses):
+ * uploaded sounds. Two paths (`lib/audio/elevenlabsAudio.ts` chooses):
  * - a key typed in Advanced Settings → API Tokens (`setElevenLabsApiKey`): the browser calls ElevenLabs with the
  *   JS SDK, as it always did;
  * - otherwise the server's key, through `POST /api/elevenlabs/sound-effects` (members only), which sends the same

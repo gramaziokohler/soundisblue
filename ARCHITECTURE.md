@@ -6,7 +6,7 @@ Sound is blue is a web app for designing the soundscape of an
 architectural space. The user uploads a model file (.3dm, .obj, .stl,
 .glb, .ply) into a project; the app stores its own copy of the geometry
 and the browser shows it with the `@speckle/viewer` rendering library.
-The user builds sound scenes (generated sounds, speech, library sounds)
+The user builds sound scenes (generated sounds, speech, catalog sounds)
 and places sounds and listeners in the model. A FastAPI backend
 generates audio (text-to-audio models, Gemini agents that write the
 scenes) and simulates room acoustics: geometric rays
@@ -45,7 +45,6 @@ FastAPI API  (backend/main.py)
   access table (config/access_policy.py): free or member
   routers -> services -> utils
   io jobs (in-process asyncio): LLM agents, TTS ----> Gemini API
-  sound library search -----------------------------> BBC library
   sound effects (members) --------------------------> ElevenLabs
   login (clerk mode): token check, user, webhooks --> Clerk
      |                    |                    |

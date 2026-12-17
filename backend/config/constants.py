@@ -260,7 +260,7 @@ SOUND_POSITION_WALL_MARGIN_M = 0.2
 # ============================================================================
 
 # Loudness calibration (utils/loudness.py) — every sound file the backend writes
-# (generated, TTS, uploaded, library, catalog, ElevenLabs, SED extract, FX save)
+# (generated, TTS, uploaded, catalog, ElevenLabs, SED extract, FX save)
 # is normalized to one perceived-loudness anchor, so the per-sound dB sliders are
 # pure offsets from that anchor.
 # Loudness = ITU-R BS.1770 gated integrated loudness: K-weighting + 400 ms blocks
@@ -1068,7 +1068,6 @@ TEMP_PARENT_DIR = str(BACKEND_DIR / "temp")
 # Temporary Subdirectories (using absolute paths from BACKEND_DIR)
 TEMP_UPLOADS_DIR = str(BACKEND_DIR / "temp" / "uploads")
 TEMP_EXPORTS_DIR = str(BACKEND_DIR / "temp" / "exports")  # + /<space_id>/<export_id>.sibproj
-TEMP_LIBRARY_DIR = str(BACKEND_DIR / "temp" / "library_downloads")
 TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
 # One JSON record per finished acoustics simulation job (<space_id>/<project_id>_r<revision>_<job_id>.json),
 # written by the worker so a client can apply the result after the Redis job hash
@@ -1117,29 +1116,6 @@ YAMNET_MODEL_URL = "https://www.kaggle.com/models/google/yamnet/TensorFlow2/yamn
 # TF Hub defaults to %TEMP%\tfhub_modules, which Windows temp cleanup can gut
 # (leaving a folder without saved_model.pb). Keep the cache somewhere durable.
 TFHUB_CACHE_DIR = os.environ.get("TFHUB_CACHE_DIR") or str(BACKEND_DIR / "data" / "tfhub_modules")
-
-# ============================================================================
-# BBC Sound Library Configuration
-# ============================================================================
-
-# BBC Search API (public web API)
-BBC_API_URL = "https://sound-effects-api.bbcrewind.co.uk/api/sfx/search"
-BBC_API_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-    "Content-Type": "application/json",
-    "Origin": "https://sound-effects.bbcrewind.co.uk",
-    "Referer": "https://sound-effects.bbcrewind.co.uk/",
-}
-BBC_API_BATCH_SIZE = 20  # Items per API request (matches website default)
-BBC_API_MAX_OFFSET = 900  # Maximum pagination offset (API depth limit)
-BBC_API_REQUEST_DELAY = 0.2  # Delay between paginated requests (seconds)
-
-# BBC Download
-BBC_DOWNLOAD_URL_TEMPLATE = 'https://sound-effects-media.bbcrewind.co.uk/zip/{location}.wav.zip'
-MACOSX_SYSTEM_FOLDER = '__MACOSX'  # macOS system folder to skip during extraction
-
-# Search Parameters
-MAX_SEARCH_RESULTS = 10  # Maximum number of search results to return
 
 # ============================================================================
 # Web Server Configuration

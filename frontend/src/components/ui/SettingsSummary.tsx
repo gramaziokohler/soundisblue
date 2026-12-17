@@ -228,7 +228,6 @@ const SOUND_TYPES: CardType[] = [
   'text-to-audio',
   'text-to-speech',
   'upload',
-  'library',
   'catalog',
   'sample-audio',
 ];
@@ -378,13 +377,6 @@ export function getSettingsRows(config: CardBaseConfig): SettingsRow[] {
         case 'sample-audio': {
           const filename = original.uploadedAudioInfo?.filename;
           if (filename) rows.push({ label: 'File', value: filename, expandable: true });
-          break;
-        }
-        case 'library': {
-          const sound = original.selectedLibrarySound;
-          if (sound?.description) rows.push({ label: 'Sound', value: sound.description, expandable: true });
-          else if (sound?.location) rows.push({ label: 'Sound', value: sound.location, expandable: true });
-          if (sound?.category) rows.push({ label: 'Category', value: sound.category });
           break;
         }
         case 'catalog': {

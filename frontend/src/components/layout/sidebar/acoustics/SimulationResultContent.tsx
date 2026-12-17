@@ -168,8 +168,8 @@ export function SimulationResultContent({
   onIRPeaksChange,
 }: SimulationResultContentProps) {
   const canEdit = useCanEdit();
-  // Uploading impulse responses is a members' feature (free accounts get the pairs without upload rows).
-  const { canSimulate } = usePlan();
+  // Free accounts import impulse responses too; only a page without the right to edit (the share view) gets no upload rows.
+  const { canImportImpulseResponses } = usePlan();
   const simulationConfig = config as any;
 
   const sourceReceiverIRMapping: SourceReceiverIRMapping | undefined = simulationConfig.sourceReceiverIRMapping;
@@ -603,7 +603,7 @@ export function SimulationResultContent({
         pairDefinitions={canEdit ? listedPairs : undefined}
         availableSourceCount={availableSourceCount}
         availableReceiverCount={availableReceiverCount}
-        allowPairUploads={canEdit && canSimulate && allowPairUploads}
+        allowPairUploads={canEdit && canImportImpulseResponses && allowPairUploads}
         onPairIRUploaded={canEdit ? onPairIRUploaded : undefined}
         onPairAssignmentCleared={canEdit ? onPairAssignmentCleared : undefined}
         singleIRPerListener={singleIRPerListener}

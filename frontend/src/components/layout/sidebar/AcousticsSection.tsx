@@ -35,7 +35,7 @@ import { selectRevisionOnScreen, useAcousticPathsStore, useDirectivityStore, use
 import { runHybridSimulation } from './acoustics/runHybridSimulation';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
-import { planLockText } from '@/lib/plan/planAccess';
+import { planLockText, simulationTypeLockText } from '@/lib/plan/planAccess';
 import { useDocHelp } from '@/hooks/useDocHelp';
 import { createMoveIndexMapper, remapIndexKeyedRecord, remapNullableIndex } from '@/utils/cardIndexRemap';
 import { useShareLinkedSimulations } from '@/hooks/useShareLinkedSimulations';
@@ -267,8 +267,10 @@ function computeIRGainSafeRange(
 export function AcousticsSection(props: AcousticsSectionProps) {
   // Share view: simulations can only be powered on/off and inspected.
   const canEdit = useCanEdit();
-  // Free account: simulations are shown locked; existing results still play.
-  const { canSimulate } = usePlan();
+  // Free account: the engines are shown locked (Resonance and the import of impulse responses stay open); existing
+  // results still play.
+  const plan = usePlan();
+  const { canSimulate } = plan;
   const {
     onSelectIRFromLibrary,
     onClearIR,
@@ -1493,14 +1495,11 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     },
     { type: 'import-irs', label: CARD_TYPE_LABELS['import-irs'], enabled: true, help: docHelp('simulation.import-irs') },
   ];
-  // A free account sees every simulation type, locked.
-  const AVAILABLE_TYPES: CardTypeOption[] = canSimulate
-    ? ALL_TYPES
-    : ALL_TYPES.map((t) => ({
-      ...t,
-      enabled: false,
-      disabledTooltip: planLockText(t.type === 'import-irs' ? 'impulseResponses' : 'simulation'),
-    }));
+  // A free account sees every simulation type: Resonance and the import of impulse responses open, the others locked.
+  const AVAILABLE_TYPES: CardTypeOption[] = ALL_TYPES.map((t) => {
+    const lockText = simulationTypeLockText(plan, t.type);
+    return lockText === null ? t : { ...t, enabled: false, disabledTooltip: lockText, planLocked: true };
+  });
 
   const header = (
   <div className="flex items-center gap-2 w-full justify-between">
@@ -2733,12 +2732,16 @@ function AcousticsBubbles({
           x={addMenu.x}
           y={addMenu.y}
           title="Add simulation"
-          items={availableTypes.some((t) => t.enabled !== false)
-            ? availableTypes
-              .filter((t) => t.enabled !== false)
-              .map((t) => ({ key: t.type, label: t.label, onClick: () => onAddItem(t.type) }))
-            // Every type locked (free account): the menu says why instead of being empty.
-            : [{ key: 'locked', label: planLockText('simulation'), onClick: () => undefined }]}
+          // A type the plan locks stays in the menu, greyed with its reason; one that is off for another reason
+          // (no model loaded, no GPU) is left out, as for members.
+          items={availableTypes
+            .filter((t) => t.enabled !== false || t.planLocked)
+            .map((t) => ({
+              key: t.type,
+              label: t.label,
+              locked: t.enabled === false ? t.disabledTooltip : undefined,
+              onClick: () => onAddItem(t.type),
+            }))}
           onClose={() => setAddMenu(null)}
         />
       )}

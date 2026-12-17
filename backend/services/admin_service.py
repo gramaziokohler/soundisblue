@@ -51,6 +51,7 @@ from services.api_errors import ApiError
 from services.auth_session_service import forget_cached_sessions
 from services.job_store import AsyncJobStore
 from services.metadata_store import MetadataStore
+from services.notification_service import NotificationService
 from services.plan_service import is_member
 
 logger = logging.getLogger(__name__)
@@ -94,10 +95,12 @@ def _admin_user(row: dict) -> AdminUser:
 
 
 class AdminService:
-    def __init__(self, store: MetadataStore, jobs: AsyncJobStore, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, store: MetadataStore, jobs: AsyncJobStore, clock: Callable[[], float] = time.time,
+                 notifications: Optional[NotificationService] = None) -> None:
         self._store = store
         self._jobs = jobs
         self._clock = clock
+        self._notifications = notifications  # None: no email (tests, a server without the service)
 
     # ── reading (blocking: call in a thread) ─────────────────────────────
     def overview(self) -> AdminOverview:
@@ -125,15 +128,18 @@ class AdminService:
     # ── changing ─────────────────────────────────────────────────────────
     async def update_user(self, admin_hash: str, user_id: str, change: AdminUserChange) -> AdminUser:
         """Apply the given fields of ``change``; the account as it is now. Raises ApiError (404, 409)."""
-        row, blocked = await asyncio.to_thread(self._apply, admin_hash, user_id, change)
+        row, blocked, became_member = await asyncio.to_thread(self._apply, admin_hash, user_id, change)
         forget_cached_sessions()  # the next request reads the account again
+        if became_member and self._notifications is not None:
+            await asyncio.to_thread(self._notifications.became_member, user_id)  # the email goes out in the background
         if blocked:
             await self._cancel_jobs(row["space_id"], user_id)
         listed = await asyncio.to_thread(self._store.admin_users, "", None, 1, user_id)
         return _admin_user(listed[0])
 
-    def _apply(self, admin_hash: str, user_id: str, change: AdminUserChange) -> tuple[dict, bool]:
-        """In one transaction: check, change, log. Returns the user's row and whether this blocked the account."""
+    def _apply(self, admin_hash: str, user_id: str, change: AdminUserChange) -> tuple[dict, bool, bool]:
+        """In one transaction: check, change, log. Returns the user's row, whether this blocked the account and
+        whether it raised a free account to a member."""
         store = self._store
         with store.transaction():
             user = store.get_user(user_id) if re.fullmatch(USER_HASH_PATTERN, user_id) else None
@@ -144,10 +150,11 @@ class AdminService:
             if user_id == admin_hash and (change.status == USER_STATUS_BLOCKED
                                           or (change.plan is not None and not is_member(change.plan))):
                 raise ApiError(409, "You cannot block or demote your own account.", API_ERROR_OWN_ACCOUNT)
-            blocked = False
+            blocked = became_member = False
             if change.plan is not None and change.plan != user["plan"]:
                 store.set_user_plan(user_id, change.plan)
                 if is_member(change.plan):
+                    became_member = True
                     store.delete_access_request(user_id)  # granted
                 self._log(admin_hash, "plan", user_id, user["plan"], change.plan)
             if change.status is not None and change.status != user["status"]:
@@ -158,7 +165,7 @@ class AdminService:
             if change.extra_generations is not None and change.extra_generations != old_extra:
                 store.set_user_extra_generations(user_id, change.extra_generations)
                 self._log(admin_hash, "extra_generations", user_id, str(old_extra), str(change.extra_generations))
-        return user, blocked
+        return user, blocked, became_member
 
     async def _cancel_jobs(self, space_id: Optional[str], user_id: str) -> None:
         if not space_id:
@@ -187,8 +194,11 @@ class AdminService:
         to ask for."""
         if is_member(plan) or not user_hash:
             return
-        self._store.upsert_access_request(user_hash, message.strip())
+        message = message.strip()
+        changed = self._store.upsert_access_request(user_hash, message)
         logger.info("Access request from account %s", user_hash)
+        if changed and self._notifications is not None:
+            self._notifications.access_requested(user_hash, message)  # the email goes out in the background
 
     def _log(self, admin_hash: str, action: str, target: str, old: Optional[str], new: Optional[str]) -> None:
         self._store.add_admin_log(admin_hash, action, target, old, new)

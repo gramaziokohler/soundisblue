@@ -206,7 +206,28 @@ Put every value in `.env.local` (untracked), never in `.env`, in git or in a cha
 | `ADMIN_EMAILS` | Comma-separated emails of administrators (case-insensitive). In clerk mode it is the verified email of the account. | You decide |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Keep both set in clerk mode: with both set, an administrator also needs a valid Access login (below). | Zero Trust, Access, the application of `/admin`, Audience tag |
 | `ELEVENLABS_API_KEY` | Replaces `NEXT_PUBLIC_ELEVENLABS_API_KEY`, which is no longer read: a `NEXT_PUBLIC_` variable is built into the page, so every visitor could read it. Treat a key that was ever in it as exposed and rotate it at ElevenLabs. The server now makes the sound effects (`POST /api/elevenlabs/sound-effects`, members only). | ElevenLabs account |
+| `RESEND_API_KEY` | The `re_…` key of the Resend account, with "Sending access" only. Secret. Unset: the API sends no email and says so once at start (see [Email (Resend)](#email-resend)). | Resend dashboard, API Keys |
+| `EMAIL_FROM` | The sender of every email. Default `Sound is blue <noreply@soundisblue.com>`; its domain must be the verified one. | You decide |
+| `SITE_URL` | The address the links in the emails point at, no trailing slash. Default `https://soundisblue.com`. | You decide |
 | `COOKIE_SECURE` | Leave unset (true): the login cookie is `Secure`, so it works over HTTPS and on `localhost` only. | |
+
+### Email (Resend)
+
+Two plain-text emails go out through Resend (`https://api.resend.com/emails`): to every address of `ADMIN_EMAILS` when
+a free account sends a new or changed access request (Reply-To is the person; at most one per person per 24 hours),
+and to a user whose account becomes a full account. Sending runs in the background and never fails a request. Setup:
+
+1. Create an account at https://resend.com.
+2. Add the domain `soundisblue.com` in Resend (Domains).
+3. Add the DNS records Resend lists (SPF, DKIM, MX for bounces) in Cloudflare DNS, each set to **DNS only** (grey
+   cloud, not proxied).
+4. Wait until Resend shows the domain as **Verified**.
+5. Create an API key with **Sending access** only and put it in `.env.local` as `RESEND_API_KEY`.
+6. From an Administrator PowerShell: `soundisblue restart api`. The log (`C:\soundisblue\logs\`) no longer has the line
+   "RESEND_API_KEY is not set".
+
+The privacy page names Resend as the service that receives these addresses. A failed send leaves one warning line
+("An email could not be sent: …") with the error kind or HTTP status, never the key or the text.
 
 The API checks these at start. In clerk mode a missing or malformed Clerk setting stops it and the message names the
 setting (never its value); see [Startup errors and refusals](#startup-errors-and-refusals).

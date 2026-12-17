@@ -3852,7 +3852,7 @@ export const PLAN = {
   REQUEST_TEXT: 'Say in a few words what you would like to do. The administrator reads every request.',
   REQUEST_PLACEHOLDER: 'What I would like to use Sound is blue for…',
   REQUEST_SEND: 'Send request',
-  REQUEST_SENT: 'Your request was sent. You will hear back by email.',
+  REQUEST_SENT: 'Your request was sent. We will reply by email.',
   REQUEST_FAILED: 'Your request could not be sent. Try again.',
   REQUEST_MAX_CHARS: 1000,
   /**

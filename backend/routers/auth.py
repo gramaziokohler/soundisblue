@@ -153,9 +153,11 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     """Exchange a Clerk session token for our session cookie (clerk mode only; 404 otherwise).
 
     401 "signed_out" for a missing or invalid token, 403 "email_unverified", 409 "email_in_use", 403 "blocked" /
-    "deleting", 429 "rate_limited" (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk
-    user, and an address past AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges; no limit over all addresses; an IPv6
-    address counts as its /64), 503 "login_unavailable".
+    "deleting", 403 "email_not_allowed" (a NEW account at a throwaway email domain), 429 "network_signup_limit" (a NEW
+    free account past FREE_SIGNUPS_PER_NETWORK_PER_DAY from this address), 429 "rate_limited"
+    (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk user, and an address past
+    AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges; no limit over all addresses; an IPv6 address counts as its /64),
+    503 "login_unavailable".
     """
     if auth_mode() != AUTH_MODE_CLERK:
         raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
@@ -168,7 +170,7 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     try:
         if not bearer:
             raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
-        token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE), _subject_limiter.allow)
+        token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE), _subject_limiter.allow, address)
     except ApiError as exc:
         if exc.status_code in _FAILED_EXCHANGE_STATUSES:
             _failed_limiter.allow(address)  # counts the failure

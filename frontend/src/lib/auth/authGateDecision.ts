@@ -46,6 +46,8 @@ const EXPLAINED: ReadonlySet<string> = new Set<GateProblem>([
   'deleting',
   'email_unverified',
   'email_in_use',
+  'email_not_allowed',
+  'network_signup_limit',
   'rate_limited',
 ]);
 

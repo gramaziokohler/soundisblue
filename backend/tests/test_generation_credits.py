@@ -22,6 +22,7 @@ from services import generation_credits as credits_module
 from services.api_errors import ApiError
 from services.generation_credits import GenerationCredits
 from services.metadata_store import MetadataStore
+from services.network_limits import NetworkLimits, parse_networks
 from services.plan_service import Account
 
 DAY = datetime(2026, 12, 16, 12, tzinfo=timezone.utc).timestamp()
@@ -414,3 +415,94 @@ def test_generations_of_an_earlier_account_count_toward_the_limit(env):
     assert refusal(lambda: env.credits.reserve(alice)).code == "no_credits"
     env.store._execute("UPDATE users SET extra_generations = 1 WHERE user_hash = ?", (alice.user_hash,))
     assert env.credits.reserve(alice)  # an administrator's grant still works
+
+
+# ── per-network daily cap ────────────────────────────────────────────────
+HOME = "203.0.113.7"
+OTHER_HOME = "203.0.113.8"
+ETH = "129.132.10.20"
+
+
+def network_credits(env, cap=6):
+    """Credits whose network cap is ``cap`` and whose ETH network is exempt; each account may use many generations."""
+    env.credits = GenerationCredits(env.store, clock=lambda: env.clock[0], network=NetworkLimits(
+        env.store, clock=lambda: env.clock[0], secret="s", exempt=parse_networks("129.132.0.0/16"),
+        generations_per_day=cap))
+    return env.credits
+
+
+def test_free_accounts_of_one_network_share_a_daily_generation_cap(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env)
+    alice, bob = env.user("alice@example.com"), env.user("bob@example.com")
+    for n in range(3):
+        assert credits.spend(credits.reserve(alice, HOME), f"a{n}")
+        assert credits.spend(credits.reserve(bob, HOME), f"b{n}")
+    error = refusal(lambda: credits.reserve(alice, HOME))
+    assert (error.status_code, error.code) == (429, "network_limit")
+    assert "Too many free generations from this connection today" in str(error.detail)
+    assert "request a full account" in str(error.detail)
+    assert credits.allowance(alice)["used"] == 3  # the refused one reserved nothing
+    assert credits.reserve(alice, OTHER_HOME)  # another network has its own count
+
+
+def test_the_network_cap_starts_again_on_the_next_utc_day(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env, cap=1)
+    alice = env.user("alice@example.com")
+    assert credits.spend(credits.reserve(alice, HOME), "s1")
+    assert refusal(lambda: credits.reserve(alice, HOME)).code == "network_limit"
+    env.clock[0] += SECONDS_PER_DAY
+    assert credits.reserve(alice, HOME)
+
+
+def test_a_refunded_generation_gives_the_network_its_place_back(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env, cap=1)
+    alice = env.user("alice@example.com")
+    assert credits.refund(credits.reserve(alice, HOME))
+    generation_id = credits.reserve(alice, HOME)
+    assert generation_id
+    assert credits.spend(generation_id, "s1")
+    assert credits.unspend(generation_id, "s1")  # a spent one given back, too
+    assert credits.reserve(alice, HOME)
+
+
+def test_exempt_networks_and_members_are_not_capped(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env, cap=1)
+    alice = env.user("alice@example.com")
+    for n in range(3):
+        assert credits.spend(credits.reserve(alice, ETH), f"e{n}")
+    member = env.user("member@example.com", PLAN_MEMBER)
+    for _ in range(3):
+        assert credits.reserve(member, HOME) is None
+    assert credits.reserve(env.user("bob@example.com"), HOME)  # members used none of the network's places
+
+
+def test_without_an_address_there_is_no_network_cap(env):
+    assert env.credits.reserve(env.user("alice@example.com"))
+
+
+def test_no_raw_address_is_stored_with_generations_or_counters(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env)
+    alice = env.user("alice@example.com")
+    credits.reserve(alice, HOME)
+    credits.reserve(env.user("bob@example.com"), "2001:db8:1:2::/64")
+    dump = "\n".join(sqlite3.connect(env.path).iterdump())
+    assert "203.0.113" not in dump and "2001:db8" not in dump
+    scopes = [row[0] for row in env.rows("SELECT scope FROM daily_usage WHERE scope LIKE 'net:%'")]
+    networks = [row[0] for row in env.rows("SELECT network FROM generations")]
+    assert len(scopes) == 2 and sorted(scopes) == sorted(networks)
+
+
+def test_old_generations_forget_their_network(env, monkeypatch):
+    monkeypatch.setattr(credits_module, "FREE_GENERATIONS", 10)
+    credits = network_credits(env)
+    alice = env.user("alice@example.com")
+    first = credits.reserve(alice, HOME)
+    credits.refund(first)
+    env.clock[0] += 2 * SECONDS_PER_DAY
+    credits.reserve(alice, HOME)
+    assert env.rows("SELECT id FROM generations WHERE network IS NULL") == [(first,)]

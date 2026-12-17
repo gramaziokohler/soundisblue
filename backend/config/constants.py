@@ -1829,6 +1829,45 @@ USER_HASH_BYTES = 32  # a random user_hash has the length of an email hash (64 h
 FREE_GENERATIONS = int(os.environ.get("FREE_GENERATIONS", "3"))
 FREE_GENERATIONS_PER_DAY_ALL = int(os.environ.get("FREE_GENERATIONS_PER_DAY_ALL", "100"))  # all free users together
 FREE_STARTS_PER_DAY = int(os.environ.get("FREE_STARTS_PER_DAY", "10"))  # per free user, refunded starts included
+# Sign-up rules (services/network_limits.py, utils/email_policy.py, services/auth_session_service.py). A "network" is
+# the client address as the API derives it (client_address.client_ip: an IPv4 address, or an IPv6 /64). Per UTC day, a
+# network may make this many NEW free accounts, and its free accounts together may start this many scene generations
+# (a refunded one is given back). Members, and the networks of FREE_LIMIT_EXEMPT_NETWORKS, are never limited. The
+# counters are keyed by an HMAC of the day and the address, never the address (NETWORK_HASH_SECRET_ENV).
+FREE_SIGNUPS_PER_NETWORK_PER_DAY = int(os.environ.get("FREE_SIGNUPS_PER_NETWORK_PER_DAY", "3"))
+FREE_GENERATIONS_PER_NETWORK_PER_DAY = int(os.environ.get("FREE_GENERATIONS_PER_NETWORK_PER_DAY", "6"))
+# Comma-separated CIDRs. The default is ETH Zurich's networks (129.132.0.0/16, 82.130.64.0/18, 2001:67c:10ec::/48):
+# one campus address is shared by hundreds of students. The operator must confirm these ranges.
+FREE_LIMIT_EXEMPT_NETWORKS = tuple(
+    part.strip()
+    for part in os.environ.get("FREE_LIMIT_EXEMPT_NETWORKS", "129.132.0.0/16,82.130.64.0/18,2001:67c:10ec::/48").split(",")
+    if part.strip()
+)
+# An account whose VERIFIED primary email is at one of these domains, or at a subdomain of one, is a member from its
+# creation, and a free account of such an address is raised at its next sign-in.
+MEMBER_EMAIL_DOMAINS = tuple(
+    part.strip().lstrip("@").strip(".").lower()
+    for part in os.environ.get("MEMBER_EMAIL_DOMAINS", "ethz.ch").split(",")
+    if part.strip().strip("@.")
+)
+# ...except these domains and their subdomains: mailing-list hosts, whose addresses anyone reading the list's mail
+# could verify at the login provider.
+MEMBER_EMAIL_EXCLUDED_DOMAINS = tuple(
+    part.strip().lstrip("@").strip(".").lower()
+    for part in os.environ.get("MEMBER_EMAIL_EXCLUDED_DOMAINS", "lists.ethz.ch").split(",")
+    if part.strip().strip("@.")
+)
+# Throwaway email domains (CC0 list, header of the file: source, licence, date): a NEW account at one is refused.
+DISPOSABLE_EMAIL_DOMAINS_FILE = Path(__file__).with_name("disposable_email_domains.txt")
+# Secret of the keyed hash that names a network in the counters. Without it a random one is made once and kept in
+# app_settings (the counters then do not survive a database leak: set it, it can be any long random text).
+NETWORK_HASH_SECRET_ENV = "NETWORK_HASH_SECRET"
+APP_SETTING_NETWORK_HASH_SECRET = "network_hash_secret"
+NETWORK_HASH_SECRET_BYTES = 32
+NETWORK_HASH_HEX_CHARS = 32  # of the 64 an HMAC-SHA256 gives
+USAGE_SCOPE_NETWORK_PREFIX = "net:"  # daily_usage scope of a network: this + the day's keyed hash
+USAGE_NETWORK_SIGNUPS = "network_signups"
+USAGE_NETWORK_FREE_GENERATIONS = "network_free_generations"
 FREE_STEP_RUNS = int(os.environ.get("FREE_STEP_RUNS", "3"))  # runs of foley, speech and orchestrate per generation
 FREE_CLIPS_PER_GENERATION = int(os.environ.get("FREE_CLIPS_PER_GENERATION", "60"))
 FREE_SPEECH_LINES_PER_GENERATION = int(os.environ.get("FREE_SPEECH_LINES_PER_GENERATION", "60"))
@@ -1978,6 +2017,8 @@ ADMIN_CURSOR_MAX_CHARS = 512
 ADMIN_REPORTS_MAX = 200
 ADMIN_EXTRA_GENERATIONS_MAX = 1000
 ADMIN_LOG_DELETED_USER = "deleted"  # what admin_log keeps of a user whose account was deleted
+# The "admin" of an admin_log row the server wrote itself: an account raised to member by its email's domain.
+ADMIN_LOG_MEMBER_EMAIL_DOMAIN = "system:member-email-domain"
 
 # ElevenLabs sound effects on the server (services/elevenlabs_service.py, POST /api/elevenlabs/sound-effects). The key
 # is read from the environment when used (an administrator can set it like the other keys, POST /api/tokens); never
@@ -2047,6 +2088,9 @@ API_ERROR_NOT_LOCAL = "not_local"  # implicit dev mode: a request that is not fr
 API_ERROR_MEMBERS_ONLY = "members_only"
 API_ERROR_NO_CREDITS = "no_credits"
 API_ERROR_DAILY_LIMIT = "daily_limit"
+API_ERROR_EMAIL_NOT_ALLOWED = "email_not_allowed"  # a throwaway email domain tried to sign up (403)
+API_ERROR_NETWORK_SIGNUP_LIMIT = "network_signup_limit"  # too many new accounts from one network today (429)
+API_ERROR_NETWORK_LIMIT = "network_limit"  # too many free generations from one network today (429)
 API_ERROR_GENERATION_RUNNING = "generation_running"
 API_ERROR_GENERATION_LIMIT = "generation_limit"
 API_ERROR_PROJECT_LIMIT = "project_limit"

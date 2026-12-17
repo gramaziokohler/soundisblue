@@ -209,7 +209,9 @@ clicking it folds the section), a warning-coloured reload icon right of the titl
 labels — new editors should pass `modified={useIsFieldModified()(key)}` to `RangeSlider` /
 `ToggleField` or render `<ModifiedMark />` (keys from `getModifiedGenerationFields`).
 Types where regenerating makes no sense (upload, sample-audio, import-irs, audio / model analysis)
-keep the read-only `getSettingsRows` recap.
+keep the read-only `getSettingsRows` recap. Engine simulation cards (ray tracing, wave-based, hybrid)
+have no such section either: their Setup / Check / Run / Results steps edit and re-run them
+(`acoustic-engines.mdc` § Steps).
 
 **Generation signature** (`utils/generationSignature.ts`) makes a card "dirty": a per-type whitelist of the
 inputs that shape a result, written to `config.generatedSignature` in the SAME store write as the result (and

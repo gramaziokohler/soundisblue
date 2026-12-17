@@ -12,8 +12,10 @@
  * ARCHITECTURE:
  *   AcousticsSection.tsx (orchestration layer)
   ├── useAcousticsMaterials() - loads Pyroom materials
-  ├── SimulationSetupContent - renders Pyroom / PFFDTD settings
-  │   └── PyroomAcousticsSimulationSettings
+  ├── SimulationStepsBody - Setup → Check → Run → Results of every engine card (useSimulationCardSteps)
+  │   ├── SimulationSetupContent - ray-tracing / wave-based / hybrid settings
+  │   ├── SimulationCheckPanel - geometry check (+ voxel preview with a wave grid)
+  │   └── SimulationRunStep - progress, re-run when the settings changed
   ├── SimulationSummaryBar - footer count dots (left of Start Simulation)
   ├── ResonanceContent
   └── SimulationResultContent
@@ -79,12 +81,14 @@ import {
 } from '@/components/layout/sidebar/acoustics/SimulationResultContent';
 import { PffdtdRunProblems } from '@/components/layout/sidebar/acoustics/PffdtdRunProblems';
 import { SimulationSetupContent } from '@/components/layout/sidebar/acoustics/SimulationSetupContent';
-import { HybridRerunPrompt, HybridRunStep, HybridStepBar, type HybridStep } from '@/components/layout/sidebar/acoustics/HybridSteps';
-import { HybridCheckPanel } from '@/components/layout/sidebar/acoustics/HybridCheckPanel';
+import { SimulationRunStep } from '@/components/layout/sidebar/acoustics/SimulationSteps';
+import { SimulationCheckPanel, type PreflightPanelControl } from '@/components/layout/sidebar/acoustics/SimulationCheckPanel';
+import { SimulationStepsBody } from '@/components/layout/sidebar/acoustics/SimulationStepsBody';
+import { simulationStepReached, simulationStepView } from '@/lib/acoustics/simulation-steps';
+import { useSimulationCardSteps } from '@/hooks/useSimulationCardSteps';
 import { hybridVoxelGrid, hybridWaveGpuWarning } from '@/lib/acoustics/crossover-band';
 import { useAcousticRegionBounds } from '@/hooks/useAcousticRegionBounds';
 import { usePffdtdGpuMemory } from '@/hooks/usePffdtdGpuMemory';
-import type { PreflightPanelControl } from '@/components/layout/sidebar/acoustics/SimulationPreflightPanel';
 import { SimulationSummaryBar } from '@/components/layout/sidebar/acoustics/SimulationSummaryBar';
 import { runPffdtdSimulation } from '@/components/layout/sidebar/acoustics/runPffdtdSimulation';
 import { SpeckleSurfaceMaterialsSection } from '@/components/acoustics/SpeckleSurfaceMaterialsSection';
@@ -136,7 +140,7 @@ import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { recordInflightJob, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
-import { captureGenerationSignature, getGenerationRevertPatch, getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
+import { captureGenerationSignature, getGenerationRevertPatch, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
 
 interface AcousticsSectionProps {
   // IR Library props
@@ -553,15 +557,11 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const simulationMeshSettings = useUIStore((s) => s.simulationMeshSettings);
   /** Card whose run was stopped by preflight errors (awaiting "Run anyway"). */
   const [preflightBlockedIndex, setPreflightBlockedIndex] = useState<number | null>(null);
-  /** Hybrid card: the step each card shows (transient, per config id). */
-  const [hybridSteps, setHybridSteps] = useState<Record<string, HybridStep>>({});
-  /** Geometry checks in flight: the hybrid card does not start a run while its check runs. */
+  /** Engine cards: the step each card shows and the inputs each run started with (transient, per config id). */
+  const cardSteps = useSimulationCardSteps();
+  const { setStep: setCardStep, markRunStarted } = cardSteps;
+  /** Geometry checks in flight: a card does not start a run while its check runs. */
   const preflightEntries = useSimulationPreflightStore((st) => st.entries);
-  const setHybridStep = useCallback((configId: string, step: HybridStep) => {
-    setHybridSteps((cur) => (cur[configId] === step ? cur : { ...cur, [configId]: step }));
-  }, []);
-  /** Hybrid card: the generation signature each running card started with (offers a re-run when it changes). */
-  const [hybridRunSignatures, setHybridRunSignatures] = useState<Record<string, string | null>>({});
   // GPU memory check of the hybrid card's wave grid: a run does not start while it fails
   const { bounds: acousticRegionBounds } = useAcousticRegionBounds();
   const gpuMemory = usePffdtdGpuMemory();
@@ -619,9 +619,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     });
   }, [buildVoxelPreviewArgs, simulationMeshSettings, canSimulate]);
 
-  /** Hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
-  const ensureHybridVoxelPreview = useCallback((config: SimulationConfig) => {
-    if (config.type !== 'hybrid' || !pffdtdStatus.available) return;
+  /** Wave-based or hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
+  const ensureVoxelPreview = useCallback((config: SimulationConfig) => {
+    if ((config.type !== 'hybrid' && config.type !== 'pffdtd') || !pffdtdStatus.available) return;
     const voxel = buildVoxelPreviewArgs(config);
     const preview = usePffdtdVisualsStore.getState().voxelPreviews[config.id];
     const current = preview && (preview.status === 'running'
@@ -681,17 +681,17 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const store = useSimulationPreflightStore.getState();
     store.setPreviewConfig(config.id);
     void store.runPreflight(prepared.args);
-    // The hybrid's wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
-    ensureHybridVoxelPreview(config);
-  }, [buildPreflightArgs, ensureHybridVoxelPreview, canSimulate]);
+    // A wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
+    ensureVoxelPreview(config);
+  }, [buildPreflightArgs, ensureVoxelPreview, canSimulate]);
 
   /**
-   * Hybrid card, "Check geometry": opens the Check step and runs the geometry check unless
-   * one for exactly these inputs is done or running (the run then re-uses it).
+   * "Check geometry" (Setup's button, the Check step): opens the Check step and runs the geometry
+   * check unless one for exactly these inputs is done or running (the run then re-uses it).
    */
-  const openHybridCheck = useCallback((config: SimulationConfig) => {
+  const openCheck = useCallback((config: SimulationConfig) => {
     if (!canSimulate) return;
-    setHybridStep(config.id, 'check');
+    setCardStep(config.id, 'check');
     // the Check step shows the mesh see-through by default (the model stays readable behind it)
     useSimulationPreflightStore.getState().setGhost(true);
     const prepared = buildPreflightArgs(config);
@@ -701,9 +701,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     if (current) {
       useSimulationPreflightStore.getState().setPreviewConfig(config.id);
       // the geometry check is current: (re-)run the wave grid's voxel preview only if it is not
-      ensureHybridVoxelPreview(config);
+      ensureVoxelPreview(config);
     } else runPreflightForCard(config);
-  }, [buildPreflightArgs, runPreflightForCard, setHybridStep, ensureHybridVoxelPreview, canSimulate]);
+  }, [buildPreflightArgs, runPreflightForCard, setCardStep, ensureVoxelPreview, canSimulate]);
 
 
   /**
@@ -903,20 +903,20 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   }, [simulationConfigs, runPyroomSimulation, buildCardRequest, handleUpdateConfig, allReceivers, gridListeners, onIRImported, hybridRoomEstimate]);
 
   /**
-   * Run simulation for the given config index.
+   * Check the geometry, then run (see runSimulation).
    *
    * Pre-simulation phase: re-uses the card's geometry preflight when it was
    * computed for exactly the current inputs, otherwise runs it first. Errors
-   * stop the run, expand the card on its preflight panel and ask "Run anyway";
+   * stop the run, expand the card on its Check step and ask "Run anyway";
    * warnings never block. A preflight that itself fails (e.g. busy worker)
    * does not block either: the simulation reports its own errors.
    */
-  const runSimulation = useCallback(async (index: number, override?: SimulationConfig) => {
+  const checkAndDispatch = useCallback(async (index: number, override?: SimulationConfig) => {
     const config = override ?? simulationConfigs[index];
     if (!config || !canSimulate) return;
     setPreflightBlockedIndex((cur) => (cur === index ? null : cur));
 
-    if (isGeometricSimulation(config)) {
+    if (isEngineSimulation(config)) {
       const prepared = buildPreflightArgs(config);
       if (prepared.ok) {
         const store = useSimulationPreflightStore.getState();
@@ -938,14 +938,17 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     await dispatchSimulation(index, override);
   }, [simulationConfigs, buildPreflightArgs, handleUpdateConfig, dispatchSimulation, canSimulate]);
 
-  /** Hybrid card: run (geometry check first, as runSimulation), remember its inputs, show the Run step. */
-  const runHybrid = useCallback(async (index: number, override?: SimulationConfig) => {
+  /**
+   * Run the simulation of the given card (every start: the Check step, Results' re-run, the
+   * outdated notice, the model-version review's re-runs): remember its inputs, show the Run step,
+   * then check the geometry and run (checkAndDispatch).
+   */
+  const runSimulation = useCallback(async (index: number, override?: SimulationConfig) => {
     const config = override ?? simulationConfigs[index];
     if (!config || !canSimulate) return;
-    setHybridRunSignatures((cur) => ({ ...cur, [config.id]: getGenerationSignature(config) }));
-    setHybridStep(config.id, 'run');
-    await runSimulation(index, override);
-  }, [simulationConfigs, runSimulation, setHybridStep, canSimulate]);
+    markRunStarted(config);
+    await checkAndDispatch(index, override);
+  }, [simulationConfigs, checkAndDispatch, markRunStarted, canSimulate]);
 
   // Re-runs requested from the model-version review panel ("Re-run all outdated").
   const rerunQueue = useModelStore((s) => s.rerunQueue);
@@ -990,11 +993,11 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     handleUpdateConfig(index, { isRunning: false, status: 'Cancelled', progress: 0, currentSimulationRunId: null } as any);
   }, [simulationConfigs, handleUpdateConfig]);
 
-  /** Hybrid card: stop the run and start one with the card's current settings. */
-  const rerunHybrid = useCallback((index: number) => {
+  /** Run step's re-run: stop the run and start one with the card's current settings. */
+  const rerunSimulation = useCallback((index: number) => {
     cancelSimulation(index);
-    void runHybrid(index);
-  }, [cancelSimulation, runHybrid]);
+    void runSimulation(index);
+  }, [cancelSimulation, runSimulation]);
 
   /**
    * Hybrid card: the user picked the other fitted wave option (Run step, HybridWaveFitNotice):
@@ -1006,8 +1009,8 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const settings = settingsForWaveOption(config.settings, option);
     handleUpdateConfig(index, { settings } as Partial<SimulationConfig>);
     if (config.isRunning) cancelSimulation(index);
-    void runHybrid(index, { ...config, settings });
-  }, [simulationConfigs, handleUpdateConfig, cancelSimulation, runHybrid]);
+    void runSimulation(index, { ...config, settings });
+  }, [simulationConfigs, handleUpdateConfig, cancelSimulation, runSimulation]);
 
   /**
    * Duplicate a simulation config.
@@ -1256,26 +1259,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Opening a model / reloading the page starts with every simulation pop-up reduced.
   useOnFloatingPanelsCollapse(() => setExpandedCardIndex(null));
 
-  // Generated cards whose settings section is open ("edit mode"), by config id.
-  const [editingCardIds, setEditingCardIds] = useState<ReadonlySet<string>>(() => new Set());
-  const handleCardSettingsExpandedChange = useCallback((configId: string, open: boolean) => {
-    setEditingCardIds((prev) => {
-      if (prev.has(configId) === open) return prev;
-      const next = new Set(prev);
-      if (open) next.add(configId); else next.delete(configId);
-      return next;
-    });
-  }, []);
 
   // Acoustics view: hide the unassigned objects of a generated (not pending /
-  // running), not-in-edit-mode simulation card via the Object Explorer eye state.
+  // running), not-in-edit-mode (Setup / Check open) simulation card via the Object Explorer eye state.
   // The powered-on card takes priority over the expanded one.
   const isAutoHideCandidate = (config: SimulationConfig | undefined): config is SimulationConfig =>
     !!config
     && isEngineSimulation(config)
     && config.state === 'completed'
     && !(config as { isRunning?: boolean }).isRunning
-    && !editingCardIds.has(config.id);
+    && !cardSteps.isEditing(config);
   const poweredConfig = activeSimulationIndex !== null ? simulationConfigs[activeSimulationIndex] : undefined;
   const expandedConfig = expandedCardIndex !== null ? simulationConfigs[expandedCardIndex] : undefined;
   const autoHideConfig = viewMode !== 'acoustic'
@@ -1644,8 +1637,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     const hasSounds = activeSoundscapeData.length > 0;
     const solverUnavailable = (config.type === 'pffdtd' && !pffdtdStatus.available)
       || (config.type === 'hybrid' && hybridUnavailableReason !== null);
-    const isHybrid = config.type === 'hybrid';
-    const hybridGpuWarning = isHybrid && config.type === 'hybrid'
+    const hybridGpuWarning = config.type === 'hybrid'
       ? hybridWaveGpuWarning(
         config.settings,
         lastRunSchroederHz(config.hybridInfo) ?? hybridRoomEstimate?.schroederHz ?? null,
@@ -1653,12 +1645,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         gpuMemory?.available_bytes ?? null,
       )
       : null;
-    const hybridChecking = isHybrid && preflightEntries[config.id]?.status === 'running';
+    // A card does not start its run while its geometry check runs.
+    const checking = isSimulationType && preflightEntries[config.id]?.status === 'running';
     const actionButtonDisabled = isSimulationType
-      && (!canSimulate || !hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || hybridChecking);
+      && (!canSimulate || !hasModel || !hasReceivers || !hasSounds || solverUnavailable || !!hybridGpuWarning || checking);
     const actionButtonDisabledReason = !canSimulate ? planLockText('simulation')
       : hybridGpuWarning ? hybridGpuWarning
-      : hybridChecking ? 'Wait for the geometry check to finish'
+      : checking ? 'Wait for the geometry check to finish'
       : solverUnavailable
       ? (config.type === 'hybrid' ? hybridUnavailableReason : pffdtdStatus.reason) ?? 'Wave solver unavailable'
       : !hasModel
@@ -1676,25 +1669,21 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         ? pyroomMaterials
         : [];
 
-    // Input signature of this card right now (marks an older preflight / voxel preview as outdated)
-    const hasGeometryCheck = isGeometricSimulation(config);
+    // Input signatures of this card right now (mark an older geometry check / voxel preview as outdated)
     const preflightSignature = (() => {
-      if (config.type === 'pffdtd') {
-        const prepared = buildVoxelPreviewArgs(config);
-        return prepared.ok ? prepared.signature ?? null : null;
-      }
-      if (!hasGeometryCheck) return null;
+      if (!isSimulationType) return null;
       const prepared = buildPreflightArgs(config);
       return prepared.ok ? prepared.args.signature : null;
     })();
-    // Hybrid card with a wave part: its wave grid's voxel preview, shown in the Check step
-    const hybridVoxelSignature = (() => {
-      if (config.type !== 'hybrid' || !pffdtdStatus.available) return null;
+    // Wave-based card, or hybrid card with a wave part: its wave grid's voxel preview, in the Check step
+    const voxelSignature = (() => {
+      if (config.type !== 'pffdtd' && config.type !== 'hybrid') return null;
+      if (config.type === 'hybrid' && !pffdtdStatus.available) return null;
       const prepared = buildVoxelPreviewArgs(config);
       return prepared.ok ? prepared.signature ?? null : null;
     })();
 
-    const preflightControl: PreflightPanelControl | undefined = hasGeometryCheck ? {
+    const preflightControl: PreflightPanelControl = {
       currentSignature: preflightSignature,
       onRun: () => runPreflightForCard(config),
       runBlocked: preflightBlockedIndex === index,
@@ -1706,60 +1695,51 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       onDismissBlocked: () => setPreflightBlockedIndex(null),
       disabled: isRunning,
       locked: canSimulate ? undefined : 'simulation',
-    } : undefined;
+    };
 
-    // Hybrid card: Setup → Check → Run → Results. Check and Run replace the settings (the
-    // material section stays mounted); while it runs, Setup and Check stay open to the user and the
-    // Run step offers a re-run when the inputs changed. A run stopped by geometry errors (also a
-    // Regenerate) shows Check so "Run anyway" is reachable.
-    const chosenHybridStep = hybridSteps[config.id];
-    const hybridView: HybridStep = !isRunning && preflightBlockedIndex === index
-      ? 'check'
-      : isRunning
-        ? (chosenHybridStep === 'setup' || chosenHybridStep === 'check' ? chosenHybridStep : 'run')
-        : isCompleted
-          ? (chosenHybridStep === 'setup' || chosenHybridStep === 'check' ? chosenHybridStep : 'results')
-          : (chosenHybridStep === 'check' || chosenHybridStep === 'run' ? 'check' : 'setup');
-    const hybridReached: HybridStep = isRunning ? 'run' : isCompleted ? 'results' : hybridView;
-    const hybridDirty = isHybrid && isCompleted && isGenerationDirty(config);
-    const showHybridCheck = isHybrid && preflightControl !== undefined && hybridView === 'check';
-    const runSignature = hybridRunSignatures[config.id];
-    const hybridRunStep = isHybrid && isRunning && hybridView === 'run' ? (
-      <HybridRunStep
+    // Engine cards: Setup → Check → Run → Results (lib/acoustics/simulation-steps.ts, SimulationStepsBody).
+    const stepState = {
+      chosen: cardSteps.steps[config.id],
+      running: !!isRunning,
+      completed: isCompleted,
+      blocked: preflightBlockedIndex === index,
+    };
+    const stepView = simulationStepView(stepState);
+    const stepReached = simulationStepReached(stepState);
+    const settingsDirty = isSimulationType && isCompleted && isGenerationDirty(config);
+    const runStep = isSimulationType && isRunning ? (
+      <SimulationRunStep
         progress={(config as any).progress ?? 0}
         status={(config as any).status}
         lanes={(config as any).progressLanes ?? null}
-        changedSinceStart={runSignature !== undefined && getGenerationSignature(config) !== runSignature}
-        onRerun={() => rerunHybrid(index)}
+        changedSinceStart={cardSteps.changedSinceStart(config)}
+        onRerun={() => rerunSimulation(index)}
         onStop={() => cancelSimulation(index)}
         waveAdjustment={config.type === 'hybrid' ? config.waveAdjustment ?? null : null}
         onChooseWaveOption={canEdit ? (option) => chooseHybridWaveOption(index, option) : undefined}
       />
     ) : undefined;
-    const hybridStepBody = showHybridCheck && preflightControl
-      ? (
-        <HybridCheckPanel
-          configId={config.id}
-          {...preflightControl}
-          // A completed card has no footer button: its Check step starts the run itself.
-          onStart={isCompleted && !isRunning ? () => void runHybrid(index) : undefined}
-          startDisabled={actionButtonDisabled}
-          startDisabledReason={actionButtonDisabledReason}
-          voxelPreview={config.type === 'hybrid' && hybridVoxelSignature !== null ? {
-            currentSignature: hybridVoxelSignature,
-            onRun: () => runVoxelPreviewForCard(config),
-            disabled: isRunning,
-            locked: canSimulate ? undefined : 'simulation',
-          } : undefined}
-        />
-      )
-      : !isCompleted ? hybridRunStep : undefined;
-    // On a completed card the Results / Run views keep only the (headless) material section mounted.
-    const hybridBodyHidden = isHybrid && isCompleted && (hybridView === 'results' || hybridView === 'run');
+    const checkStep = isSimulationType ? (
+      <SimulationCheckPanel
+        configId={config.id}
+        {...preflightControl}
+        // A completed card has no footer button: its Check step starts the run itself.
+        onStart={isCompleted && !isRunning ? () => void runSimulation(index) : undefined}
+        startDisabled={actionButtonDisabled}
+        startDisabledReason={actionButtonDisabledReason}
+        voxelPreview={voxelSignature !== null && (config.type === 'pffdtd' || config.type === 'hybrid') ? {
+          currentSignature: voxelSignature,
+          onRun: () => runVoxelPreviewForCard(config),
+          // a running wave-based simulation unlocks the preview once its own voxelisation is done
+          disabled: (isRunning && !(config.type === 'pffdtd' && config.runVoxelised)) || solverUnavailable,
+          locked: canSimulate ? undefined : 'simulation',
+        } : undefined}
+      />
+    ) : undefined;
 
-    // Simulation setup component — always rendered for non-resonance types
-    // so that settings stay available regardless of completion state
-    const simulationSetup = config.type !== 'resonance' && config.type !== 'import-irs' ? (
+    // The card's settings (SimulationSetupContent): on Check / Run the step's body replaces them,
+    // on Results only the headless material section stays mounted.
+    const renderSetup = ({ body, hidden }: { body?: React.ReactNode; hidden: boolean }) => (
         <SimulationSetupContent
             config={config}
             index={index}
@@ -1773,18 +1753,10 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             }
             onUpdateConfig={(updates) => handleUpdateConfig(index, updates)}
             onIsolationChange={(ids) => handleUpdateConfig(index, { speckleIsolatedObjectIds: ids } as any)}
-            preflight={preflightControl}
-            stepBody={hybridStepBody}
-            bodyHidden={hybridBodyHidden}
-            voxelPreview={config.type === 'pffdtd' ? {
-              currentSignature: preflightSignature,
-              onRun: () => runVoxelPreviewForCard(config),
-              // a running simulation unlocks the preview once its own voxelisation is done
-              disabled: (isRunning && !config.runVoxelised) || solverUnavailable,
-              locked: canSimulate ? undefined : 'simulation',
-            } : undefined}
+            stepBody={body}
+            bodyHidden={hidden}
         />
-    ) : null;
+    );
 
     // Resonance content is rendered as beforeContent for resonance cards. The actual
     // beforeContent/afterContent assignment happens below the IR-import handlers so the
@@ -2251,49 +2223,43 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       ? <PffdtdRunProblems problems={config.runProblems} />
       : null;
 
-    // Hybrid card: the step bar above the card's body (on-blue once generated). Setup's reset
+    // Engine cards: the step bar and the shown step's body (on-blue once generated). Setup's reset
     // restores the last run's settings when they changed; Results then offers a re-run.
-    const resetHybrid = () => {
-      const patch = getGenerationRevertPatch(config);
-      if (patch) handleUpdateConfig(index, patch as Partial<SimulationConfig>);
-    };
-    const hybridStepBar = isHybrid ? (
-      <HybridStepBar
-        step={hybridView}
-        reached={hybridReached}
-        running={isRunning}
-        onBlue={isCompleted}
-        clickable={isRunning ? ['setup', 'check', 'run'] : isCompleted ? ['setup', 'check', 'results'] : ['setup', 'check']}
-        onReset={hybridDirty && !isRunning && canEdit ? resetHybrid : undefined}
+    const stepsBody = isSimulationType ? (
+      <SimulationStepsBody
+        view={stepView}
+        reached={stepReached}
+        running={!!isRunning}
+        completed={isCompleted}
+        renderSetup={renderSetup}
+        check={checkStep}
+        runStep={runStep}
+        results={simResultContent}
+        runProblems={runProblems}
+        dirty={settingsDirty}
+        canEdit={canEdit}
+        canSimulate={canSimulate}
         onStep={canEdit
           ? (step) => {
             setPreflightBlockedIndex((cur) => (cur === index ? null : cur));
-            if (step === 'check' && !isRunning) openHybridCheck(config);
-            else setHybridStep(config.id, step);
+            if (step === 'check' && !isRunning) openCheck(config);
+            else setCardStep(config.id, step);
           }
           : undefined}
+        onReset={() => {
+          const patch = getGenerationRevertPatch(config);
+          if (patch) handleUpdateConfig(index, patch as Partial<SimulationConfig>);
+        }}
+        onRunNow={() => void runSimulation(index)}
+        onCheckFirst={() => openCheck(config)}
       />
-    ) : null;
-    const hybridCompletedBody = isHybrid && isCompleted ? (
-      hybridView === 'setup' || hybridView === 'check' ? (
-        <>{simulationSetup}</>
-      ) : (
-        <>
-          {simulationSetup}
-          {hybridRunStep}
-          {hybridDirty && !isRunning && canEdit && canSimulate && (
-            <HybridRerunPrompt onRunNow={() => void runHybrid(index)} onCheckFirst={() => openHybridCheck(config)} />
-          )}
-          {simResultContent}
-        </>
-      )
     ) : null;
 
     const beforeContent = config.type === 'resonance'
       ? resonanceContent
       : config.type === 'import-irs'
         ? (!isCompleted ? importIrsContent : undefined)
-        : (!isCompleted ? <>{hybridStepBar}{simulationSetup}{runProblems}</> : undefined);
+        : (!isCompleted ? stepsBody : undefined);
 
     // Collapsed header summary for the import-irs card: awaiting vs x/N assigned.
     const importIrsCollapsedInfo = (() => {
@@ -2324,7 +2290,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
           {isEngineSimulation(config) && canSimulate && (
             <SimulationOutdatedNotice config={config} onRerun={() => void runSimulation(index)} />
           )}
-          {runProblems}
           {/* FPS mode warning: shown when this card is active, audio is actually playing, and user is not in listener view */}
           {/* {index === activeSimulationIndex && isExpanded && isAudioActuallyPlaying && !isFPSModeActive && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-error/10 border border-error/40 text-error text-xs">
@@ -2338,8 +2303,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
               <span>{missingPairCount} source-listener pair{missingPairCount === 1 ? '' : 's'} still need an IR. Auralization stays disabled for listener groups with missing assignments.</span>
             </div>
           )} */}
-          {hybridStepBar}
-          {hybridCompletedBody ?? (config.type === 'import-irs' ? importIrsContent : simResultContent)}
+          {stepsBody ?? (config.type === 'import-irs' ? importIrsContent : simResultContent)}
         </>
     ) : undefined;
 
@@ -2397,22 +2361,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             onDismissError={(idx) => handleUpdateConfig(idx, { error: null } as any)}
             beforeContent={beforeContent}
             afterContent={afterContent}
-            // Completed ray-tracing / wave-based cards: editable settings + Regenerate
-            // (footerPrefix dots also sit left of Regenerate)
-            // (the hybrid card: its steps replace the settings section and Regenerate)
-            settingsContent={isSimulationType && isCompleted && !isHybrid ? simulationSetup : undefined}
-            settingsDirty={isSimulationType && isCompleted && !isHybrid && isGenerationDirty(config)}
-            onRegenerate={isSimulationType && !isHybrid && canSimulate ? () => runSimulation(index) : undefined}
-            onRevertSettings={isSimulationType ? () => {
-              // Settings + material assignments of the last run (materials re-sync
-              // into the Object Explorer through SpeckleSurfaceMaterialsSection).
-              const patch = getGenerationRevertPatch(config);
-              if (patch) handleUpdateConfig(index, patch as Partial<SimulationConfig>);
-            } : undefined}
+            // Engine cards: their steps replace the editable settings section and Regenerate
+            // (SimulationStepsBody: Setup's reset, Results' re-run); the read-only recap stays.
             modifiedSettings={isSimulationType && isCompleted ? getModifiedGenerationFields(config) : undefined}
-            onSettingsExpandedChange={isSimulationType
-              ? (open) => handleCardSettingsExpandedChange(config.id, open)
-              : undefined}
             onReduce={floating?.onReduce}
             // Power: completed IR cards use activeSimulationIndex; Resonance uses activeResonanceIds
             onTogglePower={config.type === 'resonance'
@@ -2427,19 +2378,16 @@ export function AcousticsSection(props: AcousticsSectionProps) {
             removeConfirmMessage={isCompleted ? 'Remove this simulation and its results?' : 'Remove this simulation?'}
             customButtons={customButtons.length > 0 ? customButtons : undefined}
             renameRequest={renameRequest?.index === index ? renameRequest.seq : undefined}
-            // Simulation action button props (for pyroomacoustics/pffdtd)
-            // Hybrid card: Setup's button opens the Check step; Check's starts the run
+            // Engine cards: Setup's button opens the Check step; Check's starts the run
             onRun={isSimulationType
-              ? isHybrid && hybridView === 'setup'
-                ? async () => openHybridCheck(config)
-                : isHybrid
-                  ? async () => await runHybrid(index)
-                  : async () => await runSimulation(index)
+              ? stepView === 'setup'
+                ? async () => openCheck(config)
+                : async () => await runSimulation(index)
               : undefined}
             onCancel={isSimulationType ? () => cancelSimulation(index) : undefined}
             footerPrefix={isSimulationType ? <SimulationSummaryBar /> : undefined}
-            actionButtonLabel={isHybrid && hybridView === 'setup' ? 'Check geometry' : 'Start Simulation'}
-            runProgressInBody={isHybrid}
+            actionButtonLabel={isSimulationType && stepView === 'setup' ? 'Check geometry' : 'Start Simulation'}
+            runProgressInBody={isSimulationType}
             actionButtonDisabled={actionButtonDisabled}
             actionButtonDisabledReason={actionButtonDisabledReason}
             actionButtonColor='primary'

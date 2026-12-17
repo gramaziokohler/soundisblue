@@ -275,6 +275,9 @@ export interface HybridRunInfo {
   wave_adjustment?: HybridWaveAdjustment;
 }
 
+/** A step of a simulation card (lib/acoustics/simulation-steps.ts): Setup → Check → Run → Results. */
+export type SimulationStep = 'setup' | 'check' | 'run' | 'results';
+
 /** A parameter set the hybrid's wave part can run with (backend utils/hybrid_wave_fit.py). */
 export interface HybridWaveOption {
   /** conservative: keeps the wave part's accuracy; optimized: keeps more of the band in the wave solver. */

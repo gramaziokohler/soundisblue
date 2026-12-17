@@ -1,6 +1,6 @@
 /**
- * HybridCheckPanel — the Check step of the hybrid card: the geometry check, laid out from
- * the verdict down to the details.
+ * SimulationCheckPanel — the Check step of every simulation card (ray-tracing, wave-based, hybrid):
+ * the geometry check, laid out from the verdict down to the details.
  *
  * 1. Status: running (progress, Cancel), not checked yet, or the verdict (ready / warnings to review
  *    / errors block the run) with "outdated" when the inputs changed, and Re-check.
@@ -9,10 +9,12 @@
  * 4. Issues (errors and warnings): hover highlights in 3D, click frames the camera.
  * 5. 3D preview: the toggle, then its colour and filter options (collapsible).
  * 6. Details and auto-fixes (collapsible): mesh statistics and the info-level notes.
- * 7. With a wave part: the wave grid's voxel preview (PffdtdVoxelPreviewPanel, as on the wave-based
- *    card), launched with the geometry check. Its voxels and the mesh preview exclude each other in 3D.
+ * 7. With a wave grid (wave-based card, hybrid card's wave part): its voxel preview
+ *    (PffdtdVoxelPreviewPanel), launched with the geometry check. Its voxels and the mesh preview
+ *    exclude each other in 3D.
  *
- * Same store and job as SimulationPreflightPanel (kept for the other cards); this is only the layout.
+ * The check runs in the simulation preflight store (useSimulationPreflightStore); the wave-based
+ * card's check also covers the wave solver (grid size, GPU memory, solve time, seed clearance).
  */
 
 'use client';
@@ -31,17 +33,31 @@ import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
 import { PlanLockNote } from '@/components/ui/PlanLock';
-import { planLockText } from '@/lib/plan/planAccess';
-import type { PreflightPanelControl } from './SimulationPreflightPanel';
+import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
 import type { PreflightStats } from '@/types/simulationPreflight';
 
-interface HybridCheckPanelProps extends PreflightPanelControl {
+/** The card's wiring of its geometry check. */
+export interface PreflightPanelControl {
+  /** Input signature of the card right now (compared with the result's). */
+  currentSignature: string | null;
+  /** Launch the check with the card's current inputs. */
+  onRun: () => void;
+  /** The last Run was stopped by geometry errors. */
+  runBlocked?: boolean;
+  onRunAnyway?: () => void;
+  onDismissBlocked?: () => void;
+  disabled?: boolean;
+  /** A free account: the check is part of full accounts, so it is not offered (the lock says why). */
+  locked?: PlanFeature;
+}
+
+interface SimulationCheckPanelProps extends PreflightPanelControl {
   configId: string;
   /** A "Start simulation" button at the end (a completed card has no footer button). */
   onStart?: () => void;
   startDisabled?: boolean;
   startDisabledReason?: string;
-  /** The wave grid's voxel preview (cards with a wave part). */
+  /** The wave grid's voxel preview (wave-based card, hybrid card with a wave part). */
   voxelPreview?: VoxelPreviewControl;
 }
 
@@ -86,7 +102,7 @@ function statsDetails(stats: PreflightStats): string[] {
   return rows;
 }
 
-export function HybridCheckPanel({
+export function SimulationCheckPanel({
   configId,
   currentSignature,
   onRun,
@@ -99,7 +115,7 @@ export function HybridCheckPanel({
   startDisabled = false,
   startDisabledReason,
   voxelPreview,
-}: HybridCheckPanelProps) {
+}: SimulationCheckPanelProps) {
   const entry = useSimulationPreflightStore((s) => s.entries[configId]);
   const previewConfigId = useSimulationPreflightStore((s) => s.previewConfigId);
   const setPreviewConfig = useSimulationPreflightStore((s) => s.setPreviewConfig);

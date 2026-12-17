@@ -9,25 +9,16 @@
 
 'use client';
 
-import {
-  HYBRID,
-  PFFDTD,
-  PYROOMACOUSTICS_DEFAULT_MAX_ORDER,
-  PYROOMACOUSTICS_MAX_ORDER_MAX,
-  PYROOMACOUSTICS_MAX_ORDER_MIN,
-  PYROOMACOUSTICS_RAY_TRACING_N_RAYS,
-  PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MAX,
-  PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN,
-} from '@/utils/constants';
+import { HYBRID, PFFDTD } from '@/utils/constants';
 import { OptionalHoverTip } from '@/components/ui/HoverTip';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { ToggleField } from '@/components/ui/ToggleField';
 import { useDocHelp } from '@/hooks/useDocHelp';
 import { gpuLimitZone } from '@/lib/acoustics/pffdtd-grid';
-import { GeometricEngineSettings } from './GeometricEngineSettings';
+import { RaySettingsFields } from './RaySettingsFields';
 import { PffdtdPrecisionToggle } from './PffdtdPrecisionToggle';
 import { PffdtdGridSpacingSlider } from './PffdtdGridSpacingSlider';
-import type { GeometricEngineSettings as EngineSettings, HybridSettings } from '@/types/acoustics';
+import type { HybridSettings } from '@/types/acoustics';
 
 type SetField = <K extends keyof HybridSettings>(field: K, value: HybridSettings[K]) => void;
 
@@ -38,8 +29,7 @@ interface PartSettingsProps {
   disabled: boolean;
 }
 
-/** Doc entries of the part controls (content/docs): the ray part shares the ray-tracing card's, the wave part the wave card's. */
-const RAYS_DOC_ID = 'simulation.ray-tracing';
+/** Doc entries of the wave part's controls (content/docs); the ray part's (RaySettingsFields) are the ray-tracing card's. */
 const WAVE_DOC_ID = 'simulation.wave';
 const HYBRID_DOC_ID = 'simulation.hybrid';
 
@@ -165,76 +155,17 @@ interface RaysPartSettingsProps extends PartSettingsProps {
   setMany: (patch: Partial<HybridSettings>) => void;
 }
 
-export function RaysPartSettings({ settings: s, set, setMany, isModified, disabled }: RaysPartSettingsProps) {
-  const docHelp = useDocHelp();
-  const help = (key: string) => docHelp(`${RAYS_DOC_ID}.${key}`);
+export function RaysPartSettings({ settings: s, setMany, isModified, disabled }: RaysPartSettingsProps) {
   return (
     <div className="card-stack--md">
-      <RangeSlider
-        label="Image-Source order"
-        help={help('max_order')}
-        modified={isModified('max_order')}
-        value={s.max_order}
-        min={PYROOMACOUSTICS_MAX_ORDER_MIN}
-        max={PYROOMACOUSTICS_MAX_ORDER_MAX}
-        step={1}
-        onChange={(v) => set('max_order', v)}
-        disabled={disabled}
-        defaultValue={PYROOMACOUSTICS_DEFAULT_MAX_ORDER}
-      />
-      <div className="card-stack--tight">
-        <ToggleField
-          checked={s.ray_tracing}
-          onChange={(v) => set('ray_tracing', v)}
-          label="Ray tracing (late reverberation)"
-          modified={isModified('ray_tracing')}
-          disabled={disabled}
-        />
-        {s.ray_tracing && (
-          <RangeSlider
-            label="Rays"
-            help={help('n_rays')}
-            modified={isModified('n_rays')}
-            value={s.n_rays}
-            min={PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MIN}
-            max={Math.max(PYROOMACOUSTICS_RAY_TRACING_N_RAYS_MAX, s.n_rays)}
-            step={1000}
-            onChange={(v) => set('n_rays', v)}
-            disabled={disabled}
-            defaultValue={PYROOMACOUSTICS_RAY_TRACING_N_RAYS}
-            showLabels
-          />
-        )}
-      </div>
-      <GeometricEngineSettings
+      <RaySettingsFields
         settings={s}
-        onChange={(field, value) => set(field as keyof HybridSettings, value as HybridSettings[keyof HybridSettings])}
-        onChangeMany={setMany}
-        isModified={(field: keyof EngineSettings) => isModified(field)}
+        onChange={setMany}
+        isModified={isModified}
         disabled={disabled}
+        rayTracingLabel="Ray tracing (late reverberation)"
         lockEngine
         additionalVariant="section"
-        additionalExtraModified={isModified('air_absorption') || isModified('parallel')}
-        airAbsorption={(
-          <ToggleField
-            checked={s.air_absorption}
-            onChange={(v) => set('air_absorption', v)}
-            label="Air absorption"
-            help={help('air_absorption')}
-            modified={isModified('air_absorption')}
-            disabled={disabled}
-          />
-        )}
-        additionalExtra={(
-          <ToggleField
-            checked={s.parallel}
-            onChange={(v) => set('parallel', v)}
-            label="Parallel processing"
-            help={help('parallel')}
-            modified={isModified('parallel')}
-            disabled={disabled}
-          />
-        )}
       />
     </div>
   );

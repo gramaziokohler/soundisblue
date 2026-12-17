@@ -1,13 +1,14 @@
 /**
- * Steps of the hybrid card: Setup → Check → Run → Results.
+ * Steps of a simulation card (ray-tracing, wave-based, hybrid): Setup → Check → Run → Results.
+ * Which step shows is decided in lib/acoustics/simulation-steps.ts.
  *
- * - `HybridStepBar`: the four steps under the card title. While a run is going, the Run step
+ * - `SimulationStepBar`: the four steps under the card title. While a run is going, the Run step
  *   spins and Setup / Check stay clickable (the run carries on); Run brings the progress back.
- * - `HybridRunStep`: the Run step's body, the run's progress with every process row expanded
- *   (the card footer shows no progress for this card), the offer to re-run when the settings
- *   changed after the run started, and the wave part's fitted parameters with the option to
- *   restart with the other set (HybridWaveFitNotice).
- * - `HybridRerunPrompt`: the Results step's "Re-run simulation" with its confirmation.
+ * - `SimulationRunStep`: the Run step's body, the run's progress with every process row expanded
+ *   (the card footer shows no progress while the card is open), the offer to re-run when the
+ *   settings changed after the run started and, on the hybrid card, the wave part's fitted
+ *   parameters with the option to restart with the other set (HybridWaveFitNotice).
+ * - `SimulationRerunPrompt`: the Results step's "Re-run simulation" with its confirmation.
  */
 
 'use client';
@@ -19,29 +20,21 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ProgressLanes } from '@/components/ui/ProgressLanes';
 import { Spinner } from '@/components/ui/Spinner';
 import type { ProgressLane } from '@/types/card';
-import type { HybridWaveAdjustment, HybridWaveOption } from '@/types/acoustics';
+import type { HybridWaveAdjustment, HybridWaveOption, SimulationStep } from '@/types/acoustics';
+import { SIMULATION_STEPS as STEPS } from '@/lib/acoustics/simulation-steps';
 import { HybridWaveFitNotice } from './HybridWaveFitNotice';
 
-export type HybridStep = 'setup' | 'check' | 'run' | 'results';
-
-const STEPS: { id: HybridStep; label: string }[] = [
-  { id: 'setup', label: 'Setup' },
-  { id: 'check', label: 'Check' },
-  { id: 'run', label: 'Run' },
-  { id: 'results', label: 'Results' },
-];
-
-export interface HybridStepBarProps {
+export interface SimulationStepBarProps {
   /** The step whose body is shown. */
-  step: HybridStep;
+  step: SimulationStep;
   /** Furthest step reached (the run's or the results'); earlier steps show a check mark. */
-  reached: HybridStep;
+  reached: SimulationStep;
   /** A run is going: the Run step spins. */
   running?: boolean;
   /** Called when a clickable step is clicked; omitted = not clickable. */
-  onStep?: (step: HybridStep) => void;
+  onStep?: (step: SimulationStep) => void;
   /** Steps that can be clicked. */
-  clickable?: HybridStep[];
+  clickable?: SimulationStep[];
   /** On the solid-blue generated card: on-blue colours. */
   onBlue?: boolean;
   /** The settings differ from the last run's: a reset button on the Setup tab restores them. */
@@ -51,10 +44,10 @@ export interface HybridStepBarProps {
 /**
  * Usage:
  * ```tsx
- * <HybridStepBar step="setup" reached="run" running onStep={setStep} clickable={['setup', 'check', 'run']} />
+ * <SimulationStepBar step="setup" reached="run" running onStep={setStep} clickable={['setup', 'check', 'run']} />
  * ```
  */
-export function HybridStepBar({ step, reached, running = false, onStep, clickable = [], onBlue = false, onReset }: HybridStepBarProps) {
+export function SimulationStepBar({ step, reached, running = false, onStep, clickable = [], onBlue = false, onReset }: SimulationStepBarProps) {
   const reachedIndex = STEPS.findIndex((s) => s.id === reached);
   const colors = onBlue
     ? { active: 'var(--color-on-blue)', done: 'var(--color-on-blue-muted)', idle: 'var(--color-on-blue-faint)', text: 'var(--color-on-blue-muted)', activeText: 'var(--color-on-blue)' }
@@ -106,7 +99,7 @@ export function HybridStepBar({ step, reached, running = false, onStep, clickabl
   );
 }
 
-export interface HybridRerunPromptProps {
+export interface SimulationRerunPromptProps {
   /** Go to the Check step (geometry check, then the run from there). */
   onCheckFirst: () => void;
   /** Start the run now (Run step; the run still checks the geometry if the inputs changed). */
@@ -119,10 +112,10 @@ export interface HybridRerunPromptProps {
  *
  * Usage:
  * ```tsx
- * <HybridRerunPrompt onCheckFirst={() => openCheck()} onRunNow={() => run()} />
+ * <SimulationRerunPrompt onCheckFirst={() => openCheck()} onRunNow={() => run()} />
  * ```
  */
-export function HybridRerunPrompt({ onCheckFirst, onRunNow }: HybridRerunPromptProps) {
+export function SimulationRerunPrompt({ onCheckFirst, onRunNow }: SimulationRerunPromptProps) {
   const [confirming, setConfirming] = useState(false);
   const button = 'cursor-pointer rounded border px-2 text-xxs font-semibold leading-5 transition-opacity hover:opacity-80';
   if (!confirming) {
@@ -158,7 +151,7 @@ export function HybridRerunPrompt({ onCheckFirst, onRunNow }: HybridRerunPromptP
   );
 }
 
-export interface HybridRunStepProps {
+export interface SimulationRunStepProps {
   progress: number;
   status?: string;
   lanes: ProgressLane[] | null;
@@ -175,12 +168,12 @@ export interface HybridRunStepProps {
 /**
  * Usage:
  * ```tsx
- * <HybridRunStep progress={42} status="Geometric 45% · Wave 20%" lanes={lanes} changedSinceStart onRerun={rerun} onStop={stop} />
+ * <SimulationRunStep progress={42} status="Geometric 45% · Wave 20%" lanes={lanes} changedSinceStart onRerun={rerun} onStop={stop} />
  * ```
  */
-export function HybridRunStep({
+export function SimulationRunStep({
   progress, status, lanes, changedSinceStart, onRerun, onStop, waveAdjustment, onChooseWaveOption,
-}: HybridRunStepProps) {
+}: SimulationRunStepProps) {
   return (
     <div className="card-stack">
       {waveAdjustment && <HybridWaveFitNotice adjustment={waveAdjustment} running onChoose={onChooseWaveOption} />}

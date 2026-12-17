@@ -200,8 +200,8 @@ Rules:
   the job runs, then a "Show voxels / Hide voxels" toggle ("Re-preview" when the settings changed);
   results in a collapsible section. A preview that finishes while its panel is mounted shows
   itself once (`pffdtdVisualsStore` `registerVoxelPanel` / `autoShow` / `consumeAutoShow`), except
-  while the card's mesh preview is on; one that finishes with the card collapsed does not. The hybrid Check step
-  ends with this panel for its wave grid (`hybridVoxelGrid`); `AcousticsSection` starts the preview
+  while the card's mesh preview is on; one that finishes with the card collapsed does not. The Check step of
+  the wave-based and hybrid cards ends with this panel (the hybrid's wave grid: `hybridVoxelGrid`); `AcousticsSection` starts the preview
   together with the geometry check: both are `queue:cpu-light` jobs, so they run in parallel when
   two slots are free.
 - **Voxelisation cache** (`sim_prepare._voxelise` / `_apply_cut_cells`, `PFFDTD_VOXEL_CACHE_DIR`,

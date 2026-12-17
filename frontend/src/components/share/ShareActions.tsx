@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Share view: "Make your own" (the landing page in a new tab, also from inside an iframe) and "Report" (a small
+ * Share view: "Make your own" (the app in a new tab, also from inside an iframe) and "Report" (a small
  * dialog that posts to the public report route). In the bottom bar's right group, beside the tour button, so they
  * never cover the player. Loads nothing of the login.
  */
@@ -114,7 +114,7 @@ export function ShareActions({ iconSize }: ShareActionsProps) {
     <>
       <a
         className="bar-btn"
-        href={ROUTES.HOME}
+        href={ROUTES.APP}
         target="_blank"
         rel="noopener noreferrer"
         title={SHARE_ACTIONS.MAKE_YOUR_OWN_TITLE}

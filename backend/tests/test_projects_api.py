@@ -13,6 +13,7 @@ import threading
 import time
 from contextlib import contextmanager
 from functools import partial
+from types import SimpleNamespace
 
 import fakeredis
 import httpx
@@ -864,8 +865,9 @@ def test_the_stream_of_a_project_without_a_model(env, alice):
 def test_streams_are_limited_per_user_and_overall(env):
     events = env.new_events()
     leases = [events.lease("alice") for _ in range(constants.PROJECT_EVENTS_STREAMS_PER_USER)]
-    with pytest.raises(project_events.StreamLimitError):
+    with pytest.raises(project_events.StreamLimitError) as refused:
         events.lease("alice")
+    assert refused.value.reason == constants.PROJECT_EVENTS_BUSY_TABS
     bob = events.lease("bob")  # someone else still gets one
     leases[0].release()
     leases[0].release()  # twice: still one
@@ -874,8 +876,9 @@ def test_streams_are_limited_per_user_and_overall(env):
         events.lease("alice")
     for lease in [*leases, bob]:
         lease.release()
-    assert constants.PROJECT_EVENTS_STREAMS_TOTAL == 2000
-    assert constants.PROJECT_EVENTS_STREAMS_FREE_TOTAL == 1000
+    # nginx on Windows serves 1024 connections, two per stream (browser side and upstream), ~200 for other requests
+    assert constants.PROJECT_EVENTS_STREAMS_TOTAL == 400
+    assert constants.PROJECT_EVENTS_STREAMS_FREE_TOTAL == 200
 
 
 def test_free_accounts_together_hold_at_most_their_share(env, monkeypatch):
@@ -884,11 +887,13 @@ def test_free_accounts_together_hold_at_most_their_share(env, monkeypatch):
     monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_FREE_TOTAL", 2)
     events = env.new_events()
     free = [events.lease(f"free{n}", free=True) for n in range(2)]
-    with pytest.raises(project_events.StreamLimitError):
+    with pytest.raises(project_events.StreamLimitError) as refused:
         events.lease("free9", free=True)
+    assert refused.value.reason == constants.PROJECT_EVENTS_BUSY_SERVER
     members = [events.lease(f"member{n}") for n in range(2)]
-    with pytest.raises(project_events.StreamLimitError):
+    with pytest.raises(project_events.StreamLimitError) as refused:
         events.lease("member9")
+    assert refused.value.reason == constants.PROJECT_EVENTS_BUSY_SERVER
     free[0].release()
     members.append(events.lease("member9"))  # a member may use a place free accounts left
     with pytest.raises(project_events.StreamLimitError):
@@ -922,18 +927,58 @@ def test_every_stream_of_the_process_shares_one_redis_connection(env, alice, mon
     wait_until(lambda: subscription.connection is None)  # the last stream gave it back
 
 
-def test_a_stream_too_many_is_refused_with_429(env, alice, monkeypatch):
+def _refused_stream(client, project_id):
+    """The refusal of a stream: a complete 200 event stream with one ``busy`` event."""
+    with client.stream("GET", f"/api/projects/{project_id}/events") as refused:
+        assert refused.status_code == 200
+        assert refused.headers["content-type"].startswith("text/event-stream")
+        assert refused.headers["x-accel-buffering"] == "no"
+        assert refused.headers["cache-control"] == "no-cache"
+        body = "".join(refused.iter_text())
+    assert body.count("event: ") == 1
+    return next_event(iter(body.splitlines()))
+
+
+def test_a_stream_too_many_is_refused_with_a_busy_event(env, alice, monkeypatch):
     monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_PER_USER", 1)
     project_id = alice.project()
+    user_hash = env.metadata.get_user_by_email("anon+alice@local")["user_hash"]
     with serve(env) as url, httpx.Client(
             base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
         with client.stream("GET", f"/api/projects/{project_id}/events") as first:
             lines = first.iter_lines()  # kept: dropping it would close the connection
             assert next_event(lines)[0] == "model.head"
-            second = client.get(f"/api/projects/{project_id}/events")
-            assert second.status_code == 429 and second.json()["code"] == "rate_limited"
+            assert _refused_stream(client, project_id) == (
+                "busy", {"reason": "too_many_tabs", "retry_ms": constants.PROJECT_EVENTS_RETRY_MS["too_many_tabs"]})
+            assert env.events._open[user_hash] == 1  # the refused request holds no place
         # The first one closed: its place is free again
-        wait_until(lambda: env.events._open.get(env.metadata.get_user_by_email("anon+alice@local")["user_hash"], 0) == 0)
+        wait_until(lambda: env.events._open.get(user_hash, 0) == 0)
+
+
+def test_a_full_server_refuses_a_stream_with_a_busy_event(env, alice, monkeypatch):
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_TOTAL", 1)
+    project_id = alice.project()
+    with serve(env) as url, httpx.Client(
+            base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
+        with client.stream("GET", f"/api/projects/{project_id}/events") as first:
+            lines = first.iter_lines()
+            assert next_event(lines)[0] == "model.head"
+            assert _refused_stream(client, project_id) == (
+                "busy", {"reason": "server_busy", "retry_ms": constants.PROJECT_EVENTS_RETRY_MS["server_busy"]})
+            assert env.events._total == 1
+        wait_until(lambda: env.events._total == 0)
+        assert env.events._open == {}
+
+
+def test_a_full_free_share_refuses_a_free_account_with_a_busy_event(env, alice, monkeypatch):
+    monkeypatch.setattr(project_events, "PROJECT_EVENTS_STREAMS_FREE_TOTAL", 0)
+    project_id = alice.project()
+    free_account = SimpleNamespace(free=True)
+    monkeypatch.setattr(projects, "account_of", lambda request: free_account)
+    with serve(env) as url, httpx.Client(
+            base_url=url, cookies={session.SESSION_COOKIE: "alice"}, timeout=10) as client:
+        assert _refused_stream(client, project_id)[1]["reason"] == "server_busy"
+        assert env.events._total == 0 and env.events._free_total == 0 and env.events._open == {}
 
 
 def test_a_blocked_account_loses_its_stream_at_once(env, alice):

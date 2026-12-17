@@ -3,6 +3,7 @@
 /**
  * Body of /login and /signup: Clerk's form in Clerk mode, loaded only then; in the other modes there is nothing
  * to sign in to, so the page goes on to the app. `next` is read from the address and passed through `safeNext`.
+ * The footer keeps Terms, Privacy and Docs reachable for a visitor who is not signed in.
  *
  * Usage:
  * ```tsx
@@ -17,7 +18,7 @@ import { AuthChecking, AuthProblemPanel } from '@/components/auth/AuthStatus';
 import type { AuthFormKind } from '@/components/auth/ClerkAuthForm';
 import { Logo } from '@/components/ui/Logo';
 import { authApi } from '@/services/authApi';
-import { APP_BRAND } from '@/utils/constants';
+import { APP_BRAND, AUTH } from '@/utils/constants';
 import { NEXT_QUERY_PARAM, ROUTES, safeNext } from '@/utils/routes';
 
 const ClerkAuthForm = dynamic(() => import('@/components/auth/ClerkAuthForm'), { ssr: false, loading: () => <AuthChecking /> });
@@ -64,7 +65,7 @@ export function AuthPage({ kind }: AuthPageProps) {
   return (
     <div className="public-page">
       <header className="public-header">
-        <Link href={ROUTES.HOME} className="doc-brand logo-host">
+        <Link href={ROUTES.APP} className="doc-brand logo-host">
           <Logo size={24} />
           <span>{APP_BRAND}</span>
         </Link>
@@ -76,6 +77,11 @@ export function AuthPage({ kind }: AuthPageProps) {
           <AuthChecking />
         )}
       </main>
+      <footer className="public-footer">
+        <Link href={ROUTES.TERMS}>{AUTH.TERMS_LINK}</Link>
+        <Link href={ROUTES.PRIVACY}>{AUTH.PRIVACY_LINK}</Link>
+        <Link href={ROUTES.DOCS}>{AUTH.DOCS_LINK}</Link>
+      </footer>
     </div>
   );
 }

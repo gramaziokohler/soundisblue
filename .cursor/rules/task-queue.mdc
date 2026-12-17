@@ -200,7 +200,7 @@ through `job_store.enqueue`.
 | SSE agent streams | acquire `LLM_SEMAPHORE` directly; keepalive `: ping` every `SSE_KEEPALIVE_INTERVAL_S` |
 | pyroomacoustics / SED / loop | CPU worker (child process per job) |
 | PFFDTD | PFFDTD worker (child process per job) |
-| BBC search, reprocess, calibrate, sed-extract | `await run_in_threadpool(...)` in the handler |
+| reprocess, calibrate, sed-extract | `await run_in_threadpool(...)` in the handler |
 
 ## Conventions
 

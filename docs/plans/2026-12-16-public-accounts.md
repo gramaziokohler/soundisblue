@@ -120,9 +120,9 @@ BBC stays member-only until you confirm its licence allows public use.
 
 **5. Frontend: login and structure**
 - `@clerk/nextjs` client components only; no Next middleware, because the backend is the gate. `/share` never loads Clerk.
-- The app moves from `/` to `/app`; old `/?project=…` links redirect. Paths live in one `utils/routes.ts`, used by
+- The app stays at `/` (no landing page; `/app` redirects to `/`). Paths live in one `utils/routes.ts`, used by
   `lib/project/open-project.ts`, `useProjectSession.ts`, `SceneBottomBar.tsx` and `DocShell.tsx`.
-- Pages: `/` (landing: what it does, a demo share if you set one, sign up), `/login`, `/signup`, `/account`, `/admin`,
+- Pages: `/` (the app), `/login`, `/signup`, `/account`, `/admin`,
   `/terms`, `/privacy`.
 - `fetchWithErrorHandling` renews an expired session once and retries. The roughly 25 raw backend fetches move to one
   shared helper that sends the cookie.
@@ -173,7 +173,7 @@ without Access serves this computer only.
 None of this blocks the build; all of it blocks going public.
 1. Create the Clerk application (development, then production), Google sign-in credentials and the DNS records it lists.
    Put the keys in `.env.local`; I never handle them.
-2. In Cloudflare: before the switch, bypass Access for `/docs`, the landing and login pages and the Clerk webhook. After it,
+2. In Cloudflare: before the switch, bypass Access for `/docs`, the login pages and the Clerk webhook (never `/`: it is the app). After it,
    remove Access from the rest but keep it on `/admin` and `/api/admin`.
 3. Review the terms and privacy texts: operator name, contact, minimum age, backup retention (deleted accounts stay in
    backups up to 12 months), and Clerk storing login data in the US.

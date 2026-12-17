@@ -28,7 +28,7 @@ interface AccountState {
   /** Read the account again (`GET /api/me`); null when that fails. Only the latest read is kept. */
   load: () => Promise<Me | null>;
   /**
-   * Save the open scene, end our session, then Clerk's, which goes to the landing page. `unsaved`: the scene could not
+   * Save the open scene, end our session, then Clerk's, which goes to the app (and so to the login). `unsaved`: the scene could not
    * be saved and nothing ended; ask the user, then call again with `skipSave`.
    */
   logout: (options?: { skipSave?: boolean }) => Promise<SignOutResult>;
@@ -71,7 +71,7 @@ export const useAccountStore = create<AccountState>()(
             endSession: () => authApi.logout(),
             clerkSignOut: get().clerkSignOut,
             navigate: (url) => window.location.assign(url),
-            redirectUrl: ROUTES.HOME,
+            redirectUrl: ROUTES.APP,
           },
           { skipSave },
         );

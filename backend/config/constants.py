@@ -1424,13 +1424,20 @@ PROJECT_EVENTS_HEARTBEAT_S = 15
 PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
 PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
 # Open streams: per user (a few tabs; the browser opens one per open project), for the whole server, and of that for
-# all free accounts together (members keep the rest); 429 "rate_limited" beyond, and the browser tries again later with
-# growing delays. All streams of the process share one Redis pub/sub connection, so each costs one socket: the API's
-# Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector loop, whose
-# select() takes at most 512 sockets).
+# all free accounts together (members keep the rest). Beyond a limit the stream is answered with one "busy" event
+# (services/project_events.py), which the browser can read, and it asks again after PROJECT_EVENTS_RETRY_MS.
+# The totals fit nginx for Windows, which serves at most 1024 connections (worker_connections; only one worker does
+# work): a stream holds two of them (browser side and upstream), so 400 streams take 800 and leave about 200 for
+# ordinary requests. All streams of the process share one Redis pub/sub connection, so each costs one socket: the
+# API's Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector
+# loop, whose select() takes at most 512 sockets).
 PROJECT_EVENTS_STREAMS_PER_USER = int(os.environ.get("PROJECT_EVENTS_STREAMS_PER_USER", "6"))
-PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "2000"))
-PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "1000"))
+PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "400"))
+PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "200"))
+PROJECT_EVENT_BUSY = "busy"  # the only event of a refused stream; data: ProjectBusyEvent
+PROJECT_EVENTS_BUSY_SERVER = "server_busy"  # reason: the server's total or the free accounts' share is used up
+PROJECT_EVENTS_BUSY_TABS = "too_many_tabs"  # reason: the user's own limit
+PROJECT_EVENTS_RETRY_MS = {PROJECT_EVENTS_BUSY_SERVER: 30_000, PROJECT_EVENTS_BUSY_TABS: 60_000}  # asked of the browser
 PROJECT_EVENTS_QUEUE_MAX = 100  # messages waiting for one stream; a stream that does not read ends instead
 PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
 PROJECT_EVENT_REVISION = "model.revision"  # the head moved

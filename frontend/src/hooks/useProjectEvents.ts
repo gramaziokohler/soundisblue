@@ -3,7 +3,12 @@
 /** Hook that feeds the open project's model events into `modelStore`, so every new head reaches the viewer. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { connectProjectEvents, type ProjectEventsConnection, type ProjectEventsStatus } from '@/lib/model/project-events';
+import {
+  connectProjectEvents,
+  type ProjectEventsConnection,
+  type ProjectEventsOptions,
+  type ProjectEventsStatus,
+} from '@/lib/model/project-events';
 import { apiService } from '@/services/api';
 import { checkSession } from '@/services/backendFetch';
 import { useModelStore } from '@/store';
@@ -19,7 +24,13 @@ interface ProjectEvents {
 }
 
 /** Keep a stream open for whichever project `modelStore` has open, until `close`. Exported for its test. */
-export function followOpenProject(onStatus: (status: ProjectEventsStatus) => void): ProjectEventsConnection {
+export function followOpenProject(onStatus: ProjectEventsOptions['onStatus']): ProjectEventsConnection {
+  /** Also tells the store, which the notice about a refused stream reads. */
+  const report: ProjectEventsOptions['onStatus'] = (...args) => {
+    const [status, busyReason] = args;
+    useModelStore.getState().setEventsBusy(status === 'busy' ? (busyReason ?? 'server_busy') : null);
+    onStatus(...args);
+  };
   let connection: ProjectEventsConnection | null = null;
   let projectId: string | null = null;
 
@@ -31,11 +42,11 @@ export function followOpenProject(onStatus: (status: ProjectEventsStatus) => voi
       ? connectProjectEvents({
           open: () => apiService.openProjectEvents(nextId),
           onHead: (revision) => useModelStore.getState().receiveHead(nextId, revision),
-          onStatus,
+          onStatus: report,
           beforeReconnect: checkSession,
         })
       : null;
-    if (!nextId) onStatus('idle');
+    if (!nextId) report('idle');
   };
 
   // The share view is set before the app mounts and never changes afterwards.
@@ -47,6 +58,7 @@ export function followOpenProject(onStatus: (status: ProjectEventsStatus) => voi
     close: () => {
       unsubscribe();
       connection?.close();
+      useModelStore.getState().setEventsBusy(null);
     },
   };
 }

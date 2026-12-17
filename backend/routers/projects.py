@@ -10,7 +10,7 @@ from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from config.constants import API_ERROR_RATE_LIMITED, MODEL_REVISION_MAX
+from config.constants import MODEL_REVISION_MAX
 from middleware.session import still_signed_in
 from models.schemas import (
     ModelManifest,
@@ -30,13 +30,12 @@ from models.schemas import (
     UploadStatusResponse,
 )
 from routers.model_deps import SpaceId, http_errors, in_thread
-from services.api_errors import ApiError
 from services.auth_session_service import account_changes
 from services.media_quota import media_quota
 from services.plan_service import account_of
 from services.model_store import ModelStore
 from services.model_version_impact_service import ModelVersionImpactService, Region, Tolerance
-from services.project_events import ProjectEvents, StreamLimitError
+from services.project_events import ProjectEvents, StreamLimitError, busy_frame
 from services.project_service import ProjectService
 from services.upload_sessions import UploadSessions
 
@@ -192,24 +191,30 @@ async def reimport_model(
 
 
 # ── events ───────────────────────────────────────────────────────────────
+_EVENT_STREAM = "text/event-stream"
+_EVENT_STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}  # nginx must not buffer it
+
+
 @router.get("/projects/{project_id}/events", response_class=StreamingResponse)
-async def project_event_stream(project_id: str, request: Request, space_id: SpaceId) -> StreamingResponse:
+async def project_event_stream(project_id: str, request: Request, space_id: SpaceId) -> Response:
     """Server-sent events: ``model.head`` (ModelHeadEvent) at once, then ``model.revision`` (ModelRevisionEvent)
     whenever the head moves; a comment every 15 s keeps proxies from closing the connection.
 
-    429 "rate_limited" past PROJECT_EVENTS_STREAMS_PER_USER open streams of the user (or the server's total, or the
-    share of all free accounts). The
-    stream ends when its caller may no longer be served (signed out, blocked, being deleted): services/project_events.py.
+    Past PROJECT_EVENTS_STREAMS_PER_USER open streams of the user, the server's total or the share of all free accounts
+    the answer is still 200 ``text/event-stream``, because an EventSource cannot read the status of a refused request:
+    one ``busy`` event (ProjectBusyEvent: ``reason`` "too_many_tabs" or "server_busy", ``retry_ms``), then the response
+    ends. It holds no place. The stream ends when its caller may no longer be served (signed out, blocked, being
+    deleted): services/project_events.py.
     """
     read_head = partial(_service.head, space_id, project_id)
     await in_thread(read_head)  # 404 before the stream starts
     try:
         lease = _events.lease(getattr(request.state, "user_hash", None) or space_id, free=account_of(request).free)
     except StreamLimitError as exc:
-        raise ApiError(429, str(exc), API_ERROR_RATE_LIMITED) from None
+        return Response(busy_frame(exc.reason), media_type=_EVENT_STREAM, headers=_EVENT_STREAM_HEADERS)
     return StreamingResponse(
         _events.stream(project_id, read_head, partial(still_signed_in, request), account_changes, lease),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        media_type=_EVENT_STREAM,
+        headers=_EVENT_STREAM_HEADERS,
         background=BackgroundTask(lease.release),  # also when the stream never started
     )

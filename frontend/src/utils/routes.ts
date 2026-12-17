@@ -3,18 +3,16 @@
  * No `@/` imports: `next.config.ts` reads this file too.
  */
 
-/** Query parameter that names the open project (`/app?project=<id>`). */
+/** Query parameter that names the open project (`/?project=<id>`). */
 export const PROJECT_QUERY_PARAM = 'project';
 /** Query parameter of the page a login returns to. */
 export const NEXT_QUERY_PARAM = 'next';
-/** What app links named before projects (`/?model_id=…`): the app says why it opened Home instead. */
+/** What app links named before projects (`/?model_id=…`): the app drops it and opens Home instead. */
 export const OLD_MODEL_QUERY_PARAM = 'model_id';
 
 export const ROUTES = {
-  /** Public landing page. */
-  HOME: '/',
-  /** The app (Home stage, or a project with `?project=`). */
-  APP: '/app',
+  /** The app (Home stage, or a project with `?project=`): there is no landing page. */
+  APP: '/',
   LOGIN: '/login',
   SIGNUP: '/signup',
   ACCOUNT: '/account',
@@ -116,21 +114,30 @@ export function safeNext(value: string | null | undefined): string {
 
 /**
  * Pages of a signed-in account are never kept by the browser: after a sign-out, Back must not show the previous
- * user's page from a cache. `:path*` matches the page itself too. Shape of a `headers()` entry of `next.config.ts`
- * (Next keeps a Cache-Control that a header rule already set).
+ * user's page from a cache. The app is the page `/` itself: its source is exact, because `/:path*` would reach the
+ * share pages and the assets too. `:path*` matches the account and admin pages themselves too. Shape of a
+ * `headers()` entry of `next.config.ts` (Next keeps a Cache-Control that a header rule already set).
  */
-export const PRIVATE_PAGE_HEADERS = [ROUTES.APP, ROUTES.ACCOUNT, ROUTES.ADMIN].map((page) => ({
-  source: `${page}/:path*`,
+export const PRIVATE_PAGE_HEADERS = [
+  ROUTES.APP,
+  `${ROUTES.ACCOUNT}/:path*`,
+  `${ROUTES.ADMIN}/:path*`,
+].map((source) => ({
+  source,
   headers: [{ key: 'Cache-Control', value: 'no-store' }],
 }));
 
+/** The app's address before it moved to `/`. */
+const OLD_APP_PATH = '/app';
+
 /**
- * Old app links (`/?project=…`, `/?model_id=…`) open the app. Next keeps every query parameter on a redirect.
- * Shape of a `redirects()` entry of `next.config.ts`.
+ * Old app links (`/app`, `/app?project=…`, anything below `/app`) open the app. `:path*` matches `/app` itself too,
+ * and Next keeps every query parameter on a redirect. Shape of a `redirects()` entry of `next.config.ts`.
  */
-export const LEGACY_APP_REDIRECTS = [PROJECT_QUERY_PARAM, OLD_MODEL_QUERY_PARAM].map((key) => ({
-  source: ROUTES.HOME,
-  has: [{ type: 'query' as const, key }],
-  destination: ROUTES.APP,
-  permanent: false,
-}));
+export const APP_REDIRECTS = [
+  {
+    source: `${OLD_APP_PATH}/:path*`,
+    destination: ROUTES.APP,
+    permanent: false,
+  },
+];

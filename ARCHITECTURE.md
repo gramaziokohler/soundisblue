@@ -23,10 +23,10 @@ gets a free account: a few scene generations in the app's virtual room, no model
 
 ```
 Browser (Next.js 15)
-  editor  /app?project=<id>      public share view  /share/<id>
+  editor  /?project=<id>         public share view  /share/<id>
   - API calls, model meshes      - /api/public/* only (scene,
   - project events (SSE)           model, meshes, audio, IRs)
-  - viewer: @speckle/viewer,     public pages  /  /login  /signup
+  - viewer: @speckle/viewer,     public pages  /login  /signup
     fed by our own loader          /docs  /terms  /privacy
   account  /account              admin  /admin
         |                                |

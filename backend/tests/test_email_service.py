@@ -104,7 +104,8 @@ class Env:
 
 
 @pytest.fixture
-def env(tmp_path, configured):
+def env(tmp_path, request):
+    request.getfixturevalue("configured")  # sets the environment; no value is used
     return Env(tmp_path)
 
 
@@ -120,7 +121,8 @@ def test_without_a_key_nothing_is_sent_and_the_service_says_so_once(monkeypatch,
     assert len([r for r in caplog.records if r.levelno == logging.INFO and "RESEND_API_KEY" in r.getMessage()]) == 1
 
 
-def test_a_send_posts_plain_text_to_resend_with_the_key(configured):
+@pytest.mark.usefixtures("configured")
+def test_a_send_posts_plain_text_to_resend_with_the_key():
     resend = FakeResend()
     email_service(resend).send(["a@example.com", "b@example.com"], "Hello", "Plain body", reply_to="u@example.com")
     (call,) = resend.calls
@@ -131,7 +133,8 @@ def test_a_send_posts_plain_text_to_resend_with_the_key(configured):
     assert call["timeout"] == EMAIL_TIMEOUT_S
 
 
-def test_the_sender_comes_from_the_environment_and_reply_to_is_left_out_when_unset(configured, monkeypatch):
+@pytest.mark.usefixtures("configured")
+def test_the_sender_comes_from_the_environment_and_reply_to_is_left_out_when_unset(monkeypatch):
     monkeypatch.setenv(EMAIL_FROM_ENV, "Studio <hello@example.org>")
     resend = FakeResend()
     email_service(resend).send(["a@example.com"], "Hello", "Body")
@@ -140,13 +143,15 @@ def test_the_sender_comes_from_the_environment_and_reply_to_is_left_out_when_uns
     assert not {"html", "tracking", "open_tracking", "click_tracking"} & set(resend.calls[0]["json"])
 
 
-def test_without_recipients_nothing_is_sent(configured):
+@pytest.mark.usefixtures("configured")
+def test_without_recipients_nothing_is_sent():
     resend = FakeResend()
     email_service(resend).send([], "Hello", "Body")
     assert resend.calls == []
 
 
-def test_the_send_does_not_run_on_the_callers_thread(configured):
+@pytest.mark.usefixtures("configured")
+def test_the_send_does_not_run_on_the_callers_thread():
     resend, queued = FakeResend(), []
     service = EmailService(post=resend, run=queued.append)
     service.send(["a@example.com"], "Hello", "Body")
@@ -159,7 +164,8 @@ def test_the_send_does_not_run_on_the_callers_thread(configured):
     FakeResend(status=500), FakeResend(status=403), FakeResend(error=httpx.ConnectTimeout("timed out")),
     FakeResend(error=httpx.ConnectError(f"cannot reach https://api.resend.com with {KEY}")),
 ])
-def test_a_failed_send_never_raises_and_the_log_has_neither_the_key_nor_the_message(configured, caplog, failure):
+@pytest.mark.usefixtures("configured")
+def test_a_failed_send_never_raises_and_the_log_has_neither_the_key_nor_the_message(caplog, failure):
     with caplog.at_level(logging.DEBUG):
         email_service(failure).send(["a@example.com"], "Secret subject", "Secret body words")
     logged = "\n".join(record.getMessage() + str(record.exc_text) for record in caplog.records)

@@ -1995,6 +1995,21 @@ SHARE_REPORT_STATUS_OPEN = "open"
 SHARE_REPORT_STATUS_CLOSED = "closed"
 # Access requests (POST /api/access-request): a free account asks for a full one.
 ACCESS_REQUEST_MESSAGE_MAX_CHARS = 1000
+# Email through Resend (services/email_service.py, services/notification_service.py). Plain text only, no tracking.
+# RESEND_API_KEY is read when used, never logged; unset: no email is sent and the service says so once at start.
+RESEND_API_KEY_ENV = "RESEND_API_KEY"
+RESEND_API_URL = "https://api.resend.com/emails"
+EMAIL_FROM_ENV = "EMAIL_FROM"
+EMAIL_FROM_DEFAULT = "Sound is blue <noreply@soundisblue.com>"
+SITE_URL_ENV = "SITE_URL"
+SITE_URL_DEFAULT = "https://soundisblue.com"
+EMAIL_TIMEOUT_S = 10.0
+EMAIL_SEND_THREADS = 2  # sends wait on Resend off the request path; a few at a time is plenty
+EMAIL_HTTP_OK_MAX = 299  # Resend answers 200 on success; any status above is a failure
+CONTACT_EMAIL = "tbouizargan@ethz.ch"  # the operator, named in every email sent to a user
+# At most one email to the administrators per account in this time, however often its message changes.
+ACCESS_REQUEST_NOTIFY_INTERVAL_S = 86400.0
+ADMIN_PAGE_PATH = "/admin"
 # Administration (routers/admin.py, services/admin_service.py)
 ADMIN_USERS_PAGE_SIZE = 50
 ADMIN_USERS_QUERY_MAX_CHARS = 200

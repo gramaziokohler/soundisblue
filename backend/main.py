@@ -50,9 +50,11 @@ from services.io_jobs import sweep_orphaned_io_jobs
 from services.access_service import api_docs_settings, check_auth_config
 from services.account_deletion_service import AccountDeletionService
 from services.admin_service import AdminService
+from services.notification_service import NotificationService
 from services.api_errors import ApiError, api_error_handler, cap_validation_errors, validation_error_handler
 from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
+from services.email_service import EmailService
 from services.generation_credits import GenerationCredits, settle_stale_reservations
 from services.network_limits import NetworkLimits
 from services.metadata_store import metadata_store
@@ -182,7 +184,10 @@ auth_session_service = AuthSessionService(metadata_store, network=network_limits
 auth.init_auth_router(auth_session_service, generation_credits)
 clerk_webhooks.init_clerk_webhooks_router(auth_session_service)
 # Administration, access requests and account deletion (resumed at start and hourly in the lifespan)
-admin_service = AdminService(metadata_store, job_store)
+# Email (Resend): off without RESEND_API_KEY. `notifications.became_member(user_hash)` is the one call that tells a user
+# their account is a full account now.
+notifications = NotificationService(EmailService(), metadata_store)
+admin_service = AdminService(metadata_store, job_store, notifications=notifications)
 admin.init_admin_router(admin_service)
 account_deletion = AccountDeletionService(metadata_store, auth_session_service, job_store)
 auth.init_account_routes(account_deletion, admin_service)

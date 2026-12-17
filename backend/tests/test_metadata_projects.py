@@ -143,7 +143,7 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
     assert tables["daily_usage"][0] == ["day", "scope", "key", "count"]
     assert tables["share_reports"][0] == [
         "id", "share_id", "project_id", "reason", "details", "created_at", "status", "closed_at"]
-    assert tables["access_requests"][0] == ["user_hash", "message", "created_at"]
+    assert tables["access_requests"][0] == ["user_hash", "message", "created_at", "notified_at"]
     assert tables["admin_log"][0] == ["id", "created_at", "admin_hash", "action", "target", "old_value", "new_value"]
 
 

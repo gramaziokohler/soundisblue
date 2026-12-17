@@ -7,6 +7,7 @@ is written to admin_log, and an administrator cannot block or demote their own a
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -193,6 +194,22 @@ def test_granting_generations_and_the_member_plan_take_effect_on_the_next_reques
     assert changed["plan"] == PLAN_MEMBER and changed["access_request"] is None  # cleared
     assert alice.get("/api/me").json()["plan"] == PLAN_MEMBER
     assert env.rows("SELECT COUNT(*) FROM access_requests") == [(0,)]
+
+
+def test_the_routes_hand_the_emails_to_the_notification_service(env, monkeypatch):
+    """The wording and the rules of the emails are in test_email_service.py; here: who calls it, with whom."""
+    told: list[tuple] = []
+    monkeypatch.setattr(env.admin, "_notifications", SimpleNamespace(
+        became_member=lambda user_hash: told.append(("member", user_hash)),
+        access_requested=lambda user_hash, message: told.append(("request", user_hash, message))))
+    root, alice = env.browser("root"), env.browser("alice")
+    user_id = env.user("alice")["user_hash"]
+    alice.post("/api/access-request", json={"message": "please"})
+    alice.post("/api/access-request", json={"message": "please"})  # the same text: nobody is told again
+    root.patch(f"/api/admin/users/{user_id}", json={"extra_generations": 2})
+    root.patch(f"/api/admin/users/{user_id}", json={"plan": PLAN_MEMBER})
+    root.patch(f"/api/admin/users/{user_id}", json={"plan": PLAN_MEMBER})  # already a member
+    assert told == [("request", user_id, "please"), ("member", user_id)]
 
 
 @pytest.mark.parametrize("change", [{"plan": "gold"}, {"status": "deleting"}, {"extra_generations": 1001},

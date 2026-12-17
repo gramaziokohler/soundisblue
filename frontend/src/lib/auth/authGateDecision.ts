@@ -1,6 +1,6 @@
 /**
  * What the account gate does next, from what it knows so far. Pure, so every path (open, sign in, exchange the
- * Clerk token, accept the terms, explain a refusal) is tested without React or Clerk.
+ * Clerk token, explain a refusal) is tested without React or Clerk.
  */
 
 import type { AuthMode, Me } from '@/types';
@@ -34,7 +34,6 @@ export type GateStep =
   | { kind: 'load-me' }
   | { kind: 'exchange' }
   | { kind: 'login' }
-  | { kind: 'terms'; me: Me }
   | { kind: 'problem'; problem: GateProblem };
 
 const UNAUTHORIZED = 401;
@@ -80,7 +79,8 @@ export function decideGate(state: GateState): GateStep {
   if (me.kind === 'ok') {
     const { status } = me.value;
     if (status === 'blocked' || status === 'deleting') return problem(status);
-    return me.value.terms_accepted ? { kind: 'open' } : { kind: 'terms', me: me.value };
+    // An account that has not accepted the terms yet opens too: they show as a notice over the app (`TermsNotice`).
+    return { kind: 'open' };
   }
   if (me.kind === 'unreachable' || me.status !== UNAUTHORIZED) return problem(problemOf(me));
 

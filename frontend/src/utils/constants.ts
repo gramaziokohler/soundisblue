@@ -3772,11 +3772,11 @@ export const AUTH = {
   SIGN_OUT: 'Sign out',
   SIGN_IN_AGAIN: 'Sign in again',
   TRY_AGAIN: 'Try again',
-  TERMS_DECLINE: 'Decline and sign out',
-  TERMS_TITLE: 'Terms and privacy',
-  TERMS_TEXT: 'Before you start, please read and accept the terms of use and the privacy notice.',
-  TERMS_ACCEPT: 'Accept and continue',
-  TERMS_FAILED: 'Your acceptance could not be saved. Try again.',
+  /** The notice over the app on a first login: "By using Sound is blue you accept the <terms> and the <privacy>." */
+  TERMS_NOTICE_BEFORE: 'By using Sound is blue you accept the ',
+  TERMS_NOTICE_BETWEEN: ' and the ',
+  TERMS_NOTICE_AFTER: '.',
+  TERMS_NOTICE_OK: 'OK',
   TERMS_LINK: 'Terms of use',
   PRIVACY_LINK: 'Privacy notice',
   DOCS_LINK: 'Docs',
@@ -3835,13 +3835,18 @@ export const PLAN = {
     audioModel: AUDIO_MODEL_SA3,
     ttsModel: DEFAULT_TTS_MODEL,
   },
+  /**
+   * Simulation card types a free account may still add: Resonance runs in the browser, and importing impulse
+   * responses uploads files to its own space (its storage limit and daily tool allowance apply). The others are
+   * shown locked.
+   */
+  FREE_SIMULATION_TYPES: ['resonance', 'import-irs'],
   /** What each locked feature is, after "Part of full accounts:". */
   FEATURES: {
     import: 'importing models and project files',
     versions: 'model versions',
     analysis: 'model analysis',
     simulation: 'acoustic simulations',
-    impulseResponses: 'impulse response uploads',
     directivity: 'source directivities',
     sceneEdit: 'editing a scene by prompt',
     customVoices: 'custom voices',

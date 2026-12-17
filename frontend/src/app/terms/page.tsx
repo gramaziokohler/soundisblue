@@ -16,7 +16,10 @@ export default function TermsPage() {
     <DocShell>
       <Notice type="warning" message="Draft: not yet reviewed" />
       <h1 className="doc-h1">Terms of use</h1>
-      <p className="doc-body doc-lead">These terms apply when you create an account on Sound is blue and use the app.</p>
+      <p className="doc-body doc-lead">
+        These terms apply when you create an account on Sound is blue or use the app. Using the app means that you
+        accept them.
+      </p>
 
       <h2 className="doc-h2">Who runs the service</h2>
       <p className="doc-body">

@@ -1353,6 +1353,9 @@ class MetadataStore:
             (now, user_hash, not_after),
         ) > 0
 
+    def has_access_request(self, user_hash: str) -> bool:
+        return bool(self._query("SELECT 1 FROM access_requests WHERE user_hash = ?", (user_hash,)))
+
     def delete_access_request(self, user_hash: str) -> None:
         self._execute("DELETE FROM access_requests WHERE user_hash = ?", (user_hash,))
 

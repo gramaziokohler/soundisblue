@@ -19,14 +19,24 @@ export interface ContextMenuItem {
   pending?: boolean;
   /**
    * Why the row is locked for this plan ("Part of full accounts: …"): the row stays visible but greyed, shows
-   * the sentence under its label, and does nothing when picked (the menu stays open so it can be read).
+   * the sentence under its label, and does nothing when picked (the menu stays open so it can be read), unless
+   * `onLockedPick` is given.
    */
   locked?: string;
+  /** What picking a locked row offers ("Request a full account"): ends the visible reason and the accessible name. */
+  lockedAction?: string;
+  /** Picking a locked row runs this and closes the menu (opens the request for a full account). */
+  onLockedPick?: () => void;
   /** Row action. The menu closes automatically after it runs. */
   onClick: () => void;
 }
 
 const LOCK_ICON_PX = 12;
+
+/** "Reason. Action": the tooltip of a locked row; with the label in front, what a screen reader says. */
+function lockedReason(item: ContextMenuItem): string {
+  return item.lockedAction ? `${item.locked}. ${item.lockedAction}` : (item.locked ?? '');
+}
 
 export interface ContextMenuProps {
   /** Viewport x (px) where the menu should open, typically `e.clientX`. */
@@ -104,7 +114,12 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
 
   const handlePick = useCallback(
     (item: ContextMenuItem) => {
-      if (item.locked) return;
+      if (item.locked) {
+        if (!item.onLockedPick) return;
+        item.onLockedPick();
+        onClose();
+        return;
+      }
       item.onClick();
       onClose();
     },
@@ -159,8 +174,8 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
             role="menuitemradio"
             aria-checked={!!item.isActive}
             aria-disabled={item.locked ? true : undefined}
-            aria-label={item.locked ? `${item.label}. ${item.locked}` : undefined}
-            title={item.locked}
+            aria-label={item.locked ? `${item.label}. ${lockedReason(item)}` : undefined}
+            title={item.locked ? lockedReason(item) : undefined}
             onClick={() => handlePick(item)}
             className={`card-context-menu-item flex items-center gap-2 w-full text-left py-2 px-3 text-xs transition-colors ${
               item.locked
@@ -186,6 +201,12 @@ export function ContextMenu({ x, y, title, items, emptyMessage, onClose }: Conte
               {item.locked && (
                 <span className="block text-[10px] leading-tight" aria-hidden="true">
                   {item.locked}
+                  {item.lockedAction && (
+                    <>
+                      {'. '}
+                      <span className={item.onLockedPick ? 'underline' : undefined}>{item.lockedAction}</span>
+                    </>
+                  )}
                 </span>
               )}
             </span>

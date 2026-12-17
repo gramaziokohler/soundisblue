@@ -37,7 +37,15 @@ function Form({ kind, next: given }: FormProps) {
   if (!isLoaded || isSignedIn) return <AuthChecking />;
   return kind === 'sign-in' ? (
     // The other form keeps `next`, so switching between them does not lose where the user was going.
-    <SignIn routing="hash" signUpUrl={authPageUrl(ROUTES.SIGNUP, next)} forceRedirectUrl={next} signUpForceRedirectUrl={next} />
+    // `withSignUp`: an email or Google account without an account yet continues into sign-up in this same form,
+    // instead of "account not found" (email) or a hand-over to the other page that failed (Google).
+    <SignIn
+      routing="hash"
+      withSignUp
+      signUpUrl={authPageUrl(ROUTES.SIGNUP, next)}
+      forceRedirectUrl={next}
+      signUpForceRedirectUrl={next}
+    />
   ) : (
     <SignUp routing="hash" signInUrl={authPageUrl(ROUTES.LOGIN, next)} forceRedirectUrl={next} signInForceRedirectUrl={next} />
   );

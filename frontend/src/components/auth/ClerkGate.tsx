@@ -15,6 +15,7 @@ import { GuestGate } from '@/components/auth/GuestGate';
 import { ClerkRoot } from '@/components/auth/ClerkRoot';
 import { RenewalNotice } from '@/components/auth/RenewalNotice';
 import { TermsNotice } from '@/components/auth/TermsNotice';
+import { RequestAccessHost } from '@/components/plan/RequestAccessHost';
 import { useTimedOut } from '@/hooks/useTimedOut';
 import { clearPreviousAccount } from '@/lib/auth/accountSwitch';
 import { decideGate, type Answer } from '@/lib/auth/authGateDecision';
@@ -212,6 +213,7 @@ function Gate({ children, allowGuest }: { children: ReactNode; allowGuest: boole
         {children}
         <RenewalNotice />
         <TermsNotice />
+        <RequestAccessHost />
       </>
     );
   }

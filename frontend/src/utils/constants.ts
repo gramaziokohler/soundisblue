@@ -3874,7 +3874,12 @@ export const PLAN = {
   NO_GENERATIONS_LEFT: 'You have used all your scene generations.',
   EXISTING_STAY: 'Your scenes stay usable: play, mix, edit, share and export them as before.',
   RUNNING: 'A scene is being generated. Wait until it is done to start the next one.',
-  REQUEST_ACCESS: 'Request access',
+  /** The action of every entry point (account page, scene credits, locked controls). */
+  REQUEST_FULL_ACCOUNT: 'Request a full account',
+  /** Where the action was: it is not offered again, and says so. */
+  REQUEST_ALREADY_SENT: 'Request sent: we will reply by email',
+  /** The same, short, after a lock sentence. */
+  REQUEST_SENT_SHORT: 'Request sent',
   REQUEST_TITLE: 'Request a full account',
   REQUEST_TEXT: 'Say in a few words what you would like to do. The administrator reads every request.',
   REQUEST_PLACEHOLDER: 'What I would like to use Sound is blue for…',

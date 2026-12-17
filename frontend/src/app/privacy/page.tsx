@@ -30,6 +30,10 @@ export default function PrivacyPage() {
         sessions, on servers in the United States. We keep your email address and the identifier Clerk gives your
         account, to link your projects to you.
       </p>
+      <p className="doc-body">
+        The email address and the message of an access request, and the email address of a person whose account becomes
+        a full account, are sent through Resend, an email service in the United States, to deliver these emails.
+      </p>
 
       <h2 className="doc-h2">Your projects</h2>
       <p className="doc-body">

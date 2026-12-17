@@ -23,7 +23,7 @@ interface SoundPreContentProps extends SoundConfigContentProps {
  * SoundPreContent
  *
  * Pre-generation sound card content. Wraps the mode-specific configuration UI
- * (TextToAudioMode, UploadMode, LibraryMode, etc.) with the shared controls
+ * (TextToAudioMode, UploadMode, CatalogMode, etc.) with the shared controls
  * layout: volume slider, interval slider/timestamps, and position x/y/z widget.
  *
  * Layout (left column):

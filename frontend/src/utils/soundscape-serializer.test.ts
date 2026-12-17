@@ -62,6 +62,17 @@ describe('restoreSoundscapeState', () => {
   });
 });
 
+describe('scenes saved with the removed sound library', () => {
+  it('restores a library card as an upload card that keeps its saved clip', () => {
+    const save = staleSave();
+    Object.assign(save.sound_configs[0], { type: 'library' });
+    const { soundConfigs, soundEvents } = restoreSoundscapeState(save, '/audio');
+    expect(soundConfigs[0].type).toBe('upload');
+    expect(soundConfigs[0].uploadedAudioUrl).toBe('/audio/a0.wav');
+    expect(soundEvents.find((e) => e.id === 'a0')?.url).toBe('/audio/a0.wav');
+  });
+});
+
 describe('wave-based (PFFDTD) free positioning settings', () => {
   const saveWith = (settings: Record<string, unknown> | undefined): SoundscapeData => ({
     ...staleSave(),

@@ -54,7 +54,7 @@ import { orderVariants, parseSoundCopyIndex } from '@/lib/audio/utils/variant-so
 /**
  * SoundGenerationSection Component
  *
- * Manages multiple sound generation cards (text-to-audio, upload, library, sample-audio).
+ * Manages multiple sound generation cards (text-to-audio, upload, catalog, sample-audio).
  * Each card can be configured and generates audio files.
  *
  * **Architecture:**
@@ -74,7 +74,7 @@ function getSoundSourceName(sound: SoundEvent | undefined, config: SoundGenerati
   if (sound?.display_name) return sound.display_name;
   // Fallback: derive from config
   if (sound?.prompt) return sound.prompt;
-  return config.prompt || config.uploadedAudioInfo?.filename || config.selectedLibrarySound?.description || '';
+  return config.prompt || config.uploadedAudioInfo?.filename || '';
 }
 
 /** Card types that can act as a sound-section parent (usage card). */
@@ -123,8 +123,6 @@ export function SoundGenerationSection({
   generatedSounds,
   onUploadAudio,
   onClearUploadedAudio,
-  onLibrarySearch,
-  onLibrarySoundSelect,
   onCatalogSoundSelect,
   onStartLinkingEntity,
   onCancelLinkingEntity,
@@ -314,8 +312,6 @@ export function SoundGenerationSection({
         return config.prompt.trim().length > 0;
       case 'upload':
         return !!(config.uploadedAudioBuffer || config.uploadedAudioInfo);
-      case 'library':
-        return !!config.selectedLibrarySound;
       case 'catalog':
         return !!config.selectedCatalogSound;
       case 'sample-audio':
@@ -829,10 +825,6 @@ export function SoundGenerationSection({
         const v = serviceVersions['gemini-tts'];
         return v && v.version && v.version !== 'unknown' ? `${v.name} ${v.version}` : v?.name;
       }
-      if (cardType === 'library') {
-        const v = serviceVersions.bbc;
-        return `${v.name} ${v.version}`;
-      }
       if (cardType === 'catalog') return GOOGLE_SOUND_LIBRARY_SERVICE_VERSION;
       return undefined;
     })();
@@ -1239,8 +1231,6 @@ export function SoundGenerationSection({
         onUpdateConfig={onUpdateConfig}
         onUploadAudio={onUploadAudio}
         onClearUploadedAudio={onClearUploadedAudio}
-        onLibrarySearch={onLibrarySearch}
-        onLibrarySoundSelect={onLibrarySoundSelect}
         onCatalogSoundSelect={onCatalogSoundSelect}
         isPreviewPlaying={isPreGenPreviewPlaying}
         onPreviewPlayPause={() => onPreviewPlayPause(preGenPreviewKey)}
@@ -1352,8 +1342,6 @@ export function SoundGenerationSection({
     onUpdateConfig,
     onUploadAudio,
     onClearUploadedAudio,
-    onLibrarySearch,
-    onLibrarySoundSelect,
     onCatalogSoundSelect,
     onStartLinkingEntity,
     onCancelLinkingEntity,

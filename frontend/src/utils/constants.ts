@@ -1113,7 +1113,6 @@ export const AUDIO_FILE_EXTENSIONS = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '
 export const DEFAULT_NUM_SOUNDS = 5;
 export const NUM_SOUNDS_MIN = 1;
 export const NUM_SOUNDS_MAX = 30;
-export const LIBRARY_MAX_SEARCH_RESULTS = 10; // Max results for BBC/Freesound library search
 
 // Max simultaneous per-item generations within each non-ML sound-generation lane.
 // The GPU (TangoFlux) and TTS lanes are single serial jobs; these caps apply to the
@@ -1123,7 +1122,6 @@ export const LIBRARY_MAX_SEARCH_RESULTS = 10; // Max results for BBC/Freesound l
 export const SOUND_GEN_CONCURRENCY = {
   ELEVENLABS: 5,
   CALIBRATE: 3,
-  LIBRARY: 3,
   CATALOG: 3,
 } as const;
 
@@ -3840,7 +3838,6 @@ export const PLAN = {
     sceneEdit: 'editing a scene by prompt',
     customVoices: 'custom voices',
     singlePrompt: 'sounds outside a scene',
-    library: 'the sound library',
     transform: 'Stable Audio restyle and inpaint',
     soundEvents: 'sound event detection',
     models: 'choosing the AI models',

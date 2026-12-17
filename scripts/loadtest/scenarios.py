@@ -23,8 +23,6 @@ from config import (
 from metrics import JobSample
 from payloads import (
     BROWSE_GETS,
-    LIBRARY_QUERIES,
-    library_search_payload,
     llm_prompt_payload,
     pyroom_box_payload,
     scene_save_payload,
@@ -56,10 +54,7 @@ async def open_page(vu: VirtualUser) -> None:
 # ─── 2. Browsing ─────────────────────────────────────────────────────────────
 async def browse_loop(vu: VirtualUser, stop_at: float) -> None:
     while time.time() < stop_at:
-        if random.random() < 0.2:
-            await vu.post("/api/library/search", json=library_search_payload(random.choice(LIBRARY_QUERIES)))
-        else:
-            await vu.get(random.choice(BROWSE_GETS))
+        await vu.get(random.choice(BROWSE_GETS))
         await asyncio.sleep(random.uniform(*BROWSE_PAUSE_RANGE_S))
 
 

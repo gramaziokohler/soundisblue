@@ -1,12 +1,11 @@
 'use client';
 
-/** Pre-generation sound card content that picks the mode component (text, speech, upload, library, catalog, sample) by config type. */
+/** Pre-generation sound card content that picks the mode component (text, speech, upload, catalog, sample) by config type. */
 
-import type { SoundGenerationConfig, LibrarySearchResult, CatalogSoundSelection } from '@/types';
+import type { SoundGenerationConfig, CatalogSoundSelection } from '@/types';
 import { TextToAudioMode } from './TextToAudioMode';
 import { TextToSpeechMode } from './TextToSpeechMode';
 import { UploadMode } from './UploadMode';
-import { LibraryMode } from './LibraryMode';
 import { CatalogMode } from './CatalogMode';
 import type { CatalogBrowseState, CatalogBrowseActions } from '@/hooks/useCatalogBrowse';
 import { SampleAudioMode } from './SampleAudioMode';
@@ -31,8 +30,6 @@ export interface SoundConfigContentProps {
   onUpdateConfig: (index: number, field: keyof SoundGenerationConfig, value: any) => void;
   onUploadAudio?: (index: number, file: File) => Promise<void>;
   onClearUploadedAudio?: (index: number) => void;
-  onLibrarySearch?: (index: number) => Promise<void>;
-  onLibrarySoundSelect?: (index: number, sound: LibrarySearchResult) => void;
   onCatalogSoundSelect?: (index: number, sound: CatalogSoundSelection) => void;
   /** Shared catalog search state from SoundPreContent, so SearchBar renders full-width. */
   catalogState?: CatalogBrowseState & CatalogBrowseActions;
@@ -50,8 +47,6 @@ export function SoundConfigContent({
   onUpdateConfig,
   onUploadAudio,
   onClearUploadedAudio,
-  onLibrarySearch,
-  onLibrarySoundSelect,
   onCatalogSoundSelect,
   hideTextToAudioSliders,
   catalogState,
@@ -92,16 +87,6 @@ export function SoundConfigContent({
           onPreviewPlayPause={onPreviewPlayPause}
           onPreviewStop={onPreviewStop}
           silent={silent}
-        />
-      )}
-
-      {cardType === 'library' && (
-        <LibraryMode
-          config={config}
-          index={index}
-          onUpdateConfig={onUpdateConfig}
-          onLibrarySearch={onLibrarySearch}
-          onLibrarySoundSelect={onLibrarySoundSelect}
         />
       )}
 

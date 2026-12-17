@@ -17,7 +17,7 @@ export interface PlanAccess {
   canImport: boolean;
   /** Simulations, impulse responses and directivities. */
   canSimulate: boolean;
-  /** Scene-edit chat, custom voices, sounds outside a scene, library, SA3 transform, sound events, model choice. */
+  /** Scene-edit chat, custom voices, sounds outside a scene, SA3 transform, sound events, model choice. */
   canUseMemberTools: boolean;
 }
 

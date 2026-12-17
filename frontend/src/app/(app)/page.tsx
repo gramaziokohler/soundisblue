@@ -2077,8 +2077,6 @@ function HomeContent() {
     onReprocessSounds: soundGen.handleReprocessSounds,
     onUploadAudio: soundGen.handleUploadAudio,
     onClearUploadedAudio: soundGen.handleClearUploadedAudio,
-    onLibrarySearch: soundGen.handleLibrarySearch,
-    onLibrarySoundSelect: soundGen.handleLibrarySoundSelect,
     onCatalogSoundSelect: soundGen.handleCatalogSoundSelect,
     onStartLinkingEntity: handleStartLinkingEntity,
     onCancelLinkingEntity: handleCancelLinkingEntity,

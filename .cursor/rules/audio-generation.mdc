@@ -33,7 +33,7 @@ User clicks "Generate"
 | `frontend/src/services/api.ts` | `generateSounds()`, `getSoundGenerationStatus()` (wraps unified `GET /api/jobs/{id}`) |
 | `frontend/src/components/layout/sidebar/SoundGenerationSection.tsx` | Card list rendering, pre-gen / post-gen view switching |
 | `frontend/src/components/layout/sidebar/sound/SoundResultContent.tsx` | Post-gen card body — WaveSurfer, variant bar (A/B/C + add + delete) |
-| `frontend/src/components/layout/sidebar/sound/SoundPreContent.tsx` | Pre-gen card body — config UI (text-to-audio, upload, library pickers) |
+| `frontend/src/components/layout/sidebar/sound/SoundPreContent.tsx` | Pre-gen card body — config UI (text-to-audio, upload, catalog pickers) |
 | `frontend/src/components/layout/sidebar/sound/TextToAudioMode.tsx` | Text-to-audio config UI — prompt textarea, duration/guidance/variants sliders |
 
 ## Generation Entry Points
@@ -224,7 +224,7 @@ Located at `soundscapeStore.ts`. Called when user clicks "×" on a variant squar
 ## Variant Bar UX (SoundResultContent)
 
 The variant bar (A / B / C squares) is shown **only for text-to-audio cards** (`showVariantSelector` prop).
-Other card types (upload, library, catalog, TTS) have no variant bar.
+Other card types (upload, catalog, TTS) have no variant bar.
 
 | Element | Condition | Behavior |
 |---------|-----------|----------|
@@ -243,7 +243,7 @@ When the pending variant is selected during regeneration, `SoundResultContent` r
 | State | `beforeContent` | `afterContent` | Card styles |
 |-------|----------------|----------------|-------------|
 | **Pre-generation** | `SoundPreContent` (config UI) | `undefined` | Collapsed info shows "(pending)" |
-| **Post-generation** | `undefined` | `SoundResultContent` (waveform + variant bar) | `hasResult=true`; settings section = `SoundPreContent settingsOnly` (TTA/TTS/library/catalog), "Regenerate" once edited |
+| **Post-generation** | `undefined` | `SoundResultContent` (waveform + variant bar) | `hasResult=true`; settings section = `SoundPreContent settingsOnly` (TTA/TTS/catalog), "Regenerate" once edited |
 
 The transition is gated by `isSoundGenerated(index)` which checks if any `generatedSounds` entry has a matching `prompt_index`.
 

@@ -1,6 +1,6 @@
 'use client';
 
-/** Strips at the top of the viewer about the model: a failed update, the upload and its result, and the version banner. */
+/** Strips at the top of the viewer about the model: a failed update, the upload and its result, the version banner, and paused live updates. */
 
 import { CloseIcon } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -8,7 +8,7 @@ import { isWaitingForSpace, resumeStep } from '@/lib/model/upload-resume';
 import { uploadProblem } from '@/lib/project/upload-problem';
 import { describeUploadProgress } from '@/lib/project/upload-progress';
 import { revisionLabel, selectIsUploading, selectTargetRevision, useModelStore } from '@/store';
-import { LOCAL_PROJECT } from '@/utils/constants';
+import { LOCAL_PROJECT, PROJECT_EVENTS } from '@/utils/constants';
 import { ModelVersionBanner } from './ModelVersionBanner';
 
 function CloseButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -38,6 +38,20 @@ function UpdateFailedNotice() {
       <span className="flex-1">{what}: {error}</span>
       <button type="button" className="mv-btn mv-btn--on-warning" onClick={retryUpdate}>Try again</button>
       {canDismiss && <CloseButton label="Dismiss" onClick={dismissUpdateError} />}
+    </div>
+  );
+}
+
+/**
+ * The server refused this tab's event stream: live updates are paused until it opens again, which ends the notice.
+ * It blocks nothing: saving, playing and editing go on.
+ */
+function LiveUpdatesPausedNotice() {
+  const reason = useModelStore((s) => s.eventsBusy);
+  if (reason === null) return null;
+  return (
+    <div className="mv-banner mv-banner--info pointer-events-auto" role="status">
+      <span className="flex-1">{PROJECT_EVENTS.BUSY_NOTICE[reason]}</span>
     </div>
   );
 }
@@ -125,6 +139,7 @@ export function ModelNotices({ onContinueUpload }: ModelNoticesProps) {
       <UpdateFailedNotice />
       <UploadNotice onContinueUpload={onContinueUpload} />
       <ModelVersionBanner />
+      <LiveUpdatesPausedNotice />
     </div>
   );
 }

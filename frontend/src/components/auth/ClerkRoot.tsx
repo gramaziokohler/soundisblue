@@ -43,7 +43,7 @@ export function ClerkRoot({ publishableKey, children }: ClerkRootProps) {
       appearance={APPEARANCE}
       signInUrl={ROUTES.LOGIN}
       signUpUrl={ROUTES.SIGNUP}
-      afterSignOutUrl={ROUTES.HOME}
+      afterSignOutUrl={ROUTES.APP}
     >
       {children}
     </ClerkProvider>

@@ -1,4 +1,4 @@
-/** Frame of every doc page: a small header with the logo (the landing page) and "Open the app", then the 600 px article. */
+/** Frame of every doc page: a small header with the logo and "Open the app" (both lead to the app), then the 600 px article. */
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
@@ -14,7 +14,7 @@ export function DocShell({ children }: DocShellProps) {
   return (
     <div className="doc-page">
       <header className="doc-header">
-        <Link href={ROUTES.HOME} className="doc-brand logo-host" aria-label={APP_BRAND}>
+        <Link href={ROUTES.APP} className="doc-brand logo-host" aria-label={APP_BRAND}>
           <Logo size={24} />
           <span>{APP_BRAND}</span>
         </Link>

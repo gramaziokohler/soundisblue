@@ -3,7 +3,7 @@
 /** Public read-only share page (/share/shareId) that reuses the main page in share-view mode. */
 
 import { use } from 'react';
-import Home from '@/app/app/page';
+import Home from '@/app/(app)/page';
 import { useShareViewStore } from '@/store';
 
 /**

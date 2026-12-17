@@ -27,10 +27,10 @@ System overview: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Product term → file:
 1. Follow [`deploy/README.md`](../deploy/README.md) once: conda/mamba envs (`soundisblue`, `soundisblue-sa3`,
    `soundisblue-pffdtd`), Memurai (Redis), `pnpm install` in `frontend/`, `.env` keys.
 2. Start Redis, the backend, the frontend, and the workers you need — commands in
-   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000/app` (`/` is the public landing page). There
+   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000/` (the app; there is no landing page). There
    is no login on the dev PC: with `AUTH_MODE` unset every account is a member.
 3. A scene to try things on: start a `cpu` worker, then upload any .3dm, .obj, .stl, .glb or .ply on Home. It
-   becomes a project at `http://localhost:3000/app?project=<project_id>`.
+   becomes a project at `http://localhost:3000/?project=<project_id>`.
 
 ## Day-to-day rules
 

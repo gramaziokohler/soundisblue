@@ -19,7 +19,7 @@ export interface DeleteAccountProps {
 
 /**
  * Sign out of the old login, then sign in again and come back to the account page. Clerk goes to the login page
- * itself once it signed out (its default would be the landing page); only without Clerk does the page go there.
+ * itself once it signed out (its default would be the app); only without Clerk does the page go there.
  */
 async function signInAgain(): Promise<void> {
   const signOut = useAccountStore.getState().clerkSignOut;

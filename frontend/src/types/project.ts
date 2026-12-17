@@ -5,6 +5,9 @@
 
 import type { ModelSource, ModelSourceKind } from '@/lib/model/model-types';
 
+/** Why the server refused an event stream: `ProjectBusyEvent.reason` in `backend/models/schemas.py`. */
+export type ProjectBusyReason = 'server_busy' | 'too_many_tabs';
+
 export interface ProjectInfo {
   project_id: string;
   name: string;

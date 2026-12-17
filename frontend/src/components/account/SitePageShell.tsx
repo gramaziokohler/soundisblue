@@ -23,7 +23,7 @@ export function SitePageShell({ title, children }: SitePageShellProps) {
   return (
     <div className="public-page">
       <header className="public-header">
-        <Link href={ROUTES.HOME} className="doc-brand logo-host" aria-label={APP_BRAND}>
+        <Link href={ROUTES.APP} className="doc-brand logo-host" aria-label={APP_BRAND}>
           <Logo size={24} />
           <span>{APP_BRAND}</span>
         </Link>

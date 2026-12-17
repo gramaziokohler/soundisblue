@@ -1846,6 +1846,13 @@ class ModelHeadEvent(BaseModel):
     source_kind: Optional[ModelSourceKind]
 
 
+class ProjectBusyEvent(BaseModel):
+    """Only event of a refused ``GET /api/projects/{project_id}/events``: the server has no room for one more stream
+    (``server_busy``) or the user has too many open (``too_many_tabs``). The browser asks again after ``retry_ms``."""
+    reason: Literal["server_busy", "too_many_tabs"]
+    retry_ms: int
+
+
 class ModelRevisionEvent(BaseModel):
     """The head moved. The counts compare it with the revision it replaced, ``n_changed`` by mesh only; they are null
     when that revision's manifest is gone."""

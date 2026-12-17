@@ -67,6 +67,32 @@ describe('followOpenProject', () => {
     connection.close();
   });
 
+  it('tells the store while the server refuses the stream, and no more once it opens', async () => {
+    useModelStore.getState().openProject(project('p1'));
+    const onStatus = vi.fn();
+    const connection = followOpenProject(onStatus);
+    expect(useModelStore.getState().eventsBusy).toBeNull();
+    sources[0].source.busy('too_many_tabs', 60_000);
+    expect(onStatus).toHaveBeenLastCalledWith('busy', 'too_many_tabs');
+    expect(useModelStore.getState().eventsBusy).toBe('too_many_tabs');
+    vi.useFakeTimers();
+    try {
+      connection.reconnect();
+      sources[1].source.busy('server_busy', 30_000);
+      expect(useModelStore.getState().eventsBusy).toBe('server_busy');
+      await vi.advanceTimersByTimeAsync(45_000); // asks again, after checking the session
+      expect(sources).toHaveLength(3);
+      sources[2].source.head(2);
+      expect(useModelStore.getState().eventsBusy).toBeNull();
+      sources[2].source.busy('server_busy', 30_000);
+      expect(useModelStore.getState().eventsBusy).toBe('server_busy');
+    } finally {
+      connection.close();
+      vi.useRealTimers();
+    }
+    expect(useModelStore.getState().eventsBusy).toBeNull();
+  });
+
   it('connects no more once closed', () => {
     useModelStore.getState().openProject(project('p1'));
     const connection = followOpenProject(() => {});

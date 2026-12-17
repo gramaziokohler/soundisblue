@@ -4,6 +4,7 @@ import type { RenderStyle } from '@/types/speckle-scene';
 import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
+import type { ProjectBusyReason } from '@/types/project';
 import { OLD_MODEL_QUERY_PARAM, PROJECT_QUERY_PARAM } from '@/utils/routes';
 
 // ============================================================================
@@ -3647,6 +3648,19 @@ export const MODEL_UPLOAD = {
 export const PROJECT_EVENTS = {
   HEAD: 'model.head',
   REVISION: 'model.revision',
+  /** Only event of a refused stream: the server has no room for one more, or the user has too many open. */
+  BUSY: 'busy',
+  /** Asking again after a refusal waits the server's `retry_ms` plus up to this share of it, at random. */
+  BUSY_JITTER: 0.5,
+  /** Wait when a refusal does not say. */
+  BUSY_RETRY_FALLBACK_MS: 30_000,
+  /** Shown while the stream is refused (`ModelNotices`); saving, playing and editing go on as usual. */
+  BUSY_NOTICE: {
+    server_busy:
+      'Many people are using Sound is blue right now. Live updates from your other tabs and devices are paused and will resume by themselves. Your work is saved as usual.',
+    too_many_tabs:
+      'This project is open in too many tabs. Live updates are paused in this one; close another tab and they resume.',
+  } satisfies Record<ProjectBusyReason, string>,
   /** Revisions arriving within this window are handed on as one, the newest. */
   BURST_WINDOW_MS: 200,
   /** Wait before the first reconnect; doubles for each later one, up to the maximum. */

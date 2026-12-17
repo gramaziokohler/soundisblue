@@ -244,7 +244,7 @@ Limits for everyone (same file; `soundisblue restart api` after a change):
 | `AUDIO_DECODE_MAX_SECONDS`, `AUDIO_DECODE_MAX_CHANNELS`, `AUDIO_DECODE_MAX_SAMPLE_RATE`, `AUDIO_DECODE_MAX_SAMPLES` | 20 min, 64, 384 kHz, 60 million | An uploaded or named sound or IR the server decodes (a small FLAC can expand to gigabytes). 413 `too_large` |
 | `AUDIO_DECODE_MAX_PARALLEL`, `AUDIO_DECODE_QUEUE_PER_USER` | 2, 4 | Decodes at once in the API process, one per user; the others wait, users in turn. A user with 4 waiting: 429 `rate_limited` |
 | `REPROCESS_SOUNDS_MAX` | 50 | Different sounds of one reprocess request (the app sends more in parts); each is one audio-tool use of a free account |
-| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL`, `PROJECT_EVENTS_STREAMS_FREE_TOTAL` | 6, 2000, 1000 | Open project tabs (event streams) per user, in all, and of all free accounts together. 429 `rate_limited`; the tab tries again later. All streams share one Redis connection. nginx must carry them (below) |
+| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL`, `PROJECT_EVENTS_STREAMS_FREE_TOTAL` | 6, 400, 200 | Open project tabs (event streams) per user, in all, and of all free accounts together. Past a limit the stream answers with one `busy` event (`server_busy` or `too_many_tabs`), the app shows a notice and asks again by itself after 30 s or 60 s (`PROJECT_EVENTS_RETRY_MS`). All streams share one Redis connection. 400 streams take 800 of nginx's 1024 connections (below) |
 | `BUG_REPORTS_PER_MINUTE`, `BUG_REPORTS_PER_DAY`, `BUG_REPORTS_OPEN_PER_ADDRESS` | 3, 10, 5 | Bug reports per sender (anonymous ones too, without storing who), and anonymous reports still open per address. No limit over all senders. 429; 503 when the disk is down to its reserve |
 | `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address; no limit over all addresses. An IPv6 address counts as its /64 in every per-address limit |
 | `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
@@ -450,7 +450,7 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `signed_out` (401) | No valid session: expired after 12 hours, signed out, revoked at Clerk, or the exchange failed | The page signs in again by itself. A loop usually means `CLERK_ISSUER` or `CLERK_AUTHORIZED_PARTIES` is wrong |
 | `bad_origin` (403) | A request that changes something came from an origin not in `CLERK_AUTHORIZED_PARTIES` | Add the exact origin the person used |
 | `blocked`, `deleting` (403) | An administrator blocked the account, or its deletion is under way | `/admin`, or wait for the deletion |
-| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 6 open project tabs for a user (2000 in all, 1000 for free accounts); more than 3 bug reports a minute or 10 a day, or 5 open anonymous ones from one address; too many share reports; a second scene save of a user that waited 5 s for the first (the app retries by itself); more than 4 sounds of a user waiting to be decoded | Wait a minute (an hour for share reports, a day for bug reports) |
+| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 3 bug reports a minute or 10 a day, or 5 open anonymous ones from one address; too many share reports; a second scene save of a user that waited 5 s for the first (the app retries by itself); more than 4 sounds of a user waiting to be decoded | Wait a minute (an hour for share reports, a day for bug reports) |
 | `too_large` (413) | A request body above its route's limit (`backend/config/body_limits.py`), a JSON body with too many items or nested too deeply, or a sound or IR above the decode limits | The text says the limit; use a shorter file |
 | `storage_limit` (403) | The space holds all the media its plan allows | Delete projects, or change the plan |
 | `not_local` (403) | `AUTH_MODE` is unset without Access: the API answers this computer only | Set `AUTH_MODE` (`clerk` in production) |
@@ -482,9 +482,12 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
   JSON 413 the app can show (`backend/config/body_limits.py`). Set nginx's `client_max_body_size` to the tunnel's own
   cap, `100m`, for the whole API: lower, people get nginx's HTML 413 instead of the text (audio uploads take 90 MB,
   agent requests with images 76 MB, model parts 16 MiB); higher changes nothing, the tunnel refuses first. Every open
-  project tab holds an event stream through nginx (two nginx connections each): `worker_connections` must hold
-  `PROJECT_EVENTS_STREAMS_TOTAL` streams plus the other requests, and nginx for Windows serves at most 1024 connections
-  per worker, so check the config and lower `PROJECT_EVENTS_STREAMS_TOTAL` (and the free share) to what it carries.
+  project tab holds an event stream through nginx (two nginx connections each, browser side and upstream), and nginx
+  for Windows serves at most 1024 connections per worker (`worker_processes 1; worker_connections 1024;`; only one
+  worker works, so more of either changes nothing). The defaults fit it: `PROJECT_EVENTS_STREAMS_TOTAL` 400 (800
+  connections, about 200 left for ordinary requests) and `PROJECT_EVENTS_STREAMS_FREE_TOTAL` 200. Do not raise them
+  without raising what nginx carries. A refused stream is not an error: the API answers it with 200 and one `busy`
+  event, so the browser can read why and ask again later.
   The API must run without `--reload`/`--workers` (uvicorn then uses the Proactor event loop, which has no 512-socket
   `select()` limit). nginx must not buffer
   `GET /api/projects/<id>/events` (server-sent events; the API sends `X-Accel-Buffering: no`), and must route the

@@ -58,7 +58,7 @@ export interface BubblePanelProps {
 /**
  * BubblePanel Component
  *
- * Floating frosted panel that a Simple-mode bubble expands into. Compact header
+ * Floating frosted panel that a Simple-mode bubble expands into (the glass is a layer of its own, `.bubble-panel__glass`). Compact header
  * (power, title, optional actions, reduce) over a scrollable, clamped-fluid
  * body, and a bottom-right trash button that confirms before removing
  * (optional `footerActions` sit left of it, an optional `footerNote` bottom-left). With `onRename`, a string title
@@ -124,10 +124,14 @@ export function BubblePanel({
   return (
     <section
       id={id}
-      className="bubble-panel backdrop-blur-lg backdrop-saturate-150"
+      className="bubble-panel"
       style={{ width, maxHeight: SIMPLE_MODE.PANEL_MAX_HEIGHT, zIndex: SIMPLE_MODE.Z_INDEX, ...style }}
       aria-label={ariaLabel}
     >
+      {/* The frosted glass is its own layer, not a backdrop-filter on the panel: a panel that filters its
+          backdrop becomes the backdrop of everything inside it, so a blurred band in it (a sticky list header,
+          the action footer) would blur only the panel's tint and show as a flat lighter stripe. */}
+      <div aria-hidden="true" className="bubble-panel__glass backdrop-blur-lg backdrop-saturate-150" />
       {hasHeader && (
         <header className="bubble-panel__header">
           {onTogglePower && (

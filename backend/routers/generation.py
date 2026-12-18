@@ -918,10 +918,9 @@ async def speech_agent(request: SpeechAgentRequest, space_id: SpaceId, http_requ
 
 class OrchestrateRequest(BaseModel):
     scenario_id: str
-    foley_id: str | None = None
-    speech_id: str | None = None
-    foley_data: dict | None = None
-    speech_data: dict | None = None
+    # The foley and speech results the scene card holds (soundscape.json): sent inline, never looked up by id.
+    foley_data: dict
+    speech_data: dict
     llm_model: str = DEFAULT_LLM_MODEL
     # "initial" for the first orchestration of a scenario, "reorchestrate" for a
     # re-run on the user's edited scene (adds re-orchestration prompt guidance).
@@ -937,18 +936,8 @@ async def orchestrate(request: OrchestrateRequest, space_id: SpaceId, http_reque
     _check_agent_input(request.foley_data, "foley data", account)
     _check_agent_input(request.speech_data, "speech data", account)
     scenario_data = _load_json_id_file(space_id, "scenarios", request.scenario_id, "scenario_id")
-    if request.foley_data is not None:
-        foley_data = request.foley_data
-    else:
-        if not request.foley_id:
-            raise HTTPException(status_code=400, detail="Invalid foley_id")
-        foley_data = _load_json_id_file(space_id, "foley", request.foley_id, "foley_id")
-    if request.speech_data is not None:
-        speech_data = request.speech_data
-    else:
-        if not request.speech_id:
-            raise HTTPException(status_code=400, detail="Invalid speech_id")
-        speech_data = _load_json_id_file(space_id, "speech", request.speech_id, "speech_id")
+    foley_data = request.foley_data
+    speech_data = request.speech_data
     llm_model = request.llm_model
     edit_instruction = request.edit_instruction
     if account.free:

@@ -172,5 +172,5 @@ Decisions on the Fable risks (main session, user delegated them: "do everything 
   that failed first (commits f00558e4, e4bcbfaa). Single-scene path, persistence, share filter, path safety and
   access policy reviewed clean.
 - Not checked: live behaviour in the running app (drawn-area axes, listener forward, 3D labels, DAW drag).
-- Follow-up outside this plan: foley results are saved as `foley_<id>.json` but the project save and scene
-  transfer copy `scenarios_<id>.json` (pre-existing), and speech files are never copied.
+- Follow-up (fixed on `fix/analysis-file-copies`): the save and the transfer listed foley ids as scenario files
+  that never exist. Foley and speech results live on the card and `/api/orchestrate` now takes them inline only.

@@ -291,14 +291,22 @@ describe('zones of a space and the zone runs of a scene', () => {
     expect(restored.type === 'model-analysis' && restored.analysisResult?.zones).toEqual(zones);
   });
 
-  it('round-trips the zone slots, the decision and the shared beds, and keeps every zone file', () => {
+  it('keeps the scenario file of a single scene and lists no foley id (foley results live on the card)', () => {
+    const card = {
+      type: 'scenario', display_name: 'Office', scenarioId: 'scn-0',
+      foleyResult: { scenarios: [], foleyId: 'fol-0' },
+    } as unknown as AnalysisConfig;
+    expect(buildAnalysisStateSave([card], [], 0).scenario_ids).toEqual(['scn-0']);
+  });
+
+  it('round-trips the zone slots, the decision and the shared beds, and keeps every zone scenario file', () => {
     const runs = [slot('zone_1', 'scn-1', 'fol-1'), slot('zone_2', 'scn-2', 'fol-2')];
     const card = {
       type: 'scenario', display_name: 'Dinner', scenarioId: null,
       zoneRuns: runs, zonesDecision: 'zones', sharedBeds: { beds: [bed], done: false },
     } as unknown as AnalysisConfig;
     const { analysis_state, scenario_ids } = buildAnalysisStateSave([card], [], 0);
-    expect(scenario_ids).toEqual(['scn-1', 'fol-1', 'scn-2', 'fol-2']);
+    expect(scenario_ids).toEqual(['scn-1', 'scn-2']);
 
     const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
     expect(restored.type === 'scenario' && restored.zoneRuns).toEqual(runs);

@@ -7,7 +7,9 @@
   takes: the image sources (concatenated, ``img_offsets`` per point x source), the rays' omnidirectional
   bins, the decay target and the late field's boundary shape; plus the run's settings (``meta``, JSON).
   Room coordinates (model minus ``offset``), as the run's scene.
-* ``grid_<grid id>_heatmap.json`` — the heatmap the card draws (``heatmap_document``).
+* ``grid_<grid id>_heatmap.json`` — the heatmap the card draws (``heatmap_document``);
+* ``grid_<grid id>_speech.bin`` — each point's noise-free MTF per source (``write_speech``), from which the
+  frontend computes the STI for any speech and noise levels (with the heatmap's band levels).
 
 Only the CPU worker writes them; the API process reads the heatmap through the results route and the
 on-demand IR job (services/grid_point_ir_service.py) reads the store.
@@ -30,7 +32,17 @@ from typing import Optional
 
 import numpy as np
 
-from config.constants import GRID_HEATMAP_DIR, GRID_HEATMAP_SAVED_DIRNAME, GRID_HEATMAP_STORE_DTYPE, TEMP_SIMULATIONS_DIR
+from config.constants import (
+    GRID_HEATMAP_BANDS,
+    GRID_HEATMAP_DIR,
+    GRID_HEATMAP_SAVED_DIRNAME,
+    GRID_HEATMAP_STORE_DTYPE,
+    GRID_SPEECH_FORMAT,
+    GRID_SPEECH_MISSING,
+    GRID_SPEECH_SCALE,
+    TEMP_SIMULATIONS_DIR,
+)
+from utils.room_acoustics.mtf import MODULATION_FREQUENCIES_HZ
 
 _SAFE = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -50,6 +62,11 @@ def heatmap_path(simulation_id: str, grid_id: str) -> Path:
 def paths_path(simulation_id: str, grid_id: str) -> Path:
     """The grid points' own sound paths (services/acoustic_paths_service.py document), up to the run's paths order."""
     return grid_dir(simulation_id) / f"grid_{_SAFE.sub('_', str(grid_id))}_paths.json"
+
+
+def speech_path(simulation_id: str, grid_id: str) -> Path:
+    """The grid points' speech transfer (``write_speech``)."""
+    return grid_dir(simulation_id) / f"grid_{_SAFE.sub('_', str(grid_id))}_speech.bin"
 
 
 def saved_root(model_dir: Path) -> Path:
@@ -243,3 +260,45 @@ def read_json(path: Path) -> Optional[dict]:
 def write_heatmap(path: Path, document: dict) -> None:
     payload = json.dumps(document, separators=(",", ":"), allow_nan=False).encode("utf-8")
     _atomic_write(path, lambda f: f.write(payload))
+
+
+
+# The speech file: a little-endian uint32 with the header's length in bytes, the header (UTF-8 JSON), then the
+# values, uint8 in C order (sources, points, bands, modulation frequencies)
+_SPEECH_HEADER_LENGTH = np.dtype("<u4")
+
+
+def write_speech(path: Path, source_ids: list[str], mtf: np.ndarray) -> None:
+    """Write the (sources, points, 7, 14) noise-free MTF of a grid's points (NaN: a point outside the room, a band
+    without energy) as ``round(m x GRID_SPEECH_SCALE)`` bytes, GRID_SPEECH_MISSING for NaN."""
+    mtf = np.asarray(mtf, dtype=float)
+    shape = (len(source_ids), mtf.shape[1] if mtf.ndim == 4 else 0, len(GRID_HEATMAP_BANDS), MODULATION_FREQUENCIES_HZ.size)
+    if mtf.shape != shape:
+        raise ValueError(f"the MTF must be (sources, points, bands, modulation frequencies) = {shape}, got {mtf.shape}")
+    missing = np.isnan(mtf)
+    values = np.rint(np.clip(np.where(missing, 0.0, mtf), 0.0, 1.0) * GRID_SPEECH_SCALE).astype(np.uint8)
+    values[missing] = GRID_SPEECH_MISSING
+    header = json.dumps({
+        "format": GRID_SPEECH_FORMAT,
+        "sources": list(source_ids),
+        "points": shape[1],
+        "bands": [int(b) for b in GRID_HEATMAP_BANDS],
+        "modulation_frequencies": MODULATION_FREQUENCIES_HZ.tolist(),
+        "shape": list(shape),
+        "quantisation": {"scale": GRID_SPEECH_SCALE, "missing": GRID_SPEECH_MISSING},
+    }, separators=(",", ":")).encode("utf-8")
+    payload = np.array([len(header)], dtype=_SPEECH_HEADER_LENGTH).tobytes() + header + values.tobytes()
+    _atomic_write(path, lambda f: f.write(payload))
+
+
+def read_speech(path: Path) -> tuple[dict, np.ndarray]:
+    """``(header, (sources, points, 7, 14) float MTF, NaN where missing)`` of ``write_speech``'s file."""
+    data = Path(path).read_bytes()
+    start = _SPEECH_HEADER_LENGTH.itemsize
+    length = int(np.frombuffer(data[:start], dtype=_SPEECH_HEADER_LENGTH)[0])
+    header = json.loads(data[start:start + length].decode("utf-8"))
+    raw = np.frombuffer(data[start + length:], dtype=np.uint8).reshape(header["shape"])
+    quantisation = header["quantisation"]
+    mtf = raw.astype(float) / quantisation["scale"]
+    mtf[raw == quantisation["missing"]] = np.nan
+    return header, mtf

@@ -747,6 +747,12 @@ GRID_HEATMAP_SAVED_DIRNAME = "grid_heatmaps"
 GRID_HEATMAP_RECEIVER_KIND = "grid"  # the pair field `receiver_kind` of a grid point's pairs
 GRID_HEATMAP_VARIANT = "grid_point_ir"
 GRID_HEATMAP_STORE_DTYPE = "float32"
+# grid_<grid id>_speech.bin (services/grid_heatmap_store.write_speech): each point's noise-free MTF per source, one
+# byte per value (round(m x SCALE)), MISSING where a point is outside the room or a band has no energy. Read by
+# frontend/src/lib/acoustics/grid-speech.ts, which takes the quantisation from the file's header.
+GRID_SPEECH_FORMAT = "sib-grid-speech-1"
+GRID_SPEECH_SCALE = 254
+GRID_SPEECH_MISSING = 255
 # Ambisonic orders a grid run renders (MONO, FOA): the stored late field is the SH-moment one
 GRID_HEATMAP_AMBISONIC_ORDERS = (0, 1)
 # Octave bands of the heatmap's parameters (Hz), as the metrics table's band rows
@@ -1081,6 +1087,11 @@ IR_TRIM_FADE_S = 0.01
 # ISO 3382-1 single numbers (mean of 500 Hz and 1 kHz; STI its own). T30 falls back to T20.
 ACOUSTIC_METRIC_PARAMETERS = ("T30", "EDT", "C50", "STI")
 ACOUSTIC_METRIC_HEADLINE_BANDS = (500, 1000)   # the bands whose T30 / EDT reliability the headline needs
+# The third block of a pair's metrics, ``speech_transfer``: the noise-free MTF (7 octave bands x 14 modulation
+# frequencies, IEC 60268-16:2020) and the band gains re the free field at 1 m (dB), from which the frontend computes
+# the STI and the level at a listener for any speech and noise levels (lib/acoustics/speech-metrics.ts)
+SPEECH_TRANSFER_MTF_DECIMALS = 3
+SPEECH_TRANSFER_GAIN_DECIMALS = 2
 
 # Parameter Ranges
 PYROOMACOUSTICS_MAX_ORDER_MIN = 0  # Direct path only
@@ -1681,7 +1692,7 @@ PROJECT_SCENE_FOLDERS = {
     "ir_files": (0, (".wav",)),
     "analysis": (0, (".json",)),
     DIRECTIVITY_SOUNDSCAPE_SUBDIR: (0, (".npz",)),
-    GRID_HEATMAP_SAVED_DIRNAME: (1, (".npz", ".json")),
+    GRID_HEATMAP_SAVED_DIRNAME: (1, (".npz", ".json", ".bin")),
 }
 # Where an imported simulation ran when that revision is not in the project. Never a real revision and, unlike 0, not
 # falsy in the browser, where a missing value means "unknown, not outdated".

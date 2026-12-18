@@ -188,10 +188,24 @@ export interface IRBandMetrics {
   reliability?: { freqs?: number[]; T30_reliable?: boolean[]; EDT_reliable?: boolean[]; range_db?: Array<number | null> };
 }
 
-/** The two metric blocks the backend stores per IR / per source-listener pair. */
+/**
+ * What the live STI and level at a listener need, per octave band 125 Hz - 8 kHz (backend
+ * `utils/acoustic_measurement.measure_ir`, `speech_transfer`): the noise-free MTF (7 bands x 14
+ * modulation frequencies, IEC 60268-16:2020, 3 decimals) and the band gains re the free field at
+ * 1 m (dB). A band outside a band-limited (PFFDTD) IR is null; an uploaded IR, whose scale is
+ * unknown, has no gains.
+ */
+export interface SpeechTransfer {
+  bands: number[];
+  mtf: Array<number[] | null>;
+  gain_db?: Array<number | null>;
+}
+
+/** The metric blocks the backend stores per IR / per source-listener pair. */
 export interface IRMetricBlocks {
   acoustic_parameters?: IRAcousticParameters | null;
   acoustic_parameters_bands?: IRBandMetrics | null;
+  speech_transfer?: SpeechTransfer | null;
 }
 
 // Impulse Response Metadata
@@ -211,6 +225,7 @@ export interface ImpulseResponseMetadata {
   acousticParameters?: IRAcousticParameters; // Metrics measured at upload time (camel alias)
   acoustic_parameters?: IRAcousticParameters; // snake_case variant returned by the backend
   acoustic_parameters_bands?: IRBandMetrics; // the same analysis per octave band
+  speech_transfer?: SpeechTransfer; // noise-free MTF and band gains re 1 m (none for an uploaded file)
   normalizationConvention?: 'N3D' | 'SN3D'; // Ambisonic normalization scheme (simulation metadata)
   channelOrdering?: 'AmbiX' | 'FuMa' | 'ACN'; // Ambisonic channel ordering (AmbiX=W,Y,Z,X, FuMa=W,X,Y,Z)
 }

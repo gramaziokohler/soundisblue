@@ -227,6 +227,7 @@ def join_pairs(
             updated["encoding_method"] = "hybrid (pressure gradient below, compas_acoustics above the crossover)"
         updated.pop("acoustic_parameters", None)        # the wave part's own, below the crossover only
         updated.pop("acoustic_parameters_bands", None)
+        updated.pop("speech_transfer", None)            # the wave part's, band-limited
         updated.update(metrics)
         entries.append(updated)
     return entries

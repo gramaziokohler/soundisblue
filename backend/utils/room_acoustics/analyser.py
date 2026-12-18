@@ -11,7 +11,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from utils.room_acoustics import decay
-from utils.room_acoustics.energy import clarity_c50
+from utils.room_acoustics.energy import clarity_c50, gains_db
 from utils.room_acoustics.filters import OCTAVE_BANDS_HZ, octave_bank_sos
 from utils.room_acoustics.mtf import mtf_from_ir
 from utils.room_acoustics.sti import modulation_transfer_indices, sti_from_mtf
@@ -76,6 +76,13 @@ class RoomAnalyser:
             self._zero_phase_bands()
             self._mtf = mtf_from_ir(self.ir, self.fs, bands=self._forward)
         return self._mtf
+
+    def band_gains(self) -> list[Optional[float]]:
+        """The gain of each octave band re the free field at 1 m, dB (:func:`utils.room_acoustics.energy.gains_db`),
+        from the causal bands the MTF uses; None for a band without energy. Meaningful on the app's 1/r scale
+        only."""
+        self._zero_phase_bands()
+        return gains_db(np.sum(self._forward**2, axis=1), self.fs)
 
     def _blank(self, values: Sequence[float]) -> list:
         return [float(v) if keep else np.nan for v, keep in zip(values, self.kept)]

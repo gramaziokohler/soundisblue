@@ -49,5 +49,23 @@ export interface GridPointIRResponse {
   total: number | null;
 }
 
+/**
+ * A grid's speech transfer (GET /api/pyroomacoustics/grid-speech/{sim}/{grid}, lib/acoustics/grid-speech.ts):
+ * each point's noise-free MTF per source, from the heatmap's 4 ms energy bins.
+ */
+export interface GridSpeechTransfer {
+  sourceIds: string[];
+  points: number;
+  bands: number[];
+  modulationFrequencies: number[];
+  /** (sources, points, bands, modulation frequencies) in C order; NaN outside the room or for a band without energy. */
+  mtf: Float32Array;
+}
+
+/** A heatmap document with the grid's speech transfer (null for a run from before it existed). */
+export interface GridHeatmapWithSpeech extends GridHeatmapDocument {
+  speech: GridSpeechTransfer | null;
+}
+
 /** State of a point's on-demand IRs. */
 export type GridPointIRState = 'idle' | 'rendering' | 'ready' | 'error';

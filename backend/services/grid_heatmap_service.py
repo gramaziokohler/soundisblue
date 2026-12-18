@@ -10,7 +10,10 @@ diffraction. The run writes, per grid (services/grid_heatmap_store.py):
 * the store the on-demand job renders a point's IRs from (services/grid_point_ir_service.py);
 * the heatmap: per source, the point's level, T30, EDT and C50 per band and as single numbers
   (utils/energy_parameters.py), with every source at 0 dB at 1 m, plus the same for all sources
-  together ("all").
+  together ("all");
+* the speech transfer: per source and point the noise-free MTF (IEC 60268-16:2020) of the same 4 ms
+  energy bins per band (utils/room_acoustics/mtf.mtf_from_binned_energy); with the heatmap's band
+  levels, the frontend computes the STI for any speech and noise levels.
 
 The results JSON lists them under ``grid_heatmaps``.
 """
@@ -40,8 +43,17 @@ from config.constants import (
     IR_TRIM_DECAY_DB,
     PYROOMACOUSTICS_RAY_TRACING_RECEIVER_RADIUS,
 )
-from services.grid_heatmap_store import heatmap_path, paths_path, save_store, store_path, write_heatmap
+from services.grid_heatmap_store import (
+    heatmap_path,
+    paths_path,
+    save_store,
+    speech_path,
+    store_path,
+    write_heatmap,
+    write_speech,
+)
 from utils.energy_parameters import band_parameters, single_numbers
+from utils.room_acoustics.mtf import MODULATION_FREQUENCIES_HZ, mtf_from_binned_energy
 
 
 def is_grid_pair(pair: dict) -> bool:
@@ -121,13 +133,15 @@ def _first_arrival(images, energy: np.ndarray, bin_size: float) -> float:
 
 
 def heatmap_document(grid_id: str, responses, rows: list[int], point_index: list[int], source_ids: list[str],
-                     model_points: np.ndarray, source_positions: np.ndarray) -> tuple[dict, list[float]]:
-    """The grid's heatmap and every point's render length (s, the longest over its sources)."""
+                     model_points: np.ndarray, source_positions: np.ndarray) -> tuple[dict, list[float], np.ndarray]:
+    """The grid's heatmap, every point's render length (s, the longest over its sources) and the points' noise-free
+    MTF per source, (sources, points, bands, modulation frequencies), NaN outside the room."""
     sources: list[dict] = [{"id": s_id, "position": np.round(pos, GRID_HEATMAP_DECIMALS).tolist(), "points": []}
                            for s_id, pos in zip(source_ids, source_positions)]
     together: list = []
     lengths: list[float] = []
-    for k in rows:
+    speech = np.full((len(source_ids), len(rows), len(GRID_HEATMAP_BANDS), MODULATION_FREQUENCIES_HZ.size), np.nan)
+    for m, k in enumerate(rows):
         if responses.images[k][0] is None:
             for entry in sources:
                 entry["points"].append(None)
@@ -140,6 +154,7 @@ def heatmap_document(grid_id: str, responses, rows: list[int], point_index: list
             energy = binned_energy(iss, rays, GRID_HEATMAP_BANDS)
             arrival = _first_arrival(iss, energy, rays.bin_size)
             entry["points"].append(_point_parameters(energy, rays.bin_size, arrival))
+            speech[s, m] = mtf_from_binned_energy(energy, rays.bin_size)
             total = energy if total is None else total + energy
             t0 = arrival if t0 is None else min(t0, arrival)
             longest = max(longest, render_length(energy, rays.bin_size, responses.target_rt[k, s]))
@@ -155,7 +170,7 @@ def heatmap_document(grid_id: str, responses, rows: list[int], point_index: list
         "sources": sources,
         "all": together,
     }
-    return document, lengths
+    return document, lengths, speech
 
 
 def heatmap_geometry(mesh, offset: np.ndarray):
@@ -311,10 +326,11 @@ def run_grid_heatmap(mesh, offset: np.ndarray, pairs: list[dict], indices: list[
     for g, grid_id in enumerate(grids):
         point_rows = [k for k, (gid, _) in enumerate(order) if gid == grid_id]
         point_index = [order[k][1] for k in point_rows]
-        document, lengths = heatmap_document(
+        document, lengths, speech = heatmap_document(
             grid_id, responses, point_rows, point_index, source_ids, model_points[point_rows], responses.sources + offset,
         )
         write_heatmap(heatmap_path(simulation_id, grid_id), document)
+        write_speech(speech_path(simulation_id, grid_id), source_ids, speech)
         if paths_doc is not None:
             ids = set(receiver_ids[grid_id].values())
             write_heatmap(paths_path(simulation_id, grid_id), filter_paths_receivers(paths_doc, lambda rid, ids=ids: rid in ids))

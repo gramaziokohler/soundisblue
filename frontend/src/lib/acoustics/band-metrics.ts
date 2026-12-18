@@ -11,7 +11,7 @@
  * row always agrees with its expanded band rows.
  */
 
-import type { IRAcousticParameters, IRBandMetrics, IRMetricBlocks, SourceReceiverIRMapping } from '@/types/audio';
+import type { IRAcousticParameters, IRBandMetrics, IRMetricBlocks, SourceReceiverIRMapping, SpeechTransfer } from '@/types/audio';
 import type { AcousticParameterKey, AcousticParameters } from '@/utils/acousticMetrics';
 import { isLowEnergyIR } from '@/utils/irEnergy';
 
@@ -36,6 +36,7 @@ export interface RunPairResult {
   receiver_id?: string;
   acoustic_parameters?: IRAcousticParameters | null;
   acoustic_parameters_bands?: IRBandMetrics | null;
+  speech_transfer?: SpeechTransfer | null;
 }
 
 function reliabilityFlags(block: IRBandMetrics, n: number): boolean[] | null {
@@ -107,7 +108,7 @@ export function aggregateMappedBandMetrics(
   return averageBandMetrics(blocks);
 }
 
-/** A run's metric blocks per pair, keyed `${source_id}::${receiver_id}` (as `pairMetricsKey`). */
+/** A run's metric blocks per pair (speech transfer included), keyed `${source_id}::${receiver_id}` (as `pairMetricsKey`). */
 export function metricBlocksByPair(results: RunPairResult[] | null | undefined): Record<string, IRMetricBlocks> {
   const out: Record<string, IRMetricBlocks> = {};
   for (const r of results ?? []) {
@@ -116,6 +117,7 @@ export function metricBlocksByPair(results: RunPairResult[] | null | undefined):
     out[`${r.source_id}::${r.receiver_id}`] = {
       acoustic_parameters: r.acoustic_parameters ?? null,
       acoustic_parameters_bands: r.acoustic_parameters_bands ?? null,
+      speech_transfer: r.speech_transfer ?? null,
     };
   }
   return out;

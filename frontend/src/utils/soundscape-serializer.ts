@@ -535,6 +535,7 @@ export function buildSoundscapeSavePayload(
             peak_amplitude: m.peakAmplitude ?? m.peak_amplitude,
             acoustic_parameters: m.acousticParameters ?? m.acoustic_parameters,
             acoustic_parameters_bands: m.acoustic_parameters_bands,
+            speech_transfer: m.speech_transfer,
           };
         }
       }
@@ -1103,6 +1104,7 @@ export function restoreSoundscapeState(
             peak_amplitude: irData.peak_amplitude,
             acoustic_parameters: irData.acoustic_parameters,
             acoustic_parameters_bands: irData.acoustic_parameters_bands,
+            speech_transfer: irData.speech_transfer,
             // camelCase aliases (for any code that uses TS interface keys)
             originalChannels: irData.original_channels,
             sampleRate: irData.sample_rate,

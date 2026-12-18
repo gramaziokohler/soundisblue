@@ -8,7 +8,7 @@
 import type { HybridRunInfo } from '@/types/acoustics';
 import type { DrawnArea } from './area-drawing';
 import type { GridPlacementMode } from './receiver';
-import type { IRAcousticParameters, IRBandMetrics, ClipVariationMode, ClipVariationOverride } from './audio';
+import type { IRAcousticParameters, IRBandMetrics, SpeechTransfer, ClipVariationMode, ClipVariationOverride } from './audio';
 import type { FoleySoundDetail, SceneLiveliness } from './analysis';
 import type { PffdtdVoxelProblem } from './pffdtd';
 import type { CustomMaterialRecord } from './materials';
@@ -187,6 +187,7 @@ export interface SoundscapeIRMetadata {
   peak_amplitude?: number;
   acoustic_parameters?: IRAcousticParameters;
   acoustic_parameters_bands?: IRBandMetrics;
+  speech_transfer?: SpeechTransfer;
 }
 
 /**

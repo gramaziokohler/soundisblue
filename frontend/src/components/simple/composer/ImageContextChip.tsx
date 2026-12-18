@@ -99,6 +99,10 @@ export function ImageContextChip({ image, onViewpointChange, onReplace, onRemove
           }}
         />
         <span className="truncate" style={{ maxWidth: SIMPLE_MODE.IMAGE_CHIP_NAME_MAX_PX }}>{text}</span>
+        {/* The chip opens a menu (point of view, replace…): the chevron says so. */}
+        <svg width="8" height="8" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0">
+          <path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </ContextChip>
       {menu && <NestedMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
       {enlarged && <ImagePreviewModal src={image.dataUrl} name={image.name} onClose={() => setEnlarged(false)} />}

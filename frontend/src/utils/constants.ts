@@ -2671,6 +2671,8 @@ export const SIMULATION_MESH_SETTINGS_RANGES = {
 
 export const SIMULATION_PREFLIGHT = {
   POLL_INTERVAL_MS: 800,
+  /** Progress partial "stage" of a wave check once its mesh issues are written (backend WAVE_CHECK_STAGE_MESH_CHECKED). */
+  MESH_CHECKED_STAGE: 'mesh_checked',
   /** Render order above the Speckle model, below sound spheres' labels. */
   RENDER_ORDER: 9800,
   FACE_OPACITY: 0.92,

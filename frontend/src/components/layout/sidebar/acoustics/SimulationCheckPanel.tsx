@@ -9,9 +9,11 @@
  * 4. Issues (errors and warnings): hover highlights in 3D, click frames the camera.
  * 5. 3D preview: the toggle, then its colour and filter options (collapsible).
  * 6. Details and auto-fixes (collapsible): mesh statistics and the info-level notes.
- * 7. With a wave grid (wave-based card, hybrid card's wave part): its voxel preview
- *    (PffdtdVoxelPreviewPanel), launched with the geometry check. Its voxels and the mesh preview
- *    exclude each other in 3D.
+ * 7. The wave grid. The wave-based card's check is one job that also builds the grid: one progress bar,
+ *    its mesh issues listed as soon as they are ready ("grid checks pending"), then the merged list where
+ *    the grid answers leaks and seed clearance, and the grid itself (PffdtdVoxelDetails). The hybrid
+ *    card's wave part keeps its separate voxel preview (PffdtdVoxelPreviewPanel). Voxels and the mesh
+ *    preview exclude each other in 3D.
  *
  * The check runs in the simulation preflight store (useSimulationPreflightStore); the wave-based
  * card's check also covers the wave solver (grid size, GPU memory, solve time, seed clearance).
@@ -21,7 +23,7 @@
 
 import { useEffect, useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
-import { useSimulationPreflightStore } from '@/store';
+import { usePffdtdVisualsStore, useSimulationPreflightStore } from '@/store';
 import { Badge } from '@/components/ui/Badge';
 import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -32,6 +34,7 @@ import { ToggleField } from '@/components/ui/ToggleField';
 import { ApplyAllFixes, PreflightIssueList } from './PreflightIssueList';
 import { PreflightPreviewControls } from './PreflightPreviewControls';
 import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
+import { PffdtdVoxelDetails } from './PffdtdVoxelDetails';
 import { PlanLockNote } from '@/components/ui/PlanLock';
 import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
 import type { PreflightStats } from '@/types/simulationPreflight';
@@ -57,8 +60,10 @@ interface SimulationCheckPanelProps extends PreflightPanelControl {
   onStart?: () => void;
   startDisabled?: boolean;
   startDisabledReason?: string;
-  /** The wave grid's voxel preview (wave-based card, hybrid card with a wave part). */
+  /** The hybrid card's wave grid: a separate voxel preview. */
   voxelPreview?: VoxelPreviewControl;
+  /** The wave-based card: the check builds the grid itself (one job, one progress bar). */
+  waveCheck?: boolean;
 }
 
 type Verdict = 'ok' | 'warnings' | 'errors';
@@ -115,6 +120,7 @@ export function SimulationCheckPanel({
   startDisabled = false,
   startDisabledReason,
   voxelPreview,
+  waveCheck = false,
 }: SimulationCheckPanelProps) {
   const entry = useSimulationPreflightStore((s) => s.entries[configId]);
   const previewConfigId = useSimulationPreflightStore((s) => s.previewConfigId);
@@ -122,8 +128,12 @@ export function SimulationCheckPanel({
   const cancelPreflight = useSimulationPreflightStore((s) => s.cancelPreflight);
 
   const isRunning = entry?.status === 'running';
-  const payload = entry?.status === 'done' ? entry.payload ?? null : null;
-  const isStale = !!payload && !!currentSignature && entry?.signature !== currentSignature;
+  const isDone = entry?.status === 'done';
+  // A wave check shows its mesh issues while it still builds the grid.
+  const gridPending = isRunning && !!entry?.meshChecked;
+  const payload = isDone || gridPending ? entry?.payload ?? null : null;
+  const isStale = isDone && !!payload && !!currentSignature && entry?.signature !== currentSignature;
+  const grid = usePffdtdVisualsStore((s) => (waveCheck && isDone ? s.voxelPreviews[configId]?.payload?.grid ?? null : null));
   const isPreviewed = previewConfigId === configId;
   const errors = entry?.summary?.n_errors ?? 0;
   const warnings = entry?.summary?.n_warnings ?? 0;
@@ -158,13 +168,13 @@ export function SimulationCheckPanel({
       {isRunning ? (
         <div className="card-field">
           <div className="flex items-center gap-2">
-            <span className="flex-1 text-xs">Checking the geometry...</span>
+            <span className="flex-1 text-xs">{waveCheck ? 'Checking the geometry and the wave grid...' : 'Checking the geometry...'}</span>
             {recheck}
           </div>
-          <ProgressBar value={(entry?.progress ?? 0) / 100} label="Geometry check" />
+          <ProgressBar value={(entry?.progress ?? 0) / 100} label={waveCheck ? 'Wave check' : 'Geometry check'} />
           {entry?.statusText && <span className="text-xxs text-secondary-hover">{entry.statusText}</span>}
         </div>
-      ) : payload ? (
+      ) : isDone && payload ? (
         <div
           className="flex items-center gap-2 rounded border px-2 py-1.5"
           style={{ borderColor: VERDICT_STYLE[verdict].color }}
@@ -211,11 +221,20 @@ export function SimulationCheckPanel({
               title={`${payload.stats.welded_faces.toLocaleString()} faces merged into ${payload.stats.simulated_walls.toLocaleString()} walls`}
             />
             <Figure label="Air volume" value={`${Math.round(payload.stats.air_volume_m3).toLocaleString()} m³`} />
-            <Figure
-              label="Leaking rays"
-              value={`${(payload.stats.leak_fraction * 100).toFixed(payload.stats.leak_fraction < 0.01 ? 1 : 0)} %`}
-              title="Share of test rays that escape the room through openings"
-            />
+            {waveCheck ? (
+              // the grid answers leaks for a wave run: its spacing, not the rays' leak share
+              <Figure
+                label="Grid"
+                value={grid ? `h = ${(grid.h * 100).toFixed(1)} cm` : gridPending ? '...' : '–'}
+                title={grid ? `${grid.nodes.toLocaleString()} nodes, ${grid.gpu_memory_gb.toFixed(2)} GB GPU memory` : undefined}
+              />
+            ) : (
+              <Figure
+                label="Leaking rays"
+                value={`${(payload.stats.leak_fraction * 100).toFixed(payload.stats.leak_fraction < 0.01 ? 1 : 0)} %`}
+                title="Share of test rays that escape the room through openings"
+              />
+            )}
           </div>
 
           {/* 4. Issues */}
@@ -226,11 +245,16 @@ export function SimulationCheckPanel({
             {problems.length > 0
               ? (
                 <>
-                  <ApplyAllFixes configId={configId} issues={problems} stale={isStale} />
-                  <PreflightIssueList issues={problems} showInfo={false} configId={configId} stale={isStale} />
+                  <ApplyAllFixes configId={configId} issues={problems} stale={isStale || gridPending} />
+                  <PreflightIssueList issues={problems} showInfo={false} configId={configId} stale={isStale || gridPending} />
                 </>
               )
-              : <p className="text-xxs text-secondary-hover">No problems found.</p>}
+              : !gridPending && <p className="text-xxs text-secondary-hover">No problems found.</p>}
+            {gridPending && (
+              <p className="text-xxs text-secondary-hover">
+                Grid checks pending: leaks, clearance and thin materials are added once the grid is built.
+              </p>
+            )}
           </div>
 
           {/* 5. 3D preview */}
@@ -252,12 +276,13 @@ export function SimulationCheckPanel({
             <ul className="card-stack--tight text-xxs leading-4 text-secondary-hover">
               {statsDetails(payload.stats).map((row) => <li key={row}>{row}</li>)}
             </ul>
-            {notes.length > 0 && <PreflightIssueList issues={notes} showInfo configId={configId} stale={isStale} />}
+            {notes.length > 0 && <PreflightIssueList issues={notes} showInfo configId={configId} stale={isStale || gridPending} />}
           </CollapsibleGroup>
         </>
       )}
 
       {/* 7. Wave grid */}
+      {waveCheck && isDone && <PffdtdVoxelDetails configId={configId} />}
       {voxelPreview && <PffdtdVoxelPreviewPanel configId={configId} {...voxelPreview} />}
 
       {onStart && (

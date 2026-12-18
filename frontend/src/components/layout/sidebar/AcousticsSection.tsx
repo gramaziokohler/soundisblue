@@ -112,7 +112,6 @@ import type {
   SimulationConfig,
   AcousticSimulationMode,
   PyroomAcousticsSimulationConfig,
-  PffdtdSimulationConfig,
   HybridSimulationConfig,
   GridListenerSnapshot,
 } from '@/types/acoustics';
@@ -589,24 +588,23 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const { estimate: hybridRoomEstimate } = useHybridRoomEstimate();
 
   /**
-   * Voxel-preview inputs of a wave-based card, or of a hybrid card's wave grid (same geometry as
-   * its run). The wave solver works on the voxel grid, so the voxel preview is its pre-simulation
-   * check. A hybrid card without a wave part (or whose wave band is not known yet) has none.
+   * Voxel-preview inputs of a hybrid card's wave grid (same geometry as its run). The wave solver works
+   * on the voxel grid, so the voxel preview is its pre-simulation check. A hybrid card without a wave
+   * part (or whose wave band is not known yet) has none. A wave-based card's geometry check builds its
+   * grid itself (one job: waveCheck).
    */
   const buildVoxelPreviewArgs = useCallback((
-    config: PffdtdSimulationConfig | HybridSimulationConfig,
+    config: HybridSimulationConfig,
   ): BuildResult & { signature?: string; grid?: { fmax: number; ppw: number } } => {
-    const grid = config.type === 'pffdtd'
-      ? { fmax: config.settings.fmax, ppw: config.settings.ppw }
-      : hybridVoxelGrid(config.settings, lastRunSchroederHz(config.hybridInfo) ?? hybridRoomEstimate?.schroederHz ?? null);
+    const grid = hybridVoxelGrid(config.settings, lastRunSchroederHz(config.hybridInfo) ?? hybridRoomEstimate?.schroederHz ?? null);
     if (!grid) return { ok: false, error: 'This card has no wave grid to preview' };
     const built = buildCardRequest(config);
     if (!built.ok) return built;
     return { ...built, grid, signature: simulationRequestSignature('pffdtd', built.request, simulationMeshSettings, grid) };
   }, [buildCardRequest, simulationMeshSettings, hybridRoomEstimate]);
 
-  /** "Preview voxels" of a wave-based card, or the hybrid Check step's wave grid (`quiet`: no notice when there is none). */
-  const runVoxelPreviewForCard = useCallback((config: PffdtdSimulationConfig | HybridSimulationConfig, quiet = false) => {
+  /** "Preview voxels" of the hybrid Check step's wave grid (`quiet`: no notice when there is none). */
+  const runVoxelPreviewForCard = useCallback((config: HybridSimulationConfig, quiet = false) => {
     // A free account: the backend refuses simulations, so none is sent (the panel shows the lock). A signed-out visitor too.
     if (!canSimulate || isGuestActive()) return;
     const prepared = buildVoxelPreviewArgs(config);
@@ -625,9 +623,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     });
   }, [buildVoxelPreviewArgs, simulationMeshSettings, canSimulate]);
 
-  /** Wave-based or hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
+  /** Hybrid card: start the wave grid's voxel preview unless one is running or current for the card's inputs. */
   const ensureVoxelPreview = useCallback((config: SimulationConfig) => {
-    if ((config.type !== 'hybrid' && config.type !== 'pffdtd') || !pffdtdStatus.available) return;
+    if (config.type !== 'hybrid' || !pffdtdStatus.available) return;
     const voxel = buildVoxelPreviewArgs(config);
     const preview = usePffdtdVisualsStore.getState().voxelPreviews[config.id];
     const current = preview && (preview.status === 'running'
@@ -676,6 +674,18 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     [buildCardRequest, simulationMeshSettings, engineCapabilities],
   );
 
+  /**
+   * Run a card's geometry check. A wave-based card's check also builds the voxel grid: once done, the
+   * grid becomes the card's voxel preview (or, when the check built none, the old one is cleared).
+   */
+  const runCardPreflight = useCallback(async (config: SimulationConfig, args: RunPreflightArgs) => {
+    const entry = await useSimulationPreflightStore.getState().runPreflight(args);
+    if (config.type === 'pffdtd' && entry.status === 'done') {
+      await usePffdtdVisualsStore.getState().adoptVoxelPreview(config.id, entry.voxelPreviewId, args.signature);
+    }
+    return entry;
+  }, []);
+
   /** "Check geometry" button of a card. */
   const runPreflightForCard = useCallback((config: SimulationConfig) => {
     if (!canSimulate || !requireAccount()) return;
@@ -684,12 +694,11 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       notifyError(prepared.error, 'warning');
       return;
     }
-    const store = useSimulationPreflightStore.getState();
-    store.setPreviewConfig(config.id);
-    void store.runPreflight(prepared.args);
-    // A wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
+    useSimulationPreflightStore.getState().setPreviewConfig(config.id);
+    void runCardPreflight(config, prepared.args);
+    // A hybrid card's wave grid is checked at the same time (voxel preview: its own CPU job, run in parallel)
     ensureVoxelPreview(config);
-  }, [buildPreflightArgs, ensureVoxelPreview, canSimulate]);
+  }, [buildPreflightArgs, runCardPreflight, ensureVoxelPreview, canSimulate]);
 
   /**
    * "Check geometry" (Setup's button, the Check step): opens the Check step and runs the geometry
@@ -706,7 +715,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       && (entry.status === 'running' || (entry.status === 'done' && entry.signature === prepared.args.signature));
     if (current) {
       useSimulationPreflightStore.getState().setPreviewConfig(config.id);
-      // the geometry check is current: (re-)run the wave grid's voxel preview only if it is not
+      // the geometry check is current: (re-)run a hybrid wave grid's voxel preview only if it is not
       ensureVoxelPreview(config);
     } else runPreflightForCard(config);
   }, [buildPreflightArgs, runPreflightForCard, setCardStep, ensureVoxelPreview, canSimulate]);
@@ -931,7 +940,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         let entry = store.entries[config.id];
         if (!entry || entry.status !== 'done' || entry.signature !== prepared.args.signature) {
           handleUpdateConfig(index, { isRunning: true, progress: 0, status: 'Checking geometry...', error: null } as any);
-          entry = await store.runPreflight(prepared.args);
+          entry = await runCardPreflight(config, prepared.args);
           handleUpdateConfig(index, { isRunning: false, status: 'Idle', progress: 0 } as any);
           if (entry.status === 'idle') return; // cancelled from the card
         }
@@ -944,7 +953,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       }
     }
     await dispatchSimulation(index, override);
-  }, [simulationConfigs, buildPreflightArgs, handleUpdateConfig, dispatchSimulation, canSimulate]);
+  }, [simulationConfigs, buildPreflightArgs, runCardPreflight, handleUpdateConfig, dispatchSimulation, canSimulate]);
 
   /**
    * Run the simulation of the given card (every start: the Check step, Results' re-run, the
@@ -1682,10 +1691,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       const prepared = buildPreflightArgs(config);
       return prepared.ok ? prepared.args.signature : null;
     })();
-    // Wave-based card, or hybrid card with a wave part: its wave grid's voxel preview, in the Check step
+    // Hybrid card with a wave part: its wave grid's voxel preview, in the Check step
     const voxelSignature = (() => {
-      if (config.type !== 'pffdtd' && config.type !== 'hybrid') return null;
-      if (config.type === 'hybrid' && !pffdtdStatus.available) return null;
+      if (config.type !== 'hybrid' || !pffdtdStatus.available) return null;
       const prepared = buildVoxelPreviewArgs(config);
       return prepared.ok ? prepared.signature ?? null : null;
     })();
@@ -1734,11 +1742,11 @@ export function AcousticsSection(props: AcousticsSectionProps) {
         onStart={isCompleted && !isRunning ? () => void runSimulation(index) : undefined}
         startDisabled={actionButtonDisabled}
         startDisabledReason={actionButtonDisabledReason}
-        voxelPreview={voxelSignature !== null && (config.type === 'pffdtd' || config.type === 'hybrid') ? {
+        waveCheck={config.type === 'pffdtd'}
+        voxelPreview={voxelSignature !== null && config.type === 'hybrid' ? {
           currentSignature: voxelSignature,
           onRun: () => runVoxelPreviewForCard(config),
-          // a running wave-based simulation unlocks the preview once its own voxelisation is done
-          disabled: (isRunning && !(config.type === 'pffdtd' && config.runVoxelised)) || solverUnavailable,
+          disabled: isRunning || solverUnavailable,
           locked: canSimulate ? undefined : 'simulation',
         } : undefined}
       />

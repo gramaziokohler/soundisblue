@@ -99,6 +99,30 @@ def run_voxel_preview_from_geometry(
     """Direct-geometry entry point (also used by tests); raises on failure."""
     _write_progress(progress_file, PROGRESS_GEOMETRY_END, "Preparing simulation mesh...")
     mesh, _ = prepare_pffdtd_mesh(geometry, pairs_data, mesh_settings)
+    preview = voxelise_prepared_mesh(preview_id, mesh, pairs_data, fmax, ppw, payload_dir, progress_file,
+                                     precision=precision)
+    counts = {"n_errors": preview["n_errors"], "n_warnings": preview["n_warnings"]}
+    json_path, _ = preview_paths(payload_dir, preview_id)
+    _atomic_write(result_file, {"type": "done", "result": {"preview_id": preview_id, **counts, "payload_file": json_path.name}})
+
+
+def voxelise_prepared_mesh(
+    preview_id: str,
+    mesh,
+    pairs_data: list,
+    fmax: float,
+    ppw: float,
+    payload_dir: str,
+    progress_file: str,
+    precision: Optional[str] = None,
+    progress_range: Optional[tuple[float, float]] = None,
+    partial_extra: Optional[dict] = None,
+) -> dict:
+    """Voxelise an already prepared simulation mesh (prepare_pffdtd_mesh) and check the grid.
+
+    Writes ``pffdtd_preview_<preview_id>.json/.bin`` into ``payload_dir`` and returns the preview document.
+    Goes through the voxel cache, so the run that follows voxelises nothing. Raises on failure.
+    """
     bmin, bmax = bounding_box(mesh)
     plan = plan_grid(bmax - bmin, fmax, ppw, PFFDTD_DEFAULT_DURATION, precision=precision,
                      gpu_budget_bytes=wave_gpu_budget_bytes())
@@ -129,7 +153,7 @@ def run_voxel_preview_from_geometry(
             "preview_max_points": PFFDTD_PREVIEW_MAX_POINTS,
             "preview_max_label_nodes": PFFDTD_PREVIEW_MAX_LABEL_NODES,
             "max_leak_points": PFFDTD_PREVIEW_MAX_LEAK_POINTS,
-        }, work_dir, progress_file)
+        }, work_dir, progress_file, progress_range, partial_extra)
 
         preview = json.loads((work_dir / "preview.json").read_text())
         for m in preview["materials"]:
@@ -157,4 +181,4 @@ def run_voxel_preview_from_geometry(
         shutil.rmtree(work_dir, ignore_errors=True)
 
     print(f"[pffdtd_preview {preview_id[:8]}] grid {preview['grid']['shape']}, {preview['grid']['boundary_nodes']} boundary nodes, {counts}")
-    _atomic_write(result_file, {"type": "done", "result": {"preview_id": preview_id, **counts, "payload_file": json_path.name}})
+    return preview

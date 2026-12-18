@@ -31,6 +31,8 @@ const EMPTY_ENTRY: PreflightEntry = {
   engine: null,
   summary: null,
   payload: null,
+  meshChecked: false,
+  voxelPreviewId: null,
   soundToPosKey: {},
 };
 
@@ -163,6 +165,8 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
                 patch(configId, update, action);
                 resolve(get().entries[configId]);
               };
+              // A wave check announces its mesh issues before it builds the grid: fetched once, shown while it runs.
+              let meshFetch: Promise<void> | null = null;
               const timer = setInterval(async () => {
                 try {
                   const st = await apiService.getSimulationPreflightStatus(job_id);
@@ -170,6 +174,14 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
                   if (st.error) return finish({ status: 'error', error: st.error, statusText: 'Error' }, 'preflight/error');
                   if (!st.completed || !st.result) {
                     patch(configId, { progress: st.progress, statusText: st.status }, 'preflight/progress');
+                    const stage = st.partial;
+                    if (!meshFetch && stage?.stage === SIMULATION_PREFLIGHT.MESH_CHECKED_STAGE && stage.preflight_id) {
+                      const meshSummary = { n_errors: stage.n_errors ?? 0, n_warnings: stage.n_warnings ?? 0, n_infos: stage.n_infos ?? 0 };
+                      meshFetch = apiService.getSimulationPreflightPayload(stage.preflight_id).then((payload) => {
+                        if (pollers.get(configId) === timer) patch(configId, { payload, summary: meshSummary, meshChecked: true }, 'preflight/meshChecked');
+                      });
+                      await meshFetch;
+                    }
                     return;
                   }
                   stopPoller(configId);
@@ -182,6 +194,8 @@ export const useSimulationPreflightStore = create<SimulationPreflightStoreState>
                     signature,
                     summary: { n_errors, n_warnings, n_infos },
                     payload,
+                    meshChecked: false,
+                    voxelPreviewId: st.result.voxel_preview_id ?? null,
                   }, 'preflight/done');
                 } catch (err) {
                   finish({

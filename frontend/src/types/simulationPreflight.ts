@@ -50,6 +50,9 @@ export interface PreflightIssue {
   loop_ids: number[];
   /** Set on seed-clearance issues: the move that clears the surface. */
   fix?: PreflightSeedFix | null;
+  /** Grid problems of a wave check: every marked point, and the clearance sphere's radius. */
+  positions?: [number, number, number][];
+  radius_m?: number | null;
 }
 
 /**
@@ -163,6 +166,17 @@ export interface PreflightJobResult {
   n_warnings: number;
   n_infos: number;
   payload_file: string;
+  /** Wave check: the voxel grid it built (served as a voxel preview), or null when the grid was not built. */
+  voxel_preview_id?: string | null;
+}
+
+/** Progress partial of a wave check: its mesh issues are in the payload while the grid is being built. */
+export interface PreflightJobPartial {
+  stage?: string;
+  preflight_id?: string;
+  n_errors?: number;
+  n_warnings?: number;
+  n_infos?: number;
 }
 
 /** How faces are coloured in the 3D preview. */
@@ -207,6 +221,10 @@ export interface PreflightEntry {
   engine: SimulationEngine | null;
   summary: Pick<PreflightJobResult, 'n_errors' | 'n_warnings' | 'n_infos'> | null;
   payload: PreflightPayload | null;
+  /** Wave check: the mesh issues are in `payload` while the job still builds the grid. */
+  meshChecked: boolean;
+  /** Wave check: the voxel grid it built (pffdtdVisualsStore.adoptVoxelPreview), or null. */
+  voxelPreviewId: string | null;
   /** sound id → position key of the request this result was computed for (resolves a source fix to its sounds). */
   soundToPosKey: Record<string, string>;
 }

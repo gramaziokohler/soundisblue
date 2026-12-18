@@ -40,7 +40,7 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
   const runSignature = captureGenerationSignature(config);
   const { modelRevision } = request;
 
-  update({ isRunning: true, progress: 0, status: 'Submitting...', error: null, runVoxelised: false, runProblems: undefined });
+  update({ isRunning: true, progress: 0, status: 'Submitting...', error: null, runProblems: undefined });
 
   let jobId: string;
   try {
@@ -84,7 +84,6 @@ export async function runPffdtdSimulation(deps: RunPffdtdSimulationDeps): Promis
       update({
         progress: st.progress,
         status: statusStr,
-        runVoxelised: st.partial?.voxelised === true,
         // grid problems arrive with the voxelisation and stay with the result
         ...(st.partial?.problems ? { runProblems: st.partial.problems } : {}),
         progressLanes: progressLanesFromPartial(st.partial),

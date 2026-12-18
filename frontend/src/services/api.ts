@@ -47,7 +47,7 @@ import type { AnalyticalDirectivityPreview,
 import type { ProjectStats, SceneLoadResponse, ScenePayload, SceneSaveResponse } from '@/types/soundscape';
 import type { SendScenesRequest, SendScenesResponse } from '@/types/sceneTransfer';
 import type { PublicShareResponse, ShareLinkInfo } from '@/types/share';
-import type { PreflightJobResult, PreflightPayload, SimulationEngine, SimulationMeshSettings } from '@/types/simulationPreflight';
+import type { PreflightJobPartial, PreflightJobResult, PreflightPayload, SimulationEngine, SimulationMeshSettings } from '@/types/simulationPreflight';
 import type { PffdtdAnimationJobResult,
   PffdtdFreeGridPoints,
   PffdtdFreeIRFailure,
@@ -1329,6 +1329,7 @@ export const apiService = {
     cancelled: boolean;
     error: string | null;
     result: PreflightJobResult | null;
+    partial: PreflightJobPartial | null;
   }> {
     const job = await getUnifiedJobStatus(jobId);
     return toLegacyJobStatus(job);

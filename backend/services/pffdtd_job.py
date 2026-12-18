@@ -133,7 +133,10 @@ def _pipeline_env() -> dict:
     return env
 
 
-def _run_pipeline(job_path: Path, progress_file: str) -> None:
+def _run_pipeline(job_path: Path, progress_file: str, progress_range: Optional[tuple[float, float]] = None,
+                  partial_extra: Optional[dict] = None) -> None:
+    """``progress_range`` maps the pipeline's 0..100 (default PROGRESS_PIPELINE_START..END); ``partial_extra`` is
+    kept in every progress ``partial`` (a caller's own milestones, e.g. the wave check's mesh stage)."""
     log_path = job_path.with_name("pipeline.log")
     error = None
     with open(log_path, "w", encoding="utf-8") as log:
@@ -148,19 +151,20 @@ def _run_pipeline(job_path: Path, progress_file: str) -> None:
             bufsize=1,
         )
         assert proc.stdout is not None
-        span = PROGRESS_PIPELINE_END - PROGRESS_PIPELINE_START
-        value, status = float(PROGRESS_PIPELINE_START), ""
+        start, end = progress_range or (PROGRESS_PIPELINE_START, PROGRESS_PIPELINE_END)
+        span = end - start
+        value, status = float(start), ""
         stages: dict = {}  # SOUNDISBLUE_STAGE milestones, sticky for the rest of the run
         job = json.loads(job_path.read_text())
         runs = WaveRuns(len(job.get("sources") or []), bool(job.get("reciprocal")))
 
         def partial() -> dict:  # the milestones + one row per run (shown when there are two or more)
-            return with_lanes(stages, runs.rows())
+            return with_lanes({**(partial_extra or {}), **stages}, runs.rows())
 
         for line in proc.stdout:
             if line.startswith("SOUNDISBLUE_PROGRESS"):
                 _, pct, *msg = line.rstrip("\n").split(" ", 2)
-                value, status = PROGRESS_PIPELINE_START + span * float(pct) / 100.0, msg[0] if msg else ""
+                value, status = start + span * float(pct) / 100.0, msg[0] if msg else ""
                 _write_progress(progress_file, value, status, partial())
             elif line.startswith("SOUNDISBLUE_STAGE"):
                 name, _, raw = line[len("SOUNDISBLUE_STAGE"):].strip().partition(" ")
@@ -313,14 +317,15 @@ def run_duration(duration: Optional[float], mesh, fmax: float) -> float:
     return wave_duration(None, rt60)
 
 
-def run_pipeline_job(job: dict, work_dir: Path, progress_file: str) -> None:
+def run_pipeline_job(job: dict, work_dir: Path, progress_file: str,
+                     progress_range: Optional[tuple[float, float]] = None, partial_extra: Optional[dict] = None) -> None:
     """Runs the soundisblue-pffdtd pipeline while holding the GPU claim (services/gpu_arbiter.py): a resident
     Stable Audio 3 worker moves to system RAM first. ``job["gpu_bytes"]`` sizes the claim; jobs without
     it (animation, voxel preview) claim the whole PFFDTD budget."""
     job_path = work_dir / "job.json"
     job_path.write_text(json.dumps(job))
     if job.get("mode") == "voxel_preview":   # voxelisation only (CPU): leave the GPU to generations
-        _run_pipeline(job_path, progress_file)
+        _run_pipeline(job_path, progress_file, progress_range, partial_extra)
         return
     grid_bytes = job.get("gpu_bytes") or int(PFFDTD_GPU_MEMORY_GB * 1e9 * PFFDTD_GPU_MEMORY_USABLE_FRACTION)
     with WaveGpuClaim(grid_bytes, label=work_dir.name):

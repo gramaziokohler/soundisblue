@@ -34,14 +34,18 @@ def clarity_c50(ir: np.ndarray, onset: int, fs: int) -> list:
     return [level_ratio(early[f], late[f]) for f in OCTAVE_BANDS_HZ]
 
 
-def band_gains(ir: np.ndarray, fs: int) -> list[Optional[float]]:
-    """Energy of each octave band of ``ir`` over that of a unit impulse through the same filter, in dB; None for
-    a band without energy.
+def gains_db(energies, fs: int) -> list[Optional[float]]:
+    """Band energies (in :data:`OCTAVE_BANDS_HZ` order) over those of a unit impulse through the same filters, in
+    dB; None for a band without energy.
 
     On the app's 1/r scale a unit impulse is the free field at 1 m, so this is the gain of the path re 1 m, 0 dB
     in every band for the free field at 1 m.
     """
-    energies = band_energies(np.asarray(ir, dtype=float), fs)
     reference = unit_impulse_band_energy(fs)
-    return [float(10.0 * np.log10(energies[f] / ref)) if energies[f] > 0 else None
-            for f, ref in zip(OCTAVE_BANDS_HZ, reference)]
+    return [float(10.0 * np.log10(e / ref)) if e > 0 else None for e, ref in zip(energies, reference)]
+
+
+def band_gains(ir: np.ndarray, fs: int) -> list[Optional[float]]:
+    """:func:`gains_db` of the octave bands of ``ir``."""
+    energies = band_energies(np.asarray(ir, dtype=float), fs)
+    return gains_db([energies[f] for f in OCTAVE_BANDS_HZ], fs)

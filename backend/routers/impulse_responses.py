@@ -47,7 +47,8 @@ async def upload_impulse_response(req: Request, space_id: SpaceId):
     Args:
         file: WAV file upload
         name: User-provided name for the IR
-        acoustic_metrics: Optional JSON ``{"acoustic_parameters": {...}, "acoustic_parameters_bands": {...}}``
+        acoustic_metrics: Optional JSON ``{"acoustic_parameters": {...}, "acoustic_parameters_bands": {...},
+            "speech_transfer": {...}}``
             of an IR imported from a simulation run (measured on its untrimmed response); stored as-is
             instead of measuring the uploaded file again.
 
@@ -84,7 +85,8 @@ async def upload_impulse_response(req: Request, space_id: SpaceId):
                 if not isinstance(parsed, dict):
                     raise HTTPException(status_code=400, detail="acoustic_metrics must be an object")
                 known_metrics = {k: v for k, v in parsed.items()
-                                 if k in ("acoustic_parameters", "acoustic_parameters_bands") and isinstance(v, dict)}
+                                 if k in ("acoustic_parameters", "acoustic_parameters_bands", "speech_transfer")
+                                 and isinstance(v, dict)}
 
             # Save uploaded file to temporary location
             with tempfile.NamedTemporaryFile(delete=False, suffix='.wav') as tmp_file:

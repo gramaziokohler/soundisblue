@@ -13,13 +13,22 @@ non-shared scenes and sound configs into stubs instead of removing them.
 import re
 from typing import Any, Optional
 
-from config.constants import SHARE_OWNER_ONLY_SCENE_KEYS, SHARE_PRIVATE_URL_PREFIXES, SHARE_SCENE_CONFIG_TYPES
+from config.constants import (
+    SCENE_GROUP_KEY_SEPARATOR,
+    SHARE_OWNER_ONLY_SCENE_KEYS,
+    SHARE_PRIVATE_URL_PREFIXES,
+    SHARE_SCENE_CONFIG_TYPES,
+)
 from services.scene_transfer_core import PROMPT_INDEX_BASE
 from utils.acoustic_paths import filter_paths_receivers
 
 # An address under a private mount, or a path on the server's disk.
 _PRIVATE_LOCATION = re.compile(
     rf"(https?://[^/]*)?({'|'.join(map(re.escape, SHARE_PRIVATE_URL_PREFIXES))})/|[A-Za-z]:[\\/]")
+
+# Soundscape fields holding sound-group state keyed "<scene_id>::<group_id>".
+SCENE_GROUP_LIST_KEYS = ("muted_scene_groups", "soloed_scene_groups")
+SCENE_GROUP_MAP_KEYS = ("scene_group_volumes_db",)
 
 
 def _listener_allowed(receiver_id: str, receiver_ids: set[str], grid_ids: set[str]) -> bool:
@@ -93,6 +102,21 @@ def without_private_text(value: Any, space_id: str) -> Any:
     if isinstance(value, str) and (space_id in value or _PRIVATE_LOCATION.match(value)):
         return ""
     return value
+
+
+def _filter_scene_group_state(out: dict, data: dict, shared_scene_ids: set) -> None:
+    """Group mute / solo / volume of shared scenes only: the other keys name groups of scenes the visitor never sees."""
+    prefixes = tuple(f"{sid}{SCENE_GROUP_KEY_SEPARATOR}" for sid in shared_scene_ids if sid)
+
+    def shared(key: object) -> bool:
+        return isinstance(key, str) and bool(prefixes) and key.startswith(prefixes)
+
+    for name in SCENE_GROUP_LIST_KEYS:
+        if data.get(name) is not None:
+            out[name] = [key for key in data[name] if shared(key)]
+    for name in SCENE_GROUP_MAP_KEYS:
+        if data.get(name) is not None:
+            out[name] = {key: value for key, value in data[name].items() if shared(key)}
 
 
 def _shared_positions(positions: dict, receiver_ids: set[str], grid_ids: set[str]) -> dict:
@@ -219,6 +243,7 @@ def filter_soundscape(data: dict) -> tuple[dict, set[str], set[str]]:
     out["directivities"] = []
 
     shared_scene_ids = {configs[i].get("scene_id") for i in shared_scene_indices}
+    _filter_scene_group_state(out, data, shared_scene_ids)
     all_listener_ids = receiver_ids | grid_ids
     links = [
         link for link in cfg.get("links") or []

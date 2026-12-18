@@ -465,6 +465,8 @@ class SoundscapeSoundConfig(BaseModel):
     # Source directivity + orientation (None = omnidirectional); copied onto the
     # generated events of this card.
     directivity: Optional[SourceDirectivityRef] = None
+    # Sound group of the card inside its scene (an id of the scene card's `sceneGroups`); None = the Shared group.
+    scene_group_id: Optional[str] = None
 
 
 class SoundscapeSoundEvent(BaseModel):
@@ -831,6 +833,10 @@ class SoundscapeData(BaseModel):
     soloed_sound: Optional[str] = None
     # Variant sound IDs of every soloed DAW track (multi-solo)
     soloed_sounds: Optional[list[str]] = None
+    # Sound groups muted / soloed in the DAW timeline and their level offset in dB, keyed "<scene_id>::<group_id>"
+    muted_scene_groups: Optional[list[str]] = None
+    soloed_scene_groups: Optional[list[str]] = None
+    scene_group_volumes_db: Optional[dict[str, float]] = None
     # Solver-excluded iteration indices per sound ID (timing link unsatisfiable)
     excluded_iterations: Optional[dict] = None
     # Reason per excluded iteration, keyed f"{sound_id}-{iteration_index}"

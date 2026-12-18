@@ -139,6 +139,27 @@ def test_a_scene_comes_back_as_it_was_saved(env):
     assert data["receivers"][0]["name"] == "Seat"
 
 
+def test_sound_groups_come_back_as_they_were_saved(env):
+    """A card's group and the timeline's group mute / solo / volume maps survive a save and a load."""
+    user = env.client
+    pid = user.project("Hall")
+    scene = scene_of(
+        sound_configs=[{"index": 0, "prompt": "Hum", "scene_group_id": "g-zone"}, {"index": 1, "prompt": "Wind"}],
+        muted_scene_groups=["scene-1::g-zone"],
+        soloed_scene_groups=["scene-1::shared"],
+        scene_group_volumes_db={"scene-1::g-zone": -6.5},
+    )
+
+    assert user.save(pid, scene).status_code == 200
+
+    data = user.load(pid).json()["soundscape_data"]
+    assert data["sound_configs"][0]["scene_group_id"] == "g-zone"
+    assert data["sound_configs"][1]["scene_group_id"] is None
+    assert data["muted_scene_groups"] == ["scene-1::g-zone"]
+    assert data["soloed_scene_groups"] == ["scene-1::shared"]
+    assert data["scene_group_volumes_db"] == {"scene-1::g-zone": -6.5}
+
+
 def test_a_scene_saved_before_project_id_loads_and_is_saved_back_with_project_id(env):
     """Files written before S5.1 name the project ``model_id``; a Speckle-era file also has the Speckle project
     as ``project_id``, which must not win. Nothing is migrated on disk until the next save."""

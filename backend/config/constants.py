@@ -255,6 +255,10 @@ ROOM_SOURCE_DEFAULT = "default"    # VIRTUAL_ROOM_BOUNDS fallback
 # extents, so a guess outside the room still lands in it.
 SOUND_POSITION_WALL_MARGIN_M = 0.2
 
+# Sound groups of a scene: group mute / solo / volume are keyed "<scene_id>::<group_id>"
+# (frontend sceneGroupKey), so a Shared group of one scene never leaks into another.
+SCENE_GROUP_KEY_SEPARATOR = "::"
+
 # Scene scope (utils/scene_scope.py): the part of the model a scene is about.
 # A drawn area cuts the object list the agents see to the objects in it, plus
 # the neighbours within SCENE_SCOPE_RING_M, plus every opening (by name).

@@ -187,6 +187,81 @@ def test_same_model_keeps_links_and_positions():
     assert morning["sceneScope"]["objectIds"] == ["obj-a"] and morning["viewpointListenerId"] == "rcv-1"
 
 
+def _grouped_source() -> dict:
+    """``source_data`` whose "Morning" scene has a Shared group and a kitchen zone holding its first sound."""
+    source = source_data()
+    morning = source["analysis_state"]["configs"][1]
+    morning["scene_id"] = "scene-morning"
+    morning["sceneGroups"] = [
+        {"id": "shared", "name": "Shared", "kind": "shared"},
+        {"id": "g-kitchen", "name": "Kitchen", "kind": "zone",
+         "zone": {"area": {"polygon": [[0, 0], [4, 0], [4, 3]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-a", "obj-b"], "peopleShare": 0.4}},
+    ]
+    source["sound_configs"][0]["scene_group_id"] = "g-kitchen"
+    source["muted_scene_groups"] = ["scene-morning::g-kitchen"]
+    source["soloed_scene_groups"] = ["scene-morning::shared"]
+    source["scene_group_volumes_db"] = {"scene-morning::g-kitchen": -3.0}
+    return source
+
+
+def test_extract_carries_groups_and_the_card_group():
+    package = extract_package(_grouped_source(), scene_numbers=[0], strip_entities=False, reset_positions=False)
+    morning = dict(package["analysis_configs"])[1]
+    assert [g["name"] for g in morning["sceneGroups"]] == ["Shared", "Kitchen"]
+    kitchen_id = morning["sceneGroups"][1]["id"]
+    cards = dict(package["sound_configs"])
+    assert cards[0]["scene_group_id"] == kitchen_id
+    assert cards[1].get("scene_group_id") is None  # unset = the Shared group
+
+
+def test_copied_groups_get_fresh_ids_and_their_cards_follow():
+    source = _grouped_source()
+    merged = merge_package(target_data(), extract_package(source, scene_numbers=[0], strip_entities=False,
+                                                          reset_positions=False, new_id=_ids()))
+    morning = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")
+    ids = [g["id"] for g in morning["sceneGroups"]]
+    assert len(set(ids)) == 2 and not {"shared", "g-kitchen"} & set(ids)
+    kitchen = morning["sceneGroups"][1]
+    assert kitchen["kind"] == "zone" and kitchen["zone"]["objectIds"] == ["obj-a", "obj-b"]
+    assert kitchen["zone"]["area"]["polygon"] == [[0, 0], [4, 0], [4, 3]]
+    copied = merged["sound_configs"][1:]
+    assert copied[0]["scene_group_id"] == kitchen["id"]
+    assert copied[1].get("scene_group_id") is None
+    # the source is untouched
+    assert source["analysis_state"]["configs"][1]["sceneGroups"][1]["id"] == "g-kitchen"
+    assert source["sound_configs"][0]["scene_group_id"] == "g-kitchen"
+
+
+def test_another_model_keeps_the_zone_outline_without_its_objects():
+    merged = merge_package(target_data(), extract_package(_grouped_source(), scene_numbers=[0],
+                                                          strip_entities=True, reset_positions=False))
+    kitchen = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")[
+        "sceneGroups"][1]
+    assert kitchen["kind"] == "zone" and kitchen["zone"]["objectIds"] == []
+    assert kitchen["zone"]["area"]["z_max"] == 3 and kitchen["zone"]["peopleShare"] == 0.4
+
+
+def test_reset_positions_turn_zone_groups_into_custom_groups():
+    merged = merge_package(target_data(), extract_package(_grouped_source(), scene_numbers=[0], new_id=_ids()))
+    groups = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")[
+        "sceneGroups"]
+    assert [g["kind"] for g in groups] == ["shared", "custom"]
+    assert all("zone" not in g for g in groups)
+    assert merged["sound_configs"][1]["scene_group_id"] == groups[1]["id"]  # the card stays in its group
+    SoundscapeData(**merged)
+
+
+def test_group_mute_solo_and_volume_of_sent_scenes_are_dropped():
+    target = target_data()
+    target["muted_scene_groups"] = ["scene-b::g-b"]
+    target["scene_group_volumes_db"] = {"scene-b::g-b": -12.0}
+    merged = merge_package(target, extract_package(_grouped_source(), scene_numbers=[0], new_id=_ids()))
+    assert merged["muted_scene_groups"] == ["scene-b::g-b"]
+    assert merged.get("soloed_scene_groups") is None
+    assert merged["scene_group_volumes_db"] == {"scene-b::g-b": -12.0}
+
+
 def test_into_empty_home_project():
     home = {"project_id": "home-sketch", "model_name": "Sketch"}
     merged = merge_package(home, extract_package(source_data(), scene_numbers=[0]))

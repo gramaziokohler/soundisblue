@@ -169,6 +169,43 @@ def test_owner_edit_chat_is_not_shared():
     assert "editChat" in data["analysis_state"]["configs"][1]
 
 
+def test_sound_groups_reach_visitors_of_shared_scenes_only():
+    data = source_data()
+    groups = [
+        {"id": "shared", "name": "Shared", "kind": "shared"},
+        {"id": "g-zone", "name": "Kitchen", "kind": "zone",
+         "zone": {"area": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-a"], "peopleShare": None}},
+    ]
+    data["analysis_state"]["configs"][1]["sceneGroups"] = groups
+    data["analysis_state"]["configs"][2]["sceneGroups"] = [{"id": "g-secret", "name": "SECRET ROOM", "kind": "custom"}]
+    data["sound_configs"][0]["scene_group_id"] = "g-zone"
+    data["sound_configs"][1]["scene_group_id"] = "g-secret"
+    # "s-pub-2" starts like the shared scene's id but is another scene
+    data["muted_scene_groups"] = ["s-pub::g-zone", "s-priv::g-secret", "s-pub-2::g-x"]
+    data["soloed_scene_groups"] = ["s-priv::g-secret"]
+    data["scene_group_volumes_db"] = {"s-pub::shared": -3.0, "s-priv::g-secret": -9.0}
+
+    out, _, _ = filter_soundscape(data)
+    SoundscapeData(**out)
+
+    configs = out["analysis_state"]["configs"]
+    assert configs[1]["sceneGroups"] == groups
+    assert "sceneGroups" not in configs[2]
+    assert out["sound_configs"][0]["scene_group_id"] == "g-zone"
+    assert "scene_group_id" not in out["sound_configs"][1]
+    assert out["muted_scene_groups"] == ["s-pub::g-zone"]
+    assert out["soloed_scene_groups"] == []
+    assert out["scene_group_volumes_db"] == {"s-pub::shared": -3.0}
+    assert "g-secret" not in repr(out) and "SECRET ROOM" not in repr(out)
+    assert data["muted_scene_groups"] == ["s-pub::g-zone", "s-priv::g-secret", "s-pub-2::g-x"]  # not mutated
+
+
+def test_a_scene_without_group_state_stays_without_it():
+    out, _, _ = filter_soundscape(source_data())
+    assert "muted_scene_groups" not in out and "scene_group_volumes_db" not in out
+
+
 def test_only_custom_materials_of_shared_simulations_survive():
     out, _, _ = filter_soundscape(source_data())
     assert [m["id"] for m in out["custom_materials"]] == ["user_used"]

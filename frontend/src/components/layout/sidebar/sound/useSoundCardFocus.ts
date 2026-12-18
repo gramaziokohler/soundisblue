@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useUIStore } from '@/store';
+import { expandSceneGroupOfCard } from '@/utils/sceneGroupActions';
 
 /** The slice of a sidebar sound card item the focus sync needs. */
 interface FocusCardItem {
@@ -24,7 +25,7 @@ interface UseSoundCardFocusResult {
 
 /**
  * Sound cards side of the shared sound focus (`uiStore.soundFocus`):
- * - a focus from the 3D scene or the DAW expands its card and scrolls its header to the top,
+ * - a focus from the 3D scene or the DAW expands its card (and its collapsed sound group) and scrolls its header to the top,
  *   once per focus `version` — also when the card only appears later (scene panel switched
  *   to the sound's scene) or when this section mounts after the focus was set;
  * - a card the user expands becomes the focus (source `'card'`), so the sphere and the DAW
@@ -56,6 +57,8 @@ export function useSoundCardFocus({
     const filteredIdx = filteredCardItems.findIndex((item) => item.originalIndex === soundFocus.index);
     if (filteredIdx < 0) return; // not shown here (yet) — retried when the visible cards change
     appliedVersionRef.current = soundFocus.version;
+    // A card of a collapsed sound group is hidden: open its group first.
+    if (soundFocus.source !== 'card') expandSceneGroupOfCard(soundFocus.index);
     setExpandedIndex(filteredIdx);
     useUIStore.getState().setExpandedSoundCardIndex(soundFocus.index);
     // The user's own card click is already in view; anything else scrolls to the card.

@@ -1,10 +1,11 @@
 /** Hook that tints sound spheres for the focused, selected or hovered sound and resets their base colours. */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore, selectFocusedSoundIndex, selectHighlightedSoundIndex } from '@/store/uiStore';
-import { useSoundscapeStore, useSpeckleStore } from '@/store';
+import { useAnalysisStore, useSoundscapeStore, useSpeckleStore } from '@/store';
+import { cardsInSceneGroup } from '@/lib/audio/utils/scene-groups';
 import { getCssColorHex } from '@/utils/utils';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import type { SoundEvent } from '@/types';
@@ -55,6 +56,20 @@ export function useSpeckleSoundHighlight({
     const config = index !== null ? s.soundConfigs[index] : undefined;
     return !!config && isConfigGlobal(config);
   });
+
+  // Sound group under the pointer (DAW / scene panel header): its cards tint like a hovered card. A string key so
+  // the effects below re-run only when that set changes.
+  const hoveredSceneGroupKey = useUIStore(s => s.hoveredSceneGroupKey);
+  const analysisConfigs = useAnalysisStore(s => s.analysisConfigs);
+  const hoveredGroupCardsKey = useSoundscapeStore(s => (hoveredSceneGroupKey
+    ? cardsInSceneGroup(hoveredSceneGroupKey, s.soundConfigs, analysisConfigs).join(',')
+    : ''));
+  const hoveredPrompts = useMemo(() => {
+    const set = new Set<number>();
+    if (hoveredSoundCardIndex !== null) set.add(hoveredSoundCardIndex);
+    hoveredGroupCardsKey.split(',').filter(Boolean).forEach((i) => set.add(Number(i)));
+    return set;
+  }, [hoveredSoundCardIndex, hoveredGroupCardsKey]);
 
   // Keep a ref so the zoom effect can read the latest soundscapeData without
   // listing it as a dependency (prevents re-zooming when data populates on nav).
@@ -134,12 +149,13 @@ export function useSpeckleSoundHighlight({
     // Surface domes and every label chip of the highlighted / hovered cards.
     const highlightedPrompts = new Set<number>();
     if (effectiveIndex !== null && !effectiveCardIsGlobal) highlightedPrompts.add(effectiveIndex);
-    if (hoveredSoundCardIndex !== null) highlightedPrompts.add(hoveredSoundCardIndex);
+    hoveredPrompts.forEach((index) => highlightedPrompts.add(index));
     soundSphereManager.setHighlightedPrompts(highlightedPrompts);
 
-    // Hover tint (e.g. hovering a DAW track/clip) — additive, never touches the gizmo.
-    if (hoveredSoundCardIndex !== null && hoveredSoundCardIndex !== effectiveIndex) {
-      const hoverSphere = sphereMeshes.find(s => s.userData.promptKey === `prompt_${hoveredSoundCardIndex}`);
+    // Hover tint (a DAW track/clip, or every sound of a hovered group header) — additive, never touches the gizmo.
+    for (const hoveredIndex of hoveredPrompts) {
+      if (hoveredIndex === effectiveIndex) continue;
+      const hoverSphere = sphereMeshes.find(s => s.userData.promptKey === `prompt_${hoveredIndex}`);
       if (hoverSphere) {
         const material = hoverSphere.material as THREE.MeshStandardMaterial;
         if (material.color && hoverSphere.userData.simMismatch !== true) {
@@ -188,7 +204,7 @@ export function useSpeckleSoundHighlight({
     }
 
     viewer?.requestRender();
-  }, [isViewerReady, highlightedSoundIndex, soundscapeData, selectedVariants, activeSimulationPositions, hoveredSoundCardIndex, objectSoundLinks, showSoundSpheres, effectiveCardIsGlobal]);
+  }, [isViewerReady, highlightedSoundIndex, soundscapeData, selectedVariants, activeSimulationPositions, hoveredPrompts, objectSoundLinks, showSoundSpheres, effectiveCardIsGlobal]);
 
   // Linked entities get the same yellow tint as a highlighted sphere: the focused /
   // expanded card (unless it plays as a global bed) and the DAW-hovered card.
@@ -201,9 +217,9 @@ export function useSpeckleSoundHighlight({
     // focused sound (also while its clip is still hovered).
     const singleEntity = focusedSoundIndex !== null && focusedEntityNodeId !== null && !effectiveCardIsGlobal;
     if (effectiveIndex !== null && !effectiveCardIsGlobal && !singleEntity) indices.add(effectiveIndex);
-    if (hoveredSoundCardIndex !== null && !(singleEntity && hoveredSoundCardIndex === focusedSoundIndex)) {
-      indices.add(hoveredSoundCardIndex);
-    }
+    hoveredPrompts.forEach((hoveredIndex) => {
+      if (!(singleEntity && hoveredIndex === focusedSoundIndex)) indices.add(hoveredIndex);
+    });
     const ids: string[] = singleEntity ? [focusedEntityNodeId] : [];
     if (indices.size > 0) {
       getObjectLinkCards().forEach((cards, objectId) => {
@@ -213,7 +229,7 @@ export function useSpeckleSoundHighlight({
       });
     }
     setSoundFocusHighlight(ids);
-  }, [isViewerReady, highlightedSoundIndex, focusedSoundIndex, focusedEntityNodeId, hoveredSoundCardIndex, objectSoundLinks, effectiveCardIsGlobal]);
+  }, [isViewerReady, highlightedSoundIndex, focusedSoundIndex, focusedEntityNodeId, hoveredPrompts, objectSoundLinks, effectiveCardIsGlobal]);
 
   // Clear the entity tint when the scene unmounts.
   useEffect(() => () => useSpeckleStore.getState().setSoundFocusHighlight([]), []);

@@ -38,13 +38,19 @@ export async function duplicateSoundScene(usageIndex: number): Promise<number | 
   if (!source || !requireAccount()) return null;
 
   let scenarioId: string | undefined;
-  if (source.type === 'scenario' && source.scenarioId) {
-    try {
+  // A scene split into zones: every zone's scenario file is cloned too (old id → copy id).
+  const zoneScenarioIds: Record<string, string> = {};
+  const zoneRuns = source.type === 'scenario' ? (source.zoneRuns ?? []) : [];
+  try {
+    if (source.type === 'scenario' && source.scenarioId) {
       scenarioId = (await apiService.duplicateScenario(source.scenarioId)).scenario_id;
-    } catch (err) {
-      notifyError(`${SIMPLE_MODE.DUPLICATE_SCENE_ERROR}: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
     }
+    const zoneIds = zoneRuns.flatMap((r) => (r.scenarioId ? [r.scenarioId] : []));
+    const clones = await Promise.all(zoneIds.map((id) => apiService.duplicateScenario(id)));
+    zoneIds.forEach((id, i) => { zoneScenarioIds[id] = clones[i].scenario_id; });
+  } catch (err) {
+    notifyError(`${SIMPLE_MODE.DUPLICATE_SCENE_ERROR}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
   // The scene may have been removed / moved while the clone was awaited.
   if (useAnalysisStore.getState().analysisConfigs[usageIndex] !== source) return null;
@@ -54,7 +60,18 @@ export async function duplicateSoundScene(usageIndex: number): Promise<number | 
     display_name: `${getSceneTitle(source, SIMPLE_MODE.SCENE_FALLBACK_TITLE)}${SIMPLE_MODE.DUPLICATE_SCENE_SUFFIX}`,
     ...(scenarioId ? { scenarioId } : {}),
     ...(orchestrateId ? { orchestrateId } : {}),
+    ...(zoneRuns.length > 0
+      ? { zoneRuns: zoneRuns.map((r) => (r.scenarioId ? { ...r, scenarioId: zoneScenarioIds[r.scenarioId] } : r)) }
+      : {}),
   } as Partial<AnalysisConfig>;
+  // Each zone orchestrated on its own: its cards get a fresh orchestrate id of their own (entry ids collide across zones).
+  const orchestrateIdMap: Record<string, string> = {};
+  if (zoneRuns.length > 0) {
+    for (const c of useSoundscapeStore.getState().soundConfigs) {
+      const id = c.parentUsageOriginalIndex === usageIndex ? c.orchestrateMeta?.orchestrateId : undefined;
+      if (id && !orchestrateIdMap[id]) orchestrateIdMap[id] = newConfigId();
+    }
+  }
   const copyIndex = usageIndex + 1;
 
   beginUndoInteraction();
@@ -67,6 +84,8 @@ export async function duplicateSoundScene(usageIndex: number): Promise<number | 
       scenarioId,
       // Sounds orchestrated before the card stored an id still get their own.
       orchestrateId: orchestrateId ?? newConfigId(),
+      scenarioIdMap: zoneScenarioIds,
+      orchestrateIdMap,
     });
     const audio = useAudioControlsStore.getState();
     audio.copySoundState(idMap);

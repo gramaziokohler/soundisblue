@@ -28,6 +28,8 @@ export interface AnalysisBaseConfig extends CardBaseConfig {
   llmModel?: string;
   /** Stable scene identity (scene cards only; assigned by `utils/scene-id.ts`). */
   scene_id?: string;
+  /** Zone and custom sound groups of a scene card (the Shared group is implicit and always first). */
+  sceneGroups?: import('./sceneGroup').SceneGroup[];
   /** Object Explorer hide / isolate state saved on this scene; restored when it is powered on. */
   savedObjectVisibility?: SavedObjectVisibility;
   /** Optional note shown at the bottom of the scene's Simple-mode panel. */
@@ -80,11 +82,27 @@ export interface ArchitecturalObject {
 /**
  * Result data from model analysis
  */
+/**
+ * A functional zone of the analyzed space (`zones` of the model-analysis result, only when there are 2-6). The outline
+ * is built in code from the zone's objects (backend `utils/scene_zones.py`), never by the LLM.
+ */
+export interface AnalysisZone {
+  id: string;
+  title: string;
+  typology: string;
+  object_ids: string[];
+  /** Share (0-1) of the whole space's people in this zone. */
+  people_share: number;
+  outline: import('./sceneGroup').ZoneOutline;
+}
+
 export interface ModelAnalysisResultData {
   analysisId: string;
   architecturalObjects: ArchitecturalObject[];
   spaceTitle?: string;
   spaceDescription?: string;
+  /** Zones of the space (2+); absent when the analysis found one space. */
+  zones?: AnalysisZone[];
 }
 
 /**
@@ -341,7 +359,40 @@ export interface ScenarioConfig extends AnalysisBaseConfig {
   editChat?: import('./sceneEdit').SceneChatMessage[];
   /** Runtime URL of the saved reference image (audio base URL + filename), set on load. Not saved. */
   referenceImageUrl?: string;
+  /** Part of the model the scene is about (composer "Where"); unset = the whole model. Saved with the project. */
+  sceneScope?: import('./sceneGroup').SceneCardScope;
+  /** Listener the reference image was taken from (its position and view are sent to the scenarist). Saved. */
+  viewpointListenerId?: string | null;
+  /**
+   * A scene split into zones: one pipeline slot per zone group (scenarist → foley + speech), run in parallel. Absent =
+   * the single-scene path (the top-level result fields). Saved.
+   */
+  zoneRuns?: SceneZoneRun[];
+  /** The zones step's answer: 'single' = one scene for the whole space, 'zones' = split. Absent = not asked. Saved. */
+  zonesDecision?: 'single' | 'zones';
+  /**
+   * Global beds of a split scene (its Shared group), from `/api/shared-beds` plus the crowd bed. `done` = the
+   * shared-beds agent answered (the crowd bed alone leaves it false, so a resume asks the agent again). Saved.
+   */
+  sharedBeds?: { beds: SharedBed[]; done: boolean } | null;
 }
+
+/** One zone's pipeline results on a split scene card (the same fields as the single-scene path). */
+export interface SceneZoneRun {
+  /** The zone's sound group on the scene card (`sceneGroups`). */
+  groupId: string;
+  /** The analysis zone it came from (`AnalysisZone.id`). */
+  zoneId: string;
+  scenarioResult: ScenarioResult | null;
+  scenarioId: string | null;
+  foleyResult: FoleyResult | null;
+  selectedFoleyKeys: string[];
+  speechResult: SpeechResult | null;
+  speechId: string | null;
+}
+
+/** A Shared-group bed of a split scene: a foley background entry with its level (`spl`). */
+export type SharedBed = FoleySoundEvent;
 
 // ============================================================================
 // Analysis Result Types
@@ -393,6 +444,8 @@ export interface TextPromptResult {
     };
     /** Scenario pipeline reference for an "incomplete" card (foley+speech only, pre-orchestrate). */
     scenarioSource?: ScenarioSource;
+    /** Sound group of the card made from this prompt (a zone of a split scene); unset = the Shared group. */
+    sceneGroupId?: string;
   };
 }
 

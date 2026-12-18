@@ -6,6 +6,8 @@ import { useMemo } from 'react';
 import { useAudioControlsStore, useSoundscapeStore, useUIStore } from '@/store';
 import { sourceLevelsOf } from '@/lib/acoustics/source-levels';
 import { computeMuteSolo, soundsInActiveScene } from '@/lib/audio/utils/mute-solo';
+import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { collapseVariantsToOne } from '@/utils/positionKey';
 import { legacyDbfsToDbA, levelResolver } from '@/lib/audio/utils/calibrated-level';
 import type { SoundDirectivity } from '@/types/directivity';
@@ -45,15 +47,22 @@ export function useSourceLevels(sourceSounds: Readonly<Record<string, readonly s
   const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
   const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
   const selectedVariants = useAudioControlsStore((s) => s.selectedVariants);
+  const groupVolumesDb = useAudioControlsStore((s) => s.groupVolumesDb);
+  const muteSoloGroups = useMuteSoloGroups();
   const sounds = useSceneSounds();
   return useMemo(() => {
     if (!sourceSounds) return null;
-    const { silencedIds } = computeMuteSolo(sounds, mutedSounds, soloedSounds);
+    const { silencedIds } = computeMuteSolo(sounds, mutedSounds, soloedSounds, muteSoloGroups);
     // Only the selected variant of a prompt plays: the others count as silent.
     const playing = new Set(collapseVariantsToOne(sounds, selectedVariants).map((s) => s.id));
     const silent = new Set<string>(silencedIds);
     for (const s of sounds) if (!playing.has(s.id)) silent.add(s.id);
-    // The same level as playback (useSpeckleAudioSync): a sound without one plays at its file level.
-    return sourceLevelsOf(sourceSounds, levelResolver(sounds, soundVolumes, legacyDbfsToDbA(globalBaseDbfs)), silent);
-  }, [sourceSounds, sounds, soundVolumes, globalBaseDbfs, mutedSounds, soloedSounds, selectedVariants]);
+    // The same level as playback (useSpeckleAudioSync): a sound without one plays at its file level,
+    // and its group fader adds on top.
+    const levelOf = levelResolver(
+      sounds, soundVolumes, legacyDbfsToDbA(globalBaseDbfs),
+      (pi) => groupVolumeOffsetDb(muteSoloGroups.groupOfPrompt, pi, groupVolumesDb),
+    );
+    return sourceLevelsOf(sourceSounds, levelOf, silent);
+  }, [sourceSounds, sounds, soundVolumes, globalBaseDbfs, mutedSounds, soloedSounds, muteSoloGroups, groupVolumesDb, selectedVariants]);
 }

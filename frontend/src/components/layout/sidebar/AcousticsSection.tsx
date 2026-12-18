@@ -139,6 +139,7 @@ import {
 import { comparisonCardName, isComparableConfig } from '@/lib/acoustics/band-comparison';
 import { groupSimulationSources, simulatedSoundPosition } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { recordInflightJob, removeInflightJob, claimSimulationResult, releaseSimulationResult } from '@/lib/job-tracker';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
@@ -346,6 +347,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   // Muted / soloed sounds from audio controls store
   const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
   const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
+  const muteSoloGroups = useMuteSoloGroups();
   const individualSoundStates = useAudioControlsStore((s) => s.individualSoundStates);
   // Which variant is active per sound source — used to pick the representative variant
   // when collapsing multi-variant sources into single acoustic simulation sources.
@@ -381,8 +383,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const activeSoundscapeData = useMemo(
     () => audibleSoundsInScene(
       soundscapeData ?? [], soundConfigsFromStore ?? [], activeSoundParentIndex, mutedSounds, soloedSounds,
+      muteSoloGroups,
     ),
-    [soundscapeData, mutedSounds, soloedSounds, activeSoundParentIndex, soundConfigsFromStore],
+    [soundscapeData, mutedSounds, soloedSounds, muteSoloGroups, activeSoundParentIndex, soundConfigsFromStore],
   );
 
   // Only fetch materials when a card of that type exists

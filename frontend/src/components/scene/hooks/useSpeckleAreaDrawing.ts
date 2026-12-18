@@ -10,18 +10,26 @@ import {
   useGridListenersStore,
   setUndoRedoOverride,
   notifyUndoRedoChanged,
+  useZoneDraftStore,
 } from '@/store';
+import { useAwaitingZonesRun } from '@/hooks/useAwaitingZonesRun';
+import { EMPTY_ZONE_DRAFT, isTransientZoneAreaIndex, isZoneKept, zoneProposalAreaIndex } from '@/utils/zoneDraft';
 import { CARD_TYPE_LABELS } from '@/types/card';
 import type { DrawnArea } from '@/types/area-drawing';
-import { GRID_LISTENER_CONFIG } from '@/utils/constants';
+import { AREA_DRAWING, GRID_LISTENER_CONFIG } from '@/utils/constants';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import type { AreaDrawingManager } from '@/lib/three/area-drawing-manager';
+import { findSceneGroupByKey } from '@/lib/audio/utils/scene-groups';
+import { outlineToDrawnArea } from '@/utils/sceneScope';
 
-/** Who the polygon being drawn belongs to: an analysis card or a grid listener. */
+/** Who the polygon being drawn belongs to: an analysis card, a grid listener or the scene composer's draft. */
 interface DrawingTarget {
   cardIndex: number | null;
   gridListenerId: string | null;
+  composerDraft: boolean;
 }
+
+const hasTarget = (t: DrawingTarget) => t.cardIndex !== null || t.gridListenerId !== null || t.composerDraft;
 
 function analysisCardTitle(cardIndex: number): string {
   const config = useAnalysisStore.getState().analysisConfigs[cardIndex];
@@ -34,7 +42,8 @@ function analysisCardTitle(cardIndex: number): string {
 
 /**
  * Persist a closed polygon on its owner. Analysis-card areas get a scene visual;
- * grid-listener areas become the grid boundary (its listener points show it).
+ * grid-listener areas become the grid boundary (its listener points show it); the composer's area stays in the area
+ * store under the draft key (the composer reads it) and is shown in the scene.
  */
 function commitDrawnArea(manager: AreaDrawingManager, area: DrawnArea, target: DrawingTarget) {
   const areaStore = useAreaDrawingStore.getState();
@@ -47,6 +56,11 @@ function commitDrawnArea(manager: AreaDrawingManager, area: DrawnArea, target: D
       gridStore.setGridListenerArea(id, area);
     }
     areaStore.cancelDrawing();
+    return;
+  }
+  if (target.composerDraft) {
+    areaStore.finishDrawing(AREA_DRAWING.COMPOSER_DRAFT_INDEX, area);
+    manager.addCompletedArea(area, 'default');
     return;
   }
   if (target.cardIndex === null) return;
@@ -67,6 +81,7 @@ export function useSpeckleAreaDrawing({
     isDrawing: s.isDrawing,
     drawingCardIndex: s.drawingCardIndex,
     drawingGridListenerId: s.drawingGridListenerId,
+    drawingComposerDraft: s.drawingComposerDraft,
     version: s.version,
     pendingConfirm: s.pendingConfirm,
     drawnAreas: s.drawnAreas,
@@ -83,10 +98,14 @@ export function useSpeckleAreaDrawing({
     const manager = areaDrawingManager;
     if (!manager || !containerRef.current) return;
 
-    const { isDrawing, drawingCardIndex, drawingGridListenerId } = areaDrawingCtx;
-    const target: DrawingTarget = { cardIndex: drawingCardIndex, gridListenerId: drawingGridListenerId };
+    const { isDrawing, drawingCardIndex, drawingGridListenerId, drawingComposerDraft } = areaDrawingCtx;
+    const target: DrawingTarget = {
+      cardIndex: drawingCardIndex,
+      gridListenerId: drawingGridListenerId,
+      composerDraft: drawingComposerDraft,
+    };
 
-    if (!isDrawing || (drawingCardIndex === null && drawingGridListenerId === null)) {
+    if (!isDrawing || !hasTarget(target)) {
       // Not drawing — ensure manager is cancelled and selection re-enabled
       if ((manager as any).isDrawing) manager.cancelDrawing();
       if (selectionExtension) {
@@ -96,14 +115,19 @@ export function useSpeckleAreaDrawing({
     }
 
     // Start drawing — disable SelectionExtension to prevent surface selection
-    const title = drawingGridListenerId !== null
-      ? useGridListenersStore.getState().gridListeners.find((g) => g.id === drawingGridListenerId)?.name
-        ?? 'Grid'
-      : analysisCardTitle(drawingCardIndex as number);
+    const title = drawingComposerDraft
+      ? AREA_DRAWING.COMPOSER_DRAFT_LABEL
+      : drawingGridListenerId !== null
+        ? useGridListenersStore.getState().gridListeners.find((g) => g.id === drawingGridListenerId)?.name
+          ?? 'Grid'
+        : analysisCardTitle(drawingCardIndex as number);
+    const areaIndex = drawingComposerDraft
+      ? AREA_DRAWING.COMPOSER_DRAFT_INDEX
+      : drawingCardIndex ?? GRID_LISTENER_CONFIG.AREA_CARD_INDEX;
     // Fallback snap plane = floor of the model bounds (or world origin).
     const bounds = useUIStore.getState().speckleBounds;
     manager.setGroundPlaneZ(bounds ? bounds.min[2] : 0);
-    manager.startDrawing(drawingCardIndex ?? GRID_LISTENER_CONFIG.AREA_CARD_INDEX, title);
+    manager.startDrawing(areaIndex, title);
     if (selectionExtension) {
       selectionExtension.enabled = false;
     }
@@ -173,7 +197,7 @@ export function useSpeckleAreaDrawing({
         selectionExtension.enabled = true;
       }
     };
-  }, [areaDrawingCtx.isDrawing, areaDrawingCtx.drawingCardIndex, areaDrawingCtx.drawingGridListenerId, areaDrawingCtx.version, areaDrawingManager, selectionExtension, containerRef]);
+  }, [areaDrawingCtx.isDrawing, areaDrawingCtx.drawingCardIndex, areaDrawingCtx.drawingGridListenerId, areaDrawingCtx.drawingComposerDraft, areaDrawingCtx.version, areaDrawingManager, selectionExtension, containerRef]);
 
   // ============================================================================
   // Effect - Sidebar "Validate" button confirm
@@ -183,13 +207,15 @@ export function useSpeckleAreaDrawing({
     areaDrawingCtx.clearConfirmDrawing();
 
     const manager = areaDrawingManager;
-    const { drawingCardIndex, drawingGridListenerId } = areaDrawingCtx;
-    if (!manager || (drawingCardIndex === null && drawingGridListenerId === null)) return;
+    const target: DrawingTarget = {
+      cardIndex: areaDrawingCtx.drawingCardIndex,
+      gridListenerId: areaDrawingCtx.drawingGridListenerId,
+      composerDraft: areaDrawingCtx.drawingComposerDraft,
+    };
+    if (!manager || !hasTarget(target)) return;
 
     const result = manager.confirmDrawing();
-    if (result) {
-      commitDrawnArea(manager, result, { cardIndex: drawingCardIndex, gridListenerId: drawingGridListenerId });
-    }
+    if (result) commitDrawnArea(manager, result, target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [areaDrawingCtx.pendingConfirm, areaDrawingManager]);
 
@@ -204,8 +230,9 @@ export function useSpeckleAreaDrawing({
     const manager = areaDrawingManager;
     if (!manager) return;
 
-    // Remove visuals for areas deleted from the store
+    // Remove visuals for areas deleted from the store (zone outlines, hovered or proposed, are never in the store)
     for (const cardIndex of manager.managedCardIndices) {
+      if (isTransientZoneAreaIndex(cardIndex)) continue;
       if (!areaDrawingCtx.drawnAreas.has(cardIndex)) {
         manager.removeArea(cardIndex);
       }
@@ -229,7 +256,14 @@ export function useSpeckleAreaDrawing({
     // is currently expanded. Its label follows the (possibly regenerated) title.
     const inUsageStep = sidebarWizardStep === 1;
     for (const cardIndex of manager.managedCardIndices) {
-      manager.setAreaVisible(cardIndex, inUsageStep && expandedTextCardIndex === cardIndex);
+      if (isTransientZoneAreaIndex(cardIndex)) continue;
+      // The composer's area belongs to no card: it shows until the composer drops it.
+      const isComposerDraft = cardIndex === AREA_DRAWING.COMPOSER_DRAFT_INDEX;
+      manager.setAreaVisible(cardIndex, isComposerDraft || (inUsageStep && expandedTextCardIndex === cardIndex));
+      if (isComposerDraft) {
+        manager.updateAreaLabel(cardIndex, AREA_DRAWING.COMPOSER_DRAFT_LABEL);
+        continue;
+      }
       const config = analysisConfigs[cardIndex];
       const title =
         config?.display_name ||
@@ -246,4 +280,55 @@ export function useSpeckleAreaDrawing({
     expandedTextCardIndex,
     analysisConfigs,
   ]);
+
+  // ============================================================================
+  // Effect - Outline of the zone group under the pointer (DAW / scene panel header)
+  // ============================================================================
+  const hoveredSceneGroupKey = useUIStore((s) => s.hoveredSceneGroupKey);
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !hoveredSceneGroupKey) return;
+    const found = findSceneGroupByKey(hoveredSceneGroupKey, analysisConfigs);
+    const outline = found?.group.zone?.area;
+    if (!found || !outline || outline.polygon.length < AREA_DRAWING.MIN_VERTICES) return;
+    manager.addCompletedArea(outlineToDrawnArea(outline, AREA_DRAWING.ZONE_HOVER_INDEX, found.group.name), 'default');
+    // Shown only while hovered.
+    return () => manager.removeArea(AREA_DRAWING.ZONE_HOVER_INDEX);
+  }, [hoveredSceneGroupKey, analysisConfigs, areaDrawingManager]);
+
+  // ============================================================================
+  // Effect - Zones step: every proposed zone's outline while the focus scene waits for the user's choice
+  // ============================================================================
+  const awaitingZonesRun = useAwaitingZonesRun();
+  const zoneProposals = awaitingZonesRun?.zoneProposals;
+  const zoneRunId = awaitingZonesRun?.runId ?? null;
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !zoneProposals) return;
+    const keys: number[] = [];
+    zoneProposals.forEach((zone, i) => {
+      if (zone.outline.polygon.length < AREA_DRAWING.MIN_VERTICES) return;
+      const key = zoneProposalAreaIndex(i);
+      manager.addCompletedArea(outlineToDrawnArea(zone.outline, key, zone.title), 'default');
+      // The HTML zone labels (ZoneProposalLabels) name the zones and toggle them.
+      manager.setAreaLabelVisible(key, false);
+      keys.push(key);
+    });
+    return () => keys.forEach((key) => manager.removeArea(key));
+  }, [zoneProposals, areaDrawingManager]);
+
+  // Kept zones show their outline, skipped ones hide it; the zone under the pointer (row or label) is filled stronger.
+  const zoneDraft = useZoneDraftStore((s) => (zoneRunId ? s.drafts[zoneRunId] : undefined));
+  const hoveredZoneId = useZoneDraftStore((s) => (s.hovered && s.hovered.runId === zoneRunId ? s.hovered.zoneId : null));
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !zoneProposals) return;
+    const draft = zoneDraft ?? EMPTY_ZONE_DRAFT;
+    zoneProposals.forEach((zone, i) => {
+      const key = zoneProposalAreaIndex(i);
+      const hovered = zone.id === hoveredZoneId;
+      manager.setAreaVisible(key, hovered || isZoneKept(draft, zone.id));
+      manager.updateAreaVisualState(key, hovered ? 'generated' : 'default');
+    });
+  }, [zoneProposals, zoneDraft, hoveredZoneId, areaDrawingManager]);
 }

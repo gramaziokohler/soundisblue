@@ -15,6 +15,8 @@ import {
 } from '@/lib/audio/SoundscapeExporter';
 import { UI_TIMING } from '@/utils/constants';
 import { legacyDbfsToDbA, levelResolver, playbackGain } from '@/lib/audio/utils/calibrated-level';
+import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { useOnFloatingPanelsCollapse } from '@/hooks/useOnFloatingPanelsCollapse';
 import type { SoundEvent } from '@/types';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
@@ -107,6 +109,9 @@ export function useSpeckleTimeline({
   const iterationTrims          = useAudioControlsStore((s) => s.iterationTrims);
   const setIterationLink      = useAudioControlsStore((s) => s.setIterationLink);
   const soundConfigs          = useSoundscapeStore((s) => s.soundConfigs);
+  // Scene sound groups: the export resolves their mute / solo and adds their fader like live playback.
+  const muteSoloGroups        = useMuteSoloGroups();
+  const groupVolumesDb        = useAudioControlsStore((s) => s.groupVolumesDb);
 
   // ============================================================================
   // Effect - Update Timeline (debounced)
@@ -280,7 +285,11 @@ export function useSpeckleTimeline({
       const exportState = audioOrchestrator.getExportState();
 
       // Same gains as live playback (useSpeckleAudioSync): dB(A) at 1 m → playback gain.
-      const levelOf = levelResolver(soundscapeData ?? [], soundVolumes, legacyDbfsToDbA(globalBaseDbfs));
+      // The group fader adds its relative dB to the level.
+      const levelOf = levelResolver(
+        soundscapeData ?? [], soundVolumes, legacyDbfsToDbA(globalBaseDbfs),
+        (pi) => groupVolumeOffsetDb(muteSoloGroups.groupOfPrompt, pi, groupVolumesDb),
+      );
       const soundGains = new Map<string, number>();
       timelineSounds.forEach((ts) => {
         const soundEvent = soundscapeData?.find((s) => s.id === ts.id);
@@ -310,6 +319,7 @@ export function useSpeckleTimeline({
         listeningGainDb: useAudioControlsStore.getState().listeningGainDb,
         mutedSounds,
         soloedSounds,
+        muteSoloGroups,
         soundTrims,
         iterationTrims,
         soundLoopable,
@@ -344,6 +354,8 @@ export function useSpeckleTimeline({
     globalBaseDbfs,
     mutedSounds,
     soloedSounds,
+    muteSoloGroups,
+    groupVolumesDb,
     soundTrims,
     iterationTrims,
     iterationLinks,

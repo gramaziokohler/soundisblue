@@ -156,6 +156,7 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     # ── members: other tools ─────────────────────────────────────────────
     ("POST", "/api/generate-prompts-stream"): _TOOL,
     ("POST", "/api/scene-edit"): _TOOL,
+    ("POST", "/api/shared-beds"): _TOOL,  # zones: free accounts never analyze the model
     ("POST", "/api/tts/custom-voices"): _TOOL,
     ("POST", "/api/stable-audio/transform"): _TOOL,
     ("POST", "/api/analyze-sound-events"): _TOOL,

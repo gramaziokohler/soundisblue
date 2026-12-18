@@ -4,12 +4,24 @@
  */
 
 import type { AnalysisConfig, SoundGenerationConfig, SoundEvent } from '@/types';
-import type { ScenarioConfig } from '@/types/analysis';
+import type { AnalysisZone, ScenarioConfig } from '@/types/analysis';
+import type { ReceiverData } from '@/types/receiver';
+import type { SceneCardScope } from '@/types/sceneGroup';
 import type { SceneRun, SceneWorkflowStep } from '@/types/sceneWorkflow';
 import type { SettingsRow } from '@/components/ui/SettingsSummary';
 import { CARD_TYPE_LABELS } from '@/types/card';
-import { AUDIO_MODEL_NAMES, DEFAULT_LLM_MODEL, likelinessToSurprise, LLM_MODEL_NAMES, SCENARIO_SURPRISE, SIMPLE_MODE } from '@/utils/constants';
+import {
+  AUDIO_MODEL_NAMES,
+  DEFAULT_LLM_MODEL,
+  likelinessToSurprise,
+  LLM_MODEL_NAMES,
+  SCENARIO_SURPRISE,
+  SCENE_ZONES,
+  SIMPLE_MODE,
+} from '@/utils/constants';
 import { formatScenarioPeople, isScenarioSpeechSkipped } from '@/utils/scenarioSpeech';
+import { cardScopeLabel } from '@/utils/sceneScope';
+import { allZoneScenariosReady, isZonedScenario } from '@/utils/sceneZones';
 
 export const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -62,10 +74,50 @@ export function deriveObservedSceneStep(args: {
   const { scenario, soundIndices, activeGenerationCardIndices, orchestrating, scenarioAnalyzing, contextAnalyzing } = args;
   if (orchestrating || soundIndices.some((i) => activeGenerationCardIndices.includes(i))) return 'generate';
   if (scenarioAnalyzing) {
-    return scenario?.type === 'scenario' && scenario.scenarioId ? 'foley' : 'scenario';
+    if (scenario?.type !== 'scenario') return 'scenario';
+    // A split scene writes its zone scenarios in parallel: the foley step starts once every zone has one.
+    const scenarioReady = isZonedScenario(scenario) ? allZoneScenariosReady(scenario) : !!scenario.scenarioId;
+    return scenarioReady ? 'foley' : 'scenario';
   }
   if (contextAnalyzing) return 'analyze';
   return null;
+}
+
+/**
+ * Whether the zones step pauses the scene for the user's choice: only for a member, when the analysis found 2+ zones,
+ * the scene covers the whole model (an explicit area or picked objects win), nothing was decided yet, and the scene
+ * has no scenario and no sound card yet (one made before zones existed, or by hand, is never split afterwards).
+ */
+export function shouldAskZones(args: {
+  zones: AnalysisZone[] | undefined;
+  scope: SceneCardScope | undefined;
+  zonesDecision: ScenarioConfig['zonesDecision'];
+  hasZoneGroups: boolean;
+  /** The card has a (possibly partial) single-scene scenario. */
+  hasScenario: boolean;
+  /** The scene has sound cards. */
+  hasSounds: boolean;
+  isMember: boolean;
+}): boolean {
+  const { zones, scope, zonesDecision, hasZoneGroups, hasScenario, hasSounds, isMember } = args;
+  if (!isMember || zonesDecision !== undefined || hasZoneGroups || hasScenario || hasSounds) return false;
+  if ((zones?.length ?? 0) < SCENE_ZONES.MIN_ZONES) return false;
+  return !scope || (scope.objectIds.length === 0 && scope.area === null);
+}
+
+/** A run that still owns its scene: working, or paused on the zones decision. */
+export function isSceneRunActive(run: Pick<SceneRun, 'status'> | undefined): boolean {
+  return run?.status === 'running' || run?.status === 'awaiting';
+}
+
+/** Label of a pipeline step (the zones step's lives with the zone constants). */
+export function sceneStepLabel(step: SceneWorkflowStep): string {
+  return step === 'zones' ? SCENE_ZONES.STEP_LABEL : SIMPLE_MODE.STEP_LABELS[step];
+}
+
+/** Weight of a pipeline step in the progress ring. */
+export function sceneStepWeight(step: SceneWorkflowStep): number {
+  return step === 'zones' ? SCENE_ZONES.STEP_WEIGHT : SIMPLE_MODE.STEP_WEIGHTS[step];
 }
 
 /** True when a model-analysis context card holds a finished analysis the scenario agents can reuse. */
@@ -91,6 +143,24 @@ export function reanalysisContext(prompt: string, spaceTypology: string): string
   const typology = spaceTypology.trim();
   const parts = [typology ? `${SIMPLE_MODE.SPACE_TYPOLOGY_CONTEXT_PREFIX}${typology}.` : '', prompt.trim()];
   return parts.filter(Boolean).join(' ');
+}
+
+/**
+ * What the composer sends for the space typology: a typology the user wrote (different from the analyzed title) or
+ * a forced re-analysis ("Re-analyze on send", typology removed). A forced one sends no typology, so the LLM infers it.
+ */
+export function composerReanalysis(args: {
+  canReanalyze: boolean;
+  typed: string;
+  analyzedTitle: string;
+  forceReanalyze: boolean;
+}): { reanalyze: boolean; spaceTypology: string } {
+  const typed = args.typed.trim();
+  const typologyChanged = args.canReanalyze && typed !== '' && typed !== args.analyzedTitle;
+  return {
+    reanalyze: typologyChanged || (args.canReanalyze && args.forceReanalyze),
+    spaceTypology: typologyChanged ? typed : '',
+  };
 }
 
 /** Short provisional scene title from the user's prompt (the scenarist later renames the card). */
@@ -138,6 +208,7 @@ export function getSceneSettingsRows(
   sc: ScenarioConfig,
   run: SceneRun | undefined,
   appSpeechLanguage: string,
+  receivers: ReceiverData[],
 ): SettingsRow[] {
   const rows: SettingsRow[] = [];
   const prompt = sc.userContext?.trim();
@@ -145,6 +216,9 @@ export function getSceneSettingsRows(
   rows.push(prompt
     ? { label: 'Prompt', value: prompt, expandable: true }
     : { label: 'Prompt', value: fromImage ? 'None — from the image' : 'None — from the model analysis' });
+  // "Where": omitted for the whole model.
+  const where = cardScopeLabel(sc.sceneScope);
+  if (where) rows.push({ label: 'Where', value: where });
   if (sc.timelineDurationMs) rows.push({ label: 'Duration', value: formatSceneDuration(sc.timelineDurationMs) });
   const speech = !isScenarioSpeechSkipped(sc);
   rows.push({ label: 'Speech', value: speech ? 'Yes' : 'No' });
@@ -167,6 +241,8 @@ export function getSceneSettingsRows(
     const name = run?.options.image?.name ?? sc.referenceImageName ?? 'Reference image';
     rows.push({ label: 'Reference image', value: name, imageSrc });
   }
+  const viewpoint = sc.viewpointListenerId ? receivers.find((r) => r.id === sc.viewpointListenerId) : undefined;
+  if (viewpoint) rows.push({ label: 'Point of view', value: viewpoint.name });
   return rows;
 }
 
@@ -177,4 +253,4 @@ export function workflowStepToWizardStep(step: SceneWorkflowStep | null): 0 | 1 
   return 1;
 }
 
-export const SCENE_WORKFLOW_STEPS: SceneWorkflowStep[] = ['analyze', 'scenario', 'foley', 'generate'];
+export const SCENE_WORKFLOW_STEPS: SceneWorkflowStep[] = ['analyze', 'zones', 'scenario', 'foley', 'generate'];

@@ -17,6 +17,7 @@ import {
 } from '@/utils/constants';
 import { newConfigId } from '@/utils/config-id';
 import { clampLevelDbA, defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
+import { scenarioIdForGroup } from '@/utils/sceneZones';
 import { cleanStyle } from '@/utils/ttsStyle';
 import { applyMixOp } from './applyMix';
 import { configAt, patchConfig, resolveTargets, type SceneEditApplyContext } from './applyContext';
@@ -67,8 +68,13 @@ function addCard(ctx: SceneEditApplyContext, op: SceneEditOp, config: SoundGener
   ctx.needsOrchestrate = true;
 }
 
+/**
+ * Scenario link of a card the edit adds. A new card has no `sceneGroupId` (it lands in the Shared group): on a split
+ * scene it therefore orchestrates under no zone's scenario and gets no source; on a single scene, the scene's own.
+ */
 function baseSource(ctx: SceneEditApplyContext, entryId: string): ScenarioSource | undefined {
-  const scenarioId = sceneScenarioAt(ctx.usageIndex)?.scenarioId;
+  const sc = sceneScenarioAt(ctx.usageIndex);
+  const scenarioId = sc ? scenarioIdForGroup(sc, undefined) : null;
   if (!scenarioId) return undefined;
   return {
     scenarioId,

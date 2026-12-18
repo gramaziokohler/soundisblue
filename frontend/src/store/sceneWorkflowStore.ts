@@ -2,7 +2,9 @@
  * Scene Workflow Store
  *
  * Orchestrates the Simple-mode one-shot pipeline for a sound scene:
- *   Analyze model → Scenario → Foley + Speech → Generate all sounds.
+ *   Analyze model → (Zones) → Scenario → Foley + Speech → Generate all sounds.
+ * The zones step pauses (`awaiting`) only for 2+ analysis zones and a whole-model scene, until `confirmZones`;
+ * a split scene then runs scenario and foley once per zone slot, in parallel (analysisStore zoned actions).
  *
  * It owns no domain data — every step delegates to the existing stores
  * (analysisStore / soundscapeStore) exactly as the expert cards would, so the
@@ -32,22 +34,36 @@ import type {
   SceneWorkflowStep,
   UIMode,
 } from '@/types/sceneWorkflow';
-import { DEFAULT_FOLEY_SOUND_DETAIL, DEFAULT_SCENE_LIVELINESS, SIMPLE_MODE } from '@/utils/constants';
+import { DEFAULT_FOLEY_SOUND_DETAIL, DEFAULT_SCENE_LIVELINESS, SCENE_ZONES, SIMPLE_MODE } from '@/utils/constants';
 import type { IndexMapper } from '@/utils/cardIndexRemap';
 import { remapIndexKeyedRecord } from '@/utils/cardIndexRemap';
 import { createLiveIndexRegistry, type LiveIndexRef } from '@/utils/liveIndexRegistry';
 import { newConfigId } from '@/utils/config-id';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
+import { emptySceneScope, toCardScope } from '@/utils/sceneScope';
 import {
   SCENE_WORKFLOW_STEPS,
   deriveSceneTitle,
   getSceneSoundIndices,
   hasModelAnalysisResult,
+  isSceneRunActive,
   isSoundConfigGenerated,
   latestAnalyzedContextIndex,
   reanalysisContext,
+  shouldAskZones,
   workflowStepToWizardStep,
 } from '@/utils/sceneWorkflow';
+import {
+  allZoneScenariosReady,
+  hasUnfinishedZones,
+  isZoneFoleyDone,
+  isZonedScenario,
+  sharedBedsDone,
+  zoneDecisionPatch,
+  type ZonesDecision,
+} from '@/utils/sceneZones';
+import { missingZonedPromptScope } from '@/utils/zonePrompts';
+import { staleSceneGroupKeys } from '@/lib/audio/utils/scene-groups';
 import { useAnalysisStore } from './analysisStore';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
@@ -75,6 +91,19 @@ const _stopRequested = new Set<string>();
  */
 const contextRefs = createLiveIndexRegistry();
 const _contextAnalyses = new Map<LiveIndexRef, Promise<void>>();
+
+/** How a zones step that waits for the user ends: a decision was confirmed, or the scene was stopped / removed. */
+type ZonesWaitOutcome = 'decided' | 'stopped';
+
+/** Runs paused on the zones step, keyed by run id: resolving one lets its pipeline go on. */
+const _zoneDecisions = new Map<string, (outcome: ZonesWaitOutcome) => void>();
+
+function resolveZonesWait(runId: string, outcome: ZonesWaitOutcome): void {
+  const resolve = _zoneDecisions.get(runId);
+  if (!resolve) return;
+  _zoneDecisions.delete(runId);
+  resolve(outcome);
+}
 
 export function registerSendToSoundGeneration(fn: ((usageIndex: number) => void) | null): void {
   _sendToSoundGeneration = fn;
@@ -188,6 +217,11 @@ export interface SceneWorkflowStoreState {
   resumeScene: (usageIndex: number, options?: Partial<SceneWorkflowOptions>) => void;
   /** Stop one running scene (other scenes keep running). */
   stopScene: (usageIndex: number) => void;
+  /**
+   * Answer the zones step of a scene `awaiting` it: 'single' = one scene for the whole space; `kept` = one zone group
+   * and one pipeline slot per kept zone (one kept zone scopes a single scene to it). Then the pipeline goes on.
+   */
+  confirmZones: (usageIndex: number, decision: ZonesDecision) => void;
   /** Forget a scene's run state (e.g. after its card is removed). */
   clearRun: (usageIndex: number) => void;
   /**
@@ -230,6 +264,7 @@ export function defaultSceneOptions(): SceneWorkflowOptions {
     // Empty = keep the app-wide TTS language (Settings › Audio).
     speechLanguage: '',
     image: null,
+    scope: emptySceneScope(),
     reanalyze: false,
     spaceTypology: '',
   };
@@ -246,7 +281,7 @@ export function selectFocusRun(
 ): SceneRun | null {
   let latest: SceneRun | null = null;
   for (const run of Object.values(s.runs)) {
-    if (run.status !== 'running') continue;
+    if (!isSceneRunActive(run)) continue;
     if (s.openSimplePanel?.usageIndex === run.usageIndex) return run;
     if (!latest || run.startedAt > latest.startedAt) latest = run;
   }
@@ -333,10 +368,40 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         return 'ran';
       }
 
+      /**
+       * Pause for the user's zones choice when the analysis found 2+ zones and the scene covers the whole model
+       * (`shouldAskZones`); `confirmZones` (or a stop) ends the wait.
+       */
+      async function runZones(runId: string): Promise<StepOutcome> {
+        const run = requireRun(runId);
+        const sc = scenarioAt(run.usageIndex);
+        if (!sc) throw new StepError('Scene card not found');
+        const ctx = useAnalysisStore.getState().analysisConfigs[run.contextIndex];
+        const zones = ctx?.type === 'model-analysis' ? ctx.analysisResult?.zones : undefined;
+        const ask = shouldAskZones({
+          zones,
+          scope: sc.sceneScope,
+          zonesDecision: sc.zonesDecision,
+          hasZoneGroups: (sc.sceneGroups ?? []).some((g) => g.kind === 'zone'),
+          hasScenario: !!sc.scenarioId || !!sc.scenarioResult,
+          hasSounds: getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex).length > 0,
+          isMember: currentPlanAccess().canImport,
+        });
+        if (!ask || !zones) return 'skipped';
+        navigateIfFocus(run, workflowStepToWizardStep('zones'));
+        const outcome = await new Promise<ZonesWaitOutcome>((resolve) => {
+          _zoneDecisions.set(runId, resolve);
+          patchRun(runId, { status: 'awaiting', zoneProposals: zones });
+        });
+        if (outcome === 'decided') patchRun(runId, { status: 'running', zoneProposals: undefined });
+        return 'ran';
+      }
+
       async function runScenario(runId: string): Promise<StepOutcome> {
         const run = requireRun(runId);
         const sc = scenarioAt(run.usageIndex);
         if (!sc) throw new StepError('Scene card not found');
+        if (isZonedScenario(sc)) return runZonedScenario(runId);
         if (sc.scenarioId) return 'skipped';
         navigateIfFocus(run, 1);
         // Called directly (not via handleAnalyze) so a partially streamed,
@@ -349,10 +414,51 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         return 'ran';
       }
 
+      /**
+       * A scene split into zones: every zone's scenarist in parallel, plus the shared-beds call. Skips the slots that
+       * have a scenario; fails only when no zone got one.
+       */
+      async function runZonedScenario(runId: string): Promise<StepOutcome> {
+        const run = requireRun(runId);
+        const sc = scenarioAt(run.usageIndex);
+        if (!sc) throw new StepError('Scene card not found');
+        if (allZoneScenariosReady(sc) && sharedBedsDone(sc)) return 'skipped';
+        navigateIfFocus(run, 1);
+        await useAnalysisStore.getState().handleZonedScenarioAnalyze(run.usageIndex);
+        if (isStopped(runId)) return 'ran';
+        const after = scenarioAt(requireRun(runId).usageIndex);
+        if (!(after?.zoneRuns ?? []).some((r) => !!r.scenarioId)) {
+          throw new StepError(failureMessage('Scenario generation failed'));
+        }
+        return 'ran';
+      }
+
+      /** A scene split into zones: foley + speech of every zone in parallel; fails only when no zone has a sound. */
+      async function runZonedFoley(runId: string): Promise<StepOutcome> {
+        const run = requireRun(runId);
+        const sc = scenarioAt(run.usageIndex);
+        if (!sc) throw new StepError('Scene card not found');
+        if ((sc.zoneRuns ?? []).every((r) => !r.scenarioId || isZoneFoleyDone(sc, r))) return 'skipped';
+        navigateIfFocus(run, 1);
+        await useAnalysisStore.getState().handleZonedFoley(run.usageIndex);
+        if (isStopped(runId)) return 'ran';
+        const after = scenarioAt(requireRun(runId).usageIndex);
+        const count = (after?.zoneRuns ?? []).reduce(
+          (n, r) =>
+            n
+            + (r.foleyResult?.scenarios?.reduce((m, s) => m + s.sound_events.length, 0) ?? 0)
+            + (r.speechResult?.speeches?.length ?? 0),
+          0,
+        );
+        if (count === 0) throw new StepError(failureMessage('No sounds were proposed for this scenario'));
+        return 'ran';
+      }
+
       async function runFoley(runId: string): Promise<StepOutcome> {
         const run = requireRun(runId);
         const sc = scenarioAt(run.usageIndex);
         if (!sc) throw new StepError('Scene card not found');
+        if (isZonedScenario(sc)) return runZonedFoley(runId);
         if (sc.foleyResult && isScenarioSpeechDone(sc)) return 'skipped';
         navigateIfFocus(run, 1);
         // handleAnalyze dispatches a scenario with a result to foley + speech.
@@ -373,14 +479,24 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         // The focus scene becomes the one shown in the DAW / 3D scene.
         if (isFocus(runId)) useUIStore.getState().setActiveSoundParentIndex(run.usageIndex);
 
-        let indices = getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex);
-        if (indices.length === 0) {
+        const soundsBefore = useSoundscapeStore.getState().soundConfigs;
+        let indices = getSceneSoundIndices(soundsBefore, run.usageIndex);
+        // A split scene also sends when a zone that has results has no card yet (it failed in an earlier pass and was
+        // resumed): only the missing zones and beds are sent, so existing cards are neither doubled nor reset.
+        const sc = scenarioAt(run.usageIndex);
+        const missingZones = !!sc && isZonedScenario(sc)
+          && missingZonedPromptScope(sc, indices.map((i) => soundsBefore[i])) !== null;
+        if (indices.length === 0 || missingZones) {
           if (!_sendToSoundGeneration) throw new StepError('Sound generation is not ready yet');
+          const before = new Set(indices.map((i) => soundsBefore[i].config_id));
           _sendToSoundGeneration(run.usageIndex);
-          indices = getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex);
+          const soundsAfter = useSoundscapeStore.getState().soundConfigs;
+          indices = getSceneSoundIndices(soundsAfter, run.usageIndex);
           if (indices.length === 0) throw new StepError('No sounds to generate for this scene');
           const { handleUpdateConfig } = useSoundscapeStore.getState();
-          indices.forEach((i) => handleUpdateConfig(i, 'steps', SIMPLE_MODE.DIFFUSION_STEPS));
+          indices
+            .filter((i) => !before.has(soundsAfter[i].config_id))
+            .forEach((i) => handleUpdateConfig(i, 'steps', SIMPLE_MODE.DIFFUSION_STEPS));
         }
 
         const sound = useSoundscapeStore.getState();
@@ -404,6 +520,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
 
       const STEP_RUNNERS: Record<SceneWorkflowStep, (runId: string) => Promise<StepOutcome>> = {
         analyze: runAnalyze,
+        zones: runZones,
         scenario: runScenario,
         foley: runFoley,
         generate: runGenerate,
@@ -443,11 +560,19 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
               return;
             }
           }
-          // Finished — the bubble now derives its state from the cards.
+          // Finished — the bubble now derives its state from the cards. A split scene with a zone still missing its
+          // scenario or sounds ends as an error instead, so the bubble offers Resume (it re-runs that zone only).
           const done = currentRun(runId);
+          const sc = done ? scenarioAt(done.usageIndex) : null;
+          if (sc && hasUnfinishedZones(sc)) {
+            patchRun(runId, { status: 'error', error: SCENE_ZONES.UNFINISHED_ZONES_ERROR });
+            notifySectionError(SCENE_ZONES.UNFINISHED_ZONES_ERROR);
+            return;
+          }
           if (done) get().clearRun(done.usageIndex);
         } finally {
           _stopRequested.delete(runId);
+          _zoneDecisions.delete(runId);
         }
       }
 
@@ -487,6 +612,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
           }
           const analysis = useAnalysisStore.getState();
           const usageIndex = analysis.analysisConfigs.length;
+          const cardScope = toCardScope(options.scope);
           analysis.handleAddConfig('scenario');
           useAnalysisStore.getState().handleUpdateConfig(usageIndex, {
             parentContextOriginalIndex: contextIndex,
@@ -506,6 +632,9 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
             // way it is used when no model is loaded (no analysis to re-run).
             referenceImages: options.image ? [options.image.dataUrl] : undefined,
             referenceImageName: options.image?.name,
+            // Composer "Where" and the photo's point of view (kept on the card for regenerate and the saved scene).
+            ...(cardScope ? { sceneScope: cardScope } : {}),
+            ...(options.image?.viewpointListenerId ? { viewpointListenerId: options.image.viewpointListenerId } : {}),
           } as Partial<ScenarioConfig>);
 
           launch({ usageIndex, contextIndex, options, step: null });
@@ -515,7 +644,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         resumeScene: (usageIndex, options) => {
           const sc = scenarioAt(usageIndex);
           const prev = get().runs[usageIndex];
-          if (!sc || prev?.status === 'running') return;
+          if (!sc || isSceneRunActive(prev)) return;
           // A new run id: a stopped loop still unwinding sees its run replaced and exits.
           launch({
             usageIndex,
@@ -527,19 +656,37 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
 
         stopScene: (usageIndex) => {
           const run = get().runs[usageIndex];
-          if (!run || run.status !== 'running') return;
+          if (!run || !isSceneRunActive(run)) return;
           _stopRequested.add(run.runId);
-          patchRun(run.runId, { status: 'stopped' });
+          patchRun(run.runId, { status: 'stopped', zoneProposals: undefined });
+          // A scene waiting on the zones step: its pipeline unwinds now.
+          resolveZonesWait(run.runId, 'stopped');
           const analysis = useAnalysisStore.getState();
           analysis.handleStopCardAnalysis(usageIndex);
           // The model context is shared — stop its analysis only when no other
           // running scene is waiting on it.
           const contextShared = Object.values(get().runs).some(
-            (r) => r.runId !== run.runId && r.status === 'running' && r.contextIndex === run.contextIndex,
+            (r) => r.runId !== run.runId && isSceneRunActive(r) && r.contextIndex === run.contextIndex,
           );
           if (!contextShared) analysis.handleStopCardAnalysis(run.contextIndex);
           const soundIndices = getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, usageIndex);
           if (soundIndices.length > 0) useSoundscapeStore.getState().handleStopGenerationFor(soundIndices);
+        },
+
+        confirmZones: (usageIndex, decision) => {
+          const run = get().runs[usageIndex];
+          const sc = scenarioAt(usageIndex);
+          if (!run || run.status !== 'awaiting' || !sc) return;
+          // One card write: the zone groups, their empty slots and the decision (one undo step with the click).
+          const patch = zoneDecisionPatch(sc, run.zoneProposals ?? [], decision);
+          // A scene left with the Shared group only drops its stale group mix (a Shared mute would have no control).
+          if (sc.scene_id) {
+            useAudioControlsStore.getState().pruneSceneGroupMix(
+              staleSceneGroupKeys(sc.scene_id, sc.sceneGroups, patch.sceneGroups ?? sc.sceneGroups),
+            );
+          }
+          useAnalysisStore.getState().handleUpdateConfig(usageIndex, patch as Partial<ScenarioConfig>);
+          resolveZonesWait(run.runId, 'decided');
         },
 
         clearRun: (usageIndex) =>
@@ -558,7 +705,9 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
           // A removed scene's loop must not continue (its cards' jobs were stopped
           // by the analysis / sound stores when the cards went away).
           Object.values(get().runs).forEach((run) => {
-            if (run.status === 'running' && mapIndex(run.usageIndex) === null) _stopRequested.add(run.runId);
+            if (!isSceneRunActive(run) || mapIndex(run.usageIndex) !== null) return;
+            _stopRequested.add(run.runId);
+            resolveZonesWait(run.runId, 'stopped');
           });
           set(
             (s) => ({

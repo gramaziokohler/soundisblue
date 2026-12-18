@@ -24,7 +24,14 @@ import { useClipTrimGesture } from './useClipTrimGesture';
 import { useDawTrackFocus } from './useDawTrackFocus';
 import { computeTimelineOverrun } from './daw-overrun';
 import type { ClipTrimCopy } from '@/store/audioControlsStore';
-import { parseTriggerExpression } from '@/lib/audio/utils/trigger-ref';
+import { buildTriggerGraph } from './daw-trigger-graph';
+import { DAWGroupHeader } from './DAWGroupHeader';
+import { DAWGroupSummaryLane } from './DAWGroupSummaryLane';
+import { dawGroupDropId, useDawTrackGroupDrag } from './useDawTrackGroupDrag';
+import { sceneGroupChoices } from '@/lib/audio/utils/scene-groups';
+import { buildDawDisplayRows } from '@/lib/audio/utils/scene-group-layout';
+import { createSceneGroupFromSounds, moveSoundsToSceneGroup } from '@/utils/sceneGroupActions';
+import { useAnalysisStore } from '@/store';
 import { trackVariants } from '@/lib/audio/utils/variant-sound-id';
 import { clipVariation, formatClipVariation, isVariedCategory } from '@/lib/audio/utils/clip-variation';
 import { recurrenceGaps, recurrenceIntervalSeed, withRecurrenceGaps } from '@/lib/audio/utils/recurrence-interval';
@@ -41,8 +48,6 @@ import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import type { TimelineSound, IterationLink } from '@/types/audio';
 import type { SoundGenerationConfig } from '@/types';
 import type { PlaybackSchedulerService } from '@/lib/audio/playback-scheduler-service';
-
-const GROUP_ORDER = ['background', 'sound_event', 'speech'];
 
 /** The one open right-click menu: a track's (kebab / head / empty lane) or a clip's. */
 type DawMenuState =
@@ -166,21 +171,10 @@ export function DAWDock({
   // Shared sound focus: highlight + scroll to the focused track; a track click focuses its sound.
   const { focusedIndex, registerRow, focusTrack } = useDawTrackFocus();
 
-  /* ---- Sorted, flat track list (no groups) ---- */
-  const sortedSounds = useMemo(() => {
-    return [...sounds].sort((a, b) => {
-      const ga = a.soundGroup ?? 'sounds';
-      const gb = b.soundGroup ?? 'sounds';
-      const gia = GROUP_ORDER.indexOf(ga);
-      const gib = GROUP_ORDER.indexOf(gb);
-      const oa = gia === -1 ? 99 : gia;
-      const ob = gib === -1 ? 99 : gib;
-      if (oa !== ob) return oa - ob;
-      const ca = a.cardIndex ?? a.promptIndex ?? 0;
-      const cb = b.cardIndex ?? b.promptIndex ?? 0;
-      return ca - cb;
-    });
-  }, [sounds]);
+  // Sound groups: the scene cards' groups and the collapsed ones (shared with the scene panel).
+  const analysisConfigs = useAnalysisStore((s) => s.analysisConfigs);
+  const collapsedSceneGroups = useUIStore((s) => s.collapsedSceneGroups);
+  const { dropTargetId, beginTrackGroupDrag } = useDawTrackGroupDrag();
 
   /* ---- Scheduled content past the timeline end (see daw-overrun.ts) ---- */
   const timelineOverrun = useMemo(() => computeTimelineOverrun(
@@ -202,51 +196,13 @@ export function DAWDock({
   }, [timelineOverrun, setTimelineDurationMs]);
 
   /* ---- Trigger dependency graph (BFS propagation + connection lines) ---- */
-  const triggerGraph = useMemo(() => {
-    const forward = new Map<string, TriggerDep[]>();
-    const reverse = new Map<string, TriggerDep[]>();
-    if (!soundConfigs.length || !sounds.length) return { forward, reverse };
+  // Entry ids are resolved inside their own orchestration (two zones can both have `footsteps_1`).
+  const triggerGraph = useMemo(() => buildTriggerGraph(soundConfigs, sounds), [soundConfigs, sounds]);
 
-    const entryIdMap = new Map<string, { soundId: string; configIndex: number }>();
-    soundConfigs.forEach((config, ci) => {
-      const meta = config.orchestrateMeta;
-      if (!meta) return;
-      const timelineSound = sounds.find((s) => (s.cardIndex ?? s.promptIndex) === ci);
-      if (!timelineSound) return;
-      entryIdMap.set(meta.entryId, { soundId: timelineSound.id, configIndex: ci });
-    });
-    const knownEntryIds = new Set(entryIdMap.keys());
-
-    soundConfigs.forEach((config, ci) => {
-      const meta = config.orchestrateMeta;
-      if (!meta || !meta.trigger?.expression?.length) return;
-      const timelineSound = sounds.find((s) => (s.cardIndex ?? s.promptIndex) === ci);
-      if (!timelineSound) return;
-      const thisSoundId = timelineSound.id;
-      meta.trigger.expression.forEach((expr, i) => {
-        if (!expr) return;
-        const parsed = parseTriggerExpression(expr, knownEntryIds);
-        if (!parsed) return;
-        const fromKey = `${thisSoundId}-${i}`;
-        for (const ref of parsed.refs) {
-          const target = entryIdMap.get(ref.entryId);
-          if (!target) continue;
-          const refIterIdx = ref.iterIdx;
-          if (!forward.has(fromKey)) forward.set(fromKey, []);
-          forward.get(fromKey)!.push({ soundId: target.soundId, iterationIndex: refIterIdx });
-          const toKey = `${target.soundId}-${refIterIdx}`;
-          if (!reverse.has(toKey)) reverse.set(toKey, []);
-          reverse.get(toKey)!.push({ soundId: thisSoundId, iterationIndex: i });
-        }
-      });
-    });
-    return { forward, reverse };
-  }, [soundConfigs, sounds]);
-
-  /* ---- Per-track rows + flat clip registry ---- */
+  /* ---- Per-track rows (track-only, unordered: displayRows orders them) + flat clip registry ---- */
   const { rows, registry } = useMemo(() => {
     const registry = new Map<string, ClipDescriptor>();
-    const rows = sortedSounds.map((sound) => {
+    const rows = sounds.map((sound) => {
       const configIdx = sound.cardIndex ?? sound.promptIndex;
       const cardTitle = configIdx !== undefined ? soundConfigs[configIdx]?.display_name : undefined;
       const displayName = cardTitle && cardTitle !== sound.displayName ? cardTitle : sound.displayName;
@@ -285,7 +241,31 @@ export function DAWDock({
       return { sound, displayName, configIdx, clips };
     });
     return { rows, registry };
-  }, [sortedSounds, soundConfigs, iterationLinks, reanchorReasons, iterationVariations, soundVariationModes]);
+  }, [sounds, soundConfigs, iterationLinks, reanchorReasons, iterationVariations, soundVariationModes]);
+
+  /* ---- Display rows: group headers, tracks, collapsed-group summary lanes (shared order with the scene panel) ---- */
+  const { rows: displayRows, totalHeight: rowsHeight } = useMemo(() => buildDawDisplayRows(
+    rows,
+    (row) => ({ category: row.sound.soundGroup, cardIndex: row.configIdx }),
+    analysisConfigs,
+    soundConfigs,
+    {
+      trackHeight, headerHeight: DAW.GROUP_HEADER_HEIGHT, summaryHeight: DAW.GROUP_SUMMARY_HEIGHT,
+      collapsed: collapsedSceneGroups,
+    },
+  ), [rows, analysisConfigs, soundConfigs, trackHeight, collapsedSceneGroups]);
+
+  /** Card indices a track's group actions move: the selected tracks when this one has a selected clip. */
+  const groupTargetCards = useCallback((soundId: string, configIdx: number): number[] => {
+    const selectedSoundIds = new Set([...selection.selectedClipKeys]
+      .map((key) => registry.get(key)?.soundId)
+      .filter((id): id is string => !!id));
+    if (!selectedSoundIds.has(soundId)) return [configIdx];
+    const cards = rows
+      .filter((r) => selectedSoundIds.has(r.sound.id) && r.configIdx !== undefined)
+      .map((r) => r.configIdx as number);
+    return [...new Set(cards)];
+  }, [selection.selectedClipKeys, registry, rows]);
 
   /* ---- Refs mirrored each render for the gesture hook (avoids stale closures mid-drag) ---- */
   const soundsRef = useRef(sounds); soundsRef.current = sounds;
@@ -743,10 +723,10 @@ export function DAWDock({
        overflowing tracks scroll. Only a manual drag takes it further (to 1/2). ---- */
   useEffect(() => {
     if (!dockAutoFit) return;
-    const needed = DAW.RULER_HEIGHT + rows.length * trackHeight;
+    const needed = DAW.RULER_HEIGHT + rowsHeight;
     const target = Math.round(Math.max(DAW.MIN_DOCK_HEIGHT, Math.min(autoFitMaxDockHeight, needed)));
     if (dockHeight !== target) setDockHeight(target);
-  }, [dockAutoFit, dockHeight, autoFitMaxDockHeight, rows.length, trackHeight, setDockHeight]);
+  }, [dockAutoFit, dockHeight, autoFitMaxDockHeight, rowsHeight, setDockHeight]);
 
   // A persisted manual height may exceed the cap after the window shrinks.
   const renderedDockHeight = Math.min(dockHeight, maxDockHeight);
@@ -779,16 +759,19 @@ export function DAWDock({
   /* ---- Connection-line overlay data ---- */
   const iterationPixelPositions = useMemo(() => {
     const positions = new Map<string, { x: number; y: number; w: number }>();
-    rows.forEach((row, rowIdx) => {
-      const centerY = rowIdx * trackHeight + trackHeight / 2;
-      row.clips.forEach((clip) => {
+    displayRows.forEach((displayRow) => {
+      if (displayRow.kind === 'header') return;
+      // A clip of a collapsed group points at its group's summary lane.
+      const centerY = displayRow.rowTop + displayRow.height / 2;
+      const tracks = displayRow.kind === 'track' ? [displayRow.row] : displayRow.rows;
+      tracks.forEach((row) => row.clips.forEach((clip) => {
         const x = DAW.HEAD_WIDTH + (clip.startMs / 1000) * pxPerSecond;
         const w = Math.max((clip.durationMs / 1000) * pxPerSecond, 4);
         positions.set(clip.clipKey, { x: x + w / 2, y: centerY, w });
-      });
+      }));
     });
     return positions;
-  }, [rows, pxPerSecond, trackHeight]);
+  }, [displayRows, pxPerSecond]);
 
   const connectedPairs = useMemo(() => {
     if (!hoveredIteration) return [];
@@ -843,7 +826,13 @@ export function DAWDock({
     const links = iterationIndices.map((i) => iterationLinks[`${sound.id}-${i}`] ?? {});
     const variantIdxs = links.map((l) => l.variantIndex ?? 0);
     const entityIds = links.map((l) => l.entityNodeId);
+    // Sound groups of the track's scene (none outside a scene).
+    const groupChoices = configIdx !== undefined ? sceneGroupChoices(configIdx, soundConfigs, analysisConfigs) : null;
+    const groupTargets = configIdx !== undefined ? groupTargetCards(sound.id, configIdx) : [];
     const trackModel: TrackMenuModel = {
+      sceneGroups: groupChoices?.groups,
+      currentSceneGroupId: groupChoices?.currentGroupId,
+      groupTargetCount: groupTargets.length,
       title: displayName,
       isRecurring: !!(cardIndex !== undefined && soundConfigs[cardIndex]?.orchestrateMeta
         && soundConfigs[cardIndex]?.scenarioSource?.recurrence),
@@ -867,6 +856,10 @@ export function DAWDock({
       onClearEntityLinks: () => clearAllIterationLinksForSound(sound.id),
       onClearClips: () => handleClearClips(sound),
       onResetTrack: () => handleResetTrack(sound),
+      onMoveToGroup: groupChoices
+        ? (groupId) => moveSoundsToSceneGroup(groupTargets, groupChoices.usageIndex, groupId) : undefined,
+      onNewGroupFromSelection: groupChoices
+        ? () => createSceneGroupFromSounds(groupChoices.usageIndex, groupTargets) : undefined,
     };
     if (state.kind === 'track') return buildTrackMenuItems(trackModel, trackActions);
 
@@ -997,7 +990,35 @@ export function DAWDock({
               isBakingSchedule={isBakingSchedule}
             />
 
-            {rows.map(({ sound, displayName, configIdx, clips }) => (
+            {displayRows.map((displayRow) => {
+              if (displayRow.kind === 'header') {
+                return (
+                  <DAWGroupHeader
+                    key={`group:${displayRow.key}`}
+                    usageIndex={displayRow.usageIndex}
+                    group={displayRow.group}
+                    groups={displayRow.groups}
+                    groupKey={displayRow.key}
+                    soundCount={displayRow.soundCount}
+                    collapsed={displayRow.collapsed}
+                    contentWidth={contentWidth}
+                    isDropTarget={dropTargetId === dawGroupDropId(displayRow.usageIndex, displayRow.group.id)}
+                  />
+                );
+              }
+              if (displayRow.kind === 'summary') {
+                return (
+                  <DAWGroupSummaryLane
+                    key={`summary:${displayRow.key}`}
+                    tracks={displayRow.rows.map((r) => ({ id: r.sound.id, color: r.sound.color, clips: r.clips }))}
+                    pxPerSecond={pxPerSecond}
+                    contentWidth={contentWidth}
+                    isSilenced={displayRow.rows.every((r) => muteSolo.isSilenced(r.sound.id))}
+                  />
+                );
+              }
+              const { sound, displayName, configIdx, clips } = displayRow.row;
+              return (
               <Fragment key={sound.id}>
               <div ref={registerRow(configIdx)} style={{ display: 'flex' }}>
                 <DAWTrackHead
@@ -1020,6 +1041,8 @@ export function DAWDock({
                   onZoomToEntity={configIdx !== undefined ? (anchor) => requestZoomToEntity(configIdx, anchor) : undefined}
                   onHoverTrack={() => configIdx !== undefined && setHoveredSoundCardIndex(configIdx)}
                   onHoverTrackEnd={() => setHoveredSoundCardIndex(null)}
+                  onHeadPointerDown={canEdit && configIdx !== undefined
+                    ? (e) => beginTrackGroupDrag(e, groupTargetCards(sound.id, configIdx)) : undefined}
                 />
                 <DAWLane
                   soundId={sound.id}
@@ -1065,7 +1088,8 @@ export function DAWDock({
                 />
               </div>
               </Fragment>
-            ))}
+              );
+            })}
 
             {/* Connection lines between trigger-linked clips */}
             {hoveredIteration && connectedPairs.length > 0 && (() => {

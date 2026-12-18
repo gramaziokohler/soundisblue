@@ -6,6 +6,8 @@ import { useAudioControlsStore } from '@/store/audioControlsStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { legacyDbfsToDbA, levelResolver, playbackGain } from '@/lib/audio/utils/calibrated-level';
 import { computeMuteSolo } from '@/lib/audio/utils/mute-solo';
+import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { findCardIndexForSound } from '@/utils/sound-card-match';
 import type { SoundEvent } from '@/types';
@@ -35,6 +37,10 @@ export function useSpeckleAudioSync({
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
   // Re-run the global sync once the sphere manager exists (it may come up after the data).
   const coordinator = useSpeckleEngineStore((s) => s.coordinator);
+  // Scene sound groups: their mute / solo join the resolution, their fader adds on top of each track.
+  const muteSoloGroups = useMuteSoloGroups();
+  const { groupOfPrompt } = muteSoloGroups;
+  const groupVolumesDb = useAudioControlsStore((s) => s.groupVolumesDb);
 
   // ============================================================================
   // Effect - Apply Levels (dB(A) at 1 m → playback gain)
@@ -44,14 +50,18 @@ export function useSpeckleAudioSync({
       // A track's fader writes soundVolumes keyed by the PRIMARY (lowest copy_index)
       // sound id; an overridden clip plays a sibling, which follows that fader
       // (levelResolver). A sound without a level plays at its file level (unity gain).
-      const levelOf = levelResolver(soundscapeData, soundVolumes, legacyDbfsToDbA(globalBaseDbfs));
+      // The group fader is a relative dB offset added to the dB(A) level.
+      const levelOf = levelResolver(
+        soundscapeData, soundVolumes, legacyDbfsToDbA(globalBaseDbfs),
+        (pi) => groupVolumeOffsetDb(groupOfPrompt, pi, groupVolumesDb),
+      );
       soundscapeData.forEach((soundEvent) => {
         const level = levelOf(soundEvent.id) ?? legacyDbfsToDbA(globalBaseDbfs);
         const gain = playbackGain(level, globalBaseDbfs, soundEvent.level_profile?.a_correction_db ?? 0);
         audioOrchestrator.setSourceVolume(soundEvent.id, gain);
       });
     }
-  }, [soundVolumes, soundscapeData, audioOrchestrator, globalBaseDbfs]);
+  }, [soundVolumes, soundscapeData, audioOrchestrator, globalBaseDbfs, groupOfPrompt, groupVolumesDb]);
 
   useEffect(() => {
     audioOrchestrator?.setListeningGainDb(listeningGainDb);
@@ -66,10 +76,10 @@ export function useSpeckleAudioSync({
   // pushed; the orchestrator and sphere manager keep it and apply it to every
   // source / mesh / light created afterwards.
   useEffect(() => {
-    const { silencedIds, silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds);
+    const { silencedIds, silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds, muteSoloGroups);
     audioOrchestrator?.setSilencedSources(silencedIds);
     coordinator?.getSoundSphereManager()?.setSilencedPrompts(silencedPrompts);
-  }, [mutedSounds, soloedSounds, soundscapeData, audioOrchestrator, coordinator]);
+  }, [mutedSounds, soloedSounds, muteSoloGroups, soundscapeData, audioOrchestrator, coordinator]);
 
   // ============================================================================
   // Effect - Global (non-spatial) background sounds

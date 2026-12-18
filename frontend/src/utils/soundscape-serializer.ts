@@ -40,6 +40,7 @@ import { newConfigId } from '@/utils/config-id';
 import { pickGeometricEngineSettings } from '@/lib/acoustics/geometric-engine';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
 import { captureGenerationSignature } from '@/utils/generationSignature';
+import { zoneFileIds } from '@/utils/sceneZones';
 import { customMaterialRecordsFor, useCustomMaterialStore } from '@/store/customMaterialStore';
 import { directivityRecordsFor, isLibraryDirectivityId, useDirectivityStore } from '@/store/directivityStore';
 import type { SoundDirectivity } from '@/types/directivity';
@@ -246,6 +247,13 @@ export function getBlobUrlSounds(soundEvents: SoundEvent[]): SoundEvent[] {
   );
 }
 
+/** Group mute / solo / fader of the save, keyed `sceneGroupKey(sceneId, groupId)`; each written only when non-empty. */
+interface SceneGroupMixSave {
+  mutedSceneGroups: string[];
+  soloedSceneGroups: string[];
+  sceneGroupVolumesDb: Record<string, number>;
+}
+
 /** The objects a card is linked to, by object id, with each entity's index in the card (its position when unset). */
 function linkedEntities(
   config: SoundGenerationConfig,
@@ -325,6 +333,8 @@ export function buildSoundscapeSavePayload(
   iterationTrims?: Record<string, { start: number; end: number }>,
   /** Live acoustic region of the model (from acousticLayerStore) */
   acousticRegion?: SimulationAcousticSelection | null,
+  /** Group mute / solo / fader, keyed `sceneGroupKey(sceneId, groupId)` (from audioControls) */
+  sceneGroupMix?: SceneGroupMixSave,
 ): ScenePayload {
   // Map runtime configs to serializable configs
   const serializedConfigs: SoundscapeSoundConfig[] = soundConfigs.map(
@@ -362,6 +372,8 @@ export function buildSoundscapeSavePayload(
       directivity: serializeDirectivity(config.directivity),
       voice_name: config.voice_name || undefined,
       voice_style: config.voice_style || undefined,
+      // Unset = the Shared group (scenes saved before groups have none).
+      scene_group_id: config.sceneGroupId || undefined,
     };
   });
 
@@ -704,6 +716,11 @@ export function buildSoundscapeSavePayload(
     iteration_trims: iterationTrims && Object.keys(iterationTrims).length > 0 ? iterationTrims : undefined,
     muted_sounds: mutedSounds && mutedSounds.length > 0 ? mutedSounds : undefined,
     soloed_sounds: soloedSounds && soloedSounds.length > 0 ? soloedSounds : undefined,
+    muted_scene_groups: sceneGroupMix?.mutedSceneGroups.length ? sceneGroupMix.mutedSceneGroups : undefined,
+    soloed_scene_groups: sceneGroupMix?.soloedSceneGroups.length ? sceneGroupMix.soloedSceneGroups : undefined,
+    scene_group_volumes_db: sceneGroupMix && Object.keys(sceneGroupMix.sceneGroupVolumesDb).length > 0
+      ? sceneGroupMix.sceneGroupVolumesDb
+      : undefined,
     excluded_iterations: excludedIterations && Object.keys(excludedIterations).length > 0 ? excludedIterations : undefined,
     exclusion_reasons: exclusionReasons && Object.keys(exclusionReasons).length > 0 ? exclusionReasons : undefined,
   };
@@ -755,6 +772,9 @@ export function restoreSoundscapeState(
   acousticRegion: SimulationAcousticSelection | null;
   mutedSounds: string[];
   soloedSounds: string[];
+  mutedSceneGroups: string[];
+  soloedSceneGroups: string[];
+  sceneGroupVolumesDb: Record<string, number>;
   excludedIterations: Record<string, number[]>;
   exclusionReasons: Record<string, string>;
 } {
@@ -798,6 +818,7 @@ export function restoreSoundscapeState(
         || ((saved as any).scenario_source as SoundGenerationConfig['scenarioSource'])?.voiceName
         || undefined,
       voice_style: saved.voice_style || undefined,
+      sceneGroupId: saved.scene_group_id || undefined,
       entity: undefined, // deprecated — use entities[] below
       entities: (() => {
         // entity_node_ids is the link's identity. Restore from it first: the saved
@@ -1289,6 +1310,9 @@ export function restoreSoundscapeState(
     mutedSounds: loadedData.muted_sounds ?? [],
     // Legacy saves stored one soloed id; restoreMuteSolo expands ids to whole tracks.
     soloedSounds: loadedData.soloed_sounds ?? (loadedData.soloed_sound ? [loadedData.soloed_sound] : []),
+    mutedSceneGroups: loadedData.muted_scene_groups ?? [],
+    soloedSceneGroups: loadedData.soloed_scene_groups ?? [],
+    sceneGroupVolumesDb: loadedData.scene_group_volumes_db ?? {},
     excludedIterations: loadedData.excluded_iterations ?? {},
     exclusionReasons: loadedData.exclusion_reasons ?? {},
   };
@@ -1325,6 +1349,7 @@ export function buildAnalysisStateSave(
     if (config.scene_id) base.scene_id = config.scene_id;
     if (config.savedObjectVisibility) base.saved_object_visibility = serializeObjectVisibility(config.savedObjectVisibility);
     if (config.footnote) base.footnote = config.footnote;
+    if (config.sceneGroups?.length) base.sceneGroups = config.sceneGroups;
 
     if ('numSounds' in config) base.numSounds = (config as any).numSounds;
     if ('textInput' in config) base.textInput = (config as any).textInput;
@@ -1374,6 +1399,9 @@ if (mc.analysisResult?.architecturalObjects) {
           if (mc.analysisResult.spaceDescription) {
             base.analysisResult.spaceDescription = mc.analysisResult.spaceDescription;
           }
+          if (mc.analysisResult.zones?.length) {
+            base.analysisResult.zones = mc.analysisResult.zones;
+          }
         }
     }
 
@@ -1386,6 +1414,13 @@ if (mc.analysisResult?.architecturalObjects) {
       // Scene edit chat thread (a turn still running is saved as its last state).
       if (sc.editChat?.length) base.editChat = sc.editChat.slice(-SCENE_EDIT.HISTORY_SAVE_MAX);
     }
+    // Composer "Where" (picked objects, area outline) and the photo's point of view: only when set.
+    if (config.type === 'scenario' && config.sceneScope) base.sceneScope = config.sceneScope;
+    if (config.type === 'scenario' && config.viewpointListenerId) base.viewpointListenerId = config.viewpointListenerId;
+    // A scene split into zones: its slots, the zones decision (never asked twice) and the Shared beds.
+    if (config.type === 'scenario' && config.zoneRuns?.length) base.zoneRuns = config.zoneRuns;
+    if (config.type === 'scenario' && config.zonesDecision) base.zonesDecision = config.zonesDecision;
+    if (config.type === 'scenario' && config.sharedBeds) base.sharedBeds = config.sharedBeds;
 
     // Hierarchical: link child sound configs by matching parentUsageOriginalIndex
     if (soundConfigs && (config.type === 'model-analysis' || config.type === 'text' || config.type === 'audio' || config.type === 'scenario' || config.type === 'freeform')) {
@@ -1414,6 +1449,8 @@ if (mc.analysisResult?.architecturalObjects) {
       const sc = config as any;
       if (sc.scenarioId) scenario_ids.push(sc.scenarioId);
       if (sc.foleyResult?.foleyId) scenario_ids.push(sc.foleyResult.foleyId);
+      // Every zone's scenario and foley file too, or the 24 h janitor deletes them.
+      scenario_ids.push(...zoneFileIds(config));
     }
   }
 
@@ -1533,6 +1570,7 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
     if (saved.saved_object_visibility) config.savedObjectVisibility = deserializeObjectVisibility(saved.saved_object_visibility);
     if (saved.footnote) config.footnote = saved.footnote;
     if (saved.share_hidden) config.share_hidden = true;
+    if (saved.sceneGroups?.length) config.sceneGroups = saved.sceneGroups;
 
     if (saved.numSounds !== undefined) config.numSounds = saved.numSounds;
     if (saved.textInput !== undefined) config.textInput = saved.textInput;
@@ -1578,6 +1616,12 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
       config.selectedFoleyKeys = saved.selectedFoleyKeys || [];
       config.timelineDurationMs = saved.timelineDurationMs ?? AUDIO_PLAYBACK.TIMELINE_FIXED_DURATION_MS;
       if (saved.editChat?.length) config.editChat = saved.editChat;
+      if (saved.sceneScope) config.sceneScope = saved.sceneScope;
+      if (saved.viewpointListenerId) config.viewpointListenerId = saved.viewpointListenerId;
+      if (saved.zoneRuns?.length) config.zoneRuns = saved.zoneRuns;
+      if (saved.zonesDecision) config.zonesDecision = saved.zonesDecision;
+      // A save without `done` predates it: not done, so a resume asks the shared-beds agent again.
+      if (saved.sharedBeds) config.sharedBeds = { beds: saved.sharedBeds.beds, done: saved.sharedBeds.done === true };
     }
 
     if (saved.prompts && saved.prompts.length > 0) {

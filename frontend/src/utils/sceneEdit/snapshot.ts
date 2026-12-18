@@ -12,6 +12,7 @@ import { SCENE_EDIT, SIMPLE_MODE, TTS_VOICE_TO_CHARACTER } from '@/utils/constan
 import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { formatScenarioPeople } from '@/utils/scenarioSpeech';
 import { getSceneTitle, MS_PER_SECOND } from '@/utils/sceneWorkflow';
+import { sceneScenarioNarrative } from '@/utils/sceneZones';
 import {
   cardEvents,
   cardSpeechLines,
@@ -49,10 +50,10 @@ function anchorRefs(config: SoundGenerationConfig, groups: ObjectGroup[]): strin
   return groups.flatMap((g, i) => (g.ids.some((id) => ids.has(id)) ? [`O${i + 1}`] : []));
 }
 
+/** The scene's scenario events for the agent: a split scene's per zone, under its zone title. */
 function scenarioNarrative(usageIndex: number): string {
-  const events = sceneScenarioAt(usageIndex)?.scenarioResult?.scenarios?.[0]?.events ?? [];
-  const text = events.map((e) => `${e.timestamp} ${e.description}`).join('\n');
-  return text.slice(0, SCENE_EDIT.SCENARIO_TEXT_MAX_CHARS);
+  const sc = sceneScenarioAt(usageIndex);
+  return sc ? sceneScenarioNarrative(sc).slice(0, SCENE_EDIT.SCENARIO_TEXT_MAX_CHARS) : '';
 }
 
 /** Build the snapshot of scene `usageIndex`, or null when it is not a scenario scene. */

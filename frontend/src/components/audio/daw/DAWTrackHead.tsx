@@ -56,6 +56,8 @@ interface DAWTrackHeadProps {
   onZoomToEntity?: (hintAnchor: DAWHintAnchor) => void;
   onHoverTrack?: () => void;
   onHoverTrackEnd?: () => void;
+  /** Press on the head: may start a drag onto a sound-group header. Absent in the share view. */
+  onHeadPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
 function DAWTrackHeadImpl({
@@ -78,6 +80,7 @@ function DAWTrackHeadImpl({
   onZoomToEntity,
   onHoverTrack,
   onHoverTrackEnd,
+  onHeadPointerDown,
 }: DAWTrackHeadProps) {
   // Share view: mute / solo only — no track menu (distribute, clear, reset) or volume.
   const canEdit = useCanEdit();
@@ -134,7 +137,7 @@ function DAWTrackHeadImpl({
         boxShadow: isFocused ? 'inset 3px 0 0 var(--color-primary)' : undefined,
       }}
       data-focused={isFocused || undefined}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => { e.stopPropagation(); onHeadPointerDown?.(e); }}
       onContextMenu={openContextMenu}
       onMouseEnter={onHoverTrack}
       onMouseLeave={onHoverTrackEnd}

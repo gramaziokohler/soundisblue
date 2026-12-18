@@ -39,6 +39,7 @@ from models.schemas import (
     UnifiedPromptGenerationRequest,
     ScenaristStreamRequest,
     FoleyArtistRequest,
+    SharedBedsRequest,
     SpeechAgentRequest,
     JobEnqueueResponse,
     ScenarioDuplicateResponse,
@@ -516,6 +517,7 @@ async def analyze_3dmodel(request: AnalyzeModelRequest, space_id: SpaceId):
 
     async def _run(job_id: str) -> None:
         objects: list[dict] = []
+        zones: list[dict] = []
         space_title = ""
         space_description = ""
         partial: dict = {
@@ -552,6 +554,8 @@ async def analyze_3dmodel(request: AnalyzeModelRequest, space_id: SpaceId):
                     space_description = event.get("text", "")
                     partial["space_description"] = space_description
                     await job_store.set_progress(job_id, 45, "Writing JSON…", partial=partial)
+                elif etype == "zones":  # 2+ functional areas, outlined in code (utils/scene_zones.py)
+                    zones = list(event.get("zones") or [])
                 else:
                     obj = {k: v for k, v in event.items() if k != "type"}
                     objects.append(obj)
@@ -575,6 +579,8 @@ async def analyze_3dmodel(request: AnalyzeModelRequest, space_id: SpaceId):
             payload["space_title"] = space_title
         if space_description:
             payload["space_description"] = space_description
+        if zones:
+            payload["zones"] = zones
         if total_bounds:
             payload["meta"] = {"total_bounds": total_bounds}
         try:
@@ -669,6 +675,10 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
             people_count = int(clamped(people_count, 0, FREE_SCENARIO_PEOPLE_MAX, "people_count"))
         likeliness = int(clamped(likeliness, SCENARIO_LIKELINESS_MIN, SCENARIO_LIKELINESS_MAX, "likeliness"))
     liveliness = request.liveliness
+    scope = request.scope.model_dump() if request.scope else None
+    if scope and account.free:  # the photo viewpoint and zones are member features
+        scope["viewpoint"] = None
+        scope["zone"] = None
     generation_id = await asyncio.to_thread(_credits.reserve, account, client_ip(http_request))
 
     async def _run(job_id: str, run: _Run) -> None:
@@ -690,6 +700,7 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
                 liveliness=liveliness,
                 screenshots=screenshots or None,
                 on_progress=on_progress,
+                scope=scope,
             )
             async for event in stream:
                 etype = event.get("type")
@@ -809,6 +820,34 @@ async def foley_artist(request: FoleyArtistRequest, space_id: SpaceId, http_requ
         run.completed = await job_store.complete(job_id, payload)
 
     job_id = await _start_counted(space_id, _run, _step_give_back(generation_id, GENERATION_COUNTER_FOLEY))
+    return JobEnqueueResponse(job_id=job_id, position=1, total=1)
+
+
+@router.post("/api/shared-beds", response_model=JobEnqueueResponse)
+async def shared_beds(request: SharedBedsRequest, space_id: SpaceId):
+    """Enqueue the shared-beds agent: the global beds of a scene split into zones (its Shared group).
+    Members only (config/access_policy.py). Poll GET /api/jobs/{job_id}; the result is a SharedBedsResult."""
+    furniture_list = _load_furniture_list(space_id, request.analysis_id)
+
+    async def _run(job_id: str) -> None:
+        partial: dict = {"kind": "shared_beds", "thinking": "", "phase": "thinking"}
+        await job_store.set_progress(job_id, 5, "Choosing the shared background…", partial=partial)
+        try:
+            result = await llm_service.async_shared_beds(
+                user_context=request.user_context,
+                space_typology=request.space_typology,
+                liveliness=request.liveliness,
+                people_count=request.people_count,
+                furniture_list=furniture_list,
+                llm_model=request.llm_model,
+                on_progress=_make_on_progress(job_id, partial),
+            )
+        except LLMCancelled:
+            await job_store.mark_cancelled(job_id)
+            return
+        await job_store.complete(job_id, {**result, "kind": "shared_beds"})
+
+    job_id = await start_io_job(JOB_TYPE_LLM, space_id, _run)
     return JobEnqueueResponse(job_id=job_id, position=1, total=1)
 
 

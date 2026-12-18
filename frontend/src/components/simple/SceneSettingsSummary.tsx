@@ -1,9 +1,9 @@
 'use client';
 
-/** Collapsible recap of a scenario scene's settings (prompt, duration, speech, people, models). */
+/** Collapsible recap of a scenario scene's settings (prompt, where, duration, speech, people, models, point of view). */
 
 import { useMemo } from 'react';
-import { useAnalysisStore, useAudioControlsStore, useSceneWorkflowStore } from '@/store';
+import { useAnalysisStore, useAudioControlsStore, useReceiversStore, useSceneWorkflowStore } from '@/store';
 import { SettingsSummary } from '@/components/ui/SettingsSummary';
 import { getSceneSettingsRows } from '@/utils/sceneWorkflow';
 
@@ -27,10 +27,11 @@ export function SceneSettingsSummary({ usageIndex }: SceneSettingsSummaryProps) 
   const config = useAnalysisStore((s) => s.analysisConfigs[usageIndex]);
   const run = useSceneWorkflowStore((s) => s.runs[usageIndex]);
   const ttsLanguage = useAudioControlsStore((s) => s.ttsLanguage);
+  const receivers = useReceiversStore((s) => s.receivers);
 
   const rows = useMemo(
-    () => (config?.type === 'scenario' ? getSceneSettingsRows(config, run, ttsLanguage) : []),
-    [config, run, ttsLanguage],
+    () => (config?.type === 'scenario' ? getSceneSettingsRows(config, run, ttsLanguage, receivers) : []),
+    [config, run, ttsLanguage, receivers],
   );
 
   return <SettingsSummary tone="neutral" title="Scene settings" rows={rows} />;

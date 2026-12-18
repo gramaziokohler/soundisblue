@@ -93,13 +93,16 @@ interface LeveledSound {
 /**
  * Level (dB(A) at 1 m) of each sound as playback applies it: its fader (`soundVolumes`), else
  * the fader of a variant of the same prompt (a track's fader is keyed by its primary variant,
- * and an overridden clip plays a sibling), else the sound's own level, else `fallbackDbA`.
- * Undefined for an unknown sound id.
+ * and an overridden clip plays a sibling), else the sound's own level, else `fallbackDbA`;
+ * plus `offsetDbOf(prompt_index)`, the relative dB of its sound group's fader
+ * (`groupVolumeOffsetDb`), so playback and the heatmap levels agree. Undefined for an
+ * unknown sound id.
  */
 export function levelResolver(
   sounds: readonly LeveledSound[],
   soundVolumes: Readonly<Record<string, number>>,
   fallbackDbA: number,
+  offsetDbOf: (promptIndex: number | undefined) => number = () => 0,
 ): (soundId: string) => number | undefined {
   const byId = new Map(sounds.map((s) => [s.id, s]));
   const promptOverride = new Map<number, number>();
@@ -111,7 +114,8 @@ export function levelResolver(
   return (id) => {
     const sound = byId.get(id);
     if (!sound) return undefined;
-    return soundVolumes[id] ?? promptOverride.get(sound.prompt_index ?? 0) ?? sound.level_dba ?? fallbackDbA;
+    const trackDbA = soundVolumes[id] ?? promptOverride.get(sound.prompt_index ?? 0) ?? sound.level_dba ?? fallbackDbA;
+    return trackDbA + offsetDbOf(sound.prompt_index);
   };
 }
 

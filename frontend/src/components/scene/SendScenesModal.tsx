@@ -13,6 +13,7 @@ import { HoverTip } from '@/components/ui/HoverTip';
 import { Spinner } from '@/components/ui/Spinner';
 import { Notice } from '@/components/ui/Notice';
 import { SCENE_TRANSFER, UI_BORDER_RADIUS } from '@/utils/constants';
+import { isSceneRunActive } from '@/utils/sceneWorkflow';
 import type { ProjectInfo } from '@/types';
 import type { SendScenesResponse } from '@/types/sceneTransfer';
 
@@ -122,7 +123,7 @@ function SendScenesDialog({ flushSave, onClose, onOpenProject }: Omit<SendScenes
     });
   }, []);
 
-  const isRunning = (usageIndex: number) => runs[usageIndex]?.status === 'running';
+  const isRunning = (usageIndex: number) => isSceneRunActive(runs[usageIndex]);
 
   // Preselect the scene that is shown (powered) right now, if it can be sent.
   const [selectedScenes, setSelectedScenes] = useState<Set<number>>(() => {

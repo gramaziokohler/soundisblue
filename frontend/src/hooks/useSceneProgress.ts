@@ -3,14 +3,23 @@
 import { useMemo } from 'react';
 import { useAnalysisStore, useSoundscapeStore, useSceneWorkflowStore } from '@/store';
 import type { SceneProgress, SceneWorkflowStep, SoundScene } from '@/types/sceneWorkflow';
-import { SIMPLE_MODE } from '@/utils/constants';
+import { SCENE_ZONES, SIMPLE_MODE } from '@/utils/constants';
 import {
   SCENE_WORKFLOW_STEPS,
   deriveObservedSceneStep,
   getSceneSoundIndices,
   hasModelAnalysisResult,
   isSoundConfigGenerated,
+  sceneStepLabel,
+  sceneStepWeight,
 } from '@/utils/sceneWorkflow';
+import {
+  allZoneScenariosReady,
+  hasUnfinishedZones,
+  isZoneFoleyDone,
+  isZonedScenario,
+  sceneScenarioIds,
+} from '@/utils/sceneZones';
 import { useCardAnalysisStatus } from './useCardAnalysisStatus';
 
 const PERCENT = 100;
@@ -24,7 +33,7 @@ function weightBefore(step: SceneWorkflowStep): number {
   let total = 0;
   for (const s of SCENE_WORKFLOW_STEPS) {
     if (s === step) break;
-    total += SIMPLE_MODE.STEP_WEIGHTS[s];
+    total += sceneStepWeight(s);
   }
   return total;
 }
@@ -62,9 +71,10 @@ export function useSceneProgress(scene: SoundScene): SceneProgress {
   const soundGenCardProgress = useSoundscapeStore((s) => s.soundGenCardProgress);
   const soundGenCardStatus = useSoundscapeStore((s) => s.soundGenCardStatus);
   const scenario = analysisConfigs[scene.usageIndex];
-  const scenarioId = scenario?.type === 'scenario' ? scenario.scenarioId : null;
+  // A split scene orchestrates once per zone (one scenario id each).
+  const scenarioIdsKey = scenario?.type === 'scenario' ? sceneScenarioIds(scenario).join('|') : '';
   const orchestrating = useSoundscapeStore(
-    (s) => !!scenarioId && s.orchestratingScenarioIds.includes(scenarioId),
+    (s) => !!scenarioIdsKey && scenarioIdsKey.split('|').some((id) => s.orchestratingScenarioIds.includes(id)),
   );
   const orchestrateThinking = useSoundscapeStore((s) => s.orchestrateThinking);
 
@@ -106,10 +116,10 @@ export function useSceneProgress(scene: SoundScene): SceneProgress {
         thinking = cardAnalysis.thinking;
       }
       const fraction = clamp01(
-        weightBefore(step) + SIMPLE_MODE.STEP_WEIGHTS[step] * clamp01(stepPercent / PERCENT),
+        weightBefore(step) + sceneStepWeight(step) * clamp01(stepPercent / PERCENT),
       );
       const showsOrchestrate = step === 'generate' && orchestrating;
-      const label = showsOrchestrate ? SIMPLE_MODE.ORCHESTRATE_LABEL : SIMPLE_MODE.STEP_LABELS[step];
+      const label = showsOrchestrate ? SIMPLE_MODE.ORCHESTRATE_LABEL : sceneStepLabel(step);
       return {
         status: 'running',
         step,
@@ -118,6 +128,17 @@ export function useSceneProgress(scene: SoundScene): SceneProgress {
         stepPercent: Math.max(0, Math.min(PERCENT, stepPercent)),
         thinking,
         orchestrating: showsOrchestrate,
+      };
+    }
+
+    // Paused on the zones step: the user picks the zones (or one scene for all).
+    if (run?.status === 'awaiting') {
+      return {
+        status: 'awaiting',
+        step: run.step,
+        fraction: run.step ? weightBefore(run.step) : 0,
+        statusText: SCENE_ZONES.AWAITING_STATUS,
+        ...IDLE_DETAIL,
       };
     }
 
@@ -131,16 +152,22 @@ export function useSceneProgress(scene: SoundScene): SceneProgress {
       };
     }
 
-    // Idle: derive completed steps from the cards.
-    if (scene.soundCount > 0 && scene.generatedCount === scene.soundCount) {
+    // Idle: derive completed steps from the cards. A split scene with a zone still missing its sounds is not done.
+    const unfinishedZones = scenario?.type === 'scenario' && hasUnfinishedZones(scenario);
+    if (scene.soundCount > 0 && scene.generatedCount === scene.soundCount && !unfinishedZones) {
       return { status: 'done', step: null, fraction: 1, statusText: `${scene.soundCount} sounds`, ...IDLE_DETAIL };
     }
     let fraction = 0;
     if (scenario?.type === 'scenario') {
       const ctx = scene.contextIndex !== null ? analysisConfigs[scene.contextIndex] : undefined;
       if (ctx?.type !== 'model-analysis' || hasModelAnalysisResult(ctx)) fraction += SIMPLE_MODE.STEP_WEIGHTS.analyze;
-      if (scenario.scenarioId) fraction += SIMPLE_MODE.STEP_WEIGHTS.scenario;
-      if (scenario.foleyResult) fraction += SIMPLE_MODE.STEP_WEIGHTS.foley;
+      if (isZonedScenario(scenario)) {
+        if (allZoneScenariosReady(scenario)) fraction += SIMPLE_MODE.STEP_WEIGHTS.scenario;
+        if ((scenario.zoneRuns ?? []).every((r) => isZoneFoleyDone(scenario, r))) fraction += SIMPLE_MODE.STEP_WEIGHTS.foley;
+      } else {
+        if (scenario.scenarioId) fraction += SIMPLE_MODE.STEP_WEIGHTS.scenario;
+        if (scenario.foleyResult) fraction += SIMPLE_MODE.STEP_WEIGHTS.foley;
+      }
     } else {
       fraction = weightBefore('generate');
     }

@@ -1,6 +1,7 @@
 /** Hook returning whether scene cards may be reordered right now, false while scene pipelines or card analysis run. */
 
 import { useAnalysisStore, useSceneWorkflowStore } from '@/store';
+import { isSceneRunActive } from '@/utils/sceneWorkflow';
 
 /**
  * useCanReorderScenes Hook
@@ -18,7 +19,7 @@ import { useAnalysisStore, useSceneWorkflowStore } from '@/store';
  * ```
  */
 export function useCanReorderScenes(): boolean {
-  const isRunning = useSceneWorkflowStore((s) => Object.values(s.runs).some((run) => run.status === 'running'));
+  const isRunning = useSceneWorkflowStore((s) => Object.values(s.runs).some(isSceneRunActive));
   const isBusy = useAnalysisStore((s) =>
     s.analyzingConfigIndices.size > 0 || s.uploadingConfigs.size > 0 || s.rehydratingAudioConfigs.size > 0,
   );

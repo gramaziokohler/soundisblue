@@ -259,20 +259,25 @@ def group_entities(
 
 # ── Downstream prompt compaction ─────────────────────────────────────────────
 
-def _compact_object(obj: dict, sample_n: int) -> dict:
+def _compact_object(obj: dict, sample_n: int, keep_ids: set[str] | None = None) -> dict:
     raw_ids = obj.get("object_ids")
     if isinstance(raw_ids, list):
         if len(raw_ids) <= sample_n:
             return obj
-        return {**obj, "object_ids": raw_ids[:sample_n], "id_count": len(raw_ids)}
+        kept = [k for k in raw_ids if keep_ids and k in keep_ids]
+        rest = [k for k in raw_ids if k not in kept][:max(0, sample_n - len(kept))]
+        return {**obj, "object_ids": kept + rest, "id_count": len(raw_ids)}
     if not isinstance(raw_ids, dict) or len(raw_ids) <= sample_n:
         return obj
 
     bounded = [k for k, v in raw_ids.items() if isinstance(v, dict) and v.get("min_bounds")]
-    pool = bounded or list(raw_ids.keys())
+    # Kept ids (the scene's focus objects) always appear among the samples.
+    kept = [k for k in raw_ids if keep_ids and k in keep_ids]
+    pool = [k for k in (bounded or list(raw_ids.keys())) if k not in kept]
+    n_rest = max(0, sample_n - len(kept))
     # Evenly spaced picks so the samples span the group spatially.
-    step = max(1, len(pool) // sample_n)
-    sample = pool[::step][:sample_n]
+    step = max(1, len(pool) // n_rest) if n_rest else 1
+    sample = kept + pool[::step][:n_rest]
 
     ext_min: list[float] | None = None
     ext_max: list[float] | None = None
@@ -297,11 +302,15 @@ def _compact_object(obj: dict, sample_n: int) -> dict:
     return out
 
 
-def compact_furniture_for_prompt(furniture_list: dict | None, sample_n: int) -> dict | None:
+def compact_furniture_for_prompt(
+    furniture_list: dict | None, sample_n: int, keep_ids: set[str] | None = None,
+) -> dict | None:
     """Return a copy of an analysis result with at most ``sample_n`` Speckle IDs per object.
 
     Sampled IDs are real member IDs (with bounds) so agents can still reference
     them; ``id_count`` and ``extent`` (union bbox) describe the whole object group.
+    Every member id in ``keep_ids`` is among the samples (more than ``sample_n``
+    when an object holds more of them).
     """
     if not furniture_list:
         return furniture_list
@@ -309,5 +318,5 @@ def compact_furniture_for_prompt(furniture_list: dict | None, sample_n: int) -> 
     for key in ("architecturalObjects", "objects"):
         objs = out.get(key)
         if isinstance(objs, list):
-            out[key] = [_compact_object(o, sample_n) if isinstance(o, dict) else o for o in objs]
+            out[key] = [_compact_object(o, sample_n, keep_ids) if isinstance(o, dict) else o for o in objs]
     return out

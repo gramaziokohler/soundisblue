@@ -5,6 +5,7 @@ import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useAudioControlsStore } from '@/store';
 import { getPreviewLevel } from '@/lib/audio/previewRegistry';
 import { computeMuteSolo } from '@/lib/audio/utils/mute-solo';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
 import type { SoundEvent } from '@/types';
 import { DARK_MODE } from '@/utils/constants';
@@ -55,6 +56,7 @@ export function useSpecklePlayingVisuals({
   // (mute is applied as a zero gain, so getPlayingSourceIds still reports it).
   const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
   const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
+  const muteSoloGroups = useMuteSoloGroups();
 
   useEffect(() => {
     if (!isViewerReady) return;
@@ -74,7 +76,7 @@ export function useSpecklePlayingVisuals({
 
     // Silenced tracks (muted / soloed out) never pulse nor light — same
     // resolution as the audio engine (useSpeckleAudioSync).
-    const { silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds);
+    const { silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds, muteSoloGroups);
 
     const clearAll = () => {
       soundSphereManager.setIdleLightsOff(false);
@@ -192,5 +194,5 @@ export function useSpecklePlayingVisuals({
       lastLevelsRef.current = new Map(); // next run's first tick always renders
       useSpeckleEngineStore.getState().viewer?.requestRender();
     };
-  }, [isViewerReady, audioOrchestrator, showPlayingHighlight, isDarkMode, soundscapeData, previewingSoundId, mutedSounds, soloedSounds]);
+  }, [isViewerReady, audioOrchestrator, showPlayingHighlight, isDarkMode, soundscapeData, previewingSoundId, mutedSounds, soloedSounds, muteSoloGroups]);
 }

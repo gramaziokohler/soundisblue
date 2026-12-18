@@ -111,6 +111,15 @@ describe('levelResolver', () => {
     expect(levelOf('gone')).toBeUndefined();
     expect(levelResolver(sounds, {}, 80)('a1')).toBe(61);
   });
+
+  it('adds the group fader of the sound prompt (a relative dB offset) to its level', () => {
+    const offsetOf = (promptIndex: number | undefined) => (promptIndex === 0 ? -6 : 0);
+    const levelOf = levelResolver(sounds, { a0: 70 }, 80, offsetOf);
+    expect(levelOf('a0')).toBe(64);
+    expect(levelOf('a1')).toBe(64);
+    expect(levelOf('b0')).toBe(80);
+    expect(levelOf('gone')).toBeUndefined();
+  });
 });
 
 describe('soundUrlsWithoutProfile', () => {

@@ -174,12 +174,48 @@ def _strip_card_entities(item: dict) -> None:
 
 def _strip_analysis_config(config: dict) -> None:
     config.pop("drawnArea", None)
+    # scene scope (object ids, area outline) and photo viewpoint (a listener id) belong to the source model
+    config.pop("sceneScope", None)
+    config.pop("viewpointListenerId", None)
     for prompt in config.get("prompts") or []:
         prompt["entities"] = []
         prompt.pop("position", None)
     result = config.get("analysisResult")
     if isinstance(result, dict) and "architecturalObjects" in result:
         result["architecturalObjects"] = []
+    if isinstance(result, dict):
+        result.pop("zones", None)  # object ids and outlines of the source model
+
+
+def _renew_scene_groups(
+    config: dict, strip_entities: bool, reset_positions: bool, new_id: Callable[[], str]
+) -> dict[str, str]:
+    """Give the scene card's sound groups fresh ids; returns ``{old id: new id}``.
+
+    A zone's objects belong to the source model (dropped with ``strip_entities``); without positions its outline
+    means nothing either, so the group becomes a plain ``custom`` group that keeps its name and its sounds.
+    """
+    id_map: dict[str, str] = {}
+    for group in config.get("sceneGroups") or []:
+        if not isinstance(group, dict):
+            continue
+        old_id = group.get("id")
+        group["id"] = new_id()
+        if isinstance(old_id, str):
+            id_map[old_id] = group["id"]
+        zone = group.get("zone")
+        if reset_positions and "zone" in group:
+            group.pop("zone")
+            if group.get("kind") == "zone":
+                group["kind"] = "custom"
+        elif strip_entities and isinstance(zone, dict) and "objectIds" in zone:
+            zone["objectIds"] = []
+    # A zone slot (``zoneRuns``) follows its group. Its results are text and its file ids stay, as the card's own
+    # scenarioId does; when its group became ``custom`` the slot's ``zoneId`` names an analysis zone that is gone.
+    for run in config.get("zoneRuns") or []:
+        if isinstance(run, dict) and run.get("groupId") in id_map:
+            run["groupId"] = id_map[run["groupId"]]
+    return id_map
 
 
 # ── extract ──────────────────────────────────────────────────────────────────
@@ -192,7 +228,7 @@ def extract_package(
     reset_positions: bool = True,
     new_id: Callable[[], str] = lambda: str(uuid.uuid4()),
 ) -> dict:
-    """Copy the selected scenes out of ``source`` with fresh card/event ids.
+    """Copy the selected scenes out of ``source`` with fresh card/event/sound-group ids.
 
     Indices in the returned package are still the SOURCE indices; they are
     remapped against the target in ``merge_package``.
@@ -267,11 +303,18 @@ def extract_package(
     maps["soloed_sounds"] = [id_map[s] for s in soloed if s in id_map]
 
     package_configs: list[tuple[int, dict]] = []
+    group_maps: dict[int, dict[str, str]] = {}
     for i in config_idx:
         cfg = copy.deepcopy(configs[i])
         if strip_entities:
             _strip_analysis_config(cfg)
+        group_maps[i] = _renew_scene_groups(cfg, strip_entities, reset_positions, new_id)
         package_configs.append((i, cfg))
+    # Group mute / solo / volume (keyed "<scene_id>::<group_id>") are not carried: the copied groups have new ids.
+    for _, sc in package_sounds:
+        group_map = group_maps.get(sc.get("parent_usage_original_index")) or {}
+        if sc.get("scene_group_id") in group_map:
+            sc["scene_group_id"] = group_map[sc["scene_group_id"]]
 
     return {
         "analysis_configs": package_configs,
@@ -316,11 +359,14 @@ def package_analysis_files(package: dict) -> list[str]:
     """``analysis/`` JSON filenames the copied cards reference."""
     names: list[str] = []
     for _, cfg in package["analysis_configs"]:
-        if cfg.get("scenarioId"):
-            names.append(f"scenarios_{cfg['scenarioId']}.json")
-        foley = cfg.get("foleyResult")
-        if isinstance(foley, dict) and foley.get("foleyId"):
-            names.append(f"scenarios_{foley['foleyId']}.json")
+        # The card's own run, then one per zone slot of a scene split into zones (frontend sceneZones.zoneFileIds).
+        runs = [cfg, *(run for run in cfg.get("zoneRuns") or [] if isinstance(run, dict))]
+        for run in runs:
+            if run.get("scenarioId"):
+                names.append(f"scenarios_{run['scenarioId']}.json")
+            foley = run.get("foleyResult")
+            if isinstance(foley, dict) and foley.get("foleyId"):
+                names.append(f"scenarios_{foley['foleyId']}.json")
         result = cfg.get("analysisResult")
         if isinstance(result, dict) and result.get("analysisId"):
             names.append(f"analysis_{result['analysisId']}.json")

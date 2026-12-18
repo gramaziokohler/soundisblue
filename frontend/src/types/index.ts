@@ -172,6 +172,8 @@ export interface SoundGenerationConfig {
   catalogSelectedCategory?: { id: string; name: string }; // Persisted category selection for undo
   /** Original index of the usage card that generated this sound config (for parent-child filtering) */
   parentUsageOriginalIndex?: number;
+  /** Sound group of its scene (`SceneGroup.id`); unset or unknown = the Shared group. */
+  sceneGroupId?: string;
   /** Sound category from foley/scenario analysis (e.g. "background", "sound_event", "speech") */
   category?: string;
   /** TTS voice name (Gemini prebuilt voices: Kore, Fenrir, Puck, etc.) */
@@ -235,6 +237,8 @@ export interface JobRecord {
     configIndex?: number;
     kind?: string;
     scenarioId?: string;
+    /** llm: the zone slot (`SceneZoneRun.groupId`) of a split scene the job writes to; unset = the card itself. */
+    zoneGroupId?: string;
     /** pyroom: the simulation config id the job belongs to (stable across reorder/reload).
      *  scene_edit: the scene's `scene_id`. */
     configId?: string;
@@ -292,6 +296,7 @@ export type {
 // Send sound scenes to another model
 export * from './share';
 export * from './sceneEdit';
+export * from './sceneGroup';
 export * from './help';
 export * from './docs';
 

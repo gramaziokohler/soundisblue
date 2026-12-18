@@ -14,6 +14,7 @@ def _run(root, sim, payload=b"npz"):
     folder.mkdir(parents=True)
     (folder / "grid_g.npz").write_bytes(payload)
     (folder / "grid_g_heatmap.json").write_text("{}")
+    (folder / "grid_g_speech.bin").write_bytes(b"speech")
     return folder
 
 
@@ -28,6 +29,7 @@ def test_save_copies_the_cards_grids_and_drops_the_others(tmp_path, monkeypatch)
     store.drop_other_grids(model, ["sim-a", None, "sim-gone"])
     assert sorted(p.name for p in store.saved_root(model).iterdir()) == ["sim-a"]
     assert (store.saved_root(model) / "sim-a" / "grid_g.npz").read_bytes() == b"npz"
+    assert (store.saved_root(model) / "sim-a" / "grid_g_speech.bin").read_bytes() == b"speech"
     assert store.saved_bytes(model) > 0
 
 
@@ -44,5 +46,6 @@ def test_load_restores_missing_grids_with_fresh_times_and_their_results(tmp_path
     restored = temp / "grids" / "sim-a" / "grid_g.npz"
     assert restored.read_bytes() == b"npz" and restored.stat().st_mtime > old + 86400
     assert (temp / "simulation_sim-a_results.json").exists()
+    assert (temp / "grids" / "sim-a" / "grid_g_speech.bin").read_bytes() == b"speech"
     # a grid still in temp is left as it is
     assert store.restore_grids(model) == 0

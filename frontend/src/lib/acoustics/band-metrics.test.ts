@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averageBandMetrics, metricWarning, withBandHeadline } from './band-metrics';
+import { averageBandMetrics, metricBlocksByPair, metricWarning, withBandHeadline } from './band-metrics';
 
 const FREQS = [125, 250, 500, 1000, 2000, 4000, 8000];
 const none = [null, null, null, null, null, null, null];
@@ -102,5 +102,17 @@ describe('metricWarning', () => {
     expect(metricWarning({ ...bandMean, t30IsEstimate: true }, 't30', null)).toBe(
       'T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail',
     );
+  });
+});
+
+describe('metricBlocksByPair', () => {
+  it('keeps the speech transfer of each pair with its metric blocks', () => {
+    const speech = { bands: FREQS, mtf: [new Array<number>(14).fill(0.5), ...new Array(6).fill(null)], gain_db: [0, -3, null, null, null, null, null] };
+    const byPair = metricBlocksByPair([
+      { source_id: 's1', receiver_id: 'r1', acoustic_parameters: { t30: 1 }, speech_transfer: speech },
+      { source_id: 's2', receiver_id: 'r1', acoustic_parameters: { t30: 2 } },
+    ]);
+    expect(byPair['s1::r1'].speech_transfer).toEqual(speech);
+    expect(byPair['s2::r1'].speech_transfer).toBeNull();
   });
 });

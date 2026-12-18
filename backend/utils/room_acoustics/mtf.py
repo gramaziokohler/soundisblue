@@ -13,6 +13,10 @@ Schroeder's relation (M. R. Schroeder, "Modulation transfer functions: definitio
 the indirect method of IEC 60268-16:2020 (Section 6.1, the 7 octave bands 125 Hz - 8 kHz and 14 modulation
 frequencies 0.63 - 12.5 Hz in third octaves). Without noise or level terms: the speech and noise levels enter in
 :mod:`utils.room_acoustics.sti`.
+
+A grid point of a ray-tracing run has no IR, only its energy per band in short time bins: the same sum over the
+bins (:func:`mtf_from_binned_energy`) gives the MTF; a bin of width d smooths it by sinc(F d), below 0.5 % at
+12.5 Hz for 4 ms bins.
 """
 
 from __future__ import annotations
@@ -69,3 +73,17 @@ def mtf_from_ir(ir: np.ndarray, fs: int, bands: Optional[np.ndarray] = None) -> 
         bands = np.asarray(bands, dtype=float)[:, :n]
         bands = np.pad(bands, ((0, 0), (0, n - bands.shape[1])))
     return mtf_from_bands(bands, fs)
+
+
+def mtf_from_binned_energy(energy: np.ndarray, bin_size: float) -> np.ndarray:
+    """Noise-free MTF of energies in time bins: ``(..., bins)`` -> ``(..., 14)``, e.g. (7 bands, bins) -> (7, 14).
+
+    ``m(F) = |sum_i E_i exp(-j 2 pi F t_i)| / sum_i E_i`` with ``t_i`` the centre of bin i, clipped to [0, 1]; NaN
+    where there is no energy. Any energy scale: the MTF is a ratio.
+    """
+    energy = np.asarray(energy, dtype=float)
+    times = (np.arange(energy.shape[-1]) + 0.5) * float(bin_size)
+    numerator = energy @ np.exp(-2j * np.pi * MODULATION_FREQUENCIES_HZ[:, None] * times).T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mtf = np.abs(numerator) / np.sum(energy, axis=-1)[..., None]
+    return np.clip(mtf, 0, 1)

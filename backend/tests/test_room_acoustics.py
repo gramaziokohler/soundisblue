@@ -9,6 +9,8 @@ reference IRs (decaying noise of 0.3 / 1.2 / 2.5 s and a simulated 5 x 4 x 3 m s
 * the onset (20 dB criterion), EDT / T20 / T30 / C50 per band and overall to their 2 decimals, the modulation
   transfer indices to 2, the STI to 4, the MTF to 1e-9, the reliability flags equal;
 * a band limit blanks the bands above it; a silent IR is refused; a unit impulse has 0 dB band gains;
+* the MTF of 4 ms energy bins (a grid point's) is the IR's within 0.02, and an exponential decay gives the closed
+  form of Houtgast & Steeneken;
 * it is fast: an absolute budget, and not slower than CA's ``analyse()`` when CA is installed.
 """
 
@@ -21,7 +23,8 @@ import pytest
 from tests.fixtures.room_acoustics.signals import DECAYS, FS, REFERENCE_JSON, decaying_noise, reference_irs, sha256
 from utils.room_acoustics import RoomAnalyser
 from utils.room_acoustics.energy import band_gains
-from utils.room_acoustics.filters import OCTAVE_BANDS_HZ, octave_bank_sos
+from utils.room_acoustics.filters import OCTAVE_BANDS_HZ, filter_until_rung_out, octave_bank_sos
+from utils.room_acoustics.mtf import MODULATION_FREQUENCIES_HZ, mtf_from_binned_energy, mtf_from_ir, mtf_padded_length
 from utils.room_acoustics.sti import sti_from_mtf
 
 REFERENCE = json.loads(REFERENCE_JSON.read_text(encoding="utf-8"))
@@ -32,6 +35,7 @@ STI_TOL = 1e-4 + 1e-12
 SPEED_IR = "decay_rt1.2"   # the 2.5 s IR
 SPEED_BUDGET_S = 1.0       # the whole analysis of a 2.5 s IR at 48 kHz
 SPEED_RUNS = 3
+BIN_S = 0.004   # the grid heatmap's ray bins
 
 
 def _values(xs):
@@ -136,12 +140,31 @@ def test_a_unit_impulse_has_0_db_in_every_band():
     np.testing.assert_allclose(band_gains(2.0 * impulse, FS), 20.0 * np.log10(2.0), atol=1e-9)
 
 
-def test_sti_levels_come_in_phase_2():
-    mtf = np.asarray(REFERENCE["irs"]["decay_rt1.2"]["mtf"])
-    with pytest.raises(NotImplementedError):
-        sti_from_mtf(mtf, speech_db=np.full(7, 60.0))
-    with pytest.raises(NotImplementedError):
-        sti_from_mtf(mtf, noise_db=np.full(7, 30.0))
+def test_binned_energy_gives_the_mtf_of_the_ir():
+    """A grid point has only its 4 ms energy bins per band: their MTF is the IR's within 0.02."""
+    ir = IRS["decay_rt1.2"]
+    n = mtf_padded_length(ir.size, FS)
+    per_bin = int(round(BIN_S * FS))
+    n_bins = -(-n // per_bin)
+    padded = np.pad(ir, (0, n_bins * per_bin - ir.size))
+    bands = np.stack([filter_until_rung_out(sos, ring, padded) for sos, ring in octave_bank_sos(FS).values()])
+    binned = (bands ** 2).reshape(len(OCTAVE_BANDS_HZ), n_bins, per_bin).sum(axis=-1)
+    np.testing.assert_allclose(mtf_from_binned_energy(binned, BIN_S), mtf_from_ir(ir, FS), rtol=0, atol=0.02)
+
+
+@pytest.mark.parametrize("rt", [0.5, 1.2, 2.5])
+def test_an_exponential_decay_gives_the_closed_form_mtf(rt):
+    """Houtgast & Steeneken 1985: an exponential energy decay of reverberation time T has
+    m(F) = 1 / sqrt(1 + (2 pi F T / 13.8)^2)."""
+    times = (np.arange(int(5 * rt / BIN_S)) + 0.5) * BIN_S
+    energy = np.exp(-13.8 * times / rt)
+    expected = 1.0 / np.sqrt(1.0 + (2 * np.pi * MODULATION_FREQUENCIES_HZ * rt / 13.8) ** 2)
+    found = mtf_from_binned_energy(np.vstack([energy, 3.0 * energy]), BIN_S)
+    np.testing.assert_allclose(found, np.vstack([expected, expected]), rtol=0, atol=0.005)
+
+
+def test_binned_energy_without_energy_is_nan():
+    assert np.all(np.isnan(mtf_from_binned_energy(np.zeros((7, 50)), BIN_S)))
 
 
 def test_an_ambisonic_ir_is_analysed_on_channel_0():

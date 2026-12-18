@@ -9,6 +9,8 @@ analyser utils.room_acoustics) and the decay-based export trim (utils.audio_proc
 * a band-limited IR (PFFDTD) leaves out the bands above its limit, and the single numbers that
   need them;
 * an ambisonic IR is measured on its W channel;
+* ``speech_transfer``: the noise-free MTF (3 decimals) and the band gains re the free field at 1 m (0 dB for a
+  unit impulse), null above a band limit, no gains for an IR of unknown scale;
 * the trim follows the energy decay (not the direct sound's level) and fades out.
 """
 
@@ -18,6 +20,8 @@ import pytest
 from utils.acoustic_measurement import measure_ir, try_measure_ir
 from utils.audio_processing import trim_ir
 from utils.room_acoustics import RoomAnalyser
+from utils.room_acoustics.energy import band_gains
+from utils.room_acoustics.sti import sti_from_mtf
 
 FS = 48000
 
@@ -128,3 +132,35 @@ def test_trim_keeps_channels_and_leaves_silence_alone():
     assert out.shape[0] < stacked.shape[0]
     silent = np.zeros(100)
     assert trim_ir(silent, FS) is silent
+
+
+def test_speech_transfer_holds_the_noise_free_mtf_and_the_band_gains_re_1_m():
+    ir = _decay_ir(1.2)
+    speech = measure_ir(ir, FS)["speech_transfer"]
+    assert speech["bands"] == [125, 250, 500, 1000, 2000, 4000, 8000]
+    analyser = RoomAnalyser(ir, FS)
+    assert np.array(speech["mtf"]).shape == (7, 14)
+    np.testing.assert_allclose(speech["mtf"], np.round(analyser.mtf(), 3), atol=1e-12)
+    np.testing.assert_allclose(speech["gain_db"], np.round(band_gains(ir, FS), 2), atol=1e-12)
+
+
+def test_the_free_field_at_1_m_has_0_db_gains_and_an_almost_perfect_mtf():
+    impulse = np.zeros(FS // 2)
+    impulse[int(0.003 * FS)] = 1.0          # 1 m away on the app's 1/r scale
+    speech = measure_ir(impulse, FS)["speech_transfer"]
+    assert speech["gain_db"] == [0.0] * 7
+    # only the octave filters' own ringing lowers it (most at 125 Hz, 12.5 Hz)
+    assert sti_from_mtf(np.array(speech["mtf"])) > 0.99
+    np.testing.assert_allclose(speech["mtf"][3:], 1.0, atol=0.02)
+
+
+def test_speech_transfer_leaves_out_the_bands_above_a_band_limit():
+    speech = measure_ir(_decay_ir(1.0), FS, band_limit_hz=2000.0)["speech_transfer"]
+    for f, row, gain in zip(speech["bands"], speech["mtf"], speech["gain_db"]):
+        above = f * np.sqrt(2) > 2000.0
+        assert (row is None) == above and (gain is None) == above, f
+
+
+def test_an_ir_of_unknown_scale_keeps_its_mtf_but_no_gains():
+    speech = measure_ir(_decay_ir(1.0), FS, known_scale=False)["speech_transfer"]
+    assert "gain_db" not in speech and len(speech["mtf"]) == 7

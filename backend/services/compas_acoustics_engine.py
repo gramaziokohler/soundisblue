@@ -114,7 +114,7 @@ class PairResponse:
     rir: np.ndarray
     generation: dict
     # utils.acoustic_measurement.measure_ir of the untrimmed response:
-    # {"acoustic_parameters": ..., "acoustic_parameters_bands": ...}; None when it failed
+    # {"acoustic_parameters": ..., "acoustic_parameters_bands": ..., "speech_transfer": ...}; None when it failed
     metrics: Optional[dict] = None
 
 

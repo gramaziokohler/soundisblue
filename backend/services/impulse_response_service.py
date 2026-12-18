@@ -145,7 +145,7 @@ class ImpulseResponseService:
             space_id: Owning space — the IR is stored under
                 ``impulse_responses/<space_id>/`` so one user never
                 sees or shares another's uploaded IRs.
-            known_metrics: ``acoustic_parameters`` / ``acoustic_parameters_bands`` already measured
+            known_metrics: ``acoustic_parameters`` / ``acoustic_parameters_bands`` / ``speech_transfer`` already measured
                 for this IR (a simulation run's, on its untrimmed response); else the file is measured.
 
         Returns:
@@ -220,7 +220,8 @@ class ImpulseResponseService:
         metrics = known_metrics or {}
         if not metrics and measure:  # measure=False: the caller has the metrics elsewhere (a grid heatmap)
             from utils.acoustic_measurement import try_measure_ir
-            metrics = try_measure_ir(audio_data[0], sample_rate, f"IR '{name}'")
+            # a file's scale is unknown: its speech transfer keeps the MTF, not the band gains re 1 m
+            metrics = try_measure_ir(audio_data[0], sample_rate, f"IR '{name}'", known_scale=False)
 
         # Create metadata
         metadata = ImpulseResponseMetadata(
@@ -237,6 +238,7 @@ class ImpulseResponseService:
             band_limit_hz=detect_band_limit_hz(audio_data[0], sample_rate),
             acoustic_parameters=metrics.get("acoustic_parameters"),
             acoustic_parameters_bands=metrics.get("acoustic_parameters_bands"),
+            speech_transfer=metrics.get("speech_transfer"),
         )
 
         return metadata, output_path

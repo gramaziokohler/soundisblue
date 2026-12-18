@@ -359,14 +359,12 @@ def package_analysis_files(package: dict) -> list[str]:
     """``analysis/`` JSON filenames the copied cards reference."""
     names: list[str] = []
     for _, cfg in package["analysis_configs"]:
-        # The card's own run, then one per zone slot of a scene split into zones (frontend sceneZones.zoneFileIds).
+        # The card's own scenario, then one per zone slot of a scene split into zones (frontend sceneScenarioIds).
+        # Foley and speech results live on the card itself: no file to copy.
         runs = [cfg, *(run for run in cfg.get("zoneRuns") or [] if isinstance(run, dict))]
         for run in runs:
             if run.get("scenarioId"):
                 names.append(f"scenarios_{run['scenarioId']}.json")
-            foley = run.get("foleyResult")
-            if isinstance(foley, dict) and foley.get("foleyId"):
-                names.append(f"scenarios_{foley['foleyId']}.json")
         result = cfg.get("analysisResult")
         if isinstance(result, dict) and result.get("analysisId"):
             names.append(f"analysis_{result['analysisId']}.json")

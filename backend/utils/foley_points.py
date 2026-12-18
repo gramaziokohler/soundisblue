@@ -7,8 +7,9 @@ FOLEY_POINTS_MAX ``points`` along it. ``split_foley_points`` turns such an entry
 positioned entry per point:
 
 * ids ``<id>_p1`` .. ``<id>_pN`` (never ``_<n>``, which trigger references read as an iteration);
-* the same Text-to-Audio prompt, so each part is a separate generation of the same sound (clips
-  get no fixed seed, so the parts differ); "(part k)" is added to the display name only;
+* the same Text-to-Audio prompt plus, after the first part, FOLEY_POINT_PROMPT_DETAIL: generated files
+  are named by a hash of the prompt, so identical prompts would give one identical clip per part (a
+  correlated, comb-filtered phantom); "(part k)" is added to the display name;
 * level ``levelDbA - 10·log10(N)``: N uncorrelated sources at that level sum to the agent's level;
 * placed by its point, not by a linked object (``objectsInvolved`` emptied).
 
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 import math
 
-from config.constants import FOLEY_POINT_LEVEL_DECIMALS, FOLEY_POINTS_MAX
+from config.constants import FOLEY_POINT_LEVEL_DECIMALS, FOLEY_POINT_PROMPT_DETAIL, FOLEY_POINTS_MAX
 
 _POINT_DIMENSIONS = 3
 
@@ -66,6 +67,10 @@ def split_foley_points(sounds: list) -> list[dict]:
                 **base,
                 "id": f"{base.get('id', '')}_p{k}",
                 "soundName": f"{base.get('soundName', '')} (part {k})",
+                "description": (
+                    base.get("description", "") if k == 1
+                    else f"{base.get('description', '')}, {FOLEY_POINT_PROMPT_DETAIL.format(k=k, n=len(points))}"
+                ),
                 "position": point,
                 "objectsInvolved": [],
             }

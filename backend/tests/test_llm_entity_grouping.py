@@ -121,3 +121,17 @@ def test_compact_furniture_caps_ids_and_adds_extent():
     assert piano == furniture["architecturalObjects"][1]
     # original untouched
     assert len(furniture["architecturalObjects"][0]["object_ids"]) == 100
+
+
+def test_compact_furniture_keeps_focus_ids_among_the_samples():
+    ids = {_hex(i): {"min_bounds": [i, 0, 0], "max_bounds": [i + 1, 1, 1]} for i in range(100)}
+    furniture = {"architecturalObjects": [{"name": "Chairs", "object_ids": ids}]}
+    focus = {_hex(57), _hex(98)}
+    plain = compact_furniture_for_prompt(furniture, 5)["architecturalObjects"][0]
+    assert not focus <= set(plain["object_ids"])
+    kept = compact_furniture_for_prompt(furniture, 5, keep_ids=focus)["architecturalObjects"][0]
+    assert focus <= set(kept["object_ids"]) and len(kept["object_ids"]) == 5
+    assert kept["id_count"] == 100
+    listed = {"architecturalObjects": [{"name": "Lamps", "object_ids": sorted(ids)}]}
+    out = compact_furniture_for_prompt(listed, 5, keep_ids=focus)["architecturalObjects"][0]
+    assert focus <= set(out["object_ids"]) and len(out["object_ids"]) == 5

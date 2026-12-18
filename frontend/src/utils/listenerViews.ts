@@ -8,7 +8,26 @@ import { useGridListenersStore } from '@/store/gridListenersStore';
 import { useReceiversStore } from '@/store/receiversStore';
 import { LISTENER_ORIENTATION } from '@/utils/constants';
 import { gridPointOf } from '@/utils/gridListenerPoints';
-import type { GridListenerData, ListenerViewOrientation } from '@/types/receiver';
+import type { GridListenerData, ListenerViewOrientation, ReceiverData } from '@/types/receiver';
+import type { SceneViewpointPayload } from '@/types/sceneGroup';
+
+/**
+ * Unit view direction (Z-up) of a first-person yaw / pitch, in the viewer camera's convention
+ * (`speckle-camera-controller.ts` updateFirstPersonCamera): yaw 0 looks at -Y, +yaw turns toward -X, +pitch looks up.
+ */
+export function listenerForward(yaw: number, pitch: number): [number, number, number] {
+  return [-Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)];
+}
+
+/** A listener as the point of view of a reference photo (sent to the scenarist). Unsaved yaw / pitch count as 0. */
+export function sceneViewpoint(listener: ReceiverData): SceneViewpointPayload {
+  return {
+    listener_name: listener.name,
+    position: [...listener.position],
+    forward: listenerForward(listener.yaw ?? 0, listener.pitch ?? 0),
+    focal_length_mm: listener.focalLength ?? null,
+  };
+}
 
 /** The saved view at a listener or grid point id: null when none is saved, undefined when no such listener exists. */
 export function savedListenerView(listenerId: string): ListenerViewOrientation | null | undefined {

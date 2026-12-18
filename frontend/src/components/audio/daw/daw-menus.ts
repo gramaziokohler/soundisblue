@@ -105,6 +105,12 @@ export interface TrackMenuModel {
   /** Entity every clip is linked to; `undefined` = none, `null` = clips differ. */
   uniformEntityId: string | null | undefined;
   hasEntityLinks: boolean;
+  /** Groups of the track's scene (display order); absent outside a scene. */
+  sceneGroups?: Array<{ id: string; name: string }>;
+  /** Group the track plays in. */
+  currentSceneGroupId?: string;
+  /** Tracks the group rows act on (the selected tracks when this one is among them). */
+  groupTargetCount?: number;
 }
 
 export interface TrackMenuActions {
@@ -117,6 +123,37 @@ export interface TrackMenuActions {
   onClearEntityLinks: () => void;
   onClearClips: () => void;
   onResetTrack: () => void;
+  /** Move the target tracks into a group of their scene. */
+  onMoveToGroup?: (groupId: string) => void;
+  /** A new custom group "Group N" holding the target tracks. */
+  onNewGroupFromSelection?: () => void;
+}
+
+/** "Move to group ▸" (radio list of the scene's groups) and "New group from selection" — one undo step each. */
+function groupRows(m: TrackMenuModel, a: TrackMenuActions): Array<NestedMenuItem | false> {
+  const groups = m.sceneGroups;
+  if (!groups) return [];
+  const count = m.groupTargetCount ?? 1;
+  const suffix = count > 1 ? ` (${count} tracks)` : '';
+  const current = groups.find((g) => g.id === m.currentSceneGroupId);
+  return [
+    { kind: 'separator', key: 'sep-groups' },
+    groups.length > 1 && !!a.onMoveToGroup && {
+      kind: 'submenu',
+      key: 'move-to-group',
+      label: `Move to group${suffix}`,
+      hint: current?.name,
+      items: groups.map((g) => ({
+        kind: 'radio' as const,
+        key: g.id,
+        label: g.name,
+        checked: g.id === m.currentSceneGroupId,
+        onSelect: () => a.onMoveToGroup?.(g.id),
+      })),
+    },
+    !!a.onNewGroupFromSelection
+      && { kind: 'action', key: 'new-group', label: `New group from selection${suffix}`, onSelect: a.onNewGroupFromSelection },
+  ];
 }
 
 /** Track rows without the title (the clip menu nests them under "Track ▸"). */
@@ -133,6 +170,7 @@ export function buildTrackMenuBody(m: TrackMenuModel, a: TrackMenuActions): Nest
     { kind: 'separator', key: 'sep-nav' },
     a.onOpenSoundCard && { kind: 'action', key: 'open-card', label: 'Open sound card', onSelect: a.onOpenSoundCard },
     a.onZoomToEntity && { kind: 'action', key: 'zoom', label: 'Zoom to entity', onSelect: a.onZoomToEntity },
+    ...groupRows(m, a),
     { kind: 'separator', key: 'sep-reset' },
     { kind: 'action', key: 'clear-links', label: 'Clear entity links', disabled: !m.hasEntityLinks, onSelect: a.onClearEntityLinks },
     { kind: 'action', key: 'reset-track', label: 'Reset track', title: 'Back to the orchestrated / automatic schedule', onSelect: a.onResetTrack },

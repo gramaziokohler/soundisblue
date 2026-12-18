@@ -215,6 +215,77 @@ def test_the_analysis_job_writes_into_the_callers_folder(started, monkeypatch):
     assert json.loads(written.read_text(encoding="utf-8"))["objects"] == [{"name": "Desk"}]
 
 
+def _quiet_job_store(monkeypatch) -> list:
+    """Job store calls replaced; returns the payloads ``complete`` received."""
+    completed: list = []
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    async def complete(_job_id, payload):
+        completed.append(payload)
+        return True
+
+    async def not_cancelled(*_args, **_kwargs):
+        return False
+
+    for name in ("set_progress", "mark_cancelled"):
+        monkeypatch.setattr(generation.job_store, name, nothing)
+    monkeypatch.setattr(generation.job_store, "complete", complete)
+    monkeypatch.setattr(generation.job_store, "is_cancel_requested", not_cancelled)
+    return completed
+
+
+def test_the_analysis_job_keeps_the_zones(started, monkeypatch):
+    space = _space()
+    zones = [{"id": "zone_1", "title": "Kitchen", "typology": "kitchen", "object_ids": ["a"], "people_share": 1.0,
+              "outline": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3}}]
+
+    class Llm:
+        async def stream_analyze_3dmodel(self, *_args, **_kwargs):
+            yield {"type": "object", "name": "Desk"}
+            yield {"type": "zones", "zones": zones}
+
+    monkeypatch.setattr(generation, "llm_service", Llm())
+    completed = _quiet_job_store(monkeypatch)
+
+    assert _client(_app(generation.router), space).post("/api/analyze-3dmodel", json={"entities": []}).status_code == 200
+    [(_, run)] = started
+    asyncio.run(run("job-1"))
+
+    [written] = list(paths.analysis_dir(space).glob("analysis_*.json"))
+    saved = json.loads(written.read_text(encoding="utf-8"))
+    assert saved["objects"] == [{"name": "Desk"}]  # the zones event is not an object
+    assert saved["zones"] == zones and completed[0]["zones"] == zones
+
+
+def test_the_shared_beds_job_returns_the_beds(started, monkeypatch):
+    space = _space()
+    analysis_id = _id()
+    bounds = {"min": [0, 0, 0], "max": [4, 5, 3], "width": 4, "depth": 5, "height": 3}
+    _write(space, "analysis", analysis_id, {"objects": [], "meta": {"total_bounds": bounds}})
+    seen: dict = {}
+
+    class Llm:
+        async def async_shared_beds(self, **kwargs):
+            seen.update(kwargs)
+            return {"beds": [{"id": "hvac_1"}]}
+
+    monkeypatch.setattr(generation, "llm_service", Llm())
+    completed = _quiet_job_store(monkeypatch)
+
+    body = {"user_context": "a flat", "space_typology": "apartment", "liveliness": "calm", "people_count": 4,
+            "analysis_id": analysis_id}
+    assert _client(_app(generation.router), space).post("/api/shared-beds", json=body).status_code == 200
+    [(job_space, run)] = started
+    asyncio.run(run("job-1"))
+
+    assert job_space == space
+    assert completed == [{"kind": "shared_beds", "beds": [{"id": "hvac_1"}]}]
+    assert seen["space_typology"] == "apartment" and seen["people_count"] == 4
+    assert seen["furniture_list"]["meta"]["total_bounds"] == bounds
+
+
 def test_the_agents_write_into_the_callers_folder(analysis_root, monkeypatch):
     space = _space()
     svc = LLMService.__new__(LLMService)  # no LLM client: every call below is replaced

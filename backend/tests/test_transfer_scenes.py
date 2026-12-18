@@ -52,9 +52,11 @@ def source_data() -> dict:
         "analysis_state": {
             "active_tab": 0,
             "configs": [
-                {"type": "model-analysis", "analysisResult": {"analysisId": "an1", "architecturalObjects": [{"name": "x"}]}},
+                {"type": "model-analysis", "analysisResult": {"analysisId": "an1", "architecturalObjects": [{"name": "x"}],
+                                                     "zones": [{"id": "zone_1", "object_ids": ["obj-a"]}]}},
                 {"type": "scenario", "parentContextOriginalIndex": 0, "display_name": "Morning", "scenarioId": "sc1",
-                 "sound_config_indices": [0, 1]},
+                 "sceneScope": {"objectIds": ["obj-a"], "area": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3}},
+                 "viewpointListenerId": "rcv-1", "sound_config_indices": [0, 1]},
                 {"type": "text", "parentContextOriginalIndex": 0, "textInput": "Rain",
                  "drawnArea": {"points": [[0, 0]]}, "sound_config_indices": [2],
                  "prompts": [{"id": "p", "text": "t", "selected": True, "entities": [{"id": "obj-a"}], "position": [1, 2, 3]}]},
@@ -171,6 +173,11 @@ def test_strip_spatial_for_other_model():
     assert "drawnArea" not in rain
     assert rain["prompts"][0]["entities"] == [] and "position" not in rain["prompts"][0]
     assert merged["analysis_state"]["configs"][1]["analysisResult"]["architecturalObjects"] == []
+    # zones hold object ids and outlines of the source model
+    assert "zones" not in merged["analysis_state"]["configs"][1]["analysisResult"]
+    # the scene scope and the photo viewpoint hold object ids and positions of the source model
+    morning = merged["analysis_state"]["configs"][2]
+    assert "sceneScope" not in morning and "viewpointListenerId" not in morning
 
 
 def test_same_model_keeps_links_and_positions():
@@ -179,6 +186,154 @@ def test_same_model_keeps_links_and_positions():
     ev = merged["sound_events"][1]
     assert ev["position"] == [5.0, 6.0, 7.0] and ev["entity_index"] == 7
     assert merged["sound_configs"][1]["entity_node_ids"] == ["obj-a"]
+    morning = merged["analysis_state"]["configs"][2]
+    assert morning["sceneScope"]["objectIds"] == ["obj-a"] and morning["viewpointListenerId"] == "rcv-1"
+
+
+def _grouped_source() -> dict:
+    """``source_data`` whose "Morning" scene has a Shared group and a kitchen zone holding its first sound."""
+    source = source_data()
+    morning = source["analysis_state"]["configs"][1]
+    morning["scene_id"] = "scene-morning"
+    morning["sceneGroups"] = [
+        {"id": "shared", "name": "Shared", "kind": "shared"},
+        {"id": "g-kitchen", "name": "Kitchen", "kind": "zone",
+         "zone": {"area": {"polygon": [[0, 0], [4, 0], [4, 3]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-a", "obj-b"], "peopleShare": 0.4}},
+    ]
+    source["sound_configs"][0]["scene_group_id"] = "g-kitchen"
+    source["muted_scene_groups"] = ["scene-morning::g-kitchen"]
+    source["soloed_scene_groups"] = ["scene-morning::shared"]
+    source["scene_group_volumes_db"] = {"scene-morning::g-kitchen": -3.0}
+    return source
+
+
+def test_extract_carries_groups_and_the_card_group():
+    package = extract_package(_grouped_source(), scene_numbers=[0], strip_entities=False, reset_positions=False)
+    morning = dict(package["analysis_configs"])[1]
+    assert [g["name"] for g in morning["sceneGroups"]] == ["Shared", "Kitchen"]
+    kitchen_id = morning["sceneGroups"][1]["id"]
+    cards = dict(package["sound_configs"])
+    assert cards[0]["scene_group_id"] == kitchen_id
+    assert cards[1].get("scene_group_id") is None  # unset = the Shared group
+
+
+def test_copied_groups_get_fresh_ids_and_their_cards_follow():
+    source = _grouped_source()
+    merged = merge_package(target_data(), extract_package(source, scene_numbers=[0], strip_entities=False,
+                                                          reset_positions=False, new_id=_ids()))
+    morning = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")
+    ids = [g["id"] for g in morning["sceneGroups"]]
+    assert len(set(ids)) == 2 and not {"shared", "g-kitchen"} & set(ids)
+    kitchen = morning["sceneGroups"][1]
+    assert kitchen["kind"] == "zone" and kitchen["zone"]["objectIds"] == ["obj-a", "obj-b"]
+    assert kitchen["zone"]["area"]["polygon"] == [[0, 0], [4, 0], [4, 3]]
+    copied = merged["sound_configs"][1:]
+    assert copied[0]["scene_group_id"] == kitchen["id"]
+    assert copied[1].get("scene_group_id") is None
+    # the source is untouched
+    assert source["analysis_state"]["configs"][1]["sceneGroups"][1]["id"] == "g-kitchen"
+    assert source["sound_configs"][0]["scene_group_id"] == "g-kitchen"
+
+
+def test_another_model_keeps_the_zone_outline_without_its_objects():
+    merged = merge_package(target_data(), extract_package(_grouped_source(), scene_numbers=[0],
+                                                          strip_entities=True, reset_positions=False))
+    kitchen = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")[
+        "sceneGroups"][1]
+    assert kitchen["kind"] == "zone" and kitchen["zone"]["objectIds"] == []
+    assert kitchen["zone"]["area"]["z_max"] == 3 and kitchen["zone"]["peopleShare"] == 0.4
+
+
+def test_reset_positions_turn_zone_groups_into_custom_groups():
+    merged = merge_package(target_data(), extract_package(_grouped_source(), scene_numbers=[0], new_id=_ids()))
+    groups = next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")[
+        "sceneGroups"]
+    assert [g["kind"] for g in groups] == ["shared", "custom"]
+    assert all("zone" not in g for g in groups)
+    assert merged["sound_configs"][1]["scene_group_id"] == groups[1]["id"]  # the card stays in its group
+    SoundscapeData(**merged)
+
+
+def _zone_run(group_id: str, zone_id: str, scenario_id: str, foley_id: str | None) -> dict:
+    return {
+        "groupId": group_id, "zoneId": zone_id,
+        "scenarioResult": {"scenarios": [{"title": f"{zone_id} story"}]}, "scenarioId": scenario_id,
+        "foleyResult": {"foleyId": foley_id, "sounds": [{"soundName": "Kettle"}]} if foley_id else None,
+        "selectedFoleyKeys": ["Kettle"] if foley_id else [],
+        "speechResult": {"speeches": [{"text": f"hello from {zone_id}"}]}, "speechId": f"sp-{zone_id}",
+    }
+
+
+def _zoned_source() -> dict:
+    """``_grouped_source`` whose "Morning" scene is split into two zones (kitchen, hall), each with its own run."""
+    source = _grouped_source()
+    morning = source["analysis_state"]["configs"][1]
+    morning["sceneGroups"].append(
+        {"id": "g-hall", "name": "Hall", "kind": "zone",
+         "zone": {"area": {"polygon": [[4, 0], [8, 0], [8, 3]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-c"], "peopleShare": 0.6}})
+    morning["zoneRuns"] = [
+        _zone_run("g-kitchen", "zone_1", "sc-kitchen", "fol-kitchen"),
+        _zone_run("g-hall", "zone_2", "sc-hall", None),
+    ]
+    morning["zonesDecision"] = "zones"
+    morning["sharedBeds"] = {"beds": [{"soundName": "Crowd", "spl": 55}]}
+    return source
+
+
+def _morning(merged: dict) -> dict:
+    return next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")
+
+
+def test_every_zone_file_of_a_sent_scene_is_listed():
+    package = extract_package(_zoned_source(), scene_numbers=[0])
+    assert package_analysis_files(package) == [
+        "analysis_an1.json",
+        "scenarios_sc1.json", "scenarios_sc-kitchen.json", "scenarios_fol-kitchen.json", "scenarios_sc-hall.json",
+    ]
+
+
+def test_zone_runs_follow_their_renamed_groups():
+    source = _zoned_source()
+    package = extract_package(source, scene_numbers=[0], strip_entities=True, reset_positions=False, new_id=_ids())
+    morning = _morning(merge_package(target_data(), package))
+    groups = {g["name"]: g["id"] for g in morning["sceneGroups"]}
+    runs = morning["zoneRuns"]
+    assert [r["groupId"] for r in runs] == [groups["Kitchen"], groups["Hall"]]
+    # the files keep their ids, as the single-scene scenarioId does: the card and the copied files agree
+    assert [r["scenarioId"] for r in runs] == ["sc-kitchen", "sc-hall"]
+    assert runs[0]["foleyResult"]["foleyId"] == "fol-kitchen" and runs[1]["foleyResult"] is None
+    listed = package_analysis_files(package)
+    assert all(f"scenarios_{r['scenarioId']}.json" in listed for r in runs)
+    # the results are text: they travel with the card, as do the zones decision and the Shared beds
+    assert runs[0]["speechResult"] == {"speeches": [{"text": "hello from zone_1"}]}
+    assert runs[0]["selectedFoleyKeys"] == ["Kettle"] and runs[1]["zoneId"] == "zone_2"
+    assert morning["zonesDecision"] == "zones"
+    assert morning["sharedBeds"] == {"beds": [{"soundName": "Crowd", "spl": 55}]}
+    # the source is untouched
+    assert [r["groupId"] for r in source["analysis_state"]["configs"][1]["zoneRuns"]] == ["g-kitchen", "g-hall"]
+
+
+def test_reset_positions_keep_the_zone_runs_on_their_custom_groups():
+    merged = merge_package(target_data(), extract_package(_zoned_source(), scene_numbers=[0], new_id=_ids()))
+    morning = _morning(merged)
+    custom = [g["id"] for g in morning["sceneGroups"] if g["kind"] == "custom"]
+    assert len(custom) == 2
+    assert [r["groupId"] for r in morning["zoneRuns"]] == custom
+    assert [r["scenarioId"] for r in morning["zoneRuns"]] == ["sc-kitchen", "sc-hall"]
+    assert morning["zoneRuns"][0]["scenarioResult"] == {"scenarios": [{"title": "zone_1 story"}]}
+    SoundscapeData(**merged)
+
+
+def test_group_mute_solo_and_volume_of_sent_scenes_are_dropped():
+    target = target_data()
+    target["muted_scene_groups"] = ["scene-b::g-b"]
+    target["scene_group_volumes_db"] = {"scene-b::g-b": -12.0}
+    merged = merge_package(target, extract_package(_grouped_source(), scene_numbers=[0], new_id=_ids()))
+    assert merged["muted_scene_groups"] == ["scene-b::g-b"]
+    assert merged.get("soloed_scene_groups") is None
+    assert merged["scene_group_volumes_db"] == {"scene-b::g-b": -12.0}
 
 
 def test_into_empty_home_project():

@@ -149,6 +149,18 @@ export function computePolygonBounds(
 }
 
 /**
+ * Area of a simple 2D polygon (shoelace formula), whatever its winding; 0 below three points.
+ */
+export function polygonArea2D(polygon: [number, number][]): number {
+  if (polygon.length < 3) return 0;
+  let twiceArea = 0;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    twiceArea += polygon[j][0] * polygon[i][1] - polygon[i][0] * polygon[j][1];
+  }
+  return Math.abs(twiceArea) / 2;
+}
+
+/**
  * Triangulate a 2D polygon using earcut.
  * Returns an array of triangle vertex indices.
  */

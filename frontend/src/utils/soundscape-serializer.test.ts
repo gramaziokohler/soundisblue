@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildSoundscapeSavePayload, restoreSoundscapeState } from './soundscape-serializer';
+import {
+  buildAnalysisStateSave,
+  buildSoundscapeSavePayload,
+  restoreAnalysisState,
+  restoreSoundscapeState,
+} from './soundscape-serializer';
+import type { AnalysisConfig } from '@/types/analysis';
 import type { SoundscapeData } from '@/types/soundscape';
 
 /** A save written after cards were reordered without remapping prompt_index. */
@@ -162,5 +168,164 @@ describe('simulation offset of a linked sound', () => {
     const { restored, saved } = roundTripEvents(staleSave());
     expect(restored.every((e) => e.simulation_offset === undefined)).toBe(true);
     expect(saved.every((e) => !('simulation_offset' in e) || e.simulation_offset === undefined)).toBe(true);
+  });
+});
+
+describe('scope and photo viewpoint of a scene card', () => {
+  const scenario = (over: Record<string, unknown> = {}) =>
+    ({ type: 'scenario', display_name: 'Morning', userContext: 'coffee', ...over }) as unknown as AnalysisConfig;
+  const outline = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+
+  it('round-trips the scope and the linked listener', () => {
+    const card = scenario({ sceneScope: { objectIds: ['a', 'b'], area: outline }, viewpointListenerId: 'r1' });
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].sceneScope).toEqual({ objectIds: ['a', 'b'], area: outline });
+    expect(analysis_state.configs[0].viewpointListenerId).toBe('r1');
+
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.sceneScope).toEqual({ objectIds: ['a', 'b'], area: outline });
+    expect(restored.type === 'scenario' && restored.viewpointListenerId).toBe('r1');
+  });
+
+  it('writes no key for a whole-model scene without a viewpoint', () => {
+    const { analysis_state } = buildAnalysisStateSave([scenario({ viewpointListenerId: null })], [], 0);
+    expect('sceneScope' in analysis_state.configs[0]).toBe(false);
+    expect('viewpointListenerId' in analysis_state.configs[0]).toBe(false);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect('sceneScope' in restored).toBe(false);
+    expect('viewpointListenerId' in restored).toBe(false);
+  });
+});
+
+describe('sound groups of a scene', () => {
+  const area = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+  const groups = [
+    { id: 'z1', name: 'Kitchen', kind: 'zone' as const, zone: { area, objectIds: ['o1'], peopleShare: 0.5 } },
+    { id: 'c1', name: 'Mine', kind: 'custom' as const },
+  ];
+  const settings = { duration: 10, steps: 25, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false };
+
+  it('round-trips the groups, each card group and the group mute / solo / volume', () => {
+    const card = { type: 'scenario', display_name: 'Morning', scene_id: 'S1', sceneGroups: groups } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].sceneGroups).toEqual(groups);
+    const restoredCard = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restoredCard.sceneGroups).toEqual(groups);
+
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    restored.soundConfigs[0].sceneGroupId = 'z1';
+    restored.soundConfigs[1].sceneGroupId = 'c1';
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      {}, {}, [], [], null, [], null, undefined, {}, {}, [], [], {}, {}, {}, null,
+      { mutedSceneGroups: ['S1::z1'], soloedSceneGroups: ['S1::c1'], sceneGroupVolumesDb: { 'S1::shared': -4 } },
+    ).soundscape_data;
+    expect(saved.sound_configs.map((c) => c.scene_group_id)).toEqual(['z1', 'c1', undefined]);
+    expect(saved.muted_scene_groups).toEqual(['S1::z1']);
+    expect(saved.soloed_scene_groups).toEqual(['S1::c1']);
+    expect(saved.scene_group_volumes_db).toEqual({ 'S1::shared': -4 });
+
+    const again = restoreSoundscapeState(saved, '/audio');
+    expect(again.soundConfigs.map((c) => c.sceneGroupId)).toEqual(['z1', 'c1', undefined]);
+    expect(again.mutedSceneGroups).toEqual(['S1::z1']);
+    expect(again.soloedSceneGroups).toEqual(['S1::c1']);
+    expect(again.sceneGroupVolumesDb).toEqual({ 'S1::shared': -4 });
+  });
+
+  it('restores an older save as the Shared group with no group state', () => {
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    expect(restored.soundConfigs.every((c) => c.sceneGroupId === undefined)).toBe(true);
+    expect(restored.mutedSceneGroups).toEqual([]);
+    expect(restored.soloedSceneGroups).toEqual([]);
+    expect(restored.sceneGroupVolumesDb).toEqual({});
+  });
+
+  it('writes no group key when there is nothing to save', () => {
+    const card = { type: 'scenario', display_name: 'Morning', scene_id: 'S1' } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card, { ...card, sceneGroups: [] } as AnalysisConfig], [], 0);
+    expect(analysis_state.configs.every((c) => !('sceneGroups' in c))).toBe(true);
+    expect('sceneGroups' in restoreAnalysisState(analysis_state).analysisConfigs[0]).toBe(false);
+
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      {}, {}, [], [], null, [], null, undefined, {}, {}, [], [], {}, {}, {}, null,
+      { mutedSceneGroups: [], soloedSceneGroups: [], sceneGroupVolumesDb: {} },
+    ).soundscape_data;
+    expect(saved.sound_configs.every((c) => !('scene_group_id' in c) || c.scene_group_id === undefined)).toBe(true);
+    expect(saved.muted_scene_groups).toBeUndefined();
+    expect(saved.soloed_scene_groups).toBeUndefined();
+    expect(saved.scene_group_volumes_db).toBeUndefined();
+  });
+});
+
+describe('zones of a space and the zone runs of a scene', () => {
+  const outline = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+  const zones = [
+    { id: 'zone_1', title: 'Kitchen', typology: 'kitchen', object_ids: ['k1'], people_share: 0.3, outline },
+    { id: 'zone_2', title: 'Dining', typology: 'dining room', object_ids: ['d1', 'd2'], people_share: 0.7, outline },
+  ];
+  const slot = (groupId: string, scenarioId: string, foleyId: string) => ({
+    groupId,
+    zoneId: groupId,
+    scenarioResult: { scenarios: [], scenarioId },
+    scenarioId,
+    foleyResult: { scenarios: [], foleyId },
+    selectedFoleyKeys: ['T__Cups'],
+    speechResult: { speeches: [], speechId: `${foleyId}-sp` },
+    speechId: `${foleyId}-sp`,
+  });
+  const bed = {
+    id: 'bed_1', soundName: 'Room tone', description: 'hum', duration: '00:30', timestamps: ['00:00'],
+    category: 'background sound', objectsInvolved: [], position: [1, 1, 1.5], spl: '-44 dBFS', spatial: false, copyCount: 1,
+  };
+
+  it('round-trips the analysis zones', () => {
+    const card = {
+      type: 'model-analysis', display_name: 'Space',
+      analysisResult: { analysisId: 'an-1', architecturalObjects: [], spaceTitle: 'Restaurant', zones },
+    } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].analysisResult?.zones).toEqual(zones);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'model-analysis' && restored.analysisResult?.zones).toEqual(zones);
+  });
+
+  it('round-trips the zone slots, the decision and the shared beds, and keeps every zone file', () => {
+    const runs = [slot('zone_1', 'scn-1', 'fol-1'), slot('zone_2', 'scn-2', 'fol-2')];
+    const card = {
+      type: 'scenario', display_name: 'Dinner', scenarioId: null,
+      zoneRuns: runs, zonesDecision: 'zones', sharedBeds: { beds: [bed], done: false },
+    } as unknown as AnalysisConfig;
+    const { analysis_state, scenario_ids } = buildAnalysisStateSave([card], [], 0);
+    expect(scenario_ids).toEqual(['scn-1', 'fol-1', 'scn-2', 'fol-2']);
+
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.zoneRuns).toEqual(runs);
+    expect(restored.type === 'scenario' && restored.zonesDecision).toBe('zones');
+    // `done` false (only the crowd bed, say) survives a reload, so a resume asks the shared-beds agent again.
+    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed], done: false });
+  });
+
+  it('reads shared beds saved without `done` as not done', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', zoneRuns: [slot('zone_1', 'scn-1', 'fol-1')], sharedBeds: { beds: [bed], done: true } } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    delete analysis_state.configs[0].sharedBeds?.done;
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed], done: false });
+  });
+
+  it('writes no zone key for a scene that was never split', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', scenarioId: 'scn' } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    for (const key of ['zoneRuns', 'zonesDecision', 'sharedBeds']) expect(key in analysis_state.configs[0]).toBe(false);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    for (const key of ['zoneRuns', 'zonesDecision', 'sharedBeds']) expect(key in restored).toBe(false);
+  });
+
+  it('keeps "One scene for all" so the zones step does not ask again', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', zonesDecision: 'single' } as unknown as AnalysisConfig;
+    const restored = restoreAnalysisState(buildAnalysisStateSave([card], [], 0).analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.zonesDecision).toBe('single');
   });
 });

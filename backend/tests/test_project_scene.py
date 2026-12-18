@@ -22,7 +22,7 @@ from services import directivity_service
 from services.metadata_store import MetadataStore, user_hash_for_email
 from services.project_scene_service import ProjectSceneService
 from services.scene_transfer_service import SceneTransferService
-from tests.test_transfer_scenes import source_data, target_data
+from tests.test_transfer_scenes import _zoned_source, source_data, target_data
 
 WAV = b"RIFF-sound"
 
@@ -137,6 +137,27 @@ def test_a_scene_comes_back_as_it_was_saved(env):
     assert data["sound_configs"][0]["entity_node_ids"] == ["object-1"]
     assert data["sound_events"][0]["position"] == [1.0, 2.0, 3.0]
     assert data["receivers"][0]["name"] == "Seat"
+
+
+def test_sound_groups_come_back_as_they_were_saved(env):
+    """A card's group and the timeline's group mute / solo / volume maps survive a save and a load."""
+    user = env.client
+    pid = user.project("Hall")
+    scene = scene_of(
+        sound_configs=[{"index": 0, "prompt": "Hum", "scene_group_id": "g-zone"}, {"index": 1, "prompt": "Wind"}],
+        muted_scene_groups=["scene-1::g-zone"],
+        soloed_scene_groups=["scene-1::shared"],
+        scene_group_volumes_db={"scene-1::g-zone": -6.5},
+    )
+
+    assert user.save(pid, scene).status_code == 200
+
+    data = user.load(pid).json()["soundscape_data"]
+    assert data["sound_configs"][0]["scene_group_id"] == "g-zone"
+    assert data["sound_configs"][1]["scene_group_id"] is None
+    assert data["muted_scene_groups"] == ["scene-1::g-zone"]
+    assert data["soloed_scene_groups"] == ["scene-1::shared"]
+    assert data["scene_group_volumes_db"] == {"scene-1::g-zone": -6.5}
 
 
 def test_a_scene_saved_before_project_id_loads_and_is_saved_back_with_project_id(env):
@@ -651,6 +672,41 @@ def test_sent_scenes_are_added_to_the_target(env):
     assert (user.folder(target) / "audio" / renamed).read_bytes() == b"a0.wav"
     assert (user.folder(target) / "audio" / "a0.wav").read_bytes() == b"its own a0"
     assert user.load(source).json()["save_revision"] == 1
+
+
+def test_a_scene_split_into_zones_comes_back_as_it_was_saved(env):
+    user = env.client
+    pid = user.project()
+    scene = _zoned_source()
+    assert user.save(pid, scene).status_code == 200
+    saved = scene["analysis_state"]["configs"][1]
+    loaded = user.load(pid).json()["soundscape_data"]["analysis_state"]["configs"][1]
+    for key in ("zoneRuns", "zonesDecision", "sharedBeds", "sceneGroups"):
+        assert loaded[key] == saved[key]
+
+
+def test_a_scene_split_into_zones_is_sent_with_every_zone_file(env):
+    user = env.client
+    zoned = _zoned_source()
+    zone_files = ["sc1", "sc-kitchen", "fol-kitchen", "sc-hall"]
+    (env.analysis / user.space_id).mkdir()
+    for file_id in zone_files:
+        (env.analysis / user.space_id / f"scenarios_{file_id}.json").write_text(file_id, encoding="utf-8")
+    source = user.project("Office")
+    urls = [user.generated(e["audio_filename"], e["audio_filename"].encode()) for e in zoned["sound_events"]]
+    assert user.save(source, zoned, audio_urls=urls, scenario_ids=zone_files).status_code == 200
+    target = user.project("Lobby")
+
+    assert send(user, source, target).status_code == 200
+
+    morning = next(c for c in user.load(target).json()["soundscape_data"]["analysis_state"]["configs"]
+                   if c.get("scene_id") == "scene-morning")
+    copied = user.folder(target) / "analysis"
+    for run in morning["zoneRuns"]:
+        assert (copied / f"scenarios_{run['scenarioId']}.json").read_text(encoding="utf-8") == run["scenarioId"]
+    assert (copied / "scenarios_fol-kitchen.json").is_file()
+    groups = {g["id"] for g in morning["sceneGroups"]}
+    assert {run["groupId"] for run in morning["zoneRuns"]} <= groups
 
 
 def test_scenes_can_be_sent_to_a_project_that_was_never_saved(env):

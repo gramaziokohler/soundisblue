@@ -7,6 +7,44 @@ import { HoverTip } from '@/components/ui/HoverTip';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { IMAGE_PREVIEW, UI_BORDER_RADIUS } from '@/utils/constants';
 
+export interface ImagePreviewModalProps {
+  /** Image source (data URI or URL). */
+  src: string;
+  /** Window title and alt text. */
+  name: string;
+  onClose: () => void;
+}
+
+/**
+ * ImagePreviewModal Component
+ *
+ * The full image in a window (`ModalShell`: Escape or a backdrop click closes it), for callers that open it from
+ * their own control (a menu item) instead of a thumbnail button.
+ *
+ * Usage:
+ * ```tsx
+ * {open && <ImagePreviewModal src={image.dataUrl} name={image.name} onClose={() => setOpen(false)} />}
+ * ```
+ */
+export function ImagePreviewModal({ src, name, onClose }: ImagePreviewModalProps) {
+  return (
+    <ModalShell title={name} onClose={onClose} width={IMAGE_PREVIEW.MODAL_WIDTH}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={name}
+        className="block mx-auto"
+        style={{
+          maxWidth: '100%',
+          maxHeight: IMAGE_PREVIEW.IMAGE_MAX_HEIGHT,
+          objectFit: 'contain',
+          borderRadius: UI_BORDER_RADIUS.SM,
+        }}
+      />
+    </ModalShell>
+  );
+}
+
 export interface ImagePreviewButtonProps {
   /** Image source (data URI or URL). */
   src: string;
@@ -71,22 +109,7 @@ export function ImagePreviewButton({ src, name, size, square, children, classNam
           {children}
         </button>
       </HoverTip>
-      {open && (
-        <ModalShell title={label} onClose={() => setOpen(false)} width={IMAGE_PREVIEW.MODAL_WIDTH}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={label}
-            className="block mx-auto"
-            style={{
-              maxWidth: '100%',
-              maxHeight: IMAGE_PREVIEW.IMAGE_MAX_HEIGHT,
-              objectFit: 'contain',
-              borderRadius: UI_BORDER_RADIUS.SM,
-            }}
-          />
-        </ModalShell>
-      )}
+      {open && <ImagePreviewModal src={src} name={label} onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -166,3 +166,170 @@ def test_spatial_background_flag_survives_orchestration():
     playlist = svc._merge_orchestrate_playlist(llm, foley, {"speeches": []})["playlist"]
     spatial = {e["id"]: e["spatial"] for e in playlist}
     assert spatial == {"traffic_1": True, "room_tone_1": False}
+
+
+# ── Scene scope (focus objects, drawn area, photo viewpoint, zone) ────────────
+
+SCOPE_AREA = {"polygon": [[0, 0], [4, 0], [4, 4], [0, 4]], "z_min": 0.0, "z_max": 3.0}
+FOCUS_ID = f"{57:032x}"
+
+
+def _scoped_furniture() -> dict:
+    """A 40 x 40 m room whose 100 chairs all sit in the 4 x 4 m area (too many to sample them all)."""
+    chairs = {
+        f"{i:032x}": {"min_bounds": [i * 0.03, 1, 0], "max_bounds": [i * 0.03 + 0.5, 1.5, 0.9]}
+        for i in range(100)
+    }
+    return {
+        "architecturalObjects": [
+            {"name": "Chairs", "object_ids": chairs},
+            {"name": "Sofa", "object_ids": {"sofa": {"min_bounds": [30, 30, 0], "max_bounds": [31, 31, 1]}}},
+        ],
+        "meta": {"total_bounds": {"min": [0, 0, 0], "max": [40, 40, 3]}, "room_source": "model"},
+    }
+
+
+def _scope() -> dict:
+    return {
+        "focus_ids": [FOCUS_ID],
+        "area": SCOPE_AREA,
+        "viewpoint": {"listener_name": "Bar", "position": [2, -1, 1.6], "forward": [0, 1, 0],
+                      "focal_length_mm": None},
+        "zone": None,
+    }
+
+
+class _FakeLLM:
+    """Stands in for ``LLMService._call_llm``: records the prompts, returns a canned result."""
+
+    def __init__(self, result: dict):
+        self.result = result
+        self.prompts: list[tuple[str, str]] = []
+
+    async def __call__(self, user_prompt, system_prompt, **_kwargs):
+        self.prompts.append((system_prompt, user_prompt))
+        return self.result
+
+
+def _scenario_args() -> tuple:
+    return ("a bar", "{}", 60, 4, 9)
+
+
+def test_scenarist_prompt_without_scope_is_unchanged():
+    svc = _service()
+    kwargs = {"has_furniture": True, "room_bounds": "x from 0 to 4 m"}
+    before = svc._build_scenarist_prompts(*_scenario_args(), **kwargs)
+    after = svc._build_scenarist_prompts(
+        *_scenario_args(), **kwargs, focus_ids=None, area_extents=None, viewpoint_text=None, zone=None,
+    )
+    assert before == after
+    assert "Use the WHOLE space" in before[0] and "FOCUS" not in before[1]
+
+
+def test_scenarist_prompt_carries_focus_area_viewpoint_and_zone():
+    svc = _service()
+    system, user = svc._build_scenarist_prompts(
+        *_scenario_args(), has_furniture=True,
+        focus_ids=["f1", "f2"], area_extents="x from 0.00 to 4.00 m",
+        viewpoint_text="The reference image was taken from listener Bar at [2.00, -1.00, 1.60] (m).",
+        zone={"title": "Bar", "index": 0, "count": 2, "people_share": 0.4, "other_titles": ["Dining"]},
+    )
+    assert "Centre the activity around and near the FOCUS objects (f1, f2)" in user
+    assert "other objects of the space may still be used" in user
+    assert "Place every action inside the area (x from 0.00 to 4.00 m)" in user
+    assert "Use the WHOLE space" not in system  # no contradiction with the area
+    assert "taken from listener Bar at [2.00, -1.00, 1.60] (m)" in user
+    assert "This scene is zone 1 of 2: Bar." in user and "about 40% of the people" in user
+    assert "The other zones (Dining) are covered separately" in user
+
+
+def test_stream_scenarist_scopes_furniture_and_saves_the_scope(monkeypatch):
+    import asyncio
+
+    import services.llm_service as llm_module
+
+    saved: dict = {}
+    monkeypatch.setattr(llm_module, "_save_agent_result", lambda *args: saved.update(args[3]))
+    svc = _service()
+    fake = _FakeLLM({"scenarios": [], "found": False})
+    monkeypatch.setattr(svc, "_call_llm", fake)
+
+    async def run():
+        return [e async for e in svc.stream_scenarist_agent(
+            SPACE, user_context="a bar", furniture_list=_scoped_furniture(),
+            screenshots=["data:image/png;base64,AAAA"], scope=_scope(),
+        )]
+
+    asyncio.run(run())
+    _, user = fake.prompts[0]
+    assert FOCUS_ID in user and "FOCUS objects" in user  # sampled even among 100 chairs
+    assert "Place every action inside the area" in user
+    assert '"sofa"' not in user and '"also": "Sofa"' in user  # dropped, named once
+    assert "taken from listener Bar" in user and "Chairs (ids:" in user
+    assert saved["scope"] == _scope()
+
+
+def test_stream_scenarist_skips_the_viewpoint_without_an_image(monkeypatch):
+    import asyncio
+
+    import services.llm_service as llm_module
+
+    monkeypatch.setattr(llm_module, "_save_agent_result", lambda *args: None)
+    svc = _service()
+    fake = _FakeLLM({"scenarios": [], "found": False})
+    monkeypatch.setattr(svc, "_call_llm", fake)
+
+    async def run():
+        return [e async for e in svc.stream_scenarist_agent(
+            SPACE, user_context="a bar", furniture_list=_scoped_furniture(), scope=_scope(),
+        )]
+
+    asyncio.run(run())
+    assert "taken from listener" not in fake.prompts[0][1]
+
+
+def test_foley_and_speech_never_see_the_focus_ids(monkeypatch):
+    import asyncio
+
+    svc = _service()
+    scenario = {"scenarios": [{"title": "t", "duration": "1:00", "events": []}], "scope": _scope()}
+    foley = _FakeLLM({"sounds": [
+        {"id": "steps_1", "soundName": "steps", "category": "sound event", "position": [9, 2, 0.05],
+         "timestamps": ["00:01"], "recurrence": None, "copyCount": 1},
+        {"id": "chair_1", "soundName": "chair", "category": "sound event", "position": [],
+         "linkedObjects": ["sofa"], "timestamps": ["00:02"], "recurrence": None, "copyCount": 1},
+    ], "crowd": None})
+    monkeypatch.setattr(svc, "_call_llm", foley)
+    result = asyncio.run(svc.async_foley_artist(scenario, furniture_list=_scoped_furniture()))
+    _, user = foley.prompts[0]
+    assert FOCUS_ID not in user and "FOCUS" not in user
+    assert "inside the area" in user and '"sofa"' not in user
+    positions = {s["id"]: s["position"] for s in result["sounds"]}
+    assert positions == {"steps_1": [4.0, 2.0, 0.05], "chair_1": []}
+
+    speech = _FakeLLM({"speeches": [
+        {"id": "Clara_1", "timestamps": ["00:01"], "character": "Clara", "gender": "female",
+         "script": "Hi", "position": [2, 9, 1.6], "style": ""},
+    ]})
+    monkeypatch.setattr(svc, "_call_llm", speech)
+    result = asyncio.run(svc.async_speech_agent(scenario, furniture_list=_scoped_furniture()))
+    _, user = speech.prompts[0]
+    assert FOCUS_ID not in user and "FOCUS" not in user and "inside the area" in user
+    assert result["speeches"][0]["position"] == [2.0, 4.0, 1.6]
+
+
+def test_entry_positions_clamped_into_the_area_and_linked_left_empty():
+    furniture = _scoped_furniture()
+    entries = [{"position": [9, 2, 0.05]}, {"position": [1, 1, 1]}, {"position": []}]
+    LLMService._clamp_entry_positions(entries, furniture, SCOPE_AREA)
+    assert entries == [{"position": [4.0, 2.0, 0.05]}, {"position": [1.0, 1.0, 1.0]}, {"position": []}]
+
+
+def test_scenarist_request_accepts_a_scope():
+    request = ScenaristStreamRequest(scope={
+        "focus_ids": ["a"], "area": SCOPE_AREA,
+        "viewpoint": {"position": [0, 0, 1.6], "forward": [0, 1, 0]},
+        "zone": {"title": "Bar", "index": 0, "count": 2},
+    })
+    assert request.scope.area.z_max == 3.0 and request.scope.viewpoint.listener_name == ""
+    assert ScenaristStreamRequest().scope is None

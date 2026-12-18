@@ -66,6 +66,7 @@ import { SceneContextMenu } from '@/components/scene/SceneContextMenu';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { usePlan } from '@/hooks/usePlan';
 import { SoundLinkToolbar } from '@/components/scene/SoundLinkToolbar';
+import { ZoneProposalLabels } from '@/components/scene/ZoneProposalLabels';
 import { useSceneContextMenu } from '@/components/scene/hooks/useSceneContextMenu';
 import { HomeUploadPrompt } from '@/components/scene/HomeUploadPrompt';
 import { SceneTimeline } from '@/components/scene/SceneTimeline';
@@ -1157,6 +1158,8 @@ export function SpeckleScene({
           <ModelDialogs />
         </>
       )}
+      {/* Zones step: a label over each proposed zone (include / skip) */}
+      {canEdit && isViewerReady && !isSandbox && <ZoneProposalLabels />}
       {/* Unlink / Link to object over the selected sound */}
       {isViewerReady && !isSandbox && (
         <SoundLinkToolbar

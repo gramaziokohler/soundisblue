@@ -668,7 +668,9 @@ async function runOrchestrationForSources(
   const entryById = new Map<string, OrchestrateDynamics>();
   const orchestrateIdByScenario = new Map<string, string>();
 
-  for (const [scenarioId, configs] of scenarioGroups) {
+  // One orchestration per scenario (a split scene: one per zone group), all in parallel: they are independent
+  // and keyed by scenario id.
+  await Promise.all([...scenarioGroups].map(async ([scenarioId, configs]) => {
     const { foleySounds, speeches } = buildOrchestrateInputs(configs, timings);
 
     try {
@@ -730,7 +732,7 @@ async function runOrchestrationForSources(
       // (interval-mode) schedule rather than failing the whole generation.
       console.warn('[soundscapeStore] Orchestration failed, continuing without parametric schedule:', e);
     }
-  }
+  }));
 
   return { entryById, orchestrateIdByScenario };
 }
@@ -1057,6 +1059,8 @@ export interface SoundscapeStoreState {
   /** Remove multiple sound configs at once (cascade delete from a parent card). */
   handleRemoveConfigs: (indices: number[]) => void;
   handleUpdateConfig: (index: number, field: keyof SoundGenerationConfig, value: any) => void;
+  /** Move sound cards into a sound group of their scene (undefined = the Shared group). One store write = one undo step. */
+  setSoundSceneGroup: (indices: number[], groupId: string | undefined) => void;
   /** Restore a generated card's settings to those of its last generation (one undo step). */
   revertGenerationSettings: (index: number) => void;
   /**
@@ -1137,9 +1141,10 @@ export interface SoundscapeStoreState {
    * Re-run the orchestrate agent on the current edited scene, then apply its new
    * triggers/variants/SPL and re-bake the timeline. Used by the "Re-orchestrate
    * timeline" button. Falls back to a pure re-bake when no scenario sources exist.
+   * `scenarioIds`: one scenario or several (every zone of a split scene, run in parallel; the baseline advances
+   * once all of them are done); none or empty = every scenario. `instruction` = scene edit chat request to honour.
    */
-  /** Re-run the orchestrate agent on the edited cards. `instruction` = scene edit chat request to honour. */
-  reorchestrateTimeline: (scenarioId?: string, options?: { instruction?: string }) => Promise<void>;
+  reorchestrateTimeline: (scenarioIds?: string | string[], options?: { instruction?: string }) => Promise<void>;
   /** Ctrl+drag duplicate — deep-clones the config at `from` (and soundscape data) and inserts at `toInsertion`. */
   duplicateConfigAt: (from: number, toInsertion: number) => void;
   /**
@@ -1152,7 +1157,13 @@ export interface SoundscapeStoreState {
   duplicateSceneSounds: (
     sourceUsage: number,
     targetUsage: number,
-    ids: { scenarioId?: string; orchestrateId?: string },
+    /** A split scene re-keys per source id (`scenarioIdMap` / `orchestrateIdMap`: one per zone), before the single ids. */
+    ids: {
+      scenarioId?: string;
+      orchestrateId?: string;
+      scenarioIdMap?: Record<string, string>;
+      orchestrateIdMap?: Record<string, string>;
+    },
   ) => Record<string, string>;
   handleDetachSoundFromEntity: (index: number) => void;
   handleAttachSoundToEntity: (index: number, entity: any, append?: boolean) => void;
@@ -1416,6 +1427,21 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           } else {
             set({ soundConfigs: updated }, false, 'soundscape/updateConfig');
           }
+        },
+
+        setSoundSceneGroup: (indices, groupId) => {
+          const targets = new Set(indices);
+          const { soundConfigs } = get();
+          if (!soundConfigs.some((c, i) => targets.has(i) && c.sceneGroupId !== groupId)) return;
+          set(
+            {
+              soundConfigs: soundConfigs.map((c, i) =>
+                targets.has(i) && c.sceneGroupId !== groupId ? { ...c, sceneGroupId: groupId } : c,
+              ),
+            },
+            false,
+            'soundscape/setSoundSceneGroup',
+          );
         },
 
         revertGenerationSettings: (index) => {
@@ -3429,17 +3455,18 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         setOrchestrateSoundsEnabled: (val) =>
           set({ orchestrateSoundsEnabled: val }, false, 'soundscape/setOrchestrateSoundsEnabled'),
 
-        reorchestrateTimeline: async (scenarioId, options) => {
+        reorchestrateTimeline: async (scenarioIds, options) => {
           const { soundConfigs } = get();
 
           // Group the current (edited) scenario-source cards by scenario id.
-          // When a scenario is given, re-run only that scenario (the active
-          // Sounds step) and leave the others untouched.
+          // When scenarios are given, re-run only those (the active Sounds step:
+          // one scene, or every zone of a split scene) and leave the others untouched.
+          const wanted = new Set([scenarioIds ?? []].flat().filter(Boolean));
           const scenarioGroups = new Map<string, SoundGenerationConfig[]>();
           soundConfigs.forEach((config) => {
             const src = config.scenarioSource;
             if (!src) return;
-            if (scenarioId && src.scenarioId !== scenarioId) return;
+            if (wanted.size > 0 && !wanted.has(src.scenarioId)) return;
             const arr = scenarioGroups.get(src.scenarioId) ?? [];
             arr.push(config);
             scenarioGroups.set(src.scenarioId, arr);
@@ -3941,16 +3968,22 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             if (config.parentUsageOriginalIndex !== sourceUsage) return;
             const to = newConfigs.length;
             const configId = newConfigId();
+            const scenarioId = config.scenarioSource
+              ? (ids.scenarioIdMap?.[config.scenarioSource.scenarioId] ?? ids.scenarioId)
+              : undefined;
+            const orchestrateId = config.orchestrateMeta
+              ? (ids.orchestrateIdMap?.[config.orchestrateMeta.orchestrateId] ?? ids.orchestrateId)
+              : undefined;
             newConfigs.push({
               ...config,
               config_id: configId,
               parentUsageOriginalIndex: targetUsage,
               entities: config.entities ? [...config.entities] : undefined,
-              ...(config.scenarioSource && ids.scenarioId
-                ? { scenarioSource: { ...config.scenarioSource, scenarioId: ids.scenarioId } }
+              ...(config.scenarioSource && scenarioId
+                ? { scenarioSource: { ...config.scenarioSource, scenarioId } }
                 : {}),
-              ...(config.orchestrateMeta && ids.orchestrateId
-                ? { orchestrateMeta: { ...config.orchestrateMeta, orchestrateId: ids.orchestrateId } }
+              ...(config.orchestrateMeta && orchestrateId
+                ? { orchestrateMeta: { ...config.orchestrateMeta, orchestrateId } }
                 : {}),
             });
             variantCopies.push([from, to]);

@@ -2,62 +2,50 @@
 
 /** Scene prompt box with editable option chips, image attachments and send, used to create or edit a Simple-mode scene. */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type DragEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { AreaDrawingBanner } from '@/components/ui/AreaDrawingBanner';
 import { EditableCycleChip } from '@/components/ui/EditableCycleChip';
 import { EditableTextChip } from '@/components/ui/EditableTextChip';
 import { HoverTip } from '@/components/ui/HoverTip';
-import { ImagePreviewButton } from '@/components/ui/ImagePreviewButton';
-import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
+import { NestedMenu } from '@/components/ui/NestedMenu';
+import { ObjectPickerBar } from '@/components/ui/ObjectPickerBar';
 import { TtsLanguageStatus } from '@/components/ui/TtsLanguageStatus';
 import { StabilityNotice } from '@/components/ui/StabilityNotice';
-import { planLockText } from '@/lib/plan/planAccess';
 import { GenerationCredits } from '@/components/plan/GenerationCredits';
 import { useTtsLanguageResolver } from '@/hooks/useTtsLanguageResolver';
 import { usePlan } from '@/hooks/usePlan';
 import { useElevenLabsAvailable } from '@/hooks/useElevenLabsAvailable';
 import { modelForPlan, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
-import { defaultSceneOptions, useAnalysisStore, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
-import { chooseModel } from '@/lib/user-preferences-sync';
+import {
+  defaultSceneOptions,
+  useAnalysisStore,
+  useAudioControlsStore,
+  useHasOpenModel,
+  useReceiversStore,
+  useSoundscapeStore,
+} from '@/store';
 import { applyDraftOptions, draftOf, saveGuestDraft, takeGuestDraft } from '@/lib/auth/guestDraft';
 import { requireAccount } from '@/lib/auth/requireAccount';
 import { useGuestStore } from '@/store/guestStore';
-import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
-import {
-  AUDIO_MODEL_ELEVENLABS,
-  AUDIO_MODEL_NAMES,
-  AUDIO_MODEL_SA3,
-  ELEVENLABS_UNAVAILABLE,
-  FOLEY_SOUND_DETAIL_HINT,
-  FOLEY_SOUND_DETAIL_OPTIONS,
-  IMAGE_PREVIEW,
-  LLM_MODEL_NAMES,
-  likelinessToSurprise,
-  SCENARIO_SURPRISE,
-  SCENARIO_TIMELINE,
-  SCENE_LIVELINESS_HINT,
-  SCENE_LIVELINESS_OPTIONS,
-  SIMPLE_MODE,
-} from '@/utils/constants';
+import type { SceneScope, SceneWorkflowOptions } from '@/types/sceneWorkflow';
+import { AUDIO_MODEL_SA3, SCENARIO_TIMELINE, SCENE_LIVELINESS_OPTIONS, SIMPLE_MODE } from '@/utils/constants';
 import { isModEnter } from '@/lib/shortcuts/keyboard-utils';
-import { blobToDataUrl } from '@/utils/dataUrl';
-import { isAudioFile } from '@/lib/audio/utils/audio-upload';
-import { analyzedSpaceTitle, formatSceneDuration, latestAnalyzedContextIndex, MS_PER_SECOND } from '@/utils/sceneWorkflow';
+import {
+  analyzedSpaceTitle,
+  composerReanalysis,
+  formatSceneDuration,
+  latestAnalyzedContextIndex,
+  MS_PER_SECOND,
+} from '@/utils/sceneWorkflow';
+import { buildComposerMenuItems } from './composer/composerMenuItems';
+import { ImageContextChip } from './composer/ImageContextChip';
+import { TypologyChip } from './composer/TypologyChip';
+import { useComposerImage } from './composer/useComposerImage';
+import { useComposerScope } from './composer/useComposerScope';
+import { WhereChip } from './composer/WhereChip';
 
 const DURATION_OPTIONS_S = SIMPLE_MODE.DURATION_OPTIONS_MS.map((ms) => ms / MS_PER_SECOND);
 const formatDuration = (s: number) => formatSceneDuration(s * MS_PER_SECOND);
-
-/** Files the composer accepts as a reference image (SIMPLE_MODE.IMAGE_ACCEPT). */
-const IMAGE_TYPES = SIMPLE_MODE.IMAGE_ACCEPT.split(',');
-const isImageFile = (file: File) => IMAGE_TYPES.includes(file.type);
-const hasDraggedFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
 
 export interface ScenePromptComposerProps {
   onSubmit: (prompt: string, options: SceneWorkflowOptions) => void;
@@ -73,12 +61,13 @@ export interface ScenePromptComposerProps {
  * everyday options as chips (speech, speech language, duration — click cycles,
  * double-click types an exact value), and a "+" that opens a multi-level menu for
  * the rest (text-to-audio model, LLM, scenario "Surprise me", foley sound detail,
- * reference image, space typology). The number of people is not asked: the scenarist infers it
+ * reference image). The number of people is not asked: the scenarist infers it
  * from the prompt ("2 people and 3 children", "no voices"…). A reference image can
- * also be dropped or pasted on the composer; it grounds the scenario. The space
- * typology shows the analyzed space title; writing another one re-runs the model
- * analysis for this scene, with it as the title. Enter sends, Shift+Enter adds a new line,
- * Escape closes. The prompt may be left empty with a model loaded or an image
+ * also be dropped or pasted on the composer; it grounds the scenario, and its chip links it to the listener it was
+ * taken from. With a model open, a "Where" chip limits the scene to picked objects or a drawn area. A second row
+ * of context chips (space typology, image) shows an × on hover: the typology chip shows the analyzed space title,
+ * writing another one (double-click) or removing it re-runs the model analysis for this scene. Enter sends,
+ * Shift+Enter adds a new line, Escape closes. The prompt may be left empty with a model loaded or an image
  * attached — the scenario is then imagined from the model analysis / the image.
  *
  * Usage:
@@ -112,11 +101,11 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   const isGuest = useGuestStore((s) => s.isGuest);
   const [prompt, setPrompt] = useState('');
   const [options, setOptions] = useState<SceneWorkflowOptions>(() => defaultSceneOptions());
+  // The typology chip's × : the analysis is redone on send, without a typology (the LLM infers it).
+  const [forceReanalyze, setForceReanalyze] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [dragOver, setDragOver] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
@@ -135,6 +124,20 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   }, [isGuest, prompt, options]);
 
   const patch = (p: Partial<SceneWorkflowOptions>) => setOptions((o) => ({ ...o, ...p }));
+  const setScope = useCallback((scope: SceneScope) => setOptions((o) => ({ ...o, scope })), []);
+  const scopeControls = useComposerScope(options.scope, setScope);
+  const clearScope = scopeControls.clear;
+  // A scope needs a model: closing it leaves the whole (empty) scene.
+  useEffect(() => {
+    if (!hasModel) clearScope();
+  }, [hasModel, clearScope]);
+
+  const image = useComposerImage({
+    onImage: (img) => patch({ image: img }),
+    onAudioFiles,
+    onAttached: () => inputRef.current?.focus(),
+  });
+
   // With a model loaded or an image attached, the scenario can be built without text.
   const canSend = (prompt.trim().length > 0 || hasModel || !!options.image) && startBlock === null;
   // Speech on = allowed; the scenarist still decides whether anyone talks.
@@ -146,26 +149,41 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   const nextLiveliness = nextLivelinessOption.value;
   const nextLivelinessLabel = nextLivelinessOption.label;
   const speechLanguage = options.speechLanguage || appSpeechLanguage;
-  // The analysis re-runs only for a typology the user wrote that differs from the analyzed title.
-  const typedTypology = options.spaceTypology.trim();
-  const typologyChanged = canReanalyze && typedTypology !== '' && typedTypology !== analyzedTitle;
+  // Typology chip: what the user wrote, else the analyzed title (nothing to show before a first analysis).
+  const typologyShown = options.spaceTypology || analyzedTitle;
+  const showTypology = canReanalyze && (forceReanalyze || typologyShown !== '');
 
   const submit = () => {
     if (!canSend) return;
     // The prompt stays in the box: a signed-out visitor is asked to sign up, and nothing is sent or cleared.
     if (!requireAccount()) return;
+    const { reanalyze, spaceTypology } = composerReanalysis({
+      canReanalyze,
+      typed: options.spaceTypology,
+      analyzedTitle,
+      forceReanalyze,
+    });
+    // A listener deleted since the picture was linked to it counts as none.
+    const listeners = useReceiversStore.getState().receivers;
+    const viewpointListenerId = listeners.some((r) => r.id === options.image?.viewpointListenerId)
+      ? options.image?.viewpointListenerId ?? null
+      : null;
     onSubmit(prompt.trim(), {
       ...options,
       audioModel,
       llmModel,
       includeSpeech: speechOn,
       speechLanguage: options.speechLanguage.trim(),
-      reanalyze: typologyChanged,
-      spaceTypology: typologyChanged ? typedTypology : '',
+      image: options.image ? { ...options.image, viewpointListenerId } : null,
+      reanalyze,
+      spaceTypology,
     });
     setPrompt('');
     // The new analysis takes the typology as its title: the field shows it from there.
     patch({ spaceTypology: '' });
+    setForceReanalyze(false);
+    // The scope belongs to the scene just sent: its area leaves the 3D view.
+    scopeControls.clear();
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -181,63 +199,9 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
       submit();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      scopeControls.clear();
       onClose();
     }
-  };
-
-  const attachImage = async (file: File) => {
-    if (!isImageFile(file)) return;
-    const dataUrl = await blobToDataUrl(file);
-    // The image grounds the scenario; the model is re-analysed only for a new space typology.
-    patch({ image: { name: file.name, dataUrl } });
-    inputRef.current?.focus();
-  };
-
-  const handleImage = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file) void attachImage(file);
-  };
-
-  // Drag events stop here: on the Home stage a window-level drop listener
-  // would otherwise take the image for a 3D model upload.
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'copy';
-    setDragOver(true);
-  };
-
-  const handleDragEnterLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(e)) return;
-    e.stopPropagation();
-    // Moving onto a child of the composer is not leaving the composer.
-    if (e.type === 'dragleave' && e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    setDragOver(e.type === 'dragenter');
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    if (!hasDraggedFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOver(false);
-    const files = Array.from(e.dataTransfer.files);
-    // Recordings dropped here become sound sources (single source mode).
-    const audioFiles = files.filter(isAudioFile);
-    if (audioFiles.length > 0 && onAudioFiles) {
-      onAudioFiles(audioFiles);
-      return;
-    }
-    const file = files.find(isImageFile);
-    if (file) void attachImage(file);
-  };
-
-  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const file = Array.from(e.clipboardData.files).find(isImageFile);
-    if (!file) return; // plain text pastes as usual
-    e.preventDefault();
-    void attachImage(file);
   };
 
   const setSpeechLanguage = (v: string) => {
@@ -245,124 +209,20 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
     void languageResolver.resolve(v || appSpeechLanguage);
   };
 
-  const lockedModels: NestedMenuItem[] = [{ kind: 'label', key: 'models-locked', label: planLockText('models') }];
-  const audioModelItems: NestedMenuItem[] = SIMPLE_MODE.AUDIO_MODEL_OPTIONS.map((m): NestedMenuItem =>
-    // ElevenLabs needs a key typed in Settings or one on the server: without either it says how to get one.
-    m === AUDIO_MODEL_ELEVENLABS && !elevenLabsAvailable
-      ? { kind: 'label', key: m, label: `${AUDIO_MODEL_NAMES[m]}: needs a key`, title: ELEVENLABS_UNAVAILABLE }
-      : {
-          kind: 'radio',
-          key: m,
-          label: AUDIO_MODEL_NAMES[m] ?? m,
-          checked: audioModel === m,
-          onSelect: () => chooseModel('audioModel', m),
-        },
-  );
-
-  const menuItems: NestedMenuItem[] = [
-    {
-      kind: 'submenu',
-      key: 'audio-model',
-      label: 'Text-to-audio model',
-      hint: AUDIO_MODEL_NAMES[audioModel],
-      items: access.canUseMemberTools ? audioModelItems : lockedModels,
-    },
-    {
-      kind: 'submenu',
-      key: 'llm-model',
-      label: 'LLM model',
-      hint: LLM_MODEL_NAMES[llmModel],
-      items: access.canUseMemberTools
-        ? SIMPLE_MODE.LLM_MODEL_OPTIONS.map((m) => ({
-          kind: 'radio' as const,
-          key: m,
-          label: LLM_MODEL_NAMES[m] ?? m,
-          checked: llmModel === m,
-          onSelect: () => chooseModel('llmModel', m),
-        }))
-        : lockedModels,
-    },
-    {
-      kind: 'submenu',
-      key: 'scenario',
-      label: 'Scenario',
-      hint: `${SCENARIO_SURPRISE.LABEL} ${likelinessToSurprise(options.likeliness)}/${SIMPLE_MODE.SCENARIO_LIKELINESS_MAX}`,
-      title: SCENARIO_SURPRISE.HINT,
-      items: [
-        {
-          kind: 'stepper',
-          key: 'likeliness',
-          label: SCENARIO_SURPRISE.LABEL,
-          value: likelinessToSurprise(options.likeliness),
-          min: SIMPLE_MODE.SCENARIO_LIKELINESS_MIN,
-          max: SIMPLE_MODE.SCENARIO_LIKELINESS_MAX,
-          onChange: (v) => patch({ likeliness: likelinessToSurprise(v) }),
-        },
-      ],
-    },
-    {
-      kind: 'submenu',
-      key: 'sound-detail',
-      label: 'Sound detail',
-      hint: FOLEY_SOUND_DETAIL_OPTIONS.find((o) => o.value === options.soundDetail)?.label,
-      title: FOLEY_SOUND_DETAIL_HINT,
-      items: FOLEY_SOUND_DETAIL_OPTIONS.map((o) => ({
-        kind: 'radio' as const,
-        key: o.value,
-        label: o.label,
-        title: o.title,
-        checked: options.soundDetail === o.value,
-        onSelect: () => patch({ soundDetail: o.value }),
-      })),
-    },
-    {
-      kind: 'submenu',
-      key: 'liveliness',
-      label: 'Atmosphere',
-      hint: livelinessOption.label,
-      title: SCENE_LIVELINESS_HINT,
-      items: SCENE_LIVELINESS_OPTIONS.map((o) => ({
-        kind: 'radio' as const,
-        key: o.value,
-        label: o.label,
-        title: o.title,
-        checked: options.liveliness === o.value,
-        onSelect: () => patch({ liveliness: o.value }),
-      })),
-    },
-    { kind: 'separator', key: 'sep-image' },
-    {
-      kind: 'action',
-      key: 'image',
-      label: options.image ? 'Replace image…' : 'Add an image…',
-      hint: options.image?.name,
-      onSelect: () => fileRef.current?.click(),
-    },
-    ...(options.image
-      ? ([{ kind: 'action', key: 'remove-image', label: 'Remove image', onSelect: () => patch({ image: null }) }] as NestedMenuItem[])
-      : []),
-    // The analyzed space typology; writing another one re-runs the model analysis on send.
-    ...(canReanalyze
-      ? ([
-          {
-            kind: 'text',
-            key: 'space-typology',
-            label: SIMPLE_MODE.SPACE_TYPOLOGY_LABEL,
-            value: options.spaceTypology || analyzedTitle,
-            placeholder: SIMPLE_MODE.SPACE_TYPOLOGY_PLACEHOLDER,
-            onCommit: (v: string) => patch({ spaceTypology: v.trim() === analyzedTitle ? '' : v.trim() }),
-          },
-        ] as NestedMenuItem[])
-      : []),
-  ];
+  const menuItems = buildComposerMenuItems({
+    options,
+    patch,
+    access,
+    audioModel,
+    llmModel,
+    elevenLabsAvailable,
+    onAddImage: image.openFilePicker,
+  });
 
   return (
     <div
-      className={`flex flex-col gap-2 ${dragOver ? 'bubble-composer--drop' : ''}`}
-      onDragEnter={handleDragEnterLeave}
-      onDragLeave={handleDragEnterLeave}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
+      className={`flex flex-col gap-2 ${image.dragOver ? 'bubble-composer--drop' : ''}`}
+      {...image.dropProps}
     >
       <textarea
         ref={inputRef}
@@ -375,10 +235,10 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
+        onPaste={image.handlePaste}
         aria-label="Describe the sound scene"
       />
-      <input ref={fileRef} type="file" accept={SIMPLE_MODE.IMAGE_ACCEPT} className="hidden" onChange={handleImage} />
+      <input ref={image.fileRef} type="file" accept={SIMPLE_MODE.IMAGE_ACCEPT} className="hidden" onChange={image.handleFileInput} />
       <div className="flex items-center gap-1.5 flex-wrap">
         <HoverTip
           label={speechOn
@@ -420,6 +280,7 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
             {livelinessOption.label}
           </button>
         </HoverTip>
+        {hasModel && <WhereChip scope={options.scope} controls={scopeControls} />}
         <HoverTip label="More options">
           <button
             type="button"
@@ -438,30 +299,6 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
             </svg>
           </button>
         </HoverTip>
-        {options.image && (
-          // The whole chip enlarges the image; only the × removes it.
-          <span className="bubble-chip bubble-chip--on bubble-chip--split">
-            <ImagePreviewButton
-              src={options.image.dataUrl}
-              name={options.image.name}
-              size={IMAGE_PREVIEW.CHIP_THUMB_PX}
-              square
-              className="bubble-chip__main"
-            >
-              <span className="max-w-[80px] truncate">{options.image.name}</span>
-            </ImagePreviewButton>
-            <HoverTip label="Remove image">
-              <button
-                type="button"
-                className="bubble-chip__remove"
-                onClick={() => patch({ image: null })}
-                aria-label="Remove image"
-              >
-                ×
-              </button>
-            </HoverTip>
-          </span>
-        )}
         <HoverTip
           label={startBlockText ?? (prompt.trim()
             ? 'Generate scene (Enter)'
@@ -482,6 +319,42 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
           </button>
         </HoverTip>
       </div>
+      {/* Context of the scene (shown when there is some): each chip has an × on hover. */}
+      {(showTypology || options.image) && (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {showTypology && (
+            <TypologyChip
+              value={typologyShown}
+              reanalyzeOnSend={forceReanalyze}
+              onRename={(typology) => patch({ spaceTypology: typology })}
+              onRemove={() => {
+                patch({ spaceTypology: '' });
+                setForceReanalyze(true);
+              }}
+              onUndo={() => setForceReanalyze(false)}
+            />
+          )}
+          {options.image && (
+            <ImageContextChip
+              image={options.image}
+              onViewpointChange={(listenerId) =>
+                setOptions((o) => (o.image ? { ...o, image: { ...o.image, viewpointListenerId: listenerId } } : o))}
+              onReplace={image.openFilePicker}
+              onRemove={() => patch({ image: null })}
+            />
+          )}
+        </div>
+      )}
+      <ObjectPickerBar
+        isSelecting={scopeControls.picking}
+        selectedCount={scopeControls.pickedCount}
+        message="Select the objects the scene is about on the model (Shift+click for several), then validate."
+        confirmLabel="Validate"
+        cancelLabel="Cancel"
+        onConfirm={scopeControls.confirmPick}
+        onCancel={scopeControls.cancelPick}
+      />
+      {scopeControls.drawing && <AreaDrawingBanner onConfirm={scopeControls.confirmDraw} onCancel={scopeControls.cancelDraw} />}
       {speechOn && <TtsLanguageStatus resolver={languageResolver} />}
       <GenerationCredits />
       {audioModel === AUDIO_MODEL_SA3 && <StabilityNotice />}

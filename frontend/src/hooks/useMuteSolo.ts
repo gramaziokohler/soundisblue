@@ -12,6 +12,7 @@ import {
   type MuteSoloSound,
   type MuteSoloState,
 } from '@/lib/audio/utils/mute-solo';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 
 export interface UseMuteSoloResult {
   /** Derived state for the active sound scene (see computeMuteSolo). */
@@ -26,6 +27,12 @@ export interface UseMuteSoloResult {
   isSilenced: (soundId: string) => boolean;
   /** Whether a prompt's track is silent (spheres and cards are keyed by prompt). */
   isPromptSilenced: (promptIndex: number) => boolean;
+  /** Group "M" button state (`sceneGroupKey(sceneId, groupId)`). */
+  isGroupMuted: (key: string) => boolean;
+  /** Group "S" button state. */
+  isGroupSoloed: (key: string) => boolean;
+  toggleGroupMute: (key: string) => void;
+  toggleGroupSolo: (key: string) => void;
 }
 
 /**
@@ -46,10 +53,12 @@ export function useMuteSolo(): UseMuteSoloResult {
   const generatedSounds = useSoundscapeStore((s) => s.generatedSounds) as MuteSoloSound[];
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
   const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
+  const groups = useMuteSoloGroups();
 
   return useMemo(() => {
     const sceneSounds = soundsInActiveScene(generatedSounds ?? [], soundConfigs, activeSoundParentIndex);
-    const state = computeMuteSolo(sceneSounds, mutedSounds, soloedSounds);
+    const state = computeMuteSolo(sceneSounds, mutedSounds, soloedSounds, groups);
+    const { toggleGroupMute, toggleGroupSolo } = useAudioControlsStore.getState();
     return {
       state,
       sceneSounds,
@@ -57,6 +66,11 @@ export function useMuteSolo(): UseMuteSoloResult {
       isSoloed: (soundId) => isTrackSoloed(state, soundId),
       isSilenced: (soundId) => state.silencedIds.has(soundId),
       isPromptSilenced: (promptIndex) => state.silencedPrompts.has(promptIndex),
+      // The buttons show the stored intent (a group of another scene keeps its own).
+      isGroupMuted: (key) => groups.mutedGroups.has(key),
+      isGroupSoloed: (key) => groups.soloedGroups.has(key),
+      toggleGroupMute,
+      toggleGroupSolo,
     };
-  }, [generatedSounds, soundConfigs, activeSoundParentIndex, mutedSounds, soloedSounds]);
+  }, [generatedSounds, soundConfigs, activeSoundParentIndex, mutedSounds, soloedSounds, groups]);
 }

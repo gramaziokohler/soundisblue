@@ -41,6 +41,7 @@ import {
 } from '@/store';
 import { collapseVariantsToOne, groupSoundsByPosition } from '@/utils/positionKey';
 import { audibleSoundsInScene } from '@/lib/audio/utils/mute-solo';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { SectionHighlight } from '@/components/ui/SectionHighlight';
 import { SCENE_BOTTOM_BAR, SIMPLE_MODE } from '@/utils/constants';
 import { OBJECT_EXPLORER_PANEL_ID, openMaterialsExplorer } from './openMaterialsExplorer';
@@ -65,6 +66,7 @@ export function SimulationSummaryBar() {
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
   const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
   const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
+  const muteSoloGroups = useMuteSoloGroups();
   const selectedVariants = useAudioControlsStore((s) => s.selectedVariants);
   const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
   const receivers = useReceiversStore((s) => s.receivers);
@@ -76,8 +78,10 @@ export function SimulationSummaryBar() {
 
   // Mirrors AcousticsSection.activeSoundscapeData so the count matches the sim.
   const activeSoundscapeData = useMemo(
-    () => audibleSoundsInScene(soundscapeData ?? [], soundConfigs ?? [], activeSoundParentIndex, mutedSounds, soloedSounds),
-    [soundscapeData, mutedSounds, soloedSounds, activeSoundParentIndex, soundConfigs],
+    () => audibleSoundsInScene(
+      soundscapeData ?? [], soundConfigs ?? [], activeSoundParentIndex, mutedSounds, soloedSounds, muteSoloGroups,
+    ),
+    [soundscapeData, mutedSounds, soloedSounds, muteSoloGroups, activeSoundParentIndex, soundConfigs],
   );
 
   const sourceCount = useMemo(() => {

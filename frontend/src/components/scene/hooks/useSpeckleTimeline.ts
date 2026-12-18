@@ -14,6 +14,8 @@ import {
   type ExportFormat,
 } from '@/lib/audio/SoundscapeExporter';
 import { UI_TIMING } from '@/utils/constants';
+import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { useOnFloatingPanelsCollapse } from '@/hooks/useOnFloatingPanelsCollapse';
 import type { SoundEvent } from '@/types';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
@@ -106,6 +108,9 @@ export function useSpeckleTimeline({
   const iterationTrims          = useAudioControlsStore((s) => s.iterationTrims);
   const setIterationLink      = useAudioControlsStore((s) => s.setIterationLink);
   const soundConfigs          = useSoundscapeStore((s) => s.soundConfigs);
+  // Scene sound groups: the export resolves their mute / solo and adds their fader like live playback.
+  const muteSoloGroups        = useMuteSoloGroups();
+  const groupVolumesDb        = useAudioControlsStore((s) => s.groupVolumesDb);
 
   // ============================================================================
   // Effect - Update Timeline (debounced)
@@ -281,7 +286,8 @@ export function useSpeckleTimeline({
       const soundGains = new Map<string, number>();
       timelineSounds.forEach((ts) => {
         const soundEvent = soundscapeData?.find((s) => s.id === ts.id);
-        const targetVolumeDbfs = soundVolumes[ts.id] ?? soundEvent?.volume_dbfs ?? globalBaseDbfs;
+        const targetVolumeDbfs = (soundVolumes[ts.id] ?? soundEvent?.volume_dbfs ?? globalBaseDbfs)
+          + groupVolumeOffsetDb(muteSoloGroups.groupOfPrompt, soundEvent?.prompt_index, groupVolumesDb);
         const dbDiff = targetVolumeDbfs - globalBaseDbfs;
         const gain = Math.pow(10, dbDiff / 20);
         soundGains.set(ts.id, Math.max(0, Math.min(10, gain)));
@@ -308,6 +314,7 @@ export function useSpeckleTimeline({
         masterVolume: useAudioControlsStore.getState().masterVolume,
         mutedSounds,
         soloedSounds,
+        muteSoloGroups,
         soundTrims,
         iterationTrims,
         soundLoopable,
@@ -342,6 +349,8 @@ export function useSpeckleTimeline({
     globalBaseDbfs,
     mutedSounds,
     soloedSounds,
+    muteSoloGroups,
+    groupVolumesDb,
     soundTrims,
     iterationTrims,
     iterationLinks,

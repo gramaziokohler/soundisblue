@@ -45,6 +45,7 @@ import { useSoundscapeStore } from './soundscapeStore';
 import { useSpeckleEngineStore } from './speckleEngineStore';
 import { useUIStore } from './uiStore';
 import { useAnalysisStore } from './analysisStore';
+import { createSceneGroupMixSlice, type SceneGroupMixSlice } from './sceneGroupMixSlice';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
 import type { ScenarioConfig } from '@/types/analysis';
 
@@ -149,7 +150,7 @@ export function readClipVariantIndex(soundId: string, iterationIndex: number): n
   return (meta?.variants[iterationIndex] ?? 1) - 1;
 }
 
-export interface AudioControlsStoreState {
+export interface AudioControlsStoreState extends SceneGroupMixSlice {
   // ── State ──
   individualSoundStates: Record<string, SoundState>;
   selectedVariants: Record<number, number>;
@@ -459,6 +460,9 @@ export const audioControlsPartialize = (state: AudioControlsStoreState) => ({
   selectedVariants: state.selectedVariants,
   mutedSounds: state.mutedSounds,
   soloedSounds: state.soloedSounds,
+  mutedGroups: state.mutedGroups,
+  soloedGroups: state.soloedGroups,
+  groupVolumesDb: state.groupVolumesDb,
   timelineDurationMs: state.timelineDurationMs,
   globalBaseDbfs: state.globalBaseDbfs,
   ttsLanguage: state.ttsLanguage,
@@ -508,6 +512,8 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
         soundTrims: {},
         mutedSounds: new Set(),
         soloedSounds: new Set(),
+        // Group mute / solo / fader (keys `sceneId::groupId`) and their actions.
+        ...createSceneGroupMixSlice(set),
         previewingSoundId: null,
         timelineDurationMs: AUDIO_PLAYBACK.TIMELINE_FIXED_DURATION_MS,
         globalBaseDbfs: DEFAULT_DBFS,
@@ -2130,6 +2136,8 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
         ...persistable,
         mutedSounds: [...(state.mutedSounds || [])],
         soloedSounds: [...(state.soloedSounds || [])],
+        mutedGroups: [...(state.mutedGroups || [])],
+        soloedGroups: [...(state.soloedGroups || [])],
       } as any;
     },
     merge: (persisted: any, current: AudioControlsStoreState) => {
@@ -2143,6 +2151,9 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
         ...rest,
         mutedSounds: new Set<string>(rest.mutedSounds || []),
         soloedSounds: new Set<string>(rest.soloedSounds || (legacySolo ? [legacySolo] : [])),
+        mutedGroups: new Set<string>(rest.mutedGroups || []),
+        soloedGroups: new Set<string>(rest.soloedGroups || []),
+        groupVolumesDb: rest.groupVolumesDb ?? {},
       };
     },
   },

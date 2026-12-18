@@ -86,6 +86,11 @@ export function buildScenePayload(uploadedFilenames: Record<string, string> = {}
     audio.exclusionReasons,
     audio.iterationTrims,
     getAcousticSelectionForSave(),
+    {
+      mutedSceneGroups: [...audio.mutedGroups],
+      soloedSceneGroups: [...audio.soloedGroups],
+      sceneGroupVolumesDb: audio.groupVolumesDb,
+    },
   );
   const scene = payload.soundscape_data;
   scene.model_revision = sceneModelRevision();

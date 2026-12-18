@@ -13,13 +13,14 @@ import { sourcePositionLabel } from '@/utils/positionKey';
 
 /**
  * Acoustic parameters of a card: the mean over its source-listener pairs of each pair's ISO 3382-1
- * single numbers (the 500 Hz - 1 kHz mean of the same per-band analysis the band table shows).
+ * single numbers (the 500 Hz - 1 kHz mean of the same per-band analysis the band table shows). The
+ * STI is not one of them: it depends on the scene's levels and is computed live at each listener
+ * (lib/acoustics/speech-metrics.ts); an older run's per-pair `sti` is ignored.
  */
 export interface AcousticParameters {
   t30: number | null;
   edt: number | null;
   c50: number | null;
-  sti: number | null;
   /** T30 / EDT decay long and straight enough at 500 Hz and 1 kHz in every pair (backend *_reliable) */
   t30Reliable?: boolean;
   edtReliable?: boolean;
@@ -35,7 +36,7 @@ export interface AcousticParameters {
 }
 
 /** The single-number keys a card averages (and the gradient map can show). */
-const ACOUSTIC_PARAMETER_KEYS = ['t30', 'edt', 'c50', 'sti'] as const;
+const ACOUSTIC_PARAMETER_KEYS = ['t30', 'edt', 'c50'] as const;
 export type AcousticParameterKey = (typeof ACOUSTIC_PARAMETER_KEYS)[number];
 
 /**
@@ -105,7 +106,6 @@ function aggregateParamList(allParams: any[]): AcousticParameters | null {
     t30: calculateAverage(allParams, 't30'),
     edt: calculateAverage(allParams, 'edt'),
     c50: calculateAverage(allParams, 'c50'),
-    sti: calculateAverage(allParams, 'sti'),
     t30Reliable: allReliable('t30'),
     edtReliable: allReliable('edt'),
     t30FromT20: allParams.some((p: any) => p.t30_from_t20 === true),
@@ -161,7 +161,6 @@ function formatAcousticMetrics(
   if (params.t30 !== null) metrics.push(`T30: ${params.t30.toFixed(2)}s`);
   if (params.edt !== null) metrics.push(`EDT: ${params.edt.toFixed(2)}s`);
   if (params.c50 !== null) metrics.push(`C50: ${params.c50.toFixed(1)} dB`);
-  if (params.sti !== null) metrics.push(`STI: ${params.sti.toFixed(2)}`);
 
   if (metrics.length === 0) return '';
 

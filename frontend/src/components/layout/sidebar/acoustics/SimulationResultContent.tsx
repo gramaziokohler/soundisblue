@@ -5,7 +5,8 @@
  * Displayed in the `afterContent` slot of the card after completion.
  *
  * When grid receivers are detected in sourceReceiverIRMapping, the text metrics block
- * is replaced by a gradient-map metric selector (T30 / EDT / C50 / STI) + color legend.
+ * is replaced by a gradient-map metric selector (T30 / EDT / C50) + color legend. The live STI and SPL
+ * at each listener follow in their own block (ListenerMetricsBlock).
  */
 
 'use client';
@@ -19,6 +20,8 @@ import { ACOUSTIC_METRICS, AcousticMetricsTable, acousticMetricMeta } from './Ac
 import { aggregateMappedBandMetrics, metricBlocksByPair, withBandHeadline } from '@/lib/acoustics/band-metrics';
 import { runResultsEngine, useRunGridHeatmaps, useRunPaths, useRunResults } from '@/hooks/useRunResults';
 import { useGridRunState } from '@/hooks/useGridRunState';
+import { useListenerMetrics, useListenerScene } from '@/hooks/useListenerMetrics';
+import { ListenerMetricsBlock } from './ListenerMetricsBlock';
 import { withPointPaths } from '@/lib/acoustics/grid-heatmap';
 import { GridHeatmapResults } from './GridHeatmapResults';
 import type { ImpulseResponseMetadata, SourceReceiverIRMapping } from '@/types/audio';
@@ -314,12 +317,10 @@ export function SimulationResultContent({
   const canUseGrid = hasGridReceivers && !isImportIrs && !gridRun;
 
   const {
-    selectedPointId, pointIR, gridDocs, sourceLevels, listedMapping, listedPairs, listedIRIds,
+    selectedPointId, pointIR, gridDocs, listedMapping, listedPairs, listedIRIds,
   } = useGridRunState({
     gridRun, gridEntries, configId: config.id, simulationId, canEdit, forcedActiveGroupId,
-    sourceReceiverIRMapping, pairDefinitions, soundToPosKey: simulationPositions?.soundToPosKey,
-    sourcePositions: simulationPositions?.sources,
-    sourceDisplayNames, receiverDisplayNames,
+    sourceReceiverIRMapping, pairDefinitions, sourceDisplayNames, receiverDisplayNames,
   });
 
   // A metric key saved by an older version (e.g. 'rt60', 'c80', 'd50') reads as no selection
@@ -337,6 +338,12 @@ export function SimulationResultContent({
   const runResults = useRunResults(simulationId, simType);
   const metricsLoading = !!simulationId && !!simType && runResults === undefined;
   const runPairMetrics = useMemo(() => metricBlocksByPair(runResults), [runResults]);
+
+  // The active scene's sounds at the run's simulated sources (any scene: the card is tied to positions,
+  // not to the sounds it ran with): the live STI and SPL at its listeners and on the grid heatmap.
+  // An import-IRs card has no simulated sources and uploaded IRs have no known scale: none there.
+  const listenerScene = useListenerScene(isImportIrs ? null : simulationSourcePositions, simulationPositions?.soundToPosKey);
+  const listenerMetrics = useListenerMetrics(listenerScene, runPairMetrics, sourceReceiverIRMapping);
 
   // The sound paths the run stored: hovering or selecting an IR draws its pair's paths in 3D.
   const runPaths = useRunPaths(simulationId, simType);
@@ -477,7 +484,7 @@ export function SimulationResultContent({
           docs={gridDocs}
           ownerId={`${GRID_HEATMAP.MAP_OWNER_PREFIX}${config.id}`}
           isExpanded={isExpanded}
-          sourceLevels={sourceLevels}
+          scene={listenerScene}
           selectedPointId={selectedPointId}
           irState={pointIR.state}
           irError={pointIR.error}
@@ -489,6 +496,7 @@ export function SimulationResultContent({
         // the other listeners' metrics while no point is selected (the point's are in the heatmap block)
         !selectedPointId && hasListedPairs && (metricsLoading ? <MetricsLoading /> : (
           <AcousticMetricsTable
+            title="Room"
             params={shownParams}
             bands={bandMetrics}
             showPairCount
@@ -540,6 +548,7 @@ export function SimulationResultContent({
         <MetricsLoading />
       ) : (
         <AcousticMetricsTable
+          title="Room"
           params={shownParams}
           bands={bandMetrics}
           showPairCount
@@ -549,6 +558,11 @@ export function SimulationResultContent({
           name={ownName}
           onRemoveCompared={removeCompared}
         />
+      )}
+
+      {/* Live STI and SPL at the run's listeners (grid points: the heatmap) */}
+      {!isImportIrs && !metricsLoading && listenerMetrics && (
+        <ListenerMetricsBlock state={listenerMetrics} configId={config.id} receiverDisplayNames={receiverDisplayNames} />
       )}
 
       {bandLimitHz !== null && (

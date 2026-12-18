@@ -2,9 +2,11 @@
  * Grid listeners of a compas_acoustics ray-tracing run — pure helpers for the card's heatmap.
  *
  * The run's heatmap holds, per grid point and source, the parameters with every source at 0 dB at
- * 1 m (backend services/grid_heatmap_service.py). The level follows the sound cards live: each
- * source is raised by its level (lib/acoustics/source-levels.ts) and the sources add in energy. The other parameters do not depend on a source's level, but
- * do on the mix: "all sources" reads the run's own combination of every source at 0 dB.
+ * 1 m (backend services/grid_heatmap_service.py), and its speech transfer the points' MTF per source
+ * (speech.bin). SPL (dB(A)) and STI follow the sound cards live: each point is a listener of
+ * lib/acoustics/speech-metrics.ts, its band gains the document's `bands.spl` rows and its MTF the
+ * speech transfer's. The other parameters do not depend on a source's level, but do on the mix:
+ * "all sources" reads the run's own combination of every source at 0 dB.
  */
 
 import { GRID_HEATMAP, SIMULATION_POSITION_MATCH_THRESHOLD } from '@/utils/constants';
@@ -14,9 +16,9 @@ import type { BandMetrics } from '@/lib/acoustics/band-metrics';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import type { SourceReceiverIRMapping } from '@/types/audio';
 import { gridPointOf } from '@/utils/gridListenerPoints';
-import type { GridHeatmapDocument, GridHeatmapEntry, GridHeatmapParameter, GridPointParameters } from '@/types/gridHeatmap';
-
-const LEVEL_PARAMETERS: ReadonlySet<GridHeatmapParameter> = new Set(['spl']);
+import { listenerMetricsAt, type ListenerScene } from '@/lib/acoustics/speech-metrics';
+import type { SpeechTransfer } from '@/types/audio';
+import type { GridHeatmapDocument, GridHeatmapEntry, GridHeatmapParameter, GridHeatmapWithSpeech, GridPointParameters } from '@/types/gridHeatmap';
 
 /** No IRs imported: a run whose listeners are all grid points completes with an empty mapping. */
 export const EMPTY_IR_IMPORT: IRImportResult = {
@@ -36,7 +38,7 @@ export function gridHeatmapsOf(result: unknown): GridHeatmapEntry[] {
 /** Band choice: the single number (`GRID_HEATMAP.BROADBAND`) or an index into the document's bands. */
 export type GridHeatmapBand = typeof GRID_HEATMAP.BROADBAND | number;
 
-function valueOf(point: GridPointParameters | null | undefined, parameter: GridHeatmapParameter, band: GridHeatmapBand): number | null {
+function valueOf(point: GridPointParameters | null | undefined, parameter: Exclude<GridHeatmapParameter, 'sti'>, band: GridHeatmapBand): number | null {
   if (!point) return null;
   if (band === GRID_HEATMAP.BROADBAND) {
     return point.single[parameter] ?? null;
@@ -45,33 +47,52 @@ function valueOf(point: GridPointParameters | null | undefined, parameter: GridH
 }
 
 /**
+ * Point `p`'s pair with source `sourceId` as speech-metrics reads it: the document's band gains re 1 m
+ * (`bands.spl`) and the speech transfer's MTF (no rows for a run from before it existed). Null for a
+ * source the document does not hold or a point it has no value for.
+ */
+function gridPointPair(doc: GridHeatmapWithSpeech, sourceId: string, p: number): SpeechTransfer | null {
+  const gains = doc.sources.find((s) => s.id === sourceId)?.points[p]?.bands.spl;
+  if (!gains) return null;
+  const speech = doc.speech;
+  const s = speech ? speech.sourceIds.indexOf(sourceId) : -1;
+  if (!speech || s < 0) return { bands: doc.bands, mtf: [], gain_db: gains };
+  const nBands = speech.bands.length;
+  const nModulations = speech.modulationFrequencies.length;
+  const mtf = speech.bands.map((_, k) => {
+    const start = ((s * speech.points + p) * nBands + k) * nModulations;
+    const row = Array.from(speech.mtf.subarray(start, start + nModulations));
+    return row.every(Number.isFinite) ? row : null;
+  });
+  return { bands: doc.bands, mtf, gain_db: gains };
+}
+
+/**
  * Every point's value of `parameter` in `band`, for one source (its id) or all of them
- * (`GRID_HEATMAP.ALL_SOURCES`). With `levels` (dB re 1 m per source id; null = silent), the level
- * follows the sound cards; without, every source is at 0 dB. Null outside the room, and for a
- * level no audible source reaches.
+ * (`GRID_HEATMAP.ALL_SOURCES`). SPL and STI are the live values of `scene` (the active scene's
+ * sounds, speech-metrics): SPL in dB(A) (a band: its A-weighted part), of the sounds at the chosen
+ * source; STI of the talkers at it (every sound still masks), none without the speech transfer.
+ * Null outside the room, and where no audible sound (talker) reaches.
  */
 export function gridHeatmapValues(
-  doc: GridHeatmapDocument,
+  doc: GridHeatmapWithSpeech,
   parameter: GridHeatmapParameter,
   band: GridHeatmapBand,
   source: string,
-  levels: Readonly<Record<string, number | null | undefined>> | null,
+  scene: ListenerScene | null,
 ): Array<number | null> {
   const all = source === GRID_HEATMAP.ALL_SOURCES;
-  const chosen = all ? doc.sources : doc.sources.filter((s) => s.id === source);
-  if (LEVEL_PARAMETERS.has(parameter) && levels) {
+  if (parameter === 'spl' || parameter === 'sti') {
+    if (!scene || (parameter === 'sti' && !doc.speech)) return doc.points.map(() => null);
     return doc.points.map((_, p) => {
       if (!doc.inside[p]) return null;
-      let energy = 0;
-      for (const s of chosen) {
-        const level = levels[s.id];
-        const v = valueOf(s.points[p], parameter, band);
-        if (typeof level === 'number' && v !== null) energy += 10 ** ((v + level) / 10);
-      }
-      return energy > 0 ? 10 * Math.log10(energy) : null;
+      const metrics = listenerMetricsAt(scene, (id) => gridPointPair(doc, id, p), all ? {} : { sourceId: source });
+      if (parameter === 'sti') return metrics.sti;
+      const value = band === GRID_HEATMAP.BROADBAND ? metrics.spl : metrics.splBands?.[band] ?? null;
+      return value !== null && Number.isFinite(value) ? value : null;
     });
   }
-  const rows = all ? doc.all : chosen[0]?.points ?? [];
+  const rows = all ? doc.all : doc.sources.find((s) => s.id === source)?.points ?? [];
   return doc.points.map((_, p) => (doc.inside[p] ? valueOf(rows[p], parameter, band) : null));
 }
 
@@ -81,10 +102,10 @@ export function valueRange(values: ReadonlyArray<number | null>): { min: number;
   return finite.length ? { min: Math.min(...finite), max: Math.max(...finite) } : null;
 }
 
-/** Label and unit of a parameter (GRID_HEATMAP.PARAMETERS). */
-export function gridParameterMeta(key: GridHeatmapParameter): { label: string; unit: string } {
+/** Label, unit and shown decimals of a parameter (GRID_HEATMAP.PARAMETERS). */
+export function gridParameterMeta(key: GridHeatmapParameter): { label: string; unit: string; digits: number } {
   const meta = GRID_HEATMAP.PARAMETERS.find((p) => p.key === key);
-  return meta ? { label: meta.label, unit: meta.unit } : { label: key, unit: '' };
+  return meta ? { label: meta.label, unit: meta.unit, digits: meta.digits } : { label: key, unit: '', digits: GRID_HEATMAP.PARAMETERS[0].digits };
 }
 
 /**
@@ -146,13 +167,13 @@ export function gridAverageMetrics(docs: readonly GridHeatmapDocument[]): { para
     const finite = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
     return finite.length ? finite.reduce((a, b) => a + b, 0) / finite.length : null;
   };
-  const single = (key: GridHeatmapParameter) => mean(points.map((p) => p.single[key]));
-  const band = (key: GridHeatmapParameter) => first.bands.map((_, b) => mean(points.map((p) => p.bands[key]?.[b])));
+  const single = (key: 't30' | 'edt' | 'c50') => mean(points.map((p) => p.single[key]));
+  const band = (key: 't30' | 'edt' | 'c50') => first.bands.map((_, b) => mean(points.map((p) => p.bands[key]?.[b])));
   return {
-    params: { t30: single('t30'), edt: single('edt'), c50: single('c50'), sti: null },
+    params: { t30: single('t30'), edt: single('edt'), c50: single('c50') },
     bands: {
       frequencies: first.bands,
-      values: { T30: band('t30'), EDT: band('edt'), C50: band('c50'), STI: first.bands.map(() => null) },
+      values: { T30: band('t30'), EDT: band('edt'), C50: band('c50') },
       unreliableT30: first.bands.map(() => false),
       pairs: points.length,
     },

@@ -1540,6 +1540,47 @@ export const LOMBARD = {
   EFFORTS: ['normal', 'raised'],
 } as const;
 
+/**
+ * Live STI and SPL at the listeners (lib/acoustics/speech-metrics.ts). The STI terms mirror the
+ * backend's utils/room_acoustics/sti.py value for value (IEC 60268-16:2020 Annex A); both pass
+ * the shared vectors of backend/tests/fixtures/room_acoustics/sti_vectors.json.
+ */
+export const SPEECH_METRICS = {
+  /** Octave bands (Hz) of every per-band value: pair `speech_transfer`, `level_profile.octave_db`. */
+  BANDS_HZ: [125, 250, 500, 1000, 2000, 4000, 8000],
+  /** A-weighting at the nominal octave centres, dB (IEC 61672-1:2013 Table 3). */
+  A_WEIGHTING_DB: [-16.1, -8.6, -3.2, 0, 1.2, 1.0, -1.1],
+  /** Modulation frequencies per band of an MTF (IEC 60268-16:2020: 0.63 Hz – 12.5 Hz, 1/3 octaves). */
+  MODULATION_FREQUENCY_COUNT: 14,
+  /** Table A.1: male speech octave weights alpha (125 Hz – 8 kHz). */
+  MALE_ALPHA: [0.085, 0.127, 0.230, 0.233, 0.309, 0.224, 0.173],
+  /** Table A.1: male redundancy factors beta between adjacent bands. */
+  MALE_BETA: [0.085, 0.078, 0.065, 0.011, 0.047, 0.095],
+  /**
+   * Table A.2: level-dependent auditory masking, `[upper bound of the level of band k-1 (dB), slope,
+   * offset]`: the masking level of band k is `slope × L(k-1) + offset` in the first range holding L(k-1).
+   */
+  MASKING_LEVEL_PIECES: [[63, 0.5, -65], [67, 1.8, -146.9], [100, 0.5, -59.8], [Infinity, 0, -10]],
+  /** Table A.3: absolute speech reception threshold per octave band, dB SPL. */
+  RECEPTION_THRESHOLD_DB: [46, 27, 12, 6.5, 7.5, 8, 12],
+  /** A.2.1: the effective signal-to-noise ratio is clipped to ± this (dB). */
+  SNR_LIMIT_DB: 15,
+  /** Digits the listener block and the heatmap show. */
+  DIGITS: { STI: 2, SPL: 0 },
+} as const;
+
+/**
+ * "Set level for a room target" on a positioned background card (lib/acoustics/speech-metrics.ts
+ * `levelForRoomTarget`): the level at 1 m that gives this mean dB(A) over the active run's
+ * listeners. The default is a quiet office or classroom: noise rating NR 30, about 35 dB(A).
+ */
+export const ROOM_TARGET_LEVEL = {
+  DEFAULT_DBA: 35,
+  MIN_DBA: 20,
+  MAX_DBA: 80,
+  HINT: 'NR 30 ≈ 35 dB(A)',
+} as const;
+
 // ============================================================================
 // Audio Control Constants
 // ============================================================================
@@ -2297,17 +2338,22 @@ export const GRID_HEATMAP = {
   AMBISONIC_ORDERS: [0, 1] as readonly number[],
   /** Why SOA / TOA, the FDN tails and diffraction are off while a grid listener runs. */
   LOCK_REASON: 'Grid listeners render MONO or FOA with the SH-moments tail and no diffraction',
-  /** Parameters of the heatmap (keys of the backend's GRID_HEATMAP_PARAMETERS). */
+  /**
+   * Parameters of the heatmap: the live SPL (dB(A) of the scene's sounds) and STI
+   * (lib/acoustics/speech-metrics.ts), then the document's (backend GRID_HEATMAP_PARAMETERS).
+   * `digits`: decimals of the colour bar's bounds.
+   */
   PARAMETERS: [
-    { key: 'spl', label: 'Level', unit: 'dB' },
-    { key: 't30', label: 'T30', unit: 's' },
-    { key: 'edt', label: 'EDT', unit: 's' },
-    { key: 'c50', label: 'C50', unit: 'dB' },
+    { key: 'spl', label: 'SPL', unit: 'dB(A)', digits: 0 },
+    { key: 'sti', label: 'STI', unit: '', digits: 2 },
+    { key: 't30', label: 'T30', unit: 's', digits: 2 },
+    { key: 'edt', label: 'EDT', unit: 's', digits: 2 },
+    { key: 'c50', label: 'C50', unit: 'dB', digits: 1 },
   ] as const,
   DEFAULT_PARAMETER: 'spl',
-  /** Band choice value of the single numbers (level: broadband; the rest: mean of 500 Hz and 1 kHz). */
+  /** Band choice value of the single numbers (SPL: every band, A-weighted; STI: always; the rest: mean of 500 Hz and 1 kHz). */
   BROADBAND: 'all',
-  /** The single-number option's label: level adds every band; the rest average 500 Hz and 1 kHz. */
+  /** The single-number option's label: the SPL adds every band; the rest average 500 Hz and 1 kHz. */
   SINGLE_NUMBER_LABELS: { level: 'Broadband', other: '500 Hz – 1 kHz' },
   /** Option value of "every source together" in the source filter. */
   ALL_SOURCES: 'all',
@@ -2319,7 +2365,7 @@ export const GRID_HEATMAP = {
   SPEECH_FORMAT: 'sib-grid-speech-1',
 } as const;
 
-/** Live source levels of a simulated map (lib/acoustics/source-levels.ts). */
+/** Anchor of the calibrated level scale (lib/audio/utils/calibrated-level.ts). */
 export const SOURCE_LEVEL = {
   /**
    * Anchor of the level scale: a sound at L dB(A) at 1 m plays with gain L − 98 dBFS before the

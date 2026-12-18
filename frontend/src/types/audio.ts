@@ -171,14 +171,14 @@ type IRFormat = "mono" | "binaural" | "foa" | "soa" | "toa";
 // Ambisonic order types
 export type AmbisonicOrder = 1 | 2 | 3; // First-order, Second-order, or Third-order
 
-// Single-number acoustic parameters of an IR, measured by the backend with the compas_acoustics
-// Analyser (utils/acoustic_measurement.measure_ir) on the untrimmed response: the ISO 3382-1 values
-// (mean of the 500 Hz and 1 kHz bands of `IRBandMetrics`; STI over all bands). Null = not measurable.
+// Single-number acoustic parameters of an IR, measured by the backend (utils/acoustic_measurement.measure_ir)
+// on the untrimmed response: the ISO 3382-1 values (mean of the 500 Hz and 1 kHz bands of
+// `IRBandMetrics`). Null = not measurable. A noise-free `sti` the backend may still send is not read:
+// the STI is live at the listeners (lib/acoustics/speech-metrics.ts, from `SpeechTransfer`).
 export interface IRAcousticParameters {
   t30?: number | null;
   edt?: number | null;
   c50?: number | null;
-  sti?: number | null;
   /** T30 / EDT decay long and straight enough at both 500 Hz and 1 kHz. */
   t30_reliable?: boolean;
   edt_reliable?: boolean;
@@ -195,7 +195,6 @@ export interface IRBandMetrics {
   T30?: Array<number | null>;
   EDT?: Array<number | null>;
   C50?: Array<number | null>;
-  STI?: Array<number | null>;
   reliability?: { freqs?: number[]; T30_reliable?: boolean[]; EDT_reliable?: boolean[]; range_db?: Array<number | null> };
 }
 

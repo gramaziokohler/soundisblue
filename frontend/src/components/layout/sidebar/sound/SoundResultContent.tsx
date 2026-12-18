@@ -6,12 +6,14 @@ import { useState } from 'react';
 import type { SoundEvent } from '@/types';
 import { useAudioControlsStore } from '@/store';
 import { defaultLevelDbA, playbackGainDb } from '@/lib/audio/utils/calibrated-level';
+import { normalizeSoundCategory } from '@/utils/constants';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { SoundCardWaveSurfer } from '@/components/audio/SoundCardWaveSurfer';
 import { SoundCardBody } from './SoundCardBody';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { HelperHint } from '@/components/ui/HelperHint';
 import { SoundVariationChips } from './SoundVariationChips';
+import { RoomTargetLevel } from './RoomTargetLevel';
 
 /**
  * SoundResultContent Component
@@ -108,6 +110,8 @@ export function SoundResultContent({
   )[0];
   const volumeKey = primaryVariant?.id ?? generatedSound.id;
   const categoryDefaultDbA = defaultLevelDbA((primaryVariant ?? generatedSound).category);
+  // A positioned background source (grille, machine) can be set for a mean level at the active run's listeners.
+  const positionedBackground = !isRoomTone && normalizeSoundCategory((primaryVariant ?? generatedSound).category) === 'background';
   const currentLevelDbA = soundVolumes[volumeKey] ?? generatedSound.level_dba ?? categoryDefaultDbA;
   // The WAV is calibrated to the GLOBAL base anchor — the preview gain (with the scene
   // listening gain) is applied relative to it so the card preview matches playback / export.
@@ -186,11 +190,21 @@ export function SoundResultContent({
       storeContext="audioControls"
       onBlueBackground
       extraContent={
-        <SoundVariationChips
-          trackId={volumeKey}
-          category={(primaryVariant ?? generatedSound).category}
-          onBlueBackground
-        />
+        <>
+          <SoundVariationChips
+            trackId={volumeKey}
+            category={(primaryVariant ?? generatedSound).category}
+            onBlueBackground
+          />
+          {positionedBackground && onVolumeChange && (
+            <RoomTargetLevel
+              soundId={generatedSound.id}
+              position={generatedSound.position}
+              levelProfile={generatedSound.level_profile}
+              onApply={(level) => onVolumeChange(volumeKey, level)}
+            />
+          )}
+        </>
       }
     />
     </>

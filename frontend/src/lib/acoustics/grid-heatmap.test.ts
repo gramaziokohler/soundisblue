@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_HEATMAP } from '@/utils/constants';
+import { GRID_HEATMAP, SPEECH_METRICS } from '@/utils/constants';
 import { gridAverageMetrics, gridHeatmapsOf, gridHeatmapValues, isPendingGridPoint, soundsAtSources, valueRange, withPointPaths } from './grid-heatmap';
-import type { GridHeatmapDocument, GridPointParameters } from '@/types/gridHeatmap';
+import { bandLevelsAt1m, prepareListenerScene, stiFromMtf, type MetricSound } from './speech-metrics';
+import type { GridHeatmapWithSpeech, GridPointParameters } from '@/types/gridHeatmap';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 
 function point(spl: number, t30: number, c50: number): GridPointParameters {
@@ -12,7 +13,7 @@ function point(spl: number, t30: number, c50: number): GridPointParameters {
   };
 }
 
-const DOC: GridHeatmapDocument = {
+const DOC: GridHeatmapWithSpeech = {
   grid_id: 'grid-listener-a',
   bands: [500, 1000],
   parameters: ['spl', 't30', 'edt', 'c50'],
@@ -24,23 +25,79 @@ const DOC: GridHeatmapDocument = {
     { id: 's2', position: [1, 0, 1], points: [point(-16, 0.7, 5), point(-10, 0.6, 7), null] },
   ],
   all: [point(-9, 0.75, 5.5), point(-9, 0.7, 6), null],
+  speech: null,
 };
 
+// ── a document with every octave band and its speech transfer (the live SPL and STI need all seven) ──
+const BANDS = [...SPEECH_METRICS.BANDS_HZ];
+const MODULATIONS = SPEECH_METRICS.MODULATION_FREQUENCY_COUNT;
+const MTF_VALUE = 0.75;
+/** A point whose band gain re 1 m is `gain` dB in every band. */
+function gainPoint(gain: number): GridPointParameters {
+  const rows = BANDS.map(() => gain);
+  return { bands: { spl: rows, t30: rows, edt: rows, c50: rows }, single: { spl: gain, t30: 1, edt: 1, c50: 0 } };
+}
+const SOURCES = 2;
+const POINTS = 3;
+const mtf = new Float32Array(SOURCES * POINTS * BANDS.length * MODULATIONS).fill(MTF_VALUE);
+mtf.fill(Number.NaN, (2 * BANDS.length) * MODULATIONS, POINTS * BANDS.length * MODULATIONS); // s1, outside point
+const SPEECH_DOC: GridHeatmapWithSpeech = {
+  grid_id: 'grid-listener-b',
+  bands: BANDS,
+  parameters: ['spl', 't30', 'edt', 'c50'],
+  point_index: [0, 1, 2],
+  points: [[0, 0, 1], [1, 0, 1], [9, 9, 9]],
+  inside: [true, true, false],
+  sources: [
+    { id: 's1', position: [0, 0, 1], points: [gainPoint(0), gainPoint(-10), null] },
+    { id: 's2', position: [1, 0, 1], points: [gainPoint(-20), gainPoint(-20), null] },
+  ],
+  all: [gainPoint(0), gainPoint(-10), null],
+  speech: {
+    sourceIds: ['s1', 's2'],
+    points: POINTS,
+    bands: BANDS,
+    modulationFrequencies: Array.from({ length: MODULATIONS }, (_, i) => i),
+    mtf,
+  },
+};
+const sound = (id: string, levelDbA: number, sourceId: string, talker = false): MetricSound => ({
+  id, levelDbA, octaveDb: undefined, sourceId, isGlobal: false, talkerKey: talker ? `card:${id}` : null, label: id, intervals: [[0, 10]],
+});
+const sceneOf = (...sounds: MetricSound[]) => prepareListenerScene(sounds, 10);
+
 describe('grid heatmap values', () => {
-  it('adds the sources in energy with their live levels', () => {
-    const v = gridHeatmapValues(DOC, 'spl', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, { s1: 80, s2: 80 });
-    expect(v[0]).toBeCloseTo(10 * Math.log10(10 ** 7 + 10 ** 6.4), 6);
+  it('SPL is the scene\'s dB(A): 0 dB of gain at 1 m keeps a sound at its level (no +8.5 dB of seven bands)', () => {
+    const v = gridHeatmapValues(SPEECH_DOC, 'spl', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, sceneOf(sound('a', 60, 's1')));
+    expect(v[0]).toBeCloseTo(60, 6);
+    expect(v[1]).toBeCloseTo(50, 6);
     expect(v[2]).toBeNull();
   });
 
-  it('leaves a silent source out of the level', () => {
-    const v = gridHeatmapValues(DOC, 'spl', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, { s1: 80, s2: null });
-    expect(v[0]).toBeCloseTo(70, 6);
+  it('SPL of one band is its A-weighted part; one source keeps the sounds at it', () => {
+    const scene = sceneOf(sound('a', 60, 's1'), sound('b', 70, 's2'));
+    const k = 2;
+    const expected = bandLevelsAt1m(60, undefined)[k] + SPEECH_METRICS.A_WEIGHTING_DB[k];
+    const all = gridHeatmapValues(SPEECH_DOC, 'spl', k, GRID_HEATMAP.ALL_SOURCES, scene);
+    expect(all[0]).toBeCloseTo(10 * Math.log10(10 ** (expected / 10) + 10 ** ((expected - 10) / 10)), 6);
+    expect(gridHeatmapValues(SPEECH_DOC, 'spl', GRID_HEATMAP.BROADBAND, 's2', scene)[0]).toBeCloseTo(50, 6);
+  });
+
+  it('STI per point from the speech transfer; none without it (an older run) or without sounds', () => {
+    const scene = sceneOf(sound('a', 60, 's1', true));
+    const v = gridHeatmapValues(SPEECH_DOC, 'sti', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, scene);
+    const rows = BANDS.map(() => Array.from({ length: MODULATIONS }, () => MTF_VALUE));
+    expect(v[0]).toBeCloseTo(stiFromMtf(rows, bandLevelsAt1m(60, undefined), null)!, 6);
+    expect(v[1]).toBeCloseTo(stiFromMtf(rows, bandLevelsAt1m(50, undefined), null)!, 6);
+    expect(v[2]).toBeNull();
+    expect(gridHeatmapValues({ ...SPEECH_DOC, speech: null }, 'sti', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, scene))
+      .toEqual([null, null, null]);
+    expect(gridHeatmapValues(SPEECH_DOC, 'spl', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, null)).toEqual([null, null, null]);
   });
 
   it('reads one source, a band, and the run combination for the other parameters', () => {
     expect(gridHeatmapValues(DOC, 't30', 1, 's2', null)).toEqual([1.7, 1.6, null]);
-    expect(gridHeatmapValues(DOC, 't30', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, { s1: 80 })).toEqual([0.75, 0.7, null]);
+    expect(gridHeatmapValues(DOC, 't30', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, null)).toEqual([0.75, 0.7, null]);
     expect(gridHeatmapValues(DOC, 'c50', GRID_HEATMAP.BROADBAND, 's1', null)[0]).toBeCloseTo(6, 6);
   });
 
@@ -66,7 +123,7 @@ describe('grid heatmap values', () => {
         bands: { ...p.bands, g: [1, 2], t20: [1, 2], c80: [2, 2], d50: [60, 60] },
         single: { ...p.single, g: 1, t20: 1, c80: 2, d50: 0.6 },
       }),
-    } as unknown as GridHeatmapDocument;
+    } as unknown as GridHeatmapWithSpeech;
     expect(gridHeatmapValues(old, 't30', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, null)).toEqual([0.75, 0.7, null]);
     expect(gridAverageMetrics([old])?.params.t30).toBeCloseTo(0.725, 9);
   });

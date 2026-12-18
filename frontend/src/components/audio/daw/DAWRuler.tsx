@@ -1,10 +1,9 @@
 'use client';
 
-/** DAW time ruler with adaptive tick labels, click-to-seek, loop region and timeline duration field. */
+/** DAW time ruler with adaptive tick labels, click-to-seek and the loop region. */
 
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, useState } from 'react';
-import { NumberField } from '@/components/ui/NumberField';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { DAW } from '@/utils/constants';
 import type { TimelineOverrun } from './daw-overrun';
@@ -42,11 +41,6 @@ interface DAWRulerProps {
   onSeek: (timeMs: number) => void;
   loopRegion: LoopRegion | null;
   onLoopRegionChange: (region: LoopRegion | null) => void;
-  /** Inline timeline-duration editor at the ruler's end (pencil button). */
-  isEditingDuration: boolean;
-  onStartEditDuration: () => void;
-  onStopEditDuration: () => void;
-  onDurationChange: (ms: number) => void;
   /** Scheduled clips running past the timeline end; null when everything fits. */
   overrun?: TimelineOverrun | null;
   onExtendTimeline?: () => void;
@@ -56,10 +50,9 @@ interface DAWRulerProps {
 
 export function DAWRuler({
   totalDurationSec, pxPerSecond, onSeek, loopRegion, onLoopRegionChange,
-  isEditingDuration, onStartEditDuration, onStopEditDuration, onDurationChange,
   overrun = null, onExtendTimeline, isBakingSchedule = false,
 }: DAWRulerProps) {
-  // Share view: the timeline length is not editable.
+  // Share view: the timeline cannot be extended.
   const canEdit = useCanEdit();
   const labelStep = computeTickStep(pxPerSecond);
   const minorStep = computeMinorStep(labelStep);
@@ -165,7 +158,6 @@ export function DAWRuler({
     : '';
 
   return (
-    <HoverTip label="Click to seek — drag to set a loop region — drag its edges to resize — double-click the loop to remove it">
     <div
       ref={rulerRef}
       onPointerDown={handlePointerDown}
@@ -253,6 +245,29 @@ export function DAWRuler({
             </div>
           </HoverTip>
         ))}
+        {loopRegion && !dragLoopPreview && (
+          <HoverTip label="Remove the loop region">
+            <button
+              type="button"
+              aria-label="Remove the loop region"
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={() => onLoopRegionChange(null)}
+              style={{
+                position: 'absolute', zIndex: 3, top: 2,
+                left: `${(loopRegion.endMs / 1000) * pxPerSecond + DAW.LOOP_HANDLE_HIT_PX / 2}px`,
+                width: DAW.LOOP_REMOVE_BUTTON_SIZE, height: DAW.LOOP_REMOVE_BUTTON_SIZE,
+                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                border: 'none', borderRadius: 'var(--radius-xs)', cursor: 'pointer',
+                color: 'var(--color-on-blue)', backgroundColor: 'var(--color-primary)',
+              }}
+            >
+              <svg width="8" height="8" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth={2} strokeLinecap="round" />
+              </svg>
+            </button>
+          </HoverTip>
+        )}
         {ticks.map(({ x, label, isPrimary }, i) => {
           const isLast = i === ticks.length - 1;
           return (
@@ -269,7 +284,7 @@ export function DAWRuler({
                   style={{
                     position: 'absolute', top: '3px',
                     ...(isLast ? { right: '0px', textAlign: 'right' as const } : { left: '3px' }),
-                    fontSize: '9px', color: 'var(--color-secondary-hover)', fontFamily: 'monospace',
+                    fontSize: '9px', color: 'var(--color-secondary-hover)', fontFamily: 'var(--font-mono)',
                     lineHeight: 1, pointerEvents: 'none', whiteSpace: 'nowrap',
                   }}
                 >
@@ -279,56 +294,7 @@ export function DAWRuler({
             </div>
           );
         })}
-        {canEdit && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          style={{
-            position: 'absolute', left: `${totalDurationSec * pxPerSecond + DAW.RULER_END_CONTROL_GAP}px`, top: '50%',
-            transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: 4,
-          }}
-        >
-          {isEditingDuration ? (
-            <>
-              <NumberField
-                value={totalDurationSec}
-                precision={0}
-                autoFocus
-                onCommit={(v) => { if (v && v > 0) onDurationChange(v * 1000); onStopEditDuration(); }}
-                onKeyDown={(e) => { if (e.key === 'Escape') onStopEditDuration(); }}
-              />
-              {overrun && (
-                <HoverTip label={overrunTitle}>
-                  <span
-                    style={{ fontSize: '9px', color: 'var(--color-warning)', whiteSpace: 'nowrap', lineHeight: 1 }}
-                  >
-                    ⚠ needs {overrunEnd}
-                  </span>
-                </HoverTip>
-              )}
-            </>
-          ) : (
-            <HoverTip label={overrun ? `${overrunTitle} Click to edit the timeline duration (seconds).` : 'Edit timeline duration (seconds)'}>
-              <button
-                onClick={onStartEditDuration}
-                aria-label="Edit timeline duration (seconds)"
-                style={{
-                  width: DAW.RULER_EDIT_BUTTON_SIZE, height: DAW.RULER_EDIT_BUTTON_SIZE,
-                  borderRadius: '3px', border: 'none', background: 'transparent',
-                  color: overrun ? 'var(--color-warning)' : 'var(--color-secondary-hover)', cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
-                }}
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                </svg>
-              </button>
-            </HoverTip>
-          )}
-        </div>
-        )}
       </div>
     </div>
-    </HoverTip>
   );
 }

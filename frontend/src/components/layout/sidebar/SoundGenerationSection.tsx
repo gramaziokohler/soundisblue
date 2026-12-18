@@ -50,6 +50,9 @@ import {
 } from "@/utils/constants";
 import { getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
 import { soundMatchesCard } from '@/utils/sound-card-match';
+import { repeatedTitleSuffixes } from '@/utils/cardTitleSuffixes';
+import { sceneSummaryLine } from '@/utils/sceneSummary';
+import { analyzedSpaceTitle } from '@/utils/sceneWorkflow';
 import { foldSimulationOffsetIntoPosition } from '@/utils/foldSimulationOffset';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { orderVariants, parseSoundCopyIndex } from '@/lib/audio/utils/variant-sound-id';
@@ -384,6 +387,31 @@ export function SoundGenerationSection({
   });
   const filteredCardItems = sceneGroups.items;
 
+  // Repeated card titles: the displayed title gets the linked object's or the group's name (never the stored name).
+  const { groupNameAt } = sceneGroups;
+  const titleSuffixes = useMemo(
+    () => repeatedTitleSuffixes(filteredCardItems.map((item, i) => ({
+      name: item.originalConfig.display_name ?? '',
+      hint: item.originalConfig.entities?.find((e) => e.name?.trim())?.name ?? groupNameAt(i),
+    }))),
+    [filteredCardItems, groupNameAt],
+  );
+
+  // One summary line for the scene: space type, sound count and, for the scene on the timeline, its length.
+  const isInSoundsStep = useUIStore((s) => s.isInSoundsStep);
+  const activeSoundParentIndex = useUIStore((s) => s.activeSoundParentIndex);
+  const timelineDurationMs = useAudioControlsStore((s) => s.timelineDurationMs);
+  const sceneSummary = useMemo(() => {
+    const hasScene = visibleParentUsageIndex !== null && visibleParentUsageIndex !== undefined && visibleParentUsageIndex >= 0;
+    const contextIndex = hasScene ? analysisConfigs[visibleParentUsageIndex]?.parentContextOriginalIndex : undefined;
+    const onTimeline = hasScene && isInSoundsStep && activeSoundParentIndex === visibleParentUsageIndex;
+    return sceneSummaryLine({
+      spaceType: contextIndex !== undefined ? analyzedSpaceTitle(analysisConfigs[contextIndex]) : '',
+      soundCount: filteredCardItems.length,
+      durationMs: onTimeline ? timelineDurationMs : null,
+    });
+  }, [visibleParentUsageIndex, analysisConfigs, isInSoundsStep, activeSoundParentIndex, timelineDurationMs, filteredCardItems.length]);
+
   // Check if all visible pending configs have valid settings
   const allPendingConfigsValid = useMemo(() => {
     const pendingConfigs = filteredCardItems
@@ -528,9 +556,10 @@ export function SoundGenerationSection({
 
   // Get collapsed info for a config
   const getCollapsedInfo = useCallback((_config: SoundGenerationConfig, index: number): string => {
+    // A card with one sound shows no sub-line: the collapsed card is one compact line.
     if (isSoundGenerated(index)) {
       const variants = getVariantsForPrompt(index);
-      return `(${variants.length} sound${variants.length !== 1 ? 's' : ''})`;
+      if (variants.length > 1) return `(${variants.length} sounds)`;
     }
     return '';
   }, [isSoundGenerated, getVariantsForPrompt]);
@@ -1268,6 +1297,7 @@ export function SoundGenerationSection({
         progress={isCardRunning ? cardProgress : 0}
         status={isCardRunning ? cardStatus : undefined}
         defaultName={undefined}
+        titleSuffix={titleSuffixes[index]}
         collapsedInfo={getCollapsedInfo(config, originalIndex)}
         isPlayingCollapsedInfo={isThisCardPreviewPlaying}
         keepContentMountedWhenCollapsed={isThisCardPreviewPlaying}
@@ -1358,6 +1388,7 @@ export function SoundGenerationSection({
     previewingSoundId,
     availableTypes,
     handleUpdateConfig,
+    titleSuffixes,
     onRemoveConfig,
     handleSwitchCardType,
     onUpdateConfig,
@@ -1575,6 +1606,8 @@ export function SoundGenerationSection({
       groupHeaderBefore={sceneGroups.groupHeaderBefore}
       isItemHidden={sceneGroups.isItemHidden}
       onDropAt={sceneGroups.onDropAt}
+      rowTintAt={sceneGroups.rowTintAt}
+      summary={sceneSummary}
       onDuplicate={(from, toInsertion) => {
         const fromOriginal = filteredCardItems[from]?.originalIndex;
         if (fromOriginal === undefined) return;

@@ -1,6 +1,6 @@
 'use client';
 
-/** Header of a sound group (DAW and scene panel): chevron, colour swatch, name, sound count, M / S and a fader. */
+/** One-line header of a sound group (DAW and scene panel): chevron, name in the group colour, count, M / S and a level offset. */
 
 import { useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useCanEdit } from '@/hooks/useCanEdit';
@@ -8,23 +8,23 @@ import { useMuteSolo } from '@/hooks/useMuteSolo';
 import { useAnalysisStore, useAudioControlsStore, useUIStore } from '@/store';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
-import { RangeSlider } from '@/components/ui/RangeSlider';
+import { NumberField } from '@/components/ui/NumberField';
 import { sceneGroupColorVar } from '@/lib/audio/utils/scene-groups';
 import { sceneGroupDropAttrs } from '@/utils/sceneGroupActions';
 import type { SceneGroup } from '@/types/sceneGroup';
-import { DAW, SCENE_GROUP_FADER } from '@/utils/constants';
+import { SCENE_GROUP_FADER } from '@/utils/constants';
 
 export interface SceneGroupHeaderControlsProps {
   /** Card index of the group's scene. */
   usageIndex: number;
   group: SceneGroup;
-  /** Every group of the scene in display order (picks the swatch colour). */
+  /** Every group of the scene in display order (picks the group colour). */
   groups: SceneGroup[];
-  /** `sceneGroupKey(sceneId, group.id)`: collapse, mute / solo, fader and hover state. */
+  /** `sceneGroupKey(sceneId, group.id)`: collapse, mute / solo, level offset and hover state. */
   groupKey: string;
   soundCount: number;
   collapsed: boolean;
-  /** `daw`: two rows in the track-head column; `panel`: one row above the scene's sound cards. */
+  /** `daw`: in the track-head column (smaller text); `panel`: above the scene's sound cards. */
   variant: 'daw' | 'panel';
   /** A dragged track head is over this header. */
   isDropTarget?: boolean;
@@ -32,17 +32,23 @@ export interface SceneGroupHeaderControlsProps {
   style?: CSSProperties;
 }
 
-const MS_BUTTON_STYLE: CSSProperties = {
-  fontSize: '8px', padding: '1px 4px', borderRadius: 'var(--radius-xs)', border: 'none', cursor: 'pointer',
-  fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
-};
+/** "+0 dB", "+3 dB", "−6 dB": the group level is an offset on top of each sound's own level. */
+function formatOffsetDb(db: number): string {
+  return `${db < 0 ? '−' : '+'}${Math.abs(db)} dB`;
+}
+
+function clampOffsetDb(db: number): number {
+  return Math.max(SCENE_GROUP_FADER.MIN_DB, Math.min(SCENE_GROUP_FADER.MAX_DB, Math.round(db / SCENE_GROUP_FADER.STEP_DB) * SCENE_GROUP_FADER.STEP_DB));
+}
 
 /**
  * SceneGroupHeaderControls Component
  *
- * One header per sound group, shared by the DAW (`DAWGroupHeader`) and the scene panel (`SoundGenerationSection`):
- * both read the same stores, so collapse, mute / solo, fader and hover stay in sync. M / S and collapse are
- * playback controls (also in the share view); rename (double-click the name), the fader and the menu (Rename,
+ * One line per sound group, shared by the DAW (`DAWGroupHeader`) and the scene panel (`SoundGenerationSection`):
+ * both read the same stores, so collapse, mute / solo, level offset and hover stay in sync. The name is written in
+ * the group's colour (no swatch); M / S and the level offset stay out of the way until the header is hovered or
+ * focused, or one of them is not at its default (`.scene-group-header__mix`). M / S and collapse are playback
+ * controls (also in the share view); rename (double-click the name), the level offset and the menu (Rename,
  * Delete group) are edits gated by `useCanEdit`. Shared cannot be renamed or deleted. The header is a drop target
  * for a dragged track head or sound card (`sceneGroupDropAttrs`).
  *
@@ -60,6 +66,7 @@ export function SceneGroupHeaderControls({
   const volumeDb = useAudioControlsStore((s) => s.groupVolumesDb[groupKey] ?? SCENE_GROUP_FADER.DEFAULT_DB);
   const isHovered = useUIStore((s) => s.hoveredSceneGroupKey === groupKey);
   const [draftName, setDraftName] = useState<string | null>(null);
+  const [isEditingLevel, setIsEditingLevel] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const editable = canEdit && group.kind !== 'shared';
 
@@ -95,19 +102,37 @@ export function SceneGroupHeaderControls({
 
   const muted = muteSolo.isGroupMuted(groupKey);
   const soloed = muteSolo.isGroupSoloed(groupKey);
-  const swatch = `var(${sceneGroupColorVar(groups, group.id)})`;
+  // The series colours are tuned as fills: mixed towards the text colour they stay readable as small text.
+  const groupColor = `color-mix(in srgb, var(${sceneGroupColorVar(groups, group.id)}) 70%, var(--foreground))`;
   const isDaw = variant === 'daw';
+  const nameSize = isDaw ? '10px' : '11px';
+  const mixActive = muted || soloed || volumeDb !== SCENE_GROUP_FADER.DEFAULT_DB || isEditingLevel;
+  const toggleCollapsed = () => useUIStore.getState().toggleSceneGroupCollapsed(groupKey);
 
-  const titleRow = (
-    <div className="flex items-center min-w-0" style={{ gap: 'var(--card-space-xs)', flex: isDaw ? undefined : 1 }}>
+  const highlighted = isHovered || isDropTarget;
+  return (
+    <div
+      {...sceneGroupDropAttrs(usageIndex, group.id)}
+      role="group"
+      aria-label={`Sound group ${group.name}`}
+      className="scene-group-header"
+      onMouseEnter={() => useUIStore.getState().setHoveredSceneGroupKey(groupKey)}
+      onMouseLeave={() => useUIStore.getState().setHoveredSceneGroupKey(null)}
+      onContextMenu={openMenu}
+      style={{
+        color: groupColor,
+        backgroundColor: highlighted ? 'var(--color-primary-lighter)' : undefined,
+        outline: isDropTarget ? '1px dashed var(--color-primary)' : undefined,
+        ...style,
+      }}
+    >
       <HoverTip label={collapsed ? 'Expand group' : 'Collapse group'}>
         <button
           type="button"
-          onClick={(e) => { e.stopPropagation(); useUIStore.getState().toggleSceneGroupCollapsed(groupKey); }}
+          onClick={(e) => { e.stopPropagation(); toggleCollapsed(); }}
           aria-label={collapsed ? 'Expand group' : 'Collapse group'}
           aria-expanded={!collapsed}
-          className="flex items-center justify-center flex-shrink-0 cursor-pointer text-secondary-hover"
-          style={{ border: 'none', background: 'transparent', padding: 0 }}
+          className="scene-group-header__toggle"
         >
           <svg width="8" height="8" viewBox="0 0 16 16" fill="none" aria-hidden="true"
             style={{ transform: collapsed ? undefined : 'rotate(90deg)', transition: 'transform 150ms ease' }}>
@@ -115,7 +140,6 @@ export function SceneGroupHeaderControls({
           </svg>
         </button>
       </HoverTip>
-      <span aria-hidden="true" className="category-dot flex-shrink-0" style={{ backgroundColor: swatch }} />
       {draftName !== null ? (
         <input
           type="text"
@@ -127,102 +151,80 @@ export function SceneGroupHeaderControls({
           onBlur={commitName}
           onPointerDown={(e) => e.stopPropagation()}
           className="min-w-0 flex-1 bg-transparent text-foreground"
-          style={{ fontSize: isDaw ? '10px' : undefined, fontWeight: 600, border: '1px solid var(--color-border-strong)', borderRadius: 'var(--radius-xs)' }}
+          style={{ fontSize: nameSize, fontWeight: 600, border: '1px solid var(--color-border-strong)', borderRadius: 'var(--radius-xs)' }}
         />
       ) : (
-        <HoverTip label={editable ? `${group.name} — double-click to rename` : group.name}>
+        <HoverTip label={editable ? `${group.name} — click to ${collapsed ? 'expand' : 'collapse'}, double-click to rename` : group.name}>
           <span
+            onClick={toggleCollapsed}
             onDoubleClick={editable ? (e) => { e.stopPropagation(); setDraftName(group.name); } : undefined}
-            className={`min-w-0 flex-1 truncate text-foreground ${isDaw ? '' : 'text-xs'}`}
-            style={{ fontSize: isDaw ? '10px' : undefined, fontWeight: 600, cursor: editable ? 'text' : 'default' }}
+            className="min-w-0 truncate cursor-pointer"
+            style={{ fontSize: nameSize, fontWeight: 600 }}
           >
             {group.name}
           </span>
         </HoverTip>
       )}
-      <HoverTip label={`${soundCount} sound${soundCount === 1 ? '' : 's'}`}>
-        <span className="flex-shrink-0 text-secondary-hover" style={{ fontSize: isDaw ? '8px' : '10px' }}>{soundCount}</span>
-      </HoverTip>
-    </div>
-  );
+      <span className="flex-shrink-0 text-secondary-hover" style={{ fontSize: '9px' }}>
+        {soundCount} sound{soundCount === 1 ? '' : 's'}
+      </span>
 
-  const mixRow = (
-    <div className="flex items-center" style={{ gap: 'var(--card-space-xs)', flex: isDaw ? undefined : '0 1 45%', minWidth: 0 }}>
-      <HoverTip label={muted ? 'Unmute group' : 'Mute group'}>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); muteSolo.toggleGroupMute(groupKey); }}
-          aria-label={muted ? 'Unmute group' : 'Mute group'}
-          aria-pressed={muted}
-          style={{
-            ...MS_BUTTON_STYLE,
-            backgroundColor: muted ? 'var(--color-error)' : 'var(--color-secondary-light)',
-            color: muted ? 'var(--color-on-blue)' : 'var(--color-error)',
-          }}
-        >
-          M
-        </button>
-      </HoverTip>
-      <HoverTip label={soloed ? 'Unsolo group' : 'Solo group'}>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); muteSolo.toggleGroupSolo(groupKey); }}
-          aria-label={soloed ? 'Unsolo group' : 'Solo group'}
-          aria-pressed={soloed}
-          style={{
-            ...MS_BUTTON_STYLE,
-            backgroundColor: soloed ? 'var(--color-warning)' : 'var(--color-secondary-light)',
-            color: soloed ? 'var(--color-on-warning)' : 'var(--color-warning)',
-          }}
-        >
-          S
-        </button>
-      </HoverTip>
-      {canEdit && (
-        <div className="flex-1 min-w-0" onPointerDown={(e) => e.stopPropagation()}>
-          <RangeSlider
-            label=""
-            value={volumeDb}
-            min={SCENE_GROUP_FADER.MIN_DB}
-            max={SCENE_GROUP_FADER.MAX_DB}
-            step={SCENE_GROUP_FADER.STEP_DB}
-            unit="dB"
-            precision={0}
-            onChange={(db) => useAudioControlsStore.getState().setGroupVolumeDb(groupKey, db)}
-            defaultValue={SCENE_GROUP_FADER.DEFAULT_DB}
-            hoverText="Group level, on top of each sound's level. Double-click to reset"
-          />
-        </div>
-      )}
-    </div>
-  );
-
-  const highlighted = isHovered || isDropTarget;
-  return (
-    <div
-      {...sceneGroupDropAttrs(usageIndex, group.id)}
-      role="group"
-      aria-label={`Sound group ${group.name}`}
-      onMouseEnter={() => useUIStore.getState().setHoveredSceneGroupKey(groupKey)}
-      onMouseLeave={() => useUIStore.getState().setHoveredSceneGroupKey(null)}
-      onContextMenu={openMenu}
-      style={{
-        display: 'flex',
-        flexDirection: isDaw ? 'column' : 'row',
-        justifyContent: 'center',
-        alignItems: isDaw ? 'stretch' : 'center',
-        padding: 'var(--card-space-xs) var(--card-space-sm)',
-        borderRadius: isDaw ? undefined : 'var(--radius-md)',
-        gap: isDaw ? 'var(--card-space-xxs)' : 'var(--card-space-sm)',
-        minHeight: isDaw ? DAW.GROUP_HEADER_HEIGHT : 'var(--control-height)',
-        boxShadow: `inset 3px 0 0 ${swatch}`,
-        backgroundColor: highlighted ? 'var(--color-primary-lighter)' : undefined,
-        outline: isDropTarget ? '1px dashed var(--color-primary)' : undefined,
-        ...style,
-      }}
-    >
-      {titleRow}
-      {mixRow}
+      <div className="scene-group-header__mix" data-active={mixActive || undefined}>
+        <HoverTip label={muted ? 'Unmute group' : 'Mute group'}>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); muteSolo.toggleGroupMute(groupKey); }}
+            aria-label={muted ? 'Unmute group' : 'Mute group'}
+            aria-pressed={muted}
+            className="daw-ms-btn daw-ms-btn--mute"
+          >
+            M
+          </button>
+        </HoverTip>
+        <HoverTip label={soloed ? 'Unsolo group' : 'Solo group'}>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); muteSolo.toggleGroupSolo(groupKey); }}
+            aria-label={soloed ? 'Unsolo group' : 'Solo group'}
+            aria-pressed={soloed}
+            className="daw-ms-btn daw-ms-btn--solo"
+          >
+            S
+          </button>
+        </HoverTip>
+        {canEdit && (isEditingLevel ? (
+          <span onPointerDown={(e) => e.stopPropagation()} className="flex items-center flex-shrink-0">
+            <NumberField
+              value={volumeDb}
+              precision={0}
+              autoFocus
+              title="Group level offset (dB)"
+              stableRange={{ min: SCENE_GROUP_FADER.MIN_DB, max: SCENE_GROUP_FADER.MAX_DB }}
+              onCommit={(db) => {
+                if (db !== null) useAudioControlsStore.getState().setGroupVolumeDb(groupKey, clampOffsetDb(db));
+                setIsEditingLevel(false);
+              }}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setIsEditingLevel(false); }}
+            />
+          </span>
+        ) : (
+          <HoverTip label="Group level, added to each sound's own level" note="Click to type a value, double-click to reset">
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setIsEditingLevel(true); }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                useAudioControlsStore.getState().setGroupVolumeDb(groupKey, SCENE_GROUP_FADER.DEFAULT_DB);
+                setIsEditingLevel(false);
+              }}
+              aria-label={`Group level offset ${formatOffsetDb(volumeDb)}`}
+              className="scene-group-header__level"
+            >
+              {formatOffsetDb(volumeDb)}
+            </button>
+          </HoverTip>
+        ))}
+      </div>
       {menuAt && <NestedMenu x={menuAt.x} y={menuAt.y} items={menuItems} onClose={() => setMenuAt(null)} />}
     </div>
   );

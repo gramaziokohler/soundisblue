@@ -77,3 +77,36 @@ export function buildTriggerGraph(
   });
   return { forward, reverse };
 }
+
+/* ------------------------------------------------------------ connection lines */
+
+/** Where a clip sits in the dock's scroll content (px): its left and right edges, its row's centre and half height. */
+export interface TriggerClipBox {
+  left: number;
+  right: number;
+  y: number;
+  halfHeight: number;
+}
+
+/**
+ * Polyline (SVG `points`) of the line from a clip to the clip that follows it. It leaves the source at its end and
+ * arrives at the dependent's start, so it crosses neither clip:
+ * - same row: straight from one clip's end to the other's start;
+ * - the dependent starts after the source ends: out of the source's end, down (or up) half-way between the two
+ *   clips, into the dependent's start;
+ * - the dependent starts before the source ends: down (or up) from the source's row edge at `gap` px before the
+ *   dependent, then into its start.
+ */
+export function triggerLinePoints(source: TriggerClipBox, dependent: TriggerClipBox, gap: number): string {
+  if (source.y === dependent.y) {
+    const [first, second] = source.left <= dependent.left ? [source, dependent] : [dependent, source];
+    return `${first.right},${first.y} ${second.left},${second.y}`;
+  }
+  if (dependent.left >= source.right + gap) {
+    const midX = (source.right + dependent.left) / 2;
+    return `${source.right},${source.y} ${midX},${source.y} ${midX},${dependent.y} ${dependent.left},${dependent.y}`;
+  }
+  const dropX = dependent.left - gap;
+  const edgeY = source.y + Math.sign(dependent.y - source.y) * source.halfHeight;
+  return `${dropX},${edgeY} ${dropX},${dependent.y} ${dependent.left},${dependent.y}`;
+}

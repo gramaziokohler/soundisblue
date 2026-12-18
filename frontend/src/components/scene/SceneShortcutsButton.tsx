@@ -54,6 +54,7 @@ const TIMELINE_SHORTCUTS: ShortcutRow[] = [
   { label: 'Clear selection', keys: 'Esc' },
   { label: 'Seek', keys: 'Click ruler' },
   { label: 'Set loop region', keys: 'Drag ruler' },
+  { label: 'Resize loop region', keys: 'Drag a loop edge' },
   { label: 'Remove loop region', keys: 'Double-click loop' },
   { label: 'Horizontal zoom', keys: 'Alt + wheel' },
   { label: 'Track height zoom', keys: 'Ctrl + wheel' },

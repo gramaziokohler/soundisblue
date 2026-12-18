@@ -2184,7 +2184,9 @@ export const OBJECT_LABEL = {
 
 /** Mini toolbar over the selected sound in the 3D view (Link to object / Unlink). */
 export const SOUND_TOOLBAR = {
-  /** Offset (px) from the sound's screen point to the toolbar's bottom-left, clear of its label chip. */
+  /** Gap (px) between the toolbar and the sound's label chip (beside it, or under it when there is no room). */
+  CHIP_GAP_PX: 6,
+  /** Offset (px) from the sound's screen point to the toolbar's bottom-left when the sound has no visible label chip. */
   OFFSET_X_PX: 18,
   OFFSET_Y_PX: 62,
   /** Above the viewer overlays, below dialogs and body-portaled menus. */
@@ -2229,6 +2231,21 @@ export const SOUND_LABEL = {
   /** Canvas margin so the chip border is never clipped. */
   MARGIN: 2,
   FONT_WEIGHT: 500,
+  /** The chip's height as a fraction of the viewport height: one on-screen size for every label, whatever its distance. */
+  HEIGHT_RATIO: 0.02,
+  /** Same, for the label of the selected / focused sound. */
+  SELECTED_HEIGHT_RATIO: 0.026,
+  /** Words kept in a displayed sound name; more are cut and end with one ellipsis. */
+  MAX_NAME_WORDS: 3,
+  /** Ends a cut name (one character, never three dots). */
+  ELLIPSIS: '\u2026',
+  /** Interface elements a label must not be drawn under (the viewer canvas lies below all of them): the Simple-mode
+   *  bubble columns and their headings. A label whose chip would overlap one of them is hidden. */
+  AVOID_UI_SELECTOR: '#simple-soundscapes-column, #simple-listeners-column, #simple-acoustics-column, .bubble-heading',
+  /** Id of the viewer's container, whose box the labels are projected into. */
+  VIEWER_CONTAINER_ID: 'speckle-scene-container',
+  /** How often (ms) the boxes of the avoided interface elements are read again. */
+  AVOID_REFRESH_MS: 200,
 } as const;
 
 // Receiver positioning (for direct creation like sound spheres)
@@ -2477,10 +2494,6 @@ export const DAW = {
   /** Visible grip on each loop-region edge (px). */
   LOOP_HANDLE_GRIP_WIDTH_PX: 4,
   LOOP_HANDLE_GRIP_HEIGHT_PX: 14,
-  /** Gap (px) between the timeline end and the ruler's "Edit timeline duration" button. */
-  RULER_END_CONTROL_GAP: 6,
-  /** Size (px) of the ruler's "Edit timeline duration" button. */
-  RULER_EDIT_BUTTON_SIZE: 16,
   /** Clips may end this far (ms) past the timeline end before the overrun warning shows (float slack). */
   OVERRUN_TOLERANCE_MS: 50,
   TOP_BAR_HEIGHT: 14,
@@ -2500,14 +2513,23 @@ export const DAW = {
   FIT_TRACK_HEIGHT_NOTCHES: 2,
   /** Right-edge slack (px) so the auto-fitted timeline never triggers a horizontal scrollbar. */
   FIT_SCROLLBAR_ALLOWANCE: 12,
-  /** px/sec used until the viewport width is known (matches the 100% zoom reading). */
+  /** px/sec used until the viewport width is known. */
   FALLBACK_PX_PER_SECOND: 10,
-  /** Sound-group header row (two rows: chevron / swatch / name / count, then M / S / fader). */
-  GROUP_HEADER_HEIGHT: 40,
-  /** Summary lane of a collapsed sound group (every clip of the group drawn thin). */
-  GROUP_SUMMARY_HEIGHT: 20,
-  /** Height (px) of one clip bar in a summary lane. */
-  GROUP_SUMMARY_CLIP_HEIGHT: 4,
+  /** Sound-group header row: one line (chevron, name in the group colour, count, then M / S / level offset). */
+  GROUP_HEADER_HEIGHT: 22,
+  /** Tallest clip bar (px) a collapsed group draws in its header lane (one band per hidden track). */
+  GROUP_SUMMARY_CLIP_HEIGHT: 3,
+  /** Share (%) of a sound group's colour washed over its timeline header, track heads and lanes, and its scene-panel rows. */
+  GROUP_TINT_PERCENT: 8,
+  /** Share (%) of the category colour in a clip's fill: resting, overlapping another clip, hovered, selected. */
+  CLIP_FILL_PERCENT: { REST: 30, OVERLAP: 20, HOVER: 42, SELECTED: 50 },
+  /** Share (%) of the category colour in a clip's outline and in its waveform (the rest is the text colour). */
+  CLIP_BORDER_PERCENT: 65,
+  CLIP_WAVEFORM_PERCENT: 60,
+  /** Clearance (px) a trigger connection line keeps from the clip it arrives at before turning into it. */
+  TRIGGER_LINE_GAP_PX: 8,
+  /** The ruler's "remove loop" button (px), at the end of the loop region. */
+  LOOP_REMOVE_BUTTON_SIZE: 12,
   /** Pointer travel (px) before a press on a track head becomes a drag onto a group header. */
   GROUP_DRAG_THRESHOLD_PX: 4,
 } as const;
@@ -3076,13 +3098,13 @@ export const SIMPLE_MODE = {
   /** Relative weight of each pipeline step in the global progress ring. */
   STEP_WEIGHTS: { analyze: 0.2, scenario: 0.2, foley: 0.2, generate: 0.4 },
   STEP_LABELS: {
-    analyze: 'Analyze model',
-    scenario: 'Scenario',
-    foley: 'Foley and speech',
+    analyze: 'Read the model',
+    scenario: 'Write the scenario',
+    foley: 'Choose sounds and voices',
     generate: 'Generate sounds',
   },
   /** Label of the generate step while the orchestrate agent schedules the timeline. */
-  ORCHESTRATE_LABEL: 'Orchestrate agent',
+  ORCHESTRATE_LABEL: 'Arrange on the timeline',
   THINKING_BOX_HEIGHT: 120,     // px — fixed height of the expanded AI-thinking box
   /** Diffusion steps applied to the scene's own sound cards (always the full count). */
   DIFFUSION_STEPS: DEFAULT_DIFFUSION_STEPS,
@@ -4167,7 +4189,7 @@ export const SCENE_ZONES = {
   /** LLM job kind of the shared-beds agent (job meta, recovery). */
   SHARED_BEDS_JOB_KIND: 'shared_beds',
   /** Zones step: its label, and its weight in the progress ring (it only waits for the user's choice). */
-  STEP_LABEL: 'Zones',
+  STEP_LABEL: 'Split into zones',
   STEP_WEIGHT: 0,
   /** Bubble status while the run waits for the zones decision. */
   AWAITING_STATUS: 'Choose the zones',
@@ -4179,4 +4201,12 @@ export const SCENE_ZONES = {
   UNFINISHED_ZONES_ERROR: 'Some zones have no sounds yet: Resume to retry them',
   /** Zone labels over the 3D view on the zones step: above the viewer, below the Simple-mode bubbles and panels (25). */
   LABEL_Z_INDEX: 20,
+} as const;
+
+/** The scene panel's sound list: zone tint, repeated-title hints and the one-line scene summary. */
+export const SCENE_PANEL_LIST = {
+  /** Between a repeated card title and what tells it apart ("crowd murmur · Table 3"). */
+  TITLE_HINT_SEPARATOR: ' · ',
+  /** Between the parts of the scene summary line ("Cafe · 12 sounds · 0:30"). */
+  SUMMARY_SEPARATOR: ' · ',
 } as const;

@@ -133,6 +133,7 @@ function CardView<TConfig extends CardBaseConfig>({
   error,
   color = 'primary' as const,
   defaultName,
+  titleSuffix = '',
   collapsedInfo,
   isPlayingCollapsedInfo = false,
   version,
@@ -188,7 +189,7 @@ function CardView<TConfig extends CardBaseConfig>({
   // Compute default name if not provided
   const computedDefaultName = defaultName || getCardDefaultName(config, index);
   const baseName = config.display_name || computedDefaultName;
-  const displayName = showIndex ? `${index + 1}. ${baseName}` : baseName;
+  const displayName = showIndex ? `${index + 1}. ${baseName}${titleSuffix}` : `${baseName}${titleSuffix}`;
 
   // Card info popover text — per-card override falls back to the type description.
   const cardDescription = description ?? CARD_TYPE_DESCRIPTIONS[config.type];
@@ -512,7 +513,7 @@ function CardView<TConfig extends CardBaseConfig>({
           {onReduce && (
             <IconButton
               icon={<Minus />}
-              label="Reduce"
+              label="Collapse"
               onClick={(e) => { e.stopPropagation(); onReduce(); }}
               onBlue={onBlue}
             />

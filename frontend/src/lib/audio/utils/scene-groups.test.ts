@@ -184,7 +184,7 @@ describe('withoutSceneGroupKeys', () => {
 });
 
 describe('buildDawDisplayRows', () => {
-  const layout = { trackHeight: 40, headerHeight: DAW.GROUP_HEADER_HEIGHT, summaryHeight: DAW.GROUP_SUMMARY_HEIGHT };
+  const layout = { trackHeight: 40, headerHeight: DAW.GROUP_HEADER_HEIGHT };
   const track = (id: string, cardIndex: number, category?: string) => ({ id, cardIndex, category });
   const keyOf = (t: { cardIndex: number; category?: string }) => ({ cardIndex: t.cardIndex, category: t.category });
 
@@ -210,15 +210,14 @@ describe('buildDawDisplayRows', () => {
     expect(header.kind === 'header' && header.soundCount).toBe(2);
   });
 
-  it('a collapsed group keeps its header and one summary lane holding its tracks', () => {
+  it('a collapsed group is its header alone, carrying the hidden tracks', () => {
     const tracks = [track('t0', 0), track('t4', 4), track('t3', 3)];
     const { rows } = buildDawDisplayRows(tracks, keyOf, analysisConfigs, soundConfigs, {
       ...layout, collapsed: { 'S1::shared': true },
     });
     expect(rows[0]).toMatchObject({ kind: 'header', key: 'S1::shared', collapsed: true });
-    expect(rows[1]).toMatchObject({ kind: 'summary', key: 'S1::shared', rowTop: DAW.GROUP_HEADER_HEIGHT, height: DAW.GROUP_SUMMARY_HEIGHT });
-    expect(rows[1].kind === 'summary' && rows[1].rows.map((t) => t.id)).toEqual(['t0', 't4']);
-    expect(rows[2]).toMatchObject({ kind: 'header', key: 'S1::z1', rowTop: DAW.GROUP_HEADER_HEIGHT + DAW.GROUP_SUMMARY_HEIGHT });
+    expect(rows[0].kind === 'header' && rows[0].collapsedRows.map((t) => t.id)).toEqual(['t0', 't4']);
+    expect(rows[1]).toMatchObject({ kind: 'header', key: 'S1::z1', collapsed: false, collapsedRows: [], rowTop: DAW.GROUP_HEADER_HEIGHT });
   });
 
   it('lists tracks outside any scene last, without a header', () => {

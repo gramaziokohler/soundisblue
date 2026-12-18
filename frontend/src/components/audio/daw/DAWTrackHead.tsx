@@ -6,8 +6,7 @@ import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, memo } from 'react';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { HoverTip } from '@/components/ui/HoverTip';
-import { DAW, UI_VOLUME_SLIDER, soundCategoryColor, soundCategoryTooltip } from '@/utils/constants';
-import type { TimelineSound } from '@/types/audio';
+import { DAW, UI_VOLUME_SLIDER } from '@/utils/constants';
 
 /** Where the dock opens the track menu (kebab click or right-click on the head). */
 export interface DAWTrackMenuRequest {
@@ -28,9 +27,11 @@ export interface DAWHintAnchor {
 }
 
 interface DAWTrackHeadProps {
-  sound: TimelineSound;
   displayName: string;
+  /** Category word of the sub-label ("Background", "Sound Events", …). */
   groupLabel: string;
+  /** CSS colour of the track's sound group (zone), washed over the head; none outside a grouped scene. */
+  zoneColor?: string;
   clipCount: number;
   /** Number of iterations excluded by the orchestrate solver for this track. */
   excludedCount?: number;
@@ -61,9 +62,9 @@ interface DAWTrackHeadProps {
 }
 
 function DAWTrackHeadImpl({
-  sound,
   displayName,
   groupLabel,
+  zoneColor,
   clipCount,
   excludedCount,
   trackHeight,
@@ -111,8 +112,6 @@ function DAWTrackHeadImpl({
   }, [canEdit, onOpenMenu, hintAnchor]);
 
   const showSubLabel = trackHeight >= DAW.TRACK_HEIGHT_SUBLABEL_MIN;
-  // Same hue as the dot of the sound card's category badge (the dock is a normal surface); grey when uncategorized.
-  const categoryColor = soundCategoryColor(sound.soundGroup);
 
   return (
     <div
@@ -132,8 +131,10 @@ function DAWTrackHeadImpl({
         left: 0,
         zIndex: 60,
         overflow: 'hidden',
-        // Focused sound: primary tint + left accent bar.
-        backgroundColor: isFocused ? 'var(--color-primary-lighter)' : undefined,
+        // Focused sound: primary tint + left accent bar. Otherwise the wash of the track's sound group (zone).
+        backgroundColor: isFocused
+          ? 'var(--color-primary-lighter)'
+          : zoneColor ? `color-mix(in srgb, ${zoneColor} ${DAW.GROUP_TINT_PERCENT}%, transparent)` : undefined,
         boxShadow: isFocused ? 'inset 3px 0 0 var(--color-primary)' : undefined,
       }}
       data-focused={isFocused || undefined}
@@ -151,11 +152,8 @@ function DAWTrackHeadImpl({
         className="backdrop-blur-lg backdrop-saturate-150"
         style={{ position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none' }}
       />
-      {/* Row 1: badge, name, kebab */}
+      {/* Row 1: name, kebab (the category is the colour of the track's clips) */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--card-space-xs)' }}>
-        <HoverTip label={soundCategoryTooltip(sound.soundGroup)}>
-          <span className="category-dot" style={{ backgroundColor: categoryColor, cursor: 'help' }} />
-        </HoverTip>
         <HoverTip label={displayName} onlyWhenTruncated>
           <span
             onClick={onSelectSoundCard}
@@ -173,8 +171,8 @@ function DAWTrackHeadImpl({
           <HoverTip label={`${excludedCount} iteration(s) excluded — timing link could not be satisfied`}>
             <span
               style={{
-                fontSize: '8px', fontWeight: 700, lineHeight: 1, color: 'var(--color-error)',
-                border: '1px solid var(--color-error)', borderRadius: '3px', padding: '1px 3px',
+                fontSize: '9px', fontWeight: 700, lineHeight: 1, color: 'var(--color-error)',
+                border: '1px solid var(--color-error)', borderRadius: 'var(--radius-xs)', padding: '1px 3px',
                 flexShrink: 0,
               }}
             >
@@ -205,7 +203,7 @@ function DAWTrackHeadImpl({
       {/* Row 2: sub-label — hidden when the track is too short to fit it */}
       {showSubLabel && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--card-space-xs)' }}>
-          <span style={{ fontSize: '8px', color: 'var(--color-secondary-hover)', opacity: 0.75, whiteSpace: 'nowrap' }}>
+          <span style={{ fontSize: '9px', color: 'var(--color-secondary-hover)', whiteSpace: 'nowrap' }}>
             {groupLabel} · {clipCount} clip{clipCount === 1 ? '' : 's'}
           </span>
         </div>
@@ -217,11 +215,8 @@ function DAWTrackHeadImpl({
           <button
             onClick={(e) => { e.stopPropagation(); onMute(); }}
             aria-label={isMuted ? 'Unmute' : 'Mute'}
-            style={{
-              fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
-              backgroundColor: isMuted ? 'var(--color-error)' : 'var(--color-secondary-light)',
-              color: isMuted ? 'var(--color-on-blue)' : 'var(--color-error)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
-            }}
+            aria-pressed={isMuted}
+            className="daw-ms-btn daw-ms-btn--mute"
           >
             M
           </button>
@@ -230,12 +225,8 @@ function DAWTrackHeadImpl({
           <button
             onClick={(e) => { e.stopPropagation(); onSolo(); }}
             aria-label={isSoloed ? 'Unsolo' : 'Solo'}
-            style={{
-              fontSize: '8px', padding: '1px 4px', borderRadius: '2px', border: 'none', cursor: 'pointer',
-              // Same yellow as a selected sound sphere (useSpeckleSoundHighlight).
-              backgroundColor: isSoloed ? 'var(--color-warning)' : 'var(--color-secondary-light)',
-              color: isSoloed ? 'var(--color-on-warning)' : 'var(--color-warning)', fontWeight: 600, lineHeight: 1.5, flexShrink: 0,
-            }}
+            aria-pressed={isSoloed}
+            className="daw-ms-btn daw-ms-btn--solo"
           >
             S
           </button>

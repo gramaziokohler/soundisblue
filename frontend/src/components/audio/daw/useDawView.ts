@@ -68,10 +68,7 @@ export function useDawView({ durationMs, leftOffset, rightOffset }: UseDawViewAr
   const [snapMode, setSnapMode] = useState<SnapMode>('off');
 
   const durationSec = durationMs / 1000;
-  // Reserve the ruler's "Edit timeline duration" button past the timeline end, so the
-  // fitted zoom never pushes it out of view (which would add a horizontal scrollbar).
-  const laneWidth = viewportWidth - leftOffset - rightOffset - DAW.HEAD_WIDTH - DAW.FIT_SCROLLBAR_ALLOWANCE
-    - DAW.RULER_END_CONTROL_GAP - DAW.RULER_EDIT_BUTTON_SIZE - 6;
+  const laneWidth = viewportWidth - leftOffset - rightOffset - DAW.HEAD_WIDTH - DAW.FIT_SCROLLBAR_ALLOWANCE;
   const fitPxPerSecond = viewportWidth <= 0 || durationSec <= 0
     ? DAW.FALLBACK_PX_PER_SECOND
     : clampPxPerSecond(laneWidth / durationSec);
@@ -88,6 +85,9 @@ export function useDawView({ durationMs, leftOffset, rightOffset }: UseDawViewAr
     const next = typeof value === 'function' ? value(pxPerSecondRef.current) : value;
     setTimelineView({ pxPerSecond: clampPxPerSecond(next) });
   }, [setTimelineView]);
+
+  /** Back to the fitted zoom: the whole timeline fills the dock width again. */
+  const fitHorizontal = useCallback(() => setTimelineView({ pxPerSecond: null }), [setTimelineView]);
 
   const setTrackHeight = useCallback((value: number | ((prev: number) => number)) => {
     const next = typeof value === 'function' ? value(trackHeightRef.current) : value;
@@ -108,7 +108,8 @@ export function useDawView({ durationMs, leftOffset, rightOffset }: UseDawViewAr
   }, [setTimelineDock]);
 
   return {
-    pxPerSecond, setPxPerSecond, snapMode, setSnapMode,
+    pxPerSecond, setPxPerSecond, isHorizontalFit: manualView.pxPerSecond === null, fitHorizontal,
+    snapMode, setSnapMode,
     dockHeight, setDockHeight, dockAutoFit, setDockAutoFit,
     maxDockHeight, autoFitMaxDockHeight,
     trackHeight, setTrackHeight,

@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { useAnalysisStore, useSoundscapeStore, useSceneWorkflowStore } from '@/store';
 import type { SoundScene } from '@/types/sceneWorkflow';
-import { getSceneFullTitle, getSceneSoundIndices, getSceneTitle, isSoundConfigGenerated } from '@/utils/sceneWorkflow';
+import { analyzedSpaceTitle, getSceneFullTitle, getSceneSoundIndices, getSceneTitle, isSoundConfigGenerated } from '@/utils/sceneWorkflow';
 
 /**
  * Sound scenes shown as bubbles in Simple mode.
@@ -38,12 +38,13 @@ export function useSoundScenes(): SoundScene[] {
       if (!isScenario && indices.length === 0 && !(usageIndex in runs)) return;
 
       const fallback = `Scene ${scenes.length + 1}`;
+      const spaceTitle = parent !== undefined ? analyzedSpaceTitle(analysisConfigs[parent]) : '';
       scenes.push({
         usageIndex,
         sceneId: config.scene_id ?? '',
         contextIndex: parent ?? null,
-        title: getSceneTitle(config, fallback),
-        fullTitle: getSceneFullTitle(config, fallback),
+        title: getSceneTitle(config, fallback, spaceTitle),
+        fullTitle: getSceneFullTitle(config, fallback, spaceTitle),
         isScenario,
         soundCount: indices.length,
         generatedCount: indices.filter((i) => isSoundConfigGenerated(soundConfigs, generatedSounds, i)).length,

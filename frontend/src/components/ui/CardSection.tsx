@@ -98,6 +98,13 @@ export interface CardSectionProps<TItem extends CardBaseConfig> {
    * target the caller handled (e.g. a group header), so no reorder follows.
    */
   onDropAt?: (fromIndex: number, clientX: number, clientY: number) => boolean;
+  /** Tint (a CSS colour) of the band behind the card at `index` (its sound group's colour); undefined = none. */
+  rowTintAt?: (index: number) => string | undefined;
+  /**
+   * One plain line replacing the "N items (n pending)" status: the add control then reads as a labelled chip
+   * ("+ <addButtonTitle>") on the same line, right-aligned.
+   */
+  summary?: ReactNode;
 }
 
 // ============================================================================
@@ -151,6 +158,8 @@ export function CardSection<TItem extends CardBaseConfig>({
   groupHeaderBefore,
   isItemHidden,
   onDropAt,
+  rowTintAt,
+  summary,
 }: CardSectionProps<TItem>) {
   const canEdit = useCanEdit();
   const readOnly = readOnlyProp ?? !canEdit;
@@ -449,13 +458,30 @@ export function CardSection<TItem extends CardBaseConfig>({
         <div
           className="sticky top-0 z-20 flex items-center justify-between gap-2 backdrop-blur-lg backdrop-saturate-150"
         >
-          <div className="flex items-center text-xs gap-1 text-adaptive min-w-0 truncate">
-            {totalCount} {statusLabel}{totalCount !== 1 ? 's' : ''}
-            {pendingCount > 0 && <span> ({pendingCount} pending)</span>}
-          </div>
+          {summary !== undefined ? (
+            <div className="text-xs text-adaptive min-w-0 truncate">{summary}</div>
+          ) : (
+            <div className="flex items-center text-xs gap-1 text-adaptive min-w-0 truncate">
+              {totalCount} {statusLabel}{totalCount !== 1 ? 's' : ''}
+              {pendingCount > 0 && <span> ({pendingCount} pending)</span>}
+            </div>
+          )}
 
           {!readOnly && (
           <div className="relative flex-shrink-0" ref={typeSelectorRef}>
+            {summary !== undefined ? (
+              <button
+                type="button"
+                onClick={handleToggleTypeSelector}
+                aria-label={addButtonTitle}
+                aria-expanded={showTypeSelector}
+                className={`bubble-chip cursor-pointer${showTypeSelector ? ' bubble-chip--on' : ''}`}
+                style={showTypeSelector ? undefined : { color: 'var(--foreground)' }}
+              >
+                <span aria-hidden="true">+</span>
+                {addButtonTitle}
+              </button>
+            ) : (
             <HoverTip label={addButtonTitle}>
               <button
                 onClick={handleToggleTypeSelector}
@@ -466,6 +492,7 @@ export function CardSection<TItem extends CardBaseConfig>({
                 <span className="text-sm leading-none">+</span>
               </button>
             </HoverTip>
+            )}
 
             {showTypeSelector && (
               <div ref={typeDropdownRef} className="absolute right-0 top-full mt-1 z-[100] min-w-[160px] rounded-lg shadow-lg bg-background border border-secondary-light overflow-hidden">
@@ -520,7 +547,9 @@ export function CardSection<TItem extends CardBaseConfig>({
                 if (el) cardRefs.current.set(index, el);
                 else cardRefs.current.delete(index);
               }}
+              className={rowTintAt?.(index) ? 'scene-group-band' : undefined}
               style={{
+                background: rowTintAt?.(index),
                 opacity: isDraggingMoved && dragVisual.index === index ? 0.25 : 1,
                 transition: isDraggingMoved ? 'none' : 'opacity 0.15s',
               }}

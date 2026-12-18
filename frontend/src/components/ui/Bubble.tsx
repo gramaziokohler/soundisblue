@@ -3,7 +3,7 @@
 /** Round Simple-mode bubble with icon, status ring, progress, power toggle and a hover label. */
 
 import { type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { Power } from "lucide-react";
+import { PowerGlyph, type PowerIconKind } from "@/components/ui/PowerGlyph";
 import { SIMPLE_MODE } from "@/utils/constants";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { OptionalHoverTip } from "@/components/ui/HoverTip";
@@ -41,6 +41,8 @@ export interface BubbleProps {
   onTogglePower?: () => void;
   /** Power button tooltip / accessible name. */
   powerTitle?: string;
+  /** Power button icon: the power symbol (default) or an eye (scenes: show / hide). */
+  powerIcon?: PowerIconKind;
   /** When set, a click on the hover label (outside its power button) calls it — e.g. expand the card. */
   onLabelClick?: () => void;
   /** Right-click (also macOS Ctrl+click / two-finger tap) — the native menu is suppressed. */
@@ -85,6 +87,7 @@ export function Bubble({
   onClick,
   onTogglePower,
   powerTitle,
+  powerIcon = "power",
   onLabelClick,
   onContextMenu,
 }: BubbleProps) {
@@ -158,7 +161,7 @@ export function Bubble({
               aria-label={powerTitle ?? `Power ${label}`}
               aria-pressed={selected}
             >
-              <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
+              <PowerGlyph kind={powerIcon} on={selected} />
             </button>
           </OptionalHoverTip>
         )}

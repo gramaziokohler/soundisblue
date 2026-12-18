@@ -785,6 +785,12 @@ export const CROWD_BED = {
   SMALL_DESCRIPTION: 'soft indistinct conversation of a few people nearby, no clear words',
   LARGE_DESCRIPTION: 'busy room walla of many indistinct voices, no clear words',
   SOUND_NAME: 'crowd murmur',
+  /**
+   * Detail added to the prompt of each point after the first: generated files are named by a hash of
+   * their prompt, so identical prompts would give one identical clip at every point (a correlated,
+   * comb-filtered phantom instead of a spread crowd).
+   */
+  POINT_DETAILS: ['', 'a different group of voices', 'yet another group of voices, slightly farther'],
 } as const;
 
 // Position Generation (for sound sphere spacing)

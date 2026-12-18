@@ -56,6 +56,7 @@ from services.auth_session_service import AuthSessionService
 from services.elevenlabs_service import ElevenLabsService
 from services.email_service import EmailService
 from services.generation_credits import GenerationCredits, settle_stale_reservations
+from services.level_profile_service import LevelProfileService
 from services.network_limits import NetworkLimits
 from services.metadata_store import metadata_store
 from services.model_use import open_model_store
@@ -158,7 +159,7 @@ init_plan_service(generation_credits)
 # Initialize routers with services
 generation.init_generation_router(llm_service, generation_credits)
 scene_edit.init_scene_edit_router(scene_edit_service)
-sounds.init_sounds_router(audio_service, generation_credits)
+sounds.init_sounds_router(audio_service, generation_credits, LevelProfileService())
 reprocess.init_reprocess_router(audio_service)
 impulse_responses.init_impulse_response_router(ir_service)
 sed_extract.init_sed_extract_router(audio_service)

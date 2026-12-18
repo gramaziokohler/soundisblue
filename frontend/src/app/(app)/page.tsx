@@ -66,6 +66,7 @@ import { useUndoRedo } from "@/hooks/useUndoRedo";
 import { scheduleUndoSafeDeletion } from "@/lib/undo-safe-deletion";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useJobRecovery } from "@/hooks/useJobRecovery";
+import { useLevelProfiles } from "@/hooks/useLevelProfiles";
 import { useApplySavedObjectVisibility } from "@/hooks/useApplySavedObjectVisibility";
 import { useProjectSession } from "@/hooks/useProjectSession";
 import { useSceneSave } from "@/hooks/useSceneSave";
@@ -160,6 +161,8 @@ function HomeContent() {
   // 2. Job recovery — resume in-flight jobs that survived a page refresh / window
   //    close, and reattach jobs another tab or device of the user is running
   const { hasInflightJobs, recoveryResolved, recoveredSomething } = useJobRecovery({ domainReady: domainRestored });
+  // Level profile (A correction, octave spectrum) of each sound file without one, once the scene is restored.
+  useLevelProfiles(domainRestored);
 
   // 3. Saving the open project's scene, and opening projects.
   // Set when a restored schedule must not be baked again (see the orchestrate effect below).

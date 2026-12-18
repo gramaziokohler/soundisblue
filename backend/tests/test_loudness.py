@@ -8,9 +8,11 @@ from utils.loudness import (
     _biquad_high_pass,
     _biquad_high_shelf,
     calibrate_loudness,
+    measure_level_profile,
     measure_loudness_lufs,
     true_peak_envelope,
 )
+from utils.room_acoustics.filters import OCTAVE_BANDS_HZ, a_weighting_sos
 
 SR = 48000
 
@@ -103,3 +105,66 @@ def test_punchy_sound_respects_ceiling_and_beats_whole_file_scaling():
 def test_shape_is_preserved_for_channel_first_input():
     out, _ = calibrate_loudness(_sine(500, 1.0, 0.2)[None, :], SR)
     assert out.shape == (1, SR)
+
+
+# ── Level profile (A-weighted correction, octave spectrum) ───────────────────
+
+def _pink(seconds: float, seed: int = 3) -> np.ndarray:
+    """Pink noise (power 1/f, equal energy per octave) from shaped white noise."""
+    n = int(seconds * SR)
+    spectrum = np.fft.rfft(np.random.default_rng(seed).standard_normal(n))
+    freqs = np.fft.rfftfreq(n, 1 / SR)
+    spectrum[1:] /= np.sqrt(freqs[1:])
+    spectrum[0] = 0.0
+    pink = np.fft.irfft(spectrum, n)
+    return 0.1 * pink / np.sqrt(np.mean(pink**2))
+
+
+def test_a_weighting_is_0_db_at_1_khz_and_follows_iec_61672():
+    from scipy.signal import sosfreqz
+
+    # IEC 61672-1:2013 Table 3 (A-weighting, dB): 63 Hz -26.2, 125 Hz -16.1, 1 kHz 0.0, 4 kHz +1.0
+    _, h = sosfreqz(a_weighting_sos(SR), worN=np.array([63.0, 125.0, 1000.0, 4000.0]), fs=SR)
+    np.testing.assert_allclose(20 * np.log10(np.abs(h)), [-26.2, -16.1, 0.0, 1.0], atol=0.1)
+
+
+def test_a_1_khz_tone_has_no_a_correction_and_all_its_level_in_the_1_khz_band():
+    # At 1 kHz the A-weighting is 0 dB and the K-weighting +0.691 dB, which BS.1770's -0.691
+    # offset cancels: the A-weighted level and the loudness of a 1 kHz tone are equal.
+    profile = measure_level_profile(_sine(1000, 5.0, 0.3), SR)
+    assert profile["a_correction_db"] == pytest.approx(0.0, abs=0.3)
+    octave = dict(zip(OCTAVE_BANDS_HZ, profile["octave_db"]))
+    assert octave[1000] == pytest.approx(0.0, abs=0.2)
+    assert all(level < -10 for band, level in octave.items() if band != 1000)
+
+
+def test_pink_noise_has_a_flat_octave_spectrum():
+    # Equal energy per octave: the seven bands within 1 dB of each other. Each sits about 7 dB
+    # under the LAeq, the A-weighted sum of seven equal bands (-16.1 ... +1.2 dB).
+    profile = measure_level_profile(_pink(20.0), SR)
+    bands = np.array(profile["octave_db"])
+    assert bands.max() - bands.min() < 1.0
+    assert bands.mean() == pytest.approx(-7.2, abs=1.0)
+    # The A-weighting cuts the low end of pink noise much more than the K-weighting does.
+    assert profile["a_correction_db"] < -2
+
+
+def test_the_profile_of_sparse_bursts_is_that_of_the_burst():
+    # The profile is measured over the gated blocks, like the loudness: silences between
+    # the bursts do not move it.
+    burst = _pink(2.0, seed=4)
+    sparse = np.concatenate([burst, np.zeros(18 * SR), burst, np.zeros(18 * SR)])
+    alone, spread = measure_level_profile(burst, SR), measure_level_profile(sparse, SR)
+    assert spread["a_correction_db"] == pytest.approx(alone["a_correction_db"], abs=0.2)
+    np.testing.assert_allclose(spread["octave_db"], alone["octave_db"], atol=0.3)
+
+
+def test_silence_has_no_profile():
+    assert measure_level_profile(np.zeros(SR), SR) is None
+    assert measure_level_profile(np.zeros(0), SR) is None
+
+
+def test_a_rate_too_low_for_the_octave_bank_gives_no_octaves():
+    profile = measure_level_profile(_sine(1000, 2.0, 0.3)[::6], SR // 6)
+    assert profile["octave_db"] == [None] * len(OCTAVE_BANDS_HZ)
+    assert profile["a_correction_db"] == pytest.approx(0.0, abs=0.3)

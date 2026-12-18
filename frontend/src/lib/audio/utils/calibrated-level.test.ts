@@ -10,6 +10,7 @@ import {
   parseLevelDbA,
   playbackGain,
   playbackGainDb,
+  soundUrlsWithoutProfile,
 } from './calibrated-level';
 import { LEVEL_DBA, SOURCE_LEVEL } from '@/utils/constants';
 
@@ -109,5 +110,26 @@ describe('levelResolver', () => {
     expect(levelOf('b0')).toBe(80);
     expect(levelOf('gone')).toBeUndefined();
     expect(levelResolver(sounds, {}, 80)('a1')).toBe(61);
+  });
+});
+
+describe('soundUrlsWithoutProfile', () => {
+  const profile = { a_correction_db: -1, octave_db: [] };
+
+  it('lists each served file once, without the measured, pending, local or already asked ones', () => {
+    const urls = soundUrlsWithoutProfile(
+      [
+        { url: '/static/sounds/generated/s/a.wav' },
+        { url: '/static/sounds/generated/s/a.wav' },
+        { url: '/static/sounds/generated/s/b.wav', level_profile: profile },
+        { url: '/static/sounds/generated/s/c.wav', isPending: true },
+        { url: 'blob:http://localhost/x' },
+        { url: '' },
+        { url: '/project-files/s/p/audio/d.wav' },
+        { url: '/static/sounds/generated/s/e.wav' },
+      ],
+      new Set(['/static/sounds/generated/s/e.wav']),
+    );
+    expect(urls).toEqual(['/static/sounds/generated/s/a.wav', '/project-files/s/p/audio/d.wav']);
   });
 });

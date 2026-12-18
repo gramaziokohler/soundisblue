@@ -42,6 +42,7 @@ from config.constants import (
     DEFAULT_DBFS,
     SA3_GPU_STATE_TTL_S,
     SA3_GPU_WAIT_POLL_S,
+    SPL_AT_0_DBFS,
 )
 
 
@@ -238,6 +239,8 @@ class Sa3Runner:
                 "total_copies": clip.get("total_copies", 1),
                 "position": clip.get("position", [0, 0, 0]),
                 "volume_dbfs": clip.get("dbfs", DEFAULT_DBFS),
+                # dB(A) at 1 m; a clip queued before levels were dB(A) has only its dBFS.
+                "level_dba": clip.get("level_dba", clip.get("dbfs", DEFAULT_DBFS) + SPL_AT_0_DBFS),
                 "interval_seconds": clip.get("interval_seconds", 0),
                 "generation_mode": mode,
             }

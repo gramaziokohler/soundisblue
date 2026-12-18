@@ -18,6 +18,13 @@ POST /api/generate-sounds
   before anything is built (``_check_multipliers``): copies (whole, 1 to SOUND_SEED_COPIES_MAX), the clips of the
   request (SOUND_CLIPS_PER_REQUEST_MAX) and the texts each clip repeats (SOUND_TEXT_MAX_CHARS). The plan itself is
   built in a thread.
+
+  A sound's level is dB(A) at 1 m (``level_dba``); the legacy ``dbfs`` (= level_dba - SPL_AT_0_DBFS) is still read
+  when it is given, and each clip echoes both (``level_dba``, ``volume_dbfs``).
+
+POST /api/sounds/level-profiles
+  The level profile of sound files of the caller's space (services/level_profile_service.py), measured on the decode
+  pool.
 """
 from __future__ import annotations
 
@@ -39,6 +46,7 @@ from services.api_errors import ApiError
 from services.audio_decode import run_decode
 from services.audio_service import AudioService
 from services.generation_credits import GenerationCredits
+from services.level_profile_service import LevelProfileService
 from services.job_store import job_store, GpuQueueFullError
 from services.media_quota import media_quota
 from services.plan_service import Account, account_of
@@ -50,6 +58,8 @@ from models.schemas import (
     SoundGenerationRequest,
     DeleteGeneratedSoundsRequest,
     JobEnqueueResponse,
+    LevelProfilesRequest,
+    LevelProfilesResponse,
 )
 from config.constants import (
     API_ERROR_MEMBERS_ONLY,
@@ -61,6 +71,8 @@ from config.constants import (
     FREE_SEED_COPIES_MAX,
     GENERATION_COUNTER_CLIPS,
     INTERVAL_MAX,
+    LEVEL_DBA_MAX,
+    LEVEL_DBA_MIN,
     NOISE_REDUCTION_STRENGTH_MAX,
     NOISE_REDUCTION_STRENGTH_MIN,
     REGENERATION_TOKEN_MAX_CHARS,
@@ -74,6 +86,7 @@ from config.constants import (
     SOUND_GUIDANCE_MIN,
     SOUND_STEPS_MAX,
     SOUND_STEPS_MIN,
+    SPL_AT_0_DBFS,
     USAGE_CLIPS,
     GENERATED_SOUND_URL_PREFIX,
     DEFAULT_DBFS,
@@ -103,12 +116,14 @@ router = APIRouter()
 # Injected by main.py
 audio_service = None
 _credits: GenerationCredits | None = None
+_level_profiles: LevelProfileService | None = None
 
 
-def init_sounds_router(service: AudioService, credits: GenerationCredits):
-    global audio_service, _credits
+def init_sounds_router(service: AudioService, credits: GenerationCredits, level_profiles: LevelProfileService):
+    global audio_service, _credits, _level_profiles
     audio_service = service
     _credits = credits
+    _level_profiles = level_profiles
 
 
 def _free_config(cfg: dict) -> dict:
@@ -126,6 +141,8 @@ def _free_config(cfg: dict) -> dict:
         free["seed_copies"] = int(clamped(cfg["seed_copies"], 1, FREE_SEED_COPIES_MAX, "seed_copies"))
     if cfg.get("dbfs") is not None:
         free["dbfs"] = clamped(cfg["dbfs"], DBFS_MIN, DBFS_MAX, "dbfs")
+    if cfg.get("level_dba") is not None:
+        free["level_dba"] = clamped(cfg["level_dba"], LEVEL_DBA_MIN, LEVEL_DBA_MAX, "level_dba")
     if cfg.get("interval_seconds") is not None:
         free["interval_seconds"] = clamped(cfg["interval_seconds"], 0, INTERVAL_MAX, "interval_seconds")
     if cfg.get("one_shot"):
@@ -178,11 +195,16 @@ def _clip_duration(cfg: dict):
     return duration
 
 
-def _level(cfg: dict, calibration_dbfs: float):
-    if cfg.get("dbfs") is None:
-        return calibration_dbfs
-    finite(cfg["dbfs"], "dbfs")
-    return cfg["dbfs"]
+def _level(cfg: dict, calibration_dbfs: float) -> tuple[float, float]:
+    """(dB(A) at 1 m, legacy dBFS) of a sound: ``dbfs`` when given (a client that sends only it, or both), else
+    ``level_dba`` - SPL_AT_0_DBFS, else the calibration level; the dB(A) is ``level_dba`` when given, else the
+    dBFS + SPL_AT_0_DBFS. BadNumber when either is not finite."""
+    level_dba = finite(cfg["level_dba"], "level_dba") if cfg.get("level_dba") is not None else None
+    if cfg.get("dbfs") is not None:
+        dbfs = finite(cfg["dbfs"], "dbfs")
+    else:
+        dbfs = level_dba - SPL_AT_0_DBFS if level_dba is not None else calibration_dbfs
+    return (level_dba if level_dba is not None else dbfs + SPL_AT_0_DBFS), dbfs
 
 
 def _interval(cfg: dict):
@@ -240,7 +262,7 @@ def _build_clip_plan(sound_configs: list[dict], apply_denoising: bool, audio_mod
         guidance_scale = _limited(cfg, "guidance_scale", DEFAULT_GUIDANCE_SCALE, SOUND_GUIDANCE_MIN, SOUND_GUIDANCE_MAX)
         seed_copies = _copies(cfg)
         steps = _limited(cfg, "steps", DEFAULT_DIFFUSION_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
-        dbfs = _level(cfg, calibration_dbfs)
+        level_dba, dbfs = _level(cfg, calibration_dbfs)
         interval_seconds = _interval(cfg)
         negative_prompt = cfg.get("negative_prompt", "")
         display_name = cfg.get("display_name") or prompt
@@ -274,6 +296,7 @@ def _build_clip_plan(sound_configs: list[dict], apply_denoising: bool, audio_mod
                 "guidance_scale": guidance_scale,
                 "steps": steps,
                 "dbfs": dbfs,
+                "level_dba": level_dba,
                 "calibration_dbfs": calibration_dbfs,
                 "copy_index": copy_idx,
                 "total_copies": seed_copies,
@@ -310,7 +333,7 @@ def _build_sa3_clip_plan(sound_configs: list[dict], base_dbfs: float | None) -> 
                              SOUND_GUIDANCE_MAX)
         seed_copies = _copies(cfg)
         steps = _limited(cfg, "steps", STABLE_AUDIO_DEFAULT_STEPS, SOUND_STEPS_MIN, SOUND_STEPS_MAX)
-        dbfs = _level(cfg, calibration_dbfs)
+        level_dba, dbfs = _level(cfg, calibration_dbfs)
         interval_seconds = _interval(cfg)
         negative_prompt = cfg.get("negative_prompt", "")
         display_name = cfg.get("display_name") or prompt
@@ -347,6 +370,7 @@ def _build_sa3_clip_plan(sound_configs: list[dict], base_dbfs: float | None) -> 
                 "steps": steps,
                 "cfg_scale": cfg_scale,
                 "dbfs": dbfs,
+                "level_dba": level_dba,
                 "calibration_dbfs": calibration_dbfs,
                 "copy_index": copy_idx,
                 "total_copies": seed_copies,
@@ -494,6 +518,15 @@ async def delete_generated_sounds(request: DeleteGeneratedSoundsRequest, space_i
             continue
     media_quota.forget(space_id)
     return {"deleted": deleted}
+
+
+@router.post("/api/sounds/level-profiles", response_model=LevelProfilesResponse)
+async def level_profiles(request: LevelProfilesRequest, space_id: SpaceId):
+    """Level profile of each sound file of the caller's space, by the URL or file name the client plays it from;
+    null for a file that is not the caller's, is missing, silent or not audio. Measured on the decode pool (429 when
+    the caller has too many decodes waiting)."""
+    profiles = await run_decode(space_id, _level_profiles.profiles, space_id, request.files)
+    return LevelProfilesResponse(profiles=profiles)
 
 
 @router.post("/api/calibrate-audio")

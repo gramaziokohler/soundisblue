@@ -112,6 +112,18 @@ def test_private_content_and_tokens_are_redacted():
     assert out["sound_configs"][1]["parent_usage_original_index"] == 2
 
 
+def test_a_shared_sound_keeps_its_level_and_level_profile():
+    data = source_data()
+    profile = {"a_correction_db": -1.0, "octave_db": [-9.0, -8.0, -7.0, -6.0, -7.0, -8.0, -9.0]}
+    data["sound_configs"][0]["level_dba"] = 55.0
+    data["sound_events"][0].update(level_dba=55.0, current_level_dba=52.0, level_profile=profile)
+    out, _, _ = filter_soundscape(data)
+    SoundscapeData(**out)
+    assert out["sound_configs"][0]["level_dba"] == 55.0
+    shared = out["sound_events"][0]
+    assert (shared["level_dba"], shared["current_level_dba"], shared["level_profile"]) == (55.0, 52.0, profile)
+
+
 def test_impulse_responses_keep_only_their_file_name():
     data = source_data()
     out, _, _ = filter_soundscape(data)

@@ -37,7 +37,7 @@ import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error
 import { backendFetch } from '@/services/backendFetch';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
-import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
+import type { ImpulseResponseMetadata, IRMetricBlocks, SoundLevelProfile } from '@/types/audio';
 import type { CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
 import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
@@ -909,6 +909,19 @@ export const apiService = {
       // Silently fail - cleanup is not critical
       console.warn('Failed to cleanup generated sounds:', error);
     }
+  },
+
+  /**
+   * Level profile (A-weighted correction, octave spectrum) of each sound file, by the URL it
+   * plays from; null for a file the backend cannot measure (not the caller's, missing, silent).
+   */
+  async getLevelProfiles(files: string[]): Promise<Record<string, SoundLevelProfile | null>> {
+    const body = await requestJson<{ profiles: Record<string, SoundLevelProfile | null> }>(
+      `${API_BASE_URL}/api/sounds/level-profiles`,
+      jsonBody('POST', { files }),
+      'Level profiles'
+    );
+    return body.profiles;
   },
 
   /**

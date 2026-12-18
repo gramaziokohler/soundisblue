@@ -696,6 +696,13 @@ export const LEVEL_DBA = {
 export const LISTENING_GAIN = { NEW_SCENE_DB: 20, MIN: -20, MAX: 40 } as const;
 
 /**
+ * Level profiles of sound files (POST /api/sounds/level-profiles, hooks/useLevelProfiles.ts):
+ * files per request (at most backend LEVEL_PROFILES_MAX_FILES), small so profiles arrive as
+ * they are measured.
+ */
+export const LEVEL_PROFILE = { BATCH_FILES: 20 } as const;
+
+/**
  * `version` of a saved scene (soundscape.json). 1.1 stores levels as dB(A) at 1 m
  * (`level_dba`) next to the legacy dBFS fields; 1.0 (or no version) stored dBFS only.
  */
@@ -933,7 +940,7 @@ export const TTS_DEFAULT_LANGUAGE = "English";
  * TTS delivery style (card field `voice_style`, Gemini `speech_metadata.style`).
  * Helpers are one-click English directions the card toggles in/out of the
  * comma-separated style text. Their level effect lives in the backend
- * (SPEECH_STYLE_LEVELS in backend/config/constants.py): whisper/soft play quieter,
+ * (SPEECH_EFFORT_LEVELS_DBA in backend/config/constants.py): whisper/soft play quieter,
  * shout/angry louder when the scene is orchestrated.
  */
 export const TTS_STYLE = {

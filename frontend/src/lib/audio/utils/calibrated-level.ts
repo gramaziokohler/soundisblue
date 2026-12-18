@@ -10,6 +10,7 @@
  */
 
 import { LEVEL_DBA, SOURCE_LEVEL, normalizeSoundCategory } from '@/utils/constants';
+import type { SoundLevelProfile } from '@/types/audio';
 
 const dbToLinear = (db: number) => 10 ** (db / 20);
 
@@ -112,4 +113,25 @@ export function levelResolver(
     if (!sound) return undefined;
     return soundVolumes[id] ?? promptOverride.get(sound.prompt_index ?? 0) ?? sound.level_dba ?? fallbackDbA;
   };
+}
+
+/** The fields of a sound event its level profile request reads. */
+interface ProfiledSound {
+  url: string;
+  isPending?: boolean;
+  level_profile?: SoundLevelProfile;
+}
+
+/**
+ * Files whose level profile is still to be asked (`apiService.getLevelProfiles`): the served
+ * file of each sound without a profile, once, skipping placeholders, local `blob:` / `data:`
+ * files the backend cannot read, and those in `asked`.
+ */
+export function soundUrlsWithoutProfile(sounds: readonly ProfiledSound[], asked: ReadonlySet<string>): string[] {
+  const urls = new Set<string>();
+  for (const s of sounds) {
+    if (s.level_profile || s.isPending || !s.url || /^(blob|data):/.test(s.url) || asked.has(s.url)) continue;
+    urls.add(s.url);
+  }
+  return [...urls];
 }

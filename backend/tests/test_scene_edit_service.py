@@ -9,7 +9,7 @@
 import asyncio
 
 from config.constants import (
-    DBFS_MIN,
+    LEVEL_DBA_CLAMP,
     SCENE_EDIT_LEVEL_DELTA_MAX_DB,
     SCENE_EDIT_MAX_NEW_SOUNDS,
     SCENE_EDIT_MAX_VARIANTS,
@@ -66,8 +66,28 @@ def test_levels_are_clamped():
         SceneEditOp(op="set_level", targets=["S2"]),
     )
     assert ops[0].delta_db == -SCENE_EDIT_LEVEL_DELTA_MAX_DB
-    assert ops[1].db == DBFS_MIN and ops[1].delta_db is None
+    assert ops[1].db == LEVEL_DBA_CLAMP["sound_event"][0] and ops[1].delta_db is None
     assert len(ops) == 2
+
+
+def test_absolute_levels_are_dba_at_1m_within_the_band_of_the_targets_category():
+    ops, _ = _normalise(
+        SceneEditOp(op="set_level", targets=["S1"], db=95),        # background: 20-80
+        SceneEditOp(op="set_level", targets=["S3"], db=20),        # speech: 35-85
+        SceneEditOp(op="set_level", targets=["S2"], db=104),       # sound event: 30-105
+        SceneEditOp(op="set_level", targets=["S1", "S3"], db=90),  # both: the widest band, 20-85
+        SceneEditOp(op="add_sound", prompt="rain on the roof", category="background sound", position=[1, 1, 3]),
+        SceneEditOp(op="set_level", targets=["N1"], db=100),       # a background added in this plan
+        SceneEditOp(op="add_speaker", character=TTS_CHARACTER_NAMES[3], lines=["Hi"], position=[1, 1, 1.6], db=5),
+    )
+    assert [o.db for o in ops] == [80, 35, 104, 85, None, 80, 35]
+
+
+def test_the_prompt_gives_levels_in_dba_at_1m():
+    _, user = SceneEditService.build_prompts(_snapshot(), [], "the hum is too loud")
+    assert "dB(A) at 1 m" in user
+    assert "dBFS" not in user
+    assert "speech 35-85" in user and "normal talk 60" in user
 
 
 def test_times_are_sorted_deduplicated_and_inside_the_scene():

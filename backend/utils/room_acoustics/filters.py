@@ -3,7 +3,7 @@
 # ETH Zurich, MIT License; the band design from pyfar (dsp.filter.fractional_octave_bands,
 # constants.fractional_octave_frequencies_exact), Copyright (c) 2020 The pyfar developers, MIT License.
 # Permission notice: utils/room_acoustics/__init__.py.
-"""The octave filter bank 125 Hz - 8 kHz and filtering until a band has rung out.
+"""The octave filter bank 125 Hz - 8 kHz, filtering until a band has rung out, and the A-weighting.
 
 The bank is pyfar's energy-preserving fractional octave bank: per band, a Butterworth band-pass of order 14 in
 second-order sections between the exact -3 dB cut-off frequencies of IEC 61260-1:2014 (Eq. 1-5, base-ten
@@ -16,7 +16,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 import numpy as np
-from scipy.signal import butter, sosfilt
+from scipy.signal import bilinear_zpk, butter, sosfilt, sosfreqz, zpk2sos
 
 # The octave bands of every parameter, nominal centres in Hz (IEC 61260-1:2014)
 OCTAVE_BANDS_HZ = (125, 250, 500, 1000, 2000, 4000, 8000)
@@ -30,6 +30,10 @@ _REFERENCE_HZ = 1000.0
 RING_OUT = 1e-15
 # The zero padding after a filtered segment, so that the filters ring out (and the longest ring-out kept), s
 RING_PAD_S = 0.5
+# IEC 61672-1:2013 Annex E, Eq. (E.6): the pole frequencies f1, f2, f3, f4 of the A-weighting, Hz
+A_WEIGHTING_POLES_HZ = (20.598997, 107.65265, 737.86223, 12194.217)
+# The A-weighting is 0 dB at 1 kHz (IEC 61672-1:2013, 5.5.6)
+A_WEIGHTING_REFERENCE_HZ = 1000.0
 
 
 def octave_band_edges() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -106,6 +110,24 @@ def band_signals(segment: np.ndarray, fs: int) -> dict:
 def band_energies(segment: np.ndarray, fs: int) -> dict:
     """Energy of each of :func:`band_signals`."""
     return {f: float(np.sum(band**2)) for f, band in band_signals(segment, fs).items()}
+
+
+@lru_cache(maxsize=None)
+def a_weighting_sos(fs: int) -> np.ndarray:
+    """Second-order sections of the A-weighting at ``fs``, 0 dB at 1 kHz.
+
+    The analog weighting of IEC 61672-1:2013 Annex E (Eq. E.1, E.6: four zeros at 0 Hz, double poles at f1 and
+    f4, single poles at f2 and f3, :data:`A_WEIGHTING_POLES_HZ`) through the bilinear transform, then scaled to
+    0 dB at :data:`A_WEIGHTING_REFERENCE_HZ`. The transform bends the response near Nyquist: at 48 kHz it is
+    within 0.05 dB of the standard up to 4 kHz, 0.5 dB under it at 8 kHz and 1.2 dB under at 10 kHz (at 44.1 kHz
+    0.7 and 1.5 dB); at 24 kHz 3.6 dB under at 8 kHz, where speech holds little of its A-weighted energy.
+    """
+    w1, w2, w3, w4 = (2.0 * np.pi * f for f in A_WEIGHTING_POLES_HZ)
+    zeros, poles, gain = bilinear_zpk(np.zeros(4), [-w1, -w1, -w2, -w3, -w4, -w4], 1.0, fs)
+    sos = zpk2sos(zeros, poles, gain)
+    _, response = sosfreqz(sos, worN=np.array([A_WEIGHTING_REFERENCE_HZ]), fs=fs)
+    sos[0, :3] /= np.abs(response[0])
+    return sos
 
 
 @lru_cache(maxsize=None)

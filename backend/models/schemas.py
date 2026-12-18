@@ -15,6 +15,7 @@ from config.constants import BUG_REPORT_MAX_DESCRIPTION_CHARS
 from config.constants import CLIENT_DIAGNOSTICS_MAX_TEXT_CHARS
 from config.constants import DELETE_SOUNDS_MAX
 from config.constants import GENERATE_SOUNDS_MAX
+from config.constants import LEVEL_PROFILES_MAX_FILES
 from config.constants import SCENE_SAVE_REFERENCES_MAX
 from config.constants import TTS_TEXTS_MAX
 from config.constants import MESH_HASH_PATTERN
@@ -112,6 +113,27 @@ class DeleteGeneratedSoundsRequest(BaseModel):
     """
 
     urls: list[str] = Field(default_factory=list, max_length=DELETE_SOUNDS_MAX)
+
+
+class SoundLevelProfile(BaseModel):
+    """Level profile of a sound file (utils/loudness.measure_level_profile).
+
+    ``a_correction_db``: A-weighted level of the active part minus its gated loudness (playback removes
+    it from the gain). ``octave_db``: octave band levels 125 Hz - 8 kHz minus the file's LAeq (null where
+    not measured).
+    """
+    a_correction_db: float
+    octave_db: list[Optional[float]] = Field(default_factory=list, max_length=SCENE_SAVE_REFERENCES_MAX)
+
+
+class LevelProfilesRequest(BaseModel):
+    """Sound files of the caller's space to measure, by the URL (or file name) the client plays them from."""
+    files: list[str] = Field(default_factory=list, max_length=LEVEL_PROFILES_MAX_FILES)
+
+
+class LevelProfilesResponse(BaseModel):
+    """The profile of each requested file; null for a file that is not the caller's, is missing or is silent."""
+    profiles: dict[str, Optional[SoundLevelProfile]]
 
 
 # ─── Unified job store (Redis) ─────────────────────────────────────────────────
@@ -325,6 +347,8 @@ class SoundscapeGlobalSettings(BaseModel):
     # "Orchestrate sounds following the scenario" toggle (parallel orchestrate at
     # generation time) — persisted so the preference survives refresh.
     orchestrate_sounds_enabled: bool = False
+    # Scene listening gain on the master bus, dB (None = 0 dB: a scene saved before levels were dB(A)).
+    listening_gain_db: Optional[float] = None
 
 
 class SourceDirectivityRef(BaseModel):
@@ -424,7 +448,9 @@ class SoundscapeSoundConfig(BaseModel):
     type: Optional[str] = None  # CardType: "text-to-audio", "upload", "library"
     duration: float = 5.0
     display_name: Optional[str] = None
-    dbfs: Optional[float] = None
+    # Level in dB(A) at 1 m (a global room tone: in the room); None in a scene saved before it.
+    level_dba: Optional[float] = None
+    dbfs: Optional[float] = None  # legacy level, dBFS = level_dba - SPL_AT_0_DBFS, still written for older builds
     interval_seconds: Optional[float] = None
     entity_index: Optional[int] = None
     entity_node_id: Optional[str] = None  # read from older saves only; an object id
@@ -475,8 +501,14 @@ class SoundscapeSoundEvent(BaseModel):
     prompt_index: Optional[int] = None
     # Stable identity of the owning config — must survive save/load.
     config_id: Optional[str] = None
+    # Level and the user's fader level, dB(A) at 1 m; None in a scene saved before them.
+    level_dba: Optional[float] = None
+    current_level_dba: Optional[float] = None
+    # Legacy levels, dBFS = dB(A) - SPL_AT_0_DBFS, still written so an older build plays the scene.
     volume_dbfs: Optional[float] = None
     current_volume_dbfs: Optional[float] = None
+    # Measured level profile of the audio file (POST /api/sounds/level-profiles).
+    level_profile: Optional[SoundLevelProfile] = None
     interval_seconds: Optional[float] = None
     current_interval_seconds: Optional[float] = None
     is_uploaded: bool = False
@@ -1254,7 +1286,7 @@ class SceneEditOp(BaseModel):
     op: SceneEditOpName
     targets: list[str] = []          # sound refs the op applies to
     new_ref: str = ""                # add_sound / add_speaker: ref later ops may use
-    db: float | None = None          # set_level: absolute level (dBFS)
+    db: float | None = None          # set_level / set_style / add_speaker: absolute level, dB(A) at 1 m
     delta_db: float | None = None    # set_level: relative change (dB)
     on: bool | None = None           # set_loopable
     start: float | None = None       # trim: kept start, fraction 0-1
@@ -1301,7 +1333,7 @@ class SceneEditSnapshotCard(BaseModel):
     character: str = ""
     style: str = ""                  # speech delivery style
     times_s: list[float] = []
-    level_db: float | None = None
+    level_db: float | None = None    # dB(A) at 1 m (a room tone without origin: in the room)
     muted: bool = False
     soloed: bool = False
     loopable: bool = False

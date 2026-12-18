@@ -127,10 +127,6 @@ def test_a_file_of_another_space_answers_like_an_unknown_one(started):
         both("POST", url, {"scenario_id": scenario_id}, url, {"scenario_id": _id()})
     both("POST", "/api/orchestrate", {"scenario_id": scenario_id, "foley_data": {}, "speech_data": {}},
          "/api/orchestrate", {"scenario_id": _id(), "foley_data": {}, "speech_data": {}})
-    both("POST", "/api/orchestrate", {"scenario_id": own_scenario, "foley_id": foley_id, "speech_data": {}},
-         "/api/orchestrate", {"scenario_id": own_scenario, "foley_id": _id(), "speech_data": {}})
-    both("POST", "/api/orchestrate", {"scenario_id": own_scenario, "foley_data": {}, "speech_id": speech_id},
-         "/api/orchestrate", {"scenario_id": own_scenario, "foley_data": {}, "speech_id": _id()})
 
     assert started == []
     assert json.loads(analysis.read_text(encoding="utf-8"))["objects"][0]["name"] == "Desk"
@@ -156,7 +152,7 @@ def test_the_owner_still_patches_duplicates_and_runs_the_agents(started):
     for url, body in (
         ("/api/foley-artist", {"scenario_id": scenario_id, "analysis_id": analysis_id}),
         ("/api/speech-agent", {"scenario_id": scenario_id}),
-        ("/api/orchestrate", {"scenario_id": scenario_id, "foley_id": foley_id, "speech_id": speech_id}),
+        ("/api/orchestrate", {"scenario_id": scenario_id, "foley_data": {"sounds": []}, "speech_data": {"speeches": []}}),
         ("/api/scenarist", {"analysis_id": analysis_id}),
     ):
         assert me.post(url, json=body).status_code == 200, url
@@ -455,3 +451,20 @@ def test_the_screenshot_routes_are_gone():
     client = _client(_app(sounds.router), _space())
     for method in ("GET", "POST", "DELETE"):
         assert client.request(method, "/api/screenshot").status_code == 404
+
+
+def test_an_orchestration_takes_the_foley_and_speech_results_inline(started):
+    """The app always sends the foley and speech results it holds on the scene card; there is no by-id lookup."""
+    owner = _space()
+    scenario_id, foley_id, speech_id = _id(), _id(), _id()
+    _write(owner, "scenarios", scenario_id, {"scenario_id": scenario_id, "scenarios": []})
+    _write(owner, "foley", foley_id, {"sounds": []})
+    _write(owner, "speech", speech_id, {"speeches": []})
+    me = _client(_app(generation.router), owner)
+    for body in (
+        {"scenario_id": scenario_id, "foley_id": foley_id, "speech_id": speech_id},
+        {"scenario_id": scenario_id, "foley_id": foley_id, "speech_data": {}},
+        {"scenario_id": scenario_id, "foley_data": {}, "speech_id": speech_id},
+    ):
+        assert me.post("/api/orchestrate", json=body).status_code == 422, body
+    assert started == []

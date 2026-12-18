@@ -159,6 +159,9 @@ with `gh pr view <n> --json baseRefName` first. (user's rule, 2026-12-14)
 Stacked PRs (one PR based on another's branch) are published bottom-up: point the next PR at `master` first
 (`gh pr edit <n> --base master`), push to its branch so CI runs, and merge the one below without
 `--delete-branch`, because deleting a base branch closes every PR stacked on it (seen on PR 49, 2026-12-06).
+Keep a stacked PR a draft until it targets `master`: `merge-on-ready.yml` merges only on "Mark as ready" of a PR
+into `master`, so one marked ready on another base never merges; turn it back into a draft
+(`gh pr ready <n> --undo`) and mark it ready again (seen on PR 138, 2026-12-18).
 Delete a merged branch only when its commits stay reachable: GitHub keeps them on the merged PR
 (`refs/pull/<n>/head`), so check the PR lists them; never delete a branch whose commits exist nowhere else.
 (user's rule, 2026-12-06)

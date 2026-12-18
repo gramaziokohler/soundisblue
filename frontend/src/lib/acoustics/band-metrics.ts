@@ -17,9 +17,9 @@ import { isLowEnergyIR } from '@/utils/irEnergy';
 
 const BAND_METRIC_FREQUENCIES = [125, 250, 500, 1000, 2000, 4000, 8000] as const;
 
-export type BandMetricKey = 'T30' | 'EDT' | 'C50' | 'C80' | 'D50' | 'STI';
+export type BandMetricKey = 'T30' | 'EDT' | 'C50' | 'STI';
 
-const BAND_METRIC_KEYS: readonly BandMetricKey[] = ['T30', 'EDT', 'C50', 'C80', 'D50', 'STI'];
+const BAND_METRIC_KEYS: readonly BandMetricKey[] = ['T30', 'EDT', 'C50', 'STI'];
 
 export interface BandMetrics {
   frequencies: number[];
@@ -126,17 +126,15 @@ export function bandMetricsOfIR(block: IRBandMetrics | null | undefined): BandMe
   return block ? averageBandMetrics([block]) : null;
 }
 
-/** The single numbers that are the mean of the 500 Hz and 1 kHz bands (ISO 3382-1), D50 0-1 vs %. */
-const HEADLINE_FROM_BANDS: Array<{ key: 't30' | 'edt' | 'c50' | 'c80' | 'd50'; band: BandMetricKey; scale: number }> = [
-  { key: 't30', band: 'T30', scale: 1 },
-  { key: 'edt', band: 'EDT', scale: 1 },
-  { key: 'c50', band: 'C50', scale: 1 },
-  { key: 'c80', band: 'C80', scale: 1 },
-  { key: 'd50', band: 'D50', scale: 0.01 },
+/** The single numbers that are the mean of the 500 Hz and 1 kHz bands (ISO 3382-1). */
+const HEADLINE_FROM_BANDS: Array<{ key: 't30' | 'edt' | 'c50'; band: BandMetricKey }> = [
+  { key: 't30', band: 'T30' },
+  { key: 'edt', band: 'EDT' },
+  { key: 'c50', band: 'C50' },
 ];
 
 /**
- * `params` with T30, EDT, C50, C80 and D50 read off `bands`: the mean of its 500 Hz and 1 kHz
+ * `params` with T30, EDT and C50 read off `bands`: the mean of its 500 Hz and 1 kHz
  * columns, as the Analyser's `*_overall` is per IR. Over several pairs this is the band-wise mean
  * the table shows, so the single numbers and the band rows cannot disagree. A metric missing either
  * column keeps its measured value. STI is IEC-weighted over all bands, not a mean of its band
@@ -158,13 +156,13 @@ export function withBandHeadline(
   if ((lo < 0 || hi < 0) && !bandLimited) return params;
   const out: AcousticParameters = params
     ? { ...params }
-    : { t30: null, edt: null, c50: null, c80: null, d50: null, sti: null };
+    : { t30: null, edt: null, c50: null, sti: null };
   const headlineBands: NonNullable<AcousticParameters['headlineBands']> = {};
-  for (const { key, band, scale } of HEADLINE_FROM_BANDS) {
+  for (const { key, band } of HEADLINE_FROM_BANDS) {
     const a = lo < 0 ? null : bands.values[band][lo];
     const b = hi < 0 ? null : bands.values[band][hi];
     if (a !== null && b !== null) {
-      out[key] = ((a + b) / 2) * scale;
+      out[key] = (a + b) / 2;
       continue;
     }
     if (!bandLimited) continue;
@@ -172,7 +170,7 @@ export function withBandHeadline(
       .map((hz, i) => ({ hz, value: bands.values[band][i] }))
       .filter((v): v is { hz: number; value: number } => v.value !== null);
     if (used.length === 0) continue;
-    out[key] = (used.reduce((sum, v) => sum + v.value, 0) / used.length) * scale;
+    out[key] = used.reduce((sum, v) => sum + v.value, 0) / used.length;
     headlineBands[key] = [used[0].hz, used[used.length - 1].hz];
   }
   if (Object.keys(headlineBands).length > 0) out.headlineBands = headlineBands;
@@ -195,6 +193,9 @@ export function metricWarning(
   if (key === 't30' && params.t30 !== null) {
     if (params.t30IsEstimate) {
       warnings.push('T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail');
+    }
+    if (params.t30FromT20 && !bandMean) {
+      warnings.push('T30 from T20: the decay is too short for a T30');
     }
     if (bandMean) {
       const [lo, hi] = bandMean;

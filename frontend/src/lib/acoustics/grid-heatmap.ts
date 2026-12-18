@@ -2,7 +2,7 @@
  * Grid listeners of a compas_acoustics ray-tracing run — pure helpers for the card's heatmap.
  *
  * The run's heatmap holds, per grid point and source, the parameters with every source at 0 dB at
- * 1 m (backend services/grid_heatmap_service.py). The level and G follow the sound cards live: each
+ * 1 m (backend services/grid_heatmap_service.py). The level follows the sound cards live: each
  * source is raised by its level (lib/acoustics/source-levels.ts) and the sources add in energy. The other parameters do not depend on a source's level, but
  * do on the mix: "all sources" reads the run's own combination of every source at 0 dB.
  */
@@ -16,7 +16,7 @@ import type { SourceReceiverIRMapping } from '@/types/audio';
 import { gridPointOf } from '@/utils/gridListenerPoints';
 import type { GridHeatmapDocument, GridHeatmapEntry, GridHeatmapParameter, GridPointParameters } from '@/types/gridHeatmap';
 
-const LEVEL_PARAMETERS: ReadonlySet<GridHeatmapParameter> = new Set(['spl', 'g']);
+const LEVEL_PARAMETERS: ReadonlySet<GridHeatmapParameter> = new Set(['spl']);
 
 /** No IRs imported: a run whose listeners are all grid points completes with an empty mapping. */
 export const EMPTY_IR_IMPORT: IRImportResult = {
@@ -39,9 +39,7 @@ export type GridHeatmapBand = typeof GRID_HEATMAP.BROADBAND | number;
 function valueOf(point: GridPointParameters | null | undefined, parameter: GridHeatmapParameter, band: GridHeatmapBand): number | null {
   if (!point) return null;
   if (band === GRID_HEATMAP.BROADBAND) {
-    const v = point.single[parameter];
-    // the single D50 is 0-1, its bands are %: show both in %
-    return v == null ? null : parameter === 'd50' ? v * 100 : v;
+    return point.single[parameter] ?? null;
   }
   return point.bands[parameter]?.[band] ?? null;
 }
@@ -49,7 +47,7 @@ function valueOf(point: GridPointParameters | null | undefined, parameter: GridH
 /**
  * Every point's value of `parameter` in `band`, for one source (its id) or all of them
  * (`GRID_HEATMAP.ALL_SOURCES`). With `levels` (dB re 1 m per source id; null = silent), the level
- * and G follow the sound cards; without, every source is at 0 dB. Null outside the room, and for a
+ * follows the sound cards; without, every source is at 0 dB. Null outside the room, and for a
  * level no audible source reaches.
  */
 export function gridHeatmapValues(
@@ -151,10 +149,10 @@ export function gridAverageMetrics(docs: readonly GridHeatmapDocument[]): { para
   const single = (key: GridHeatmapParameter) => mean(points.map((p) => p.single[key]));
   const band = (key: GridHeatmapParameter) => first.bands.map((_, b) => mean(points.map((p) => p.bands[key]?.[b])));
   return {
-    params: { t30: single('t30'), edt: single('edt'), c50: single('c50'), c80: single('c80'), d50: single('d50'), sti: null },
+    params: { t30: single('t30'), edt: single('edt'), c50: single('c50'), sti: null },
     bands: {
       frequencies: first.bands,
-      values: { T30: band('t30'), EDT: band('edt'), C50: band('c50'), C80: band('c80'), D50: band('d50'), STI: first.bands.map(() => null) },
+      values: { T30: band('t30'), EDT: band('edt'), C50: band('c50'), STI: first.bands.map(() => null) },
       unreliableT30: first.bands.map(() => false),
       pairs: points.length,
     },

@@ -71,7 +71,7 @@ def trim_ir(
     """Cut an impulse response where its reverberation has decayed, with a short fade-out.
 
     The end is where the backward-integrated energy of all channels (Schroeder curve) has fallen
-    ``decay_db`` below its start, lengthened 5 % (compas_acoustics ``decay_end``), so the cut
+    ``decay_db`` below its start, lengthened 5 % (``utils.room_acoustics.decay.decay_end``), so the cut
     follows the decay of the room, not the level of the direct sound. The last ``fade_s`` seconds
     are faded out with a raised cosine so the cut is inaudible.
 
@@ -84,7 +84,7 @@ def trim_ir(
     Returns:
         A trimmed copy with the same number of dimensions (the input itself when empty or silent).
     """
-    from compas_acoustics.analyser import decay_end
+    from utils.room_acoustics.decay import decay_end
 
     if ir_data.size == 0 or not np.any(ir_data):
         return ir_data

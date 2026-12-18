@@ -8,9 +8,9 @@ SH-moment late field of ``Ambisonics(late_field="moments")`` with the run's ray-
 diffraction. The run writes, per grid (services/grid_heatmap_store.py):
 
 * the store the on-demand job renders a point's IRs from (services/grid_point_ir_service.py);
-* the heatmap: per source, the point's level, G, decay times, clarity and definition per band and as
-  single numbers (utils/energy_parameters.py), with every source at 0 dB at 1 m, plus the same for all
-  sources together ("all").
+* the heatmap: per source, the point's level, T30, EDT and C50 per band and as single numbers
+  (utils/energy_parameters.py), with every source at 0 dB at 1 m, plus the same for all sources
+  together ("all").
 
 The results JSON lists them under ``grid_heatmaps``.
 """
@@ -33,7 +33,6 @@ from config.constants import (
     GRID_HEATMAP_BANDS,
     GRID_HEATMAP_DECIMALS,
     GRID_HEATMAP_DECAY_RANGES_DB,
-    GRID_HEATMAP_G_REFERENCE_DB,
     GRID_HEATMAP_PARAMETERS,
     GRID_HEATMAP_PROGRESS_PREFIX,
     GRID_HEATMAP_RECEIVER_KIND,
@@ -105,12 +104,12 @@ def render_length(energy: np.ndarray, bin_size: float, target_rt: np.ndarray) ->
 
 
 def _point_parameters(energy: np.ndarray, bin_size: float, t0: float) -> dict:
-    bands = band_parameters(energy, bin_size, t0, GRID_HEATMAP_DECAY_RANGES_DB, GRID_HEATMAP_G_REFERENCE_DB)
+    bands = band_parameters(energy, bin_size, t0, GRID_HEATMAP_DECAY_RANGES_DB)
     single = single_numbers(bands, GRID_HEATMAP_BANDS, GRID_HEATMAP_SINGLE_BANDS)
     r = GRID_HEATMAP_DECIMALS
     return {
         "bands": {k: [None if v is None else round(float(v), r) for v in rows] for k, rows in bands.items()},
-        "single": {k: None if v is None else round(float(v), r + (2 if k == "d50" else 0)) for k, v in single.items()},
+        "single": {k: None if v is None else round(float(v), r) for k, v in single.items()},
     }
 
 

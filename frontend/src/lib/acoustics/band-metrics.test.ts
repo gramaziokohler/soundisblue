@@ -10,22 +10,18 @@ describe('withBandHeadline on a band-limited (wave) response', () => {
     frequency_bands: FREQS,
     T30: [1.2, 1.0, null, null, null, null, null],
     EDT: [1.0, 0.8, null, null, null, null, null],
-    C80: [-1, 1, null, null, null, null, null],
-    D50: [30, 50, null, null, null, null, null],
     C50: [null, 2, null, null, null, null, null],
     STI: none,
   }]);
-  const measured = { t30: null, edt: null, c50: null, c80: null, d50: null, sti: 0.5 };
+  const measured = { t30: null, edt: null, c50: null, sti: 0.5 };
 
   it('averages the calculated bands and says which', () => {
     const out = withBandHeadline(measured, bands);
     expect(out?.t30).toBeCloseTo(1.1);
     expect(out?.edt).toBeCloseTo(0.9);
-    expect(out?.c80).toBeCloseTo(0);
-    expect(out?.d50).toBeCloseTo(0.4);           // % → 0-1
     expect(out?.c50).toBe(2);                    // one calculated band
     expect(out?.sti).toBe(0.5);                  // STI stays as measured
-    expect(out?.headlineBands).toEqual({ t30: [125, 250], edt: [125, 250], c80: [125, 250], d50: [125, 250], c50: [250, 250] });
+    expect(out?.headlineBands).toEqual({ t30: [125, 250], edt: [125, 250], c50: [250, 250] });
   });
 
   it('starts from empty single numbers when none were measured', () => {
@@ -40,7 +36,7 @@ describe('withBandHeadline on a full-band response', () => {
       T30: [3, 2, 1.0, 2.0, 1, 1, 1],
       EDT: [1, 1, null, 1.5, 1, 1, 1],
     }]);
-    const measured = { t30: 9, edt: 0.7, c50: 1, c80: 2, d50: 0.1, sti: 0.6 };
+    const measured = { t30: 9, edt: 0.7, c50: 1, sti: 0.6 };
     const out = withBandHeadline(measured, bands);
     expect(out?.t30).toBe(1.5);
     expect(out?.edt).toBe(0.7);                  // 500 Hz missing on a full-band response: kept as measured
@@ -56,10 +52,10 @@ describe('metricWarning', () => {
     reliability: { freqs: FREQS, T30_reliable: [false, true, true, true, true, true, true] },
   }]);
   const bandMean = withBandHeadline(
-    { t30: null, edt: null, c50: null, c80: null, d50: null, sti: null, t30Reliable: false, edtReliable: false },
+    { t30: null, edt: null, c50: null, sti: null, t30Reliable: false, edtReliable: false },
     unreliableLow,
   )!;
-  const fullBand = { t30: 1.5, edt: 1.4, c50: 1, c80: 2, d50: 0.5, sti: 0.6, t30Reliable: false, edtReliable: false };
+  const fullBand = { t30: 1.5, edt: 1.4, c50: 1, sti: 0.6, t30Reliable: false, edtReliable: false };
 
   it('keeps the 500 Hz - 1 kHz warnings on a full-band single number', () => {
     expect(metricWarning(fullBand, 't30', unreliableLow)).toBe('T30 is unreliable: the decay is too short or bent at 500 Hz – 1 kHz');
@@ -80,6 +76,11 @@ describe('metricWarning', () => {
       reliability: { freqs: FREQS, T30_reliable: [true, true, true, true, true, false, true] },
     }]);
     expect(metricWarning(bandMean, 't30', reliable)).toBeUndefined();   // the unreliable band is outside [125, 250]
+  });
+
+  it('says a T30 was taken from T20', () => {
+    expect(metricWarning({ ...fullBand, t30Reliable: true, t30FromT20: true }, 't30', null)).toBe('T30 from T20: the decay is too short for a T30');
+    expect(metricWarning({ ...bandMean, t30FromT20: true }, 't30', null)).toBeUndefined();
   });
 
   it('keeps the ISM estimate warning on a band mean', () => {

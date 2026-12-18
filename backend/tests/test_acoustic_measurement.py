@@ -1,10 +1,11 @@
 # backend/tests/test_acoustic_measurement.py
-"""The app's one analysis of an IR (utils.acoustic_measurement.measure_ir, the compas_acoustics
-Analyser) and the decay-based export trim (utils.audio_processing.trim_ir).
+"""The app's one analysis of an IR (utils.acoustic_measurement.measure_ir, the app's own
+analyser utils.room_acoustics) and the decay-based export trim (utils.audio_processing.trim_ir).
 
 * the single numbers are the ISO 3382-1 values: mean of the 500 Hz and 1 kHz bands of the same
   per-band analysis, so the card and the per-band table can never disagree;
-* a known exponential decay gives its T30 back; D50 is 0-1 in the headline, % per band;
+* the metric set is T30, EDT, C50 and STI (no C80, D50 or G);
+* a known exponential decay gives its T30 back; an unreliable T30 falls back to a reliable T20;
 * a band-limited IR (PFFDTD) leaves out the bands above its limit, and the single numbers that
   need them;
 * an ambisonic IR is measured on its W channel;
@@ -14,10 +15,9 @@ Analyser) and the decay-based export trim (utils.audio_processing.trim_ir).
 import numpy as np
 import pytest
 
-pytest.importorskip("compas_acoustics")
-
-from utils.acoustic_measurement import measure_ir, try_measure_ir  # noqa: E402
-from utils.audio_processing import trim_ir  # noqa: E402
+from utils.acoustic_measurement import measure_ir, try_measure_ir
+from utils.audio_processing import trim_ir
+from utils.room_acoustics import RoomAnalyser
 
 FS = 48000
 
@@ -39,12 +39,13 @@ def test_headline_is_the_iso_mean_of_the_500_and_1000_hz_bands():
     head, bands = out["acoustic_parameters"], out["acoustic_parameters_bands"]
     freqs = bands["frequency_bands"]
     i500, i1k = freqs.index(500), freqs.index(1000)
-    for head_key, band_key in (("t30", "T30"), ("edt", "EDT"), ("c50", "C50"), ("c80", "C80")):
+    for head_key, band_key in (("t30", "T30"), ("edt", "EDT"), ("c50", "C50")):
         expected = (bands[band_key][i500] + bands[band_key][i1k]) / 2
         assert head[head_key] == pytest.approx(expected, abs=0.011), head_key
         assert bands[f"{band_key}_overall"] == pytest.approx(head[head_key])
-    assert head["d50"] == pytest.approx((bands["D50"][i500] + bands["D50"][i1k]) / 200, abs=1e-3)
     assert 0.0 < head["sti"] < 1.0
+    assert set(head) == {"t30", "edt", "c50", "sti", "t30_reliable", "edt_reliable", "t30_from_t20"}
+    assert head["t30_from_t20"] is False
 
 
 def test_known_decay_time_is_recovered_and_reliable():
@@ -53,14 +54,32 @@ def test_known_decay_time_is_recovered_and_reliable():
     assert head["t30"] == pytest.approx(1.2, rel=0.1)
     assert head["edt"] == pytest.approx(1.2, rel=0.2)
     assert head["t30_reliable"] and head["edt_reliable"]
-    assert set(out["acoustic_parameters_bands"]) >= {
-        "frequency_bands", "T30", "EDT", "C50", "C80", "D50", "STI", "reliability"}
+    bands = out["acoustic_parameters_bands"]
+    assert set(bands) >= {"frequency_bands", "T30", "EDT", "C50", "STI", "reliability"}
+    assert not {"C80", "D50", "G", "C80_overall", "D50_overall"} & set(bands)
 
 
 def test_a_short_record_is_flagged_unreliable():
     # cut after 0.3 s of a 1.2 s decay: about 15 dB of decay, T30 needs 45
     head = measure_ir(_decay_ir(1.2, duration_s=0.3), FS)["acoustic_parameters"]
     assert head["t30_reliable"] is False
+
+
+def test_an_unreliable_t30_falls_back_to_a_reliable_t20():
+    # cut after 0.9 s of a 1.2 s decay: about 40 dB of usable decay, T20 needs 35, T30 45
+    ir = _decay_ir(1.2, duration_s=0.9)
+    out = measure_ir(ir, FS)
+    head, bands = out["acoustic_parameters"], out["acoustic_parameters_bands"]
+    flags = bands["reliability"]
+    freqs = bands["frequency_bands"]
+    i500, i1k = freqs.index(500), freqs.index(1000)
+    assert flags["T20_reliable"][i500] and flags["T20_reliable"][i1k]
+    assert not (flags["T30_reliable"][i500] and flags["T30_reliable"][i1k])
+    assert head["t30_from_t20"] is True and head["t30_reliable"] is True
+    assert head["t30"] == pytest.approx(RoomAnalyser(ir, FS).analyse(parameters=("T20",))["T20_overall"])
+    assert head["t30"] == pytest.approx(1.2, rel=0.1)
+    # the per-band T30 row stays the T30
+    assert bands["T30_overall"] == pytest.approx((bands["T30"][i500] + bands["T30"][i1k]) / 2, abs=0.011)
 
 
 def test_band_limit_drops_the_bands_above_it():

@@ -90,6 +90,21 @@ FastAPI API  (backend/main.py)
 - The browser convolves each sound with its IR (`AudioOrchestrator`)
   and crossfades when the simulation or listener changes.
 
+**Levels and listener metrics**
+- Every sound has one level, `level_dba`: dB(A) at 1 m (a global room tone: dB(A) in the room). A file is calibrated to
+  -20 LUFS, then `POST /api/sounds/level-profiles` measures its level profile (A correction, octave spectrum), which the
+  scene saves with the sound.
+- The foley agent gives each source a `levelDbA` from a reference ladder of sources
+  (`LEVEL_REFERENCE_LADDER_DBA`); speech level comes from its delivery style (ISO 9921) plus a Lombard raise computed
+  in the browser; code writes `OrchestrateEntry.spl` as `"62 dB(A)"`.
+- Playback gain = `(level_dba - 98) - base_dbfs - a_correction_db`
+  (`lib/audio/utils/calibrated-level.ts`), then the master, the scene listening gain and the limiter.
+- Each simulated pair returns `speech_transfer` (noise-free MTF and band gains re 1 m); each grid saves `speech.bin`.
+- `lib/acoustics/speech-metrics.ts` turns these and the scene's faders, mute, solo and timeline into SPL (LAeq of all
+  audible sounds) and STI per talker at each listener, live, with no new simulation.
+- Formulas and constants: `docs/reference/levels-and-speech-metrics.md`. Decisions:
+  `docs/decisions/2026-12-dba-at-1m-replaces-dbfs.md`, `docs/decisions/2026-12-own-room-acoustics-analyser.md`.
+
 **Save, autosave, reload**
 - `page.tsx` autosaves 3 s after a change to
   `PUT /api/projects/{project_id}/scene` (a stale `base_revision` gets

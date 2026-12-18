@@ -36,10 +36,12 @@ describe('free positioning helpers', () => {
     const res = response(['pos_a']);
     res.irs[0].acoustic_parameters = { t30: 0.4 };
     res.irs[0].acoustic_parameters_bands = { frequency_bands: [500], T30: [0.4] };
+    res.irs[0].speech_transfer = { bands: [500], mtf: [[0.9]], gain_db: [-3] };
     const next = applyFreeIRs('listener', moved, res, {}, positions());
     expect(next.mapping.pos_a.r1).toMatchObject({
       url: '/static/pffdtd_rir/pffdtd_x_free_p7_pos_a.wav', channels: 4, format: 'foa',
       acoustic_parameters: { t30: 0.4 }, acoustic_parameters_bands: { T30: [0.4] },
+      speech_transfer: { bands: [500], mtf: [[0.9]], gain_db: [-3] },
     });
     expect(next.positions.receivers.r1).toEqual([2, 2, 1]);
   });

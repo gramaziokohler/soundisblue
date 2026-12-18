@@ -214,6 +214,19 @@ async def get_grid_heatmap(simulation_id: str, grid_id: str, req: Request):
     return FileResponse(path=str(path), media_type="application/json")
 
 
+@router.get("/pyroomacoustics/grid-speech/{simulation_id}/{grid_id}")
+async def get_grid_speech(simulation_id: str, grid_id: str, req: Request):
+    """The noise-free MTF per source of a grid listener's points (services/grid_heatmap_store.write_speech)."""
+    from services.grid_heatmap_store import speech_path
+
+    _check_uuid(simulation_id)
+    await require_own_simulation(req, simulation_id)
+    path = speech_path(simulation_id, grid_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Grid speech transfer not found (expired, or a run from before it existed)")
+    return FileResponse(path=str(path), media_type="application/octet-stream")
+
+
 @router.post("/pyroomacoustics/grid-point-ir", response_model=GridPointIRResponse)
 async def grid_point_ir(body: GridPointIRRequest, req: Request):
     """The IRs of one grid point: at once when already rendered, else a CPU-light job renders them

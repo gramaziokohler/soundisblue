@@ -146,7 +146,7 @@ def _measure_ir(path: str, _mtime: int, fmax: Optional[float]) -> dict:
 
 
 def ir_metrics(path: Path, fmax: Optional[float]) -> dict:
-    """``{"acoustic_parameters", "acoustic_parameters_bands"}`` of one rendered IR WAV, nothing
+    """``{"acoustic_parameters", "acoustic_parameters_bands", "speech_transfer"}`` of one rendered IR WAV, nothing
     above the run's ``fmax`` (cached per file); ``{}`` when it cannot be analysed."""
     try:
         return _measure_ir(str(path), path.stat().st_mtime_ns, fmax)

@@ -1,4 +1,4 @@
-/** Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere and adding a picture. */
+/** Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere, space typology and adding a picture. */
 
 import type { NestedMenuItem } from '@/components/ui/NestedMenu';
 import type { usePlan } from '@/hooks/usePlan';
@@ -29,6 +29,18 @@ export interface ComposerMenuArgs {
   elevenLabsAvailable: boolean;
   /** Opens the file picker; the item shows only while no picture is attached (the picture's chip has the rest). */
   onAddImage: () => void;
+  /** Space typology row (with a model the account may re-analyze), shown even when there is none or it was removed. */
+  typology: ComposerTypologyRow | null;
+}
+
+/** The "+" menu's Space typology row: the chip is the quick way, this row is always there. */
+interface ComposerTypologyRow {
+  /** Typology in effect ('' when there is none, or when it was removed and is inferred again on send). */
+  value: string;
+  /** Removed: the model is analyzed again on send and the LLM names the space. */
+  reanalyzeOnSend: boolean;
+  /** A typology written in the row; '' removes it. */
+  onCommit: (typology: string) => void;
 }
 
 /** The "+" menu of the scene composer. */
@@ -40,6 +52,7 @@ export function buildComposerMenuItems({
   llmModel,
   elevenLabsAvailable,
   onAddImage,
+  typology,
 }: ComposerMenuArgs): NestedMenuItem[] {
   const livelinessOption = SCENE_LIVELINESS_OPTIONS.find((o) => o.value === options.liveliness) ?? SCENE_LIVELINESS_OPTIONS[0];
   const lockedModels: NestedMenuItem[] = [{ kind: 'label', key: 'models-locked', label: planLockText('models') }];
@@ -127,6 +140,19 @@ export function buildComposerMenuItems({
         onSelect: () => patch({ liveliness: o.value }),
       })),
     },
+    ...(typology
+      ? ([
+          { kind: 'separator', key: 'sep-typology' },
+          {
+            kind: 'text',
+            key: 'space-typology',
+            label: SIMPLE_MODE.SPACE_TYPOLOGY_LABEL,
+            value: typology.value,
+            placeholder: typology.reanalyzeOnSend ? SIMPLE_MODE.REANALYZE_LABEL : SIMPLE_MODE.SPACE_TYPOLOGY_PLACEHOLDER,
+            onCommit: typology.onCommit,
+          },
+        ] as NestedMenuItem[])
+      : []),
     ...(options.image
       ? []
       : ([

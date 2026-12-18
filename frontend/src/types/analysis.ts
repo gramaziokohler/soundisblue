@@ -28,6 +28,8 @@ export interface AnalysisBaseConfig extends CardBaseConfig {
   llmModel?: string;
   /** Stable scene identity (scene cards only; assigned by `utils/scene-id.ts`). */
   scene_id?: string;
+  /** Zone and custom sound groups of a scene card (the Shared group is implicit and always first). */
+  sceneGroups?: import('./sceneGroup').SceneGroup[];
   /** Object Explorer hide / isolate state saved on this scene; restored when it is powered on. */
   savedObjectVisibility?: SavedObjectVisibility;
   /** Optional note shown at the bottom of the scene's Simple-mode panel. */

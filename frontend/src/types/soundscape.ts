@@ -70,6 +70,8 @@ export interface SoundscapeSoundConfig {
   voice_name?: string;
   /** TTS delivery style of a speech card ("whispering"). */
   voice_style?: string;
+  /** Sound group of its scene (absent = the Shared group). */
+  scene_group_id?: string;
 }
 
 /** Serializable orchestration metadata (parametric trigger links). */
@@ -362,6 +364,12 @@ export interface SoundscapeData {
   soloed_sound?: string | null;
   /** Variant sound IDs of every soloed DAW track (supersedes soloed_sound). */
   soloed_sounds?: string[];
+  /** Muted scene groups, keyed `sceneGroupKey(sceneId, groupId)`. */
+  muted_scene_groups?: string[];
+  /** Soloed scene groups, same keys. */
+  soloed_scene_groups?: string[];
+  /** Group fader offsets (dB) on top of track volumes, same keys. */
+  scene_group_volumes_db?: Record<string, number>;
   /** Solver-excluded iteration indices per sound ID (from audioControls). */
   excluded_iterations?: Record<string, number[]>;
   /** Reason per excluded iteration, keyed `${soundId}-${iterationIndex}`. */
@@ -460,6 +468,8 @@ export interface SerializedAnalysisConfig {
   sceneScope?: import('./sceneGroup').SceneCardScope;
   /** Scenario cards: listener the reference image was taken from. */
   viewpointListenerId?: string;
+  /** Scene cards: zone and custom sound groups (absent = only the Shared group). */
+  sceneGroups?: import('./sceneGroup').SceneGroup[];
   analysisOptions?: Record<string, boolean>;
   applyNoiseReduction?: boolean;
   /** Audio context card: basename of the source audio persisted under the session's

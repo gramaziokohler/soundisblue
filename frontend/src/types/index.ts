@@ -166,6 +166,8 @@ export interface SoundGenerationConfig {
   catalogSelectedCategory?: { id: string; name: string }; // Persisted category selection for undo
   /** Original index of the usage card that generated this sound config (for parent-child filtering) */
   parentUsageOriginalIndex?: number;
+  /** Sound group of its scene (`SceneGroup.id`); unset or unknown = the Shared group. */
+  sceneGroupId?: string;
   /** Sound category from foley/scenario analysis (e.g. "background", "sound_event", "speech") */
   category?: string;
   /** TTS voice name (Gemini prebuilt voices: Kore, Fenrir, Puck, etc.) */

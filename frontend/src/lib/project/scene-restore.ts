@@ -58,6 +58,7 @@ export function clearScene(): void {
   audio.restoreVariations({}, {});
   audio.restoreExclusions({}, {});
   audio.restoreMuteSolo([], []);
+  audio.restoreSceneGroupMix([], [], {});
   useAcousticLayerStore.getState().clearAcousticLayer();
   useShareConfigStore.getState().restore(null);
   resetUndoAfterLoad();
@@ -109,6 +110,9 @@ export function restoreScene(
   useAudioControlsStore.getState().restoreIterationTrims(restored.iterationTrims);
   useAudioControlsStore.getState().restoreVariations(restored.iterationVariations, restored.soundVariationModes);
   useAudioControlsStore.getState().restoreMuteSolo(restored.mutedSounds, restored.soloedSounds);
+  useAudioControlsStore.getState().restoreSceneGroupMix(
+    restored.mutedSceneGroups, restored.soloedSceneGroups, restored.sceneGroupVolumesDb,
+  );
   useAudioControlsStore.getState().restoreExclusions(restored.excludedIterations, restored.exclusionReasons);
 
   if (restored.receivers.length > 0) {

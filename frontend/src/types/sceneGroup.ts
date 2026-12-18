@@ -24,6 +24,19 @@ export interface SceneViewpointPayload {
   focal_length_mm: number | null;
 }
 
+export type SceneGroupKind = 'shared' | 'zone' | 'custom';
+
+/**
+ * A sound group of a scene card. The Shared group (`SHARED_SCENE_GROUP_ID`) is implicit and always first;
+ * a scene card stores only its zone and custom groups (`AnalysisBaseConfig.sceneGroups`).
+ */
+export interface SceneGroup {
+  id: string;
+  name: string;
+  kind: SceneGroupKind;
+  zone?: { area: ZoneOutline; objectIds: string[]; peopleShare: number | null };
+}
+
 /** `scope` of the `/api/scenarist` body (`SceneScopeRequest` on the backend). */
 export interface ScenaristScopePayload {
   focus_ids: string[];

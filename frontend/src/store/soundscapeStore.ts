@@ -1057,6 +1057,8 @@ export interface SoundscapeStoreState {
   /** Remove multiple sound configs at once (cascade delete from a parent card). */
   handleRemoveConfigs: (indices: number[]) => void;
   handleUpdateConfig: (index: number, field: keyof SoundGenerationConfig, value: any) => void;
+  /** Move sound cards into a sound group of their scene (undefined = the Shared group). One store write = one undo step. */
+  setSoundSceneGroup: (indices: number[], groupId: string | undefined) => void;
   /** Restore a generated card's settings to those of its last generation (one undo step). */
   revertGenerationSettings: (index: number) => void;
   /**
@@ -1416,6 +1418,21 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           } else {
             set({ soundConfigs: updated }, false, 'soundscape/updateConfig');
           }
+        },
+
+        setSoundSceneGroup: (indices, groupId) => {
+          const targets = new Set(indices);
+          const { soundConfigs } = get();
+          if (!soundConfigs.some((c, i) => targets.has(i) && c.sceneGroupId !== groupId)) return;
+          set(
+            {
+              soundConfigs: soundConfigs.map((c, i) =>
+                targets.has(i) && c.sceneGroupId !== groupId ? { ...c, sceneGroupId: groupId } : c,
+              ),
+            },
+            false,
+            'soundscape/setSoundSceneGroup',
+          );
         },
 
         revertGenerationSettings: (index) => {

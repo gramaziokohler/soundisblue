@@ -29,6 +29,15 @@ import type {
   CardAnalysisStatus,
 } from '@/types/analysis';
 import type { SceneChatMessage } from '@/types/sceneEdit';
+import type { SceneGroup } from '@/types/sceneGroup';
+import {
+  cardsLeavingSceneGroup,
+  sceneGroupKey,
+  sceneGroupKeyPrefix,
+  withSceneGroupAdded,
+  withSceneGroupRemoved,
+  withSceneGroupRenamed,
+} from '@/lib/audio/utils/scene-groups';
 import type { CardType } from '@/types/card';
 import { withSceneIds } from '@/utils/scene-id';
 import {
@@ -699,6 +708,14 @@ export interface AnalysisStoreState {
    * history snapshot so undoing the edits a message made keeps the conversation.
    */
   setSceneChat: (usageIndex: number, messages: SceneChatMessage[]) => void;
+  /** Add a zone or custom sound group to a scene card (never a second Shared group). */
+  addSceneGroup: (usageIndex: number, group: SceneGroup) => void;
+  renameSceneGroup: (usageIndex: number, groupId: string, name: string) => void;
+  /**
+   * Remove a sound group: its cards go back to the Shared group and its mute / solo / fader are dropped.
+   * Three stores written in one call = one undo step.
+   */
+  removeSceneGroup: (usageIndex: number, groupId: string) => void;
   /** Find an existing freeform usage card linked to a context, or create one (idempotent). Returns its index.
    *  `displayName`, when provided, seeds the new card's title (ignored if a card already exists). */
   ensureUsageCardForContext: (contextIndex: number, displayName?: string) => number;
@@ -925,6 +942,17 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             const configIndex = mapIndex(r.configIndex);
             return configIndex === null ? [] : [{ ...r, configIndex }];
           });
+          // Group mute / solo / fader of the removed scenes (keys `sceneId::groupId`).
+          const removedScenePrefixes = [...removeSet]
+            .map((i) => analysisConfigs[i]?.scene_id)
+            .filter((id): id is string => !!id)
+            .map(sceneGroupKeyPrefix);
+          if (removedScenePrefixes.length > 0) {
+            useAudioControlsStore.getState().pruneSceneGroupMix(
+              (key) => removedScenePrefixes.some((prefix) => key.startsWith(prefix)),
+            );
+          }
+
           const remainingIndices = analysisConfigs.map((_, i) => i).filter((i) => !removeSet.has(i));
           const newTab = removeSet.has(activeAnalysisTab)
             ? (remainingIndices.length > 0 ? remainingIndices.length - 1 : 0)
@@ -953,6 +981,32 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             false,
             'analysis/updateConfig',
           ),
+
+        addSceneGroup: (usageIndex, group) => {
+          const card = get().analysisConfigs[usageIndex];
+          if (!card) return;
+          const sceneGroups = withSceneGroupAdded(card.sceneGroups, group);
+          if (sceneGroups === card.sceneGroups) return;
+          get().handleUpdateConfig(usageIndex, { sceneGroups });
+        },
+
+        renameSceneGroup: (usageIndex, groupId, name) => {
+          const card = get().analysisConfigs[usageIndex];
+          if (!card?.sceneGroups?.some((g) => g.id === groupId)) return;
+          get().handleUpdateConfig(usageIndex, { sceneGroups: withSceneGroupRenamed(card.sceneGroups, groupId, name) });
+        },
+
+        removeSceneGroup: (usageIndex, groupId) => {
+          const card = get().analysisConfigs[usageIndex];
+          if (!card?.sceneGroups?.some((g) => g.id === groupId)) return;
+          const soundscape = useSoundscapeStore.getState();
+          soundscape.setSoundSceneGroup(cardsLeavingSceneGroup(soundscape.soundConfigs, usageIndex, groupId), undefined);
+          if (card.scene_id) {
+            const key = sceneGroupKey(card.scene_id, groupId);
+            useAudioControlsStore.getState().pruneSceneGroupMix((k) => k === key);
+          }
+          get().handleUpdateConfig(usageIndex, { sceneGroups: withSceneGroupRemoved(card.sceneGroups, groupId) });
+        },
 
         setSceneChat: (usageIndex, messages) => {
           const target = get().analysisConfigs[usageIndex];

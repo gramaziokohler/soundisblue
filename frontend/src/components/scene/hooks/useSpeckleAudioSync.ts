@@ -6,6 +6,8 @@ import { useAudioControlsStore } from '@/store/audioControlsStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { DEFAULT_DBFS } from '@/utils/constants';
 import { computeMuteSolo } from '@/lib/audio/utils/mute-solo';
+import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { findCardIndexForSound } from '@/utils/sound-card-match';
 import type { SoundEvent } from '@/types';
@@ -34,6 +36,10 @@ export function useSpeckleAudioSync({
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
   // Re-run the global sync once the sphere manager exists (it may come up after the data).
   const coordinator = useSpeckleEngineStore((s) => s.coordinator);
+  // Scene sound groups: their mute / solo join the resolution, their fader adds on top of each track.
+  const muteSoloGroups = useMuteSoloGroups();
+  const { groupOfPrompt } = muteSoloGroups;
+  const groupVolumesDb = useAudioControlsStore((s) => s.groupVolumesDb);
 
   // ============================================================================
   // Effect - Apply Volume Changes (dBFS-based)
@@ -54,7 +60,8 @@ export function useSpeckleAudioSync({
 
       soundscapeData.forEach((soundEvent) => {
         const pi = (soundEvent as any).prompt_index ?? 0;
-        const targetVolumeDbfs = soundVolumes[soundEvent.id] ?? promptVolumeOverride.get(pi) ?? soundEvent.volume_dbfs ?? DEFAULT_DBFS;
+        const trackVolumeDbfs = soundVolumes[soundEvent.id] ?? promptVolumeOverride.get(pi) ?? soundEvent.volume_dbfs ?? DEFAULT_DBFS;
+        const targetVolumeDbfs = trackVolumeDbfs + groupVolumeOffsetDb(groupOfPrompt, pi, groupVolumesDb);
 
         const dbDiff = targetVolumeDbfs - globalBaseDbfs;
         const gainFactor = Math.pow(10, dbDiff / 20);
@@ -63,7 +70,7 @@ export function useSpeckleAudioSync({
         audioOrchestrator.setSourceVolume(soundEvent.id, clampedGain);
       });
     }
-  }, [soundVolumes, soundscapeData, audioOrchestrator, globalBaseDbfs]);
+  }, [soundVolumes, soundscapeData, audioOrchestrator, globalBaseDbfs, groupOfPrompt, groupVolumesDb]);
 
   // ============================================================================
   // Effect - Push Mute/Solo State (audio engine + spheres)
@@ -74,10 +81,10 @@ export function useSpeckleAudioSync({
   // pushed; the orchestrator and sphere manager keep it and apply it to every
   // source / mesh / light created afterwards.
   useEffect(() => {
-    const { silencedIds, silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds);
+    const { silencedIds, silencedPrompts } = computeMuteSolo(soundscapeData ?? [], mutedSounds, soloedSounds, muteSoloGroups);
     audioOrchestrator?.setSilencedSources(silencedIds);
     coordinator?.getSoundSphereManager()?.setSilencedPrompts(silencedPrompts);
-  }, [mutedSounds, soloedSounds, soundscapeData, audioOrchestrator, coordinator]);
+  }, [mutedSounds, soloedSounds, muteSoloGroups, soundscapeData, audioOrchestrator, coordinator]);
 
   // ============================================================================
   // Effect - Global (non-spatial) background sounds

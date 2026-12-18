@@ -3076,6 +3076,13 @@ export const SCENE_SCOPE = {
   WALL_MARGIN_M: 1,
 } as const;
 
+// Sound groups of a scene (lib/audio/utils/scene-groups.ts). The Shared group is implicit: every card without
+// a known group id belongs to it, so scenes saved before groups load as one Shared group.
+export const SHARED_SCENE_GROUP_ID = 'shared';
+export const SHARED_SCENE_GROUP_NAME = 'Shared';
+/** Separator of a group key `<sceneId>::<groupId>` (mute / solo / volume / collapse are scoped by scene). */
+export const SCENE_GROUP_KEY_SEPARATOR = '::';
+
 // Scene edit chat (store/sceneEditStore.ts, components/sceneEdit/). Limits mirror
 // backend/config/constants.py SCENE_EDIT_*.
 export const SCENE_EDIT = {

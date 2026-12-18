@@ -196,3 +196,65 @@ describe('scope and photo viewpoint of a scene card', () => {
     expect('viewpointListenerId' in restored).toBe(false);
   });
 });
+
+describe('sound groups of a scene', () => {
+  const area = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+  const groups = [
+    { id: 'z1', name: 'Kitchen', kind: 'zone' as const, zone: { area, objectIds: ['o1'], peopleShare: 0.5 } },
+    { id: 'c1', name: 'Mine', kind: 'custom' as const },
+  ];
+  const settings = { duration: 10, steps: 25, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false };
+
+  it('round-trips the groups, each card group and the group mute / solo / volume', () => {
+    const card = { type: 'scenario', display_name: 'Morning', scene_id: 'S1', sceneGroups: groups } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].sceneGroups).toEqual(groups);
+    const restoredCard = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restoredCard.sceneGroups).toEqual(groups);
+
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    restored.soundConfigs[0].sceneGroupId = 'z1';
+    restored.soundConfigs[1].sceneGroupId = 'c1';
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      {}, {}, [], [], null, [], null, undefined, {}, {}, [], [], {}, {}, {}, null,
+      { mutedSceneGroups: ['S1::z1'], soloedSceneGroups: ['S1::c1'], sceneGroupVolumesDb: { 'S1::shared': -4 } },
+    ).soundscape_data;
+    expect(saved.sound_configs.map((c) => c.scene_group_id)).toEqual(['z1', 'c1', undefined]);
+    expect(saved.muted_scene_groups).toEqual(['S1::z1']);
+    expect(saved.soloed_scene_groups).toEqual(['S1::c1']);
+    expect(saved.scene_group_volumes_db).toEqual({ 'S1::shared': -4 });
+
+    const again = restoreSoundscapeState(saved, '/audio');
+    expect(again.soundConfigs.map((c) => c.sceneGroupId)).toEqual(['z1', 'c1', undefined]);
+    expect(again.mutedSceneGroups).toEqual(['S1::z1']);
+    expect(again.soloedSceneGroups).toEqual(['S1::c1']);
+    expect(again.sceneGroupVolumesDb).toEqual({ 'S1::shared': -4 });
+  });
+
+  it('restores an older save as the Shared group with no group state', () => {
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    expect(restored.soundConfigs.every((c) => c.sceneGroupId === undefined)).toBe(true);
+    expect(restored.mutedSceneGroups).toEqual([]);
+    expect(restored.soloedSceneGroups).toEqual([]);
+    expect(restored.sceneGroupVolumesDb).toEqual({});
+  });
+
+  it('writes no group key when there is nothing to save', () => {
+    const card = { type: 'scenario', display_name: 'Morning', scene_id: 'S1' } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card, { ...card, sceneGroups: [] } as AnalysisConfig], [], 0);
+    expect(analysis_state.configs.every((c) => !('sceneGroups' in c))).toBe(true);
+    expect('sceneGroups' in restoreAnalysisState(analysis_state).analysisConfigs[0]).toBe(false);
+
+    const restored = restoreSoundscapeState(staleSave(), '/audio');
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      {}, {}, [], [], null, [], null, undefined, {}, {}, [], [], {}, {}, {}, null,
+      { mutedSceneGroups: [], soloedSceneGroups: [], sceneGroupVolumesDb: {} },
+    ).soundscape_data;
+    expect(saved.sound_configs.every((c) => !('scene_group_id' in c) || c.scene_group_id === undefined)).toBe(true);
+    expect(saved.muted_scene_groups).toBeUndefined();
+    expect(saved.soloed_scene_groups).toBeUndefined();
+    expect(saved.scene_group_volumes_db).toBeUndefined();
+  });
+});

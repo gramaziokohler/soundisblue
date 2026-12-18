@@ -34,7 +34,7 @@ import { audioBufferToWavBlob24 } from './utils/wav-encode';
 import { resolveVariantSoundIdByPrompt } from './utils/variant-sound-id';
 import { resolveIterationTrim } from './utils/iteration-trim';
 import { clipVariation, variationKey } from './utils/clip-variation';
-import { computeMuteSolo } from './utils/mute-solo';
+import { computeMuteSolo, type MuteSoloGroups } from './utils/mute-solo';
 import { applyOmniToEncoder, toOmniFilter } from './utils/global-source';
 import { groupDryStems, resolveClipEntityPosition, type StemEntityRef } from './utils/stem-groups';
 import { zipFiles } from './utils/zip-files';
@@ -101,6 +101,9 @@ export interface SoundscapeExportConfig {
 
   /** Variant sound IDs of every soloed track (empty/undefined = no solo) */
   soloedSounds?: Set<string>;
+
+  /** Scene-group mute / solo, resolved with the tracks' own (null = no groups). */
+  muteSoloGroups: MuteSoloGroups | null;
 
   /** Audio trim settings per sound (start/end as fraction 0-1 of buffer duration) */
   soundTrims?: Record<string, TrimRange>;
@@ -214,6 +217,7 @@ function audibleSounds(sounds: TimelineSound[], config: SoundscapeExportConfig):
     ],
     config.mutedSounds,
     config.soloedSounds ?? new Set(),
+    config.muteSoloGroups,
   );
   return sounds.filter((s) => !silencedIds.has(s.id));
 }

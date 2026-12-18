@@ -30,8 +30,8 @@ interface DAWTrackHeadProps {
   displayName: string;
   /** Category word of the sub-label ("Background", "Sound Events", …). */
   groupLabel: string;
-  /** CSS colour of the track's sound group (zone), washed over the head; none outside a grouped scene. */
-  zoneColor?: string;
+  /** Width (px) of the sticky track-name column. */
+  headWidth: number;
   clipCount: number;
   /** Number of iterations excluded by the orchestrate solver for this track. */
   excludedCount?: number;
@@ -64,7 +64,7 @@ interface DAWTrackHeadProps {
 function DAWTrackHeadImpl({
   displayName,
   groupLabel,
-  zoneColor,
+  headWidth,
   clipCount,
   excludedCount,
   trackHeight,
@@ -116,8 +116,9 @@ function DAWTrackHeadImpl({
   return (
     <div
       ref={rootRef}
+      className="daw-track-head"
       style={{
-        width: `${DAW.HEAD_WIDTH}px`,
+        width: `${headWidth}px`,
         height: `${trackHeight}px`,
         flexShrink: 0,
         display: 'flex',
@@ -131,10 +132,8 @@ function DAWTrackHeadImpl({
         left: 0,
         zIndex: 60,
         overflow: 'hidden',
-        // Focused sound: primary tint + left accent bar. Otherwise the wash of the track's sound group (zone).
-        backgroundColor: isFocused
-          ? 'var(--color-primary-lighter)'
-          : zoneColor ? `color-mix(in srgb, ${zoneColor} ${DAW.GROUP_TINT_PERCENT}%, transparent)` : undefined,
+        // Focused sound: primary tint + left accent bar.
+        backgroundColor: isFocused ? 'var(--color-primary-lighter)' : undefined,
         boxShadow: isFocused ? 'inset 3px 0 0 var(--color-primary)' : undefined,
       }}
       data-focused={isFocused || undefined}

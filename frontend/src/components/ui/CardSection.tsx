@@ -98,13 +98,16 @@ export interface CardSectionProps<TItem extends CardBaseConfig> {
    * target the caller handled (e.g. a group header), so no reorder follows.
    */
   onDropAt?: (fromIndex: number, clientX: number, clientY: number) => boolean;
-  /** Tint (a CSS colour) of the band behind the card at `index` (its sound group's colour); undefined = none. */
-  rowTintAt?: (index: number) => string | undefined;
   /**
    * One plain line replacing the "N items (n pending)" status: the add control then reads as a labelled chip
    * ("+ <addButtonTitle>") on the same line, right-aligned.
    */
   summary?: ReactNode;
+  /**
+   * Replaces the whole status line: receives the add control (null when read-only) and returns the line, so a
+   * caller can put its own disclosure, the counts and the add control on one row. Shown even with no card.
+   */
+  renderHeader?: (addControl: ReactNode) => ReactNode;
 }
 
 // ============================================================================
@@ -158,8 +161,8 @@ export function CardSection<TItem extends CardBaseConfig>({
   groupHeaderBefore,
   isItemHidden,
   onDropAt,
-  rowTintAt,
   summary,
+  renderHeader,
 }: CardSectionProps<TItem>) {
   const canEdit = useCanEdit();
   const readOnly = readOnlyProp ?? !canEdit;
@@ -446,37 +449,16 @@ export function CardSection<TItem extends CardBaseConfig>({
 
   const isDraggingMoved = dragVisual !== null && dragVisual.currentY !== dragVisual.startY;
 
-  return (
-    <div className="flex flex-col gap-3" style={sectionColorStyle}>
-      {/* {header} */}
-
-      {/* Status line + compact "+" button — frozen at the top of the section
-          (position: sticky) so it stays visible whatever the scroll position,
-          once at least one card exists. No background color (per design), but
-          a backdrop blur keeps scrolled cards from showing through legibly. */}
-      {totalCount > 0 && (
-        <div
-          className="sticky top-0 z-20 flex items-center justify-between gap-2 backdrop-blur-lg backdrop-saturate-150"
-        >
-          {summary !== undefined ? (
-            <div className="text-xs text-adaptive min-w-0 truncate">{summary}</div>
-          ) : (
-            <div className="flex items-center text-xs gap-1 text-adaptive min-w-0 truncate">
-              {totalCount} {statusLabel}{totalCount !== 1 ? 's' : ''}
-              {pendingCount > 0 && <span> ({pendingCount} pending)</span>}
-            </div>
-          )}
-
-          {!readOnly && (
+  // The "add a card" control with its type menu: in the default header, or handed to `renderHeader`.
+  const addControl = readOnly ? null : (
           <div className="relative flex-shrink-0" ref={typeSelectorRef}>
-            {summary !== undefined ? (
+            {summary !== undefined || renderHeader ? (
               <button
                 type="button"
                 onClick={handleToggleTypeSelector}
                 aria-label={addButtonTitle}
                 aria-expanded={showTypeSelector}
-                className={`bubble-chip cursor-pointer${showTypeSelector ? ' bubble-chip--on' : ''}`}
-                style={showTypeSelector ? undefined : { color: 'var(--foreground)' }}
+                className={`bubble-chip ${showTypeSelector ? 'bubble-chip--on cursor-pointer' : 'bubble-chip--action'}`}
               >
                 <span aria-hidden="true">+</span>
                 {addButtonTitle}
@@ -527,8 +509,35 @@ export function CardSection<TItem extends CardBaseConfig>({
               </div>
             )}
           </div>
+  );
+
+  return (
+    <div className="flex flex-col gap-3" style={sectionColorStyle}>
+      {/* {header} */}
+
+      {/* Status line + compact "+" button — frozen at the top of the section
+          (position: sticky) so it stays visible whatever the scroll position,
+          once at least one card exists. No background color (per design), but
+          a backdrop blur keeps scrolled cards from showing through legibly. */}
+      {(totalCount > 0 || renderHeader) && (
+        renderHeader ? (
+          <div className="sticky top-0 z-20 backdrop-blur-lg backdrop-saturate-150">{renderHeader(addControl)}</div>
+        ) : (
+        <div
+          className="sticky top-0 z-20 flex items-center justify-between gap-2 backdrop-blur-lg backdrop-saturate-150"
+        >
+          {summary !== undefined ? (
+            <div className="text-xs text-adaptive min-w-0 truncate">{summary}</div>
+          ) : (
+            <div className="flex items-center text-xs gap-1 text-adaptive min-w-0 truncate">
+              {totalCount} {statusLabel}{totalCount !== 1 ? 's' : ''}
+              {pendingCount > 0 && <span> ({pendingCount} pending)</span>}
+            </div>
           )}
+
+          {addControl}
         </div>
+        )
       )}
 
       {/* Card list */}
@@ -547,9 +556,7 @@ export function CardSection<TItem extends CardBaseConfig>({
                 if (el) cardRefs.current.set(index, el);
                 else cardRefs.current.delete(index);
               }}
-              className={rowTintAt?.(index) ? 'scene-group-band' : undefined}
               style={{
-                background: rowTintAt?.(index),
                 opacity: isDraggingMoved && dragVisual.index === index ? 0.25 : 1,
                 transition: isDraggingMoved ? 'none' : 'opacity 0.15s',
               }}

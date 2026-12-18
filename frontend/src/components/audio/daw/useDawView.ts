@@ -9,6 +9,7 @@ import type { SnapMode } from './daw-snap';
 
 const clampPxPerSecond = (v: number) => Math.max(DAW.MIN_PX_PER_SECOND, Math.min(DAW.MAX_PX_PER_SECOND, v));
 const clampTrackHeight = (v: number) => Math.max(DAW.MIN_TRACK_HEIGHT, Math.min(DAW.MAX_TRACK_HEIGHT, v));
+const clampHeadWidth = (v: number) => Math.round(Math.max(DAW.MIN_HEAD_WIDTH, Math.min(DAW.MAX_HEAD_WIDTH, v)));
 
 /** Default track height lowered by N wheel-out notches — the compact first-open height. */
 const FIT_TRACK_HEIGHT = clampTrackHeight(DAW.TRACK_HEIGHT * DAW.WHEEL_ZOOM_OUT ** DAW.FIT_TRACK_HEIGHT_NOTCHES);
@@ -41,7 +42,7 @@ interface UseDawViewArgs {
 }
 
 /**
- * View state for the DAW dock. Dock height survives refresh via uiStore.timelineDock;
+ * View state for the DAW dock. Dock height and head-column width survive refresh via uiStore.timelineDock;
  * snap mode is session-local.
  *
  * Zoom (px/sec + track height) is auto-fitted until the user touches it: horizontal fits
@@ -68,7 +69,9 @@ export function useDawView({ durationMs, leftOffset, rightOffset }: UseDawViewAr
   const [snapMode, setSnapMode] = useState<SnapMode>('off');
 
   const durationSec = durationMs / 1000;
-  const laneWidth = viewportWidth - leftOffset - rightOffset - DAW.HEAD_WIDTH - DAW.FIT_SCROLLBAR_ALLOWANCE;
+  // Width of the track-name column (the user can drag its edge); older persisted payloads have none.
+  const headWidth = clampHeadWidth(timelineDock.headWidth ?? DAW.HEAD_WIDTH);
+  const laneWidth = viewportWidth - leftOffset - rightOffset - headWidth - DAW.FIT_SCROLLBAR_ALLOWANCE;
   const fitPxPerSecond = viewportWidth <= 0 || durationSec <= 0
     ? DAW.FALLBACK_PX_PER_SECOND
     : clampPxPerSecond(laneWidth / durationSec);
@@ -103,13 +106,17 @@ export function useDawView({ durationMs, leftOffset, rightOffset }: UseDawViewAr
     });
   }, [dockHeight, setTimelineDock]);
 
+  const setHeadWidth = useCallback((width: number) => {
+    setTimelineDock({ headWidth: clampHeadWidth(width) });
+  }, [setTimelineDock]);
+
   const setDockAutoFit = useCallback((autoFit: boolean) => {
     setTimelineDock({ autoFit });
   }, [setTimelineDock]);
 
   return {
     pxPerSecond, setPxPerSecond, isHorizontalFit: manualView.pxPerSecond === null, fitHorizontal,
-    snapMode, setSnapMode,
+    snapMode, setSnapMode, headWidth, setHeadWidth,
     dockHeight, setDockHeight, dockAutoFit, setDockAutoFit,
     maxDockHeight, autoFitMaxDockHeight,
     trackHeight, setTrackHeight,

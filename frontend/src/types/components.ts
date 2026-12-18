@@ -127,6 +127,11 @@ export interface SidebarProps {
  * Sound Generation Section Component Props
  */
 export interface SoundGenerationSectionProps {
+  /**
+   * Draws the list's header line itself (the Simple-mode scene panel): receives the scene's facts
+   * ("57 sounds · 0:36") and the add control (null when read-only).
+   */
+  renderListHeader?: (facts: string, addControl: React.ReactNode) => React.ReactNode;
   soundConfigs: SoundGenerationConfig[];
   activeSoundConfigTab: number;
   isSoundGenerating: boolean;

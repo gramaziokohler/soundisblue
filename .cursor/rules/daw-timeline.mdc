@@ -78,12 +78,15 @@ construct/compare it.
 - **Category = clip colour.** A track's clips are drawn in `soundCategoryColor(sound.soundGroup)`: fill, outline
   and waveform are shades of it (`DAW.CLIP_FILL_PERCENT`, `CLIP_BORDER_PERCENT`, `CLIP_WAVEFORM_PERCENT`). Hover
   deepens the fill; selection deepens it more and switches the outline to `--color-primary`.
-- **Zone = background wash.** A sound group's colour (`sceneGroupColorVar`) is mixed at `DAW.GROUP_TINT_PERCENT`
-  over its header, track heads and lanes, and over its rows in the scene panel (`useSoundSectionGroups`): one
-  constant for both. No dots or swatches anywhere in the dock.
-- **Group header = one thin line** (`DAW.GROUP_HEADER_HEIGHT`): chevron, name in the group colour, sound count.
-  M / S and the level offset ("+0 dB", click to type) show on hover / focus or when not at their default
-  (`.scene-group-header__mix`). Never a second row and never a separate summary row for a collapsed group.
+- **Groups and zones carry no colour**, in the dock or in the scene panel: only categories are colour-coded. No
+  dots or swatches anywhere in the dock. Background is neutral ink, never the blue (`SOUND_CATEGORIES`).
+- **Group header = one thin line** (`DAW.GROUP_HEADER_HEIGHT`): chevron, full name, bare sound count ("14").
+  M / S and the level offset ("+0 dB", click to type) take no room until hover / focus or when not at their
+  default (`.scene-group-header__mix`): the name is cut only then. Never a second row and never a separate
+  summary row for a collapsed group.
+- **Head column** is resizable: drag its right edge (`.daw-head-resize`), double-click resets. The width lives in
+  `uiStore.timelineDock.headWidth` (`useDawView`: `headWidth`, clamped to `DAW.MIN_HEAD_WIDTH`–`MAX_HEAD_WIDTH`)
+  and is passed down as a prop: never read `DAW.HEAD_WIDTH` for layout, it is only the default.
 - **Badges only when they say something:** variant letter when the track has several variants, object number when
   it has several linked objects, pitch / level tag on hover, selection, or when set by hand.
 - **M / S** use `.daw-ms-btn`: neutral at rest, filled only when on. Text in the dock is 9–10 px.

@@ -35,6 +35,13 @@ Order is strict: **routers → services → utils**.
 
 ## Frontend
 
+- **Read the design system before any visual work.** Reviewing, proposing or changing how something looks
+  (layout, colour, type, spacing, wording, a new control) starts with the design system "Sound is blue"
+  (<https://claude.ai/artifact/SsqP6rWAq2PpFcry8aEucf>): its `project/README.md` and `project/directions.md`
+  (Decisions). It is an artifact made from a type, so an agent reads those two files by path, not the page. Then
+  read `ui-conventions.mdc`. The design system decides what things look like; say so when a request or your own
+  proposal contradicts it, instead of building it silently. (user's rule, 2026-12-18: a UI review and PR 144
+  were done without reading it, and tinted the one blue)
 - Stores from the `@/store` barrel only; never import a store file directly. Adding a store: `zustand-stores.mdc`.
 - Backend calls: typed methods on `apiService` in `services/api.ts` (`fetchWithErrorHandling()`,
   `credentials: 'include'`); never raw `fetch` in components or hooks.

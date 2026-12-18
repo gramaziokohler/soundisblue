@@ -36,6 +36,8 @@ export interface LoopRegion {
 }
 
 interface DAWRulerProps {
+  /** Width (px) of the sticky track-name column the timeline starts after. */
+  headWidth: number;
   totalDurationSec: number;
   pxPerSecond: number;
   onSeek: (timeMs: number) => void;
@@ -49,7 +51,7 @@ interface DAWRulerProps {
 }
 
 export function DAWRuler({
-  totalDurationSec, pxPerSecond, onSeek, loopRegion, onLoopRegionChange,
+  headWidth, totalDurationSec, pxPerSecond, onSeek, loopRegion, onLoopRegionChange,
   overrun = null, onExtendTimeline, isBakingSchedule = false,
 }: DAWRulerProps) {
   // Share view: the timeline cannot be extended.
@@ -71,9 +73,9 @@ export function DAWRuler({
   const rulerRef = useRef<HTMLDivElement>(null);
 
   const xToSec = useCallback((clientX: number, rect: DOMRect) => {
-    const localX = clientX - rect.left - DAW.HEAD_WIDTH;
+    const localX = clientX - rect.left - headWidth;
     return Math.max(0, localX / pxPerSecond);
-  }, [pxPerSecond]);
+  }, [pxPerSecond, headWidth]);
 
   /** Drag one edge of the committed loop region; the other edge stays fixed (edges may cross). */
   const handleLoopEdgePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>, edge: 'start' | 'end') => {
@@ -165,7 +167,7 @@ export function DAWRuler({
       style={{
         position: 'sticky', top: 0, zIndex: 20, display: 'flex', height: `${DAW.RULER_HEIGHT}px`,
         flexShrink: 0, borderBottom: '1px solid var(--color-border-strong)',
-        cursor: 'crosshair', userSelect: 'none', minWidth: DAW.HEAD_WIDTH + totalDurationSec * pxPerSecond,
+        cursor: 'crosshair', userSelect: 'none', minWidth: headWidth + totalDurationSec * pxPerSecond,
       }}
     >
       {/* Frosted backdrop — tracks scrolling vertically behind the sticky ruler
@@ -177,7 +179,7 @@ export function DAWRuler({
       />
       <div
         style={{
-          width: `${DAW.HEAD_WIDTH}px`, flexShrink: 0, borderRight: '1px solid var(--color-border-strong)',
+          width: `${headWidth}px`, flexShrink: 0, borderRight: '1px solid var(--color-border-strong)',
           position: 'sticky', left: 0, zIndex: 21,
           display: 'flex', alignItems: 'center', gap: 6, paddingLeft: 'var(--card-space-md)',
           fontSize: '9px', color: 'var(--color-secondary-hover)',

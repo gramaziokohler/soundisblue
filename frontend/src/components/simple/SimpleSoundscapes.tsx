@@ -490,11 +490,12 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
           id={SCENE_PANEL_ID}
           style={{ position: 'fixed', left: PANEL_LEFT, top: COLUMN_TOP }}
         >
-          <div className="mb-2">
-            <SceneSettingsSummary usageIndex={panelScene.usageIndex} />
-          </div>
+          {/* One line: Scene settings, the scene's facts, and "+ Add sound". */}
           <SoundGenerationSection
             {...buildSoundGenerationSectionProps(sidebarProps, panelScene.usageIndex)}
+            renderListHeader={(facts, addControl) => (
+              <SceneSettingsSummary usageIndex={panelScene.usageIndex} meta={facts} trailing={addControl} />
+            )}
           />
         </BubblePanel>
       )}

@@ -1131,8 +1131,22 @@ canvas {
   background: transparent;
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.bubble-chip:hover {
+.bubble-chip:hover:not(:disabled) {
   color: var(--foreground);
+  border-color: var(--color-secondary-hover);
+  background: var(--color-secondary-light);
+}
+/* A chip that is the line's action ("+ Add sound"): readable at rest, filled on hover. */
+.bubble-chip--action {
+  color: var(--foreground);
+  border-color: var(--color-secondary-hover);
+  background: var(--color-surface-2);
+  cursor: pointer;
+}
+.bubble-chip--action:hover:not(:disabled) {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
 }
 .bubble-chip--on {
   border-color: var(--color-primary);
@@ -1143,10 +1157,6 @@ canvas {
   padding: 2px 5px;
 }
 /* Tinted band behind a sound group's header and cards in the scene panel (the colour is set inline, a token mix). */
-.scene-group-band {
-  padding: var(--card-space-xs);
-  border-radius: var(--radius-lg);
-}
 /* Expandable result list under a scene workflow step (analysis groups, scenario events). */
 .bubble-step__list {
   display: flex;
@@ -4304,7 +4314,40 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   background: var(--color-secondary-light);
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.daw-ms-btn:hover { color: var(--foreground); }
+.daw-ms-btn:hover { color: var(--foreground); background: var(--color-border-strong); }
+.daw-ms-btn--mute[aria-pressed="true"]:hover,
+.daw-ms-btn--solo[aria-pressed="true"]:hover { filter: brightness(1.08); }
+
+/* Track head (DAWTrackHead): a smaller level field than a card's, and the column's resize grip. */
+.daw-track-head .number-field { font-size: 10px; }
+.daw-track-head .xyz-input,
+.scene-group-header .xyz-input {
+  min-height: 16px;
+  padding: 1px 2px;
+  font-size: 9px;
+  border-radius: var(--radius-sm);
+}
+.daw-track-head .number-field + span { font-size: 9px; }
+.daw-head-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 65;
+  cursor: ew-resize;
+}
+.daw-head-resize::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+.daw-head-resize:hover::after,
+.daw-head-resize:active::after { background: var(--color-primary); }
 .daw-ms-btn--mute[aria-pressed="true"] { color: var(--color-on-blue); background: var(--color-error); }
 /* Same yellow as a selected sound sphere (useSpeckleSoundHighlight). */
 .daw-ms-btn--solo[aria-pressed="true"] { color: var(--color-on-warning); background: var(--color-warning); }
@@ -4325,8 +4368,9 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 .daw-clip-badge--error { color: var(--color-error); }
 
 /* One-line sound-group header (components/audio/SceneGroupHeaderControls.tsx): DAW head column and scene panel.
-   The inline `color` is the group's colour; the mix controls show on hover / focus or when one is not at its default. */
+   Groups carry no colour; the mix controls show on hover / focus or when one is not at its default. */
 .scene-group-header {
+  color: var(--foreground);
   display: flex;
   align-items: center;
   gap: var(--card-space-xs);
@@ -4345,22 +4389,21 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   color: inherit;
   cursor: pointer;
 }
+/* The mix controls take no room at rest, so the group name shows in full; it is cut only while they show. */
 .scene-group-header__mix {
-  display: flex;
+  display: none;
   align-items: center;
   gap: var(--card-space-xs);
   flex-shrink: 0;
   margin-left: auto;
-  opacity: 0;
-  transition: opacity 0.15s ease;
 }
 .scene-group-header:hover .scene-group-header__mix,
 .scene-group-header:focus-within .scene-group-header__mix,
 .scene-group-header__mix[data-active] {
-  opacity: 1;
+  display: flex;
 }
 @media (hover: none) {
-  .scene-group-header__mix { opacity: 1; }
+  .scene-group-header__mix { display: flex; }
 }
 .scene-group-header__level {
   flex-shrink: 0;
@@ -4373,7 +4416,8 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
   cursor: text;
   color: var(--color-secondary-hover);
 }
-.scene-group-header__level:hover { color: var(--foreground); }
+.scene-group-header__level:hover { color: var(--foreground); background: var(--color-secondary-light); border-radius: var(--radius-xs); }
+.scene-group-header__toggle:hover { color: var(--color-blue-text); }
 
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on

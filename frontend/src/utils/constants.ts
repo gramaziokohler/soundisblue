@@ -2857,6 +2857,11 @@ export const AREA_DRAWING = {
   COMPOSER_DRAFT_LABEL: 'Scene area',
   /** Sentinel area index of the zone outline shown while a zone group header is hovered (never in the area store). */
   ZONE_HOVER_INDEX: -3,
+  /**
+   * Sentinel area index of the first zone proposed on the zones step (the next ones count down from it); every index
+   * at or below it is a proposal outline, never in the area store.
+   */
+  ZONE_PROPOSAL_INDEX_BASE: -100,
 } as const;
 
 // ============================================================================
@@ -4075,4 +4080,6 @@ export const SCENE_ZONES = {
   SCENARIOS_STATUS: 'Imagining a scenario per zone…',
   /** Prompt id prefix of a Shared-group bed card. */
   SHARED_BED_PROMPT_PREFIX: 'shared-bed-',
+  /** Zone labels over the 3D view on the zones step: above the viewer, below the Simple-mode bubbles and panels (25). */
+  LABEL_Z_INDEX: 20,
 } as const;

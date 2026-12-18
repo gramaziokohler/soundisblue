@@ -85,7 +85,8 @@ export function useSceneBubbleMenu({ openPanel, panelKindFor }: UseSceneBubbleMe
         },
       },
     ];
-    if (progress.status !== 'running') {
+    // Not while the scene's pipeline runs or waits on the zones step.
+    if (progress.status !== 'running' && progress.status !== 'awaiting') {
       rows.push({
         key: 'duplicate',
         label: SIMPLE_MODE.SCENE_MENU_DUPLICATE,

@@ -10,7 +10,10 @@ import {
   useGridListenersStore,
   setUndoRedoOverride,
   notifyUndoRedoChanged,
+  useZoneDraftStore,
 } from '@/store';
+import { useAwaitingZonesRun } from '@/hooks/useAwaitingZonesRun';
+import { EMPTY_ZONE_DRAFT, isTransientZoneAreaIndex, isZoneKept, zoneProposalAreaIndex } from '@/utils/zoneDraft';
 import { CARD_TYPE_LABELS } from '@/types/card';
 import type { DrawnArea } from '@/types/area-drawing';
 import { AREA_DRAWING, GRID_LISTENER_CONFIG } from '@/utils/constants';
@@ -227,9 +230,9 @@ export function useSpeckleAreaDrawing({
     const manager = areaDrawingManager;
     if (!manager) return;
 
-    // Remove visuals for areas deleted from the store (the hovered zone outline is never in the store)
+    // Remove visuals for areas deleted from the store (zone outlines, hovered or proposed, are never in the store)
     for (const cardIndex of manager.managedCardIndices) {
-      if (cardIndex === AREA_DRAWING.ZONE_HOVER_INDEX) continue;
+      if (isTransientZoneAreaIndex(cardIndex)) continue;
       if (!areaDrawingCtx.drawnAreas.has(cardIndex)) {
         manager.removeArea(cardIndex);
       }
@@ -253,7 +256,7 @@ export function useSpeckleAreaDrawing({
     // is currently expanded. Its label follows the (possibly regenerated) title.
     const inUsageStep = sidebarWizardStep === 1;
     for (const cardIndex of manager.managedCardIndices) {
-      if (cardIndex === AREA_DRAWING.ZONE_HOVER_INDEX) continue;
+      if (isTransientZoneAreaIndex(cardIndex)) continue;
       // The composer's area belongs to no card: it shows until the composer drops it.
       const isComposerDraft = cardIndex === AREA_DRAWING.COMPOSER_DRAFT_INDEX;
       manager.setAreaVisible(cardIndex, isComposerDraft || (inUsageStep && expandedTextCardIndex === cardIndex));
@@ -292,4 +295,40 @@ export function useSpeckleAreaDrawing({
     // Shown only while hovered.
     return () => manager.removeArea(AREA_DRAWING.ZONE_HOVER_INDEX);
   }, [hoveredSceneGroupKey, analysisConfigs, areaDrawingManager]);
+
+  // ============================================================================
+  // Effect - Zones step: every proposed zone's outline while the focus scene waits for the user's choice
+  // ============================================================================
+  const awaitingZonesRun = useAwaitingZonesRun();
+  const zoneProposals = awaitingZonesRun?.zoneProposals;
+  const zoneRunId = awaitingZonesRun?.runId ?? null;
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !zoneProposals) return;
+    const keys: number[] = [];
+    zoneProposals.forEach((zone, i) => {
+      if (zone.outline.polygon.length < AREA_DRAWING.MIN_VERTICES) return;
+      const key = zoneProposalAreaIndex(i);
+      manager.addCompletedArea(outlineToDrawnArea(zone.outline, key, zone.title), 'default');
+      // The HTML zone labels (ZoneProposalLabels) name the zones and toggle them.
+      manager.setAreaLabelVisible(key, false);
+      keys.push(key);
+    });
+    return () => keys.forEach((key) => manager.removeArea(key));
+  }, [zoneProposals, areaDrawingManager]);
+
+  // Kept zones show their outline, skipped ones hide it; the zone under the pointer (row or label) is filled stronger.
+  const zoneDraft = useZoneDraftStore((s) => (zoneRunId ? s.drafts[zoneRunId] : undefined));
+  const hoveredZoneId = useZoneDraftStore((s) => (s.hovered && s.hovered.runId === zoneRunId ? s.hovered.zoneId : null));
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !zoneProposals) return;
+    const draft = zoneDraft ?? EMPTY_ZONE_DRAFT;
+    zoneProposals.forEach((zone, i) => {
+      const key = zoneProposalAreaIndex(i);
+      const hovered = zone.id === hoveredZoneId;
+      manager.setAreaVisible(key, hovered || isZoneKept(draft, zone.id));
+      manager.updateAreaVisualState(key, hovered ? 'generated' : 'default');
+    });
+  }, [zoneProposals, zoneDraft, hoveredZoneId, areaDrawingManager]);
 }

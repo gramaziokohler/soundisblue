@@ -7,6 +7,7 @@ import { useAnalysisStore, useSceneWorkflowStore, useSoundscapeStore } from '@/s
 import type { SceneProgress, SceneWorkflowStep, SoundScene } from '@/types/sceneWorkflow';
 import { SceneSettingsSummary } from './SceneSettingsSummary';
 import { AnalysisGroupsControls, ScenarioHighlightControls } from './SceneStepHighlights';
+import { ZonesStepPanel } from './ZonesStepPanel';
 import { ThinkingDisclosure } from '@/components/ui/ThinkingDisclosure';
 import { SIMPLE_MODE } from '@/utils/constants';
 import { isScenarioSpeechDone, isScenarioSpeechSkipped } from '@/utils/scenarioSpeech';
@@ -15,6 +16,7 @@ import {
   analyzedSpaceTitle,
   getSceneSoundIndices,
   hasModelAnalysisResult,
+  isSceneRunActive,
   isSoundConfigGenerated,
   sceneStepLabel,
 } from '@/utils/sceneWorkflow';
@@ -158,6 +160,8 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
   const generating = progress.status === 'running' && progress.step === 'generate';
   const orchestrating = generating && progress.orchestrating;
   const { stepPercent, thinking } = progress;
+  // Paused on the zones step: the step shows its checklist instead of a progress bar.
+  const awaiting = run?.status === 'awaiting';
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -182,7 +186,8 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
                 {step === 'scenario' && state === 'done' && (
                   <ScenarioHighlightControls usageIndex={scene.usageIndex} />
                 )}
-                {state === 'running' && (
+                {step === 'zones' && awaiting && <ZonesStepPanel usageIndex={scene.usageIndex} />}
+                {state === 'running' && !awaiting && (
                   <>
                     <div className="bubble-progress mt-1">
                       <div className="bubble-progress__value" style={{ width: `${Math.round(stepPercent)}%` }} />
@@ -247,7 +252,8 @@ export interface SceneWorkflowActionsProps {
  * ```
  */
 export function SceneWorkflowActions({ scene, progress, onOpenExpert }: SceneWorkflowActionsProps) {
-  const isRunning = useSceneWorkflowStore((s) => s.runs[scene.usageIndex]?.status === 'running');
+  // Running or waiting on the zones step: either way Stop ends the run.
+  const isRunning = useSceneWorkflowStore((s) => isSceneRunActive(s.runs[scene.usageIndex]));
   const stopScene = useSceneWorkflowStore((s) => s.stopScene);
   const resumeScene = useSceneWorkflowStore((s) => s.resumeScene);
   return (
@@ -259,7 +265,7 @@ export function SceneWorkflowActions({ scene, progress, onOpenExpert }: SceneWor
       ) : (
         // Observed running (its pipeline runs in another tab / member's browser):
         // nothing to stop here, and resuming would submit the same jobs twice.
-        scene.isScenario && progress.status !== 'done' && progress.status !== 'running' && (
+        scene.isScenario && progress.status !== 'done' && progress.status !== 'running' && progress.status !== 'awaiting' && (
           <button type="button" className="bubble-chip bubble-chip--on" onClick={() => resumeScene(scene.usageIndex)}>
             {progress.status === 'error' ? 'Retry' : 'Resume'}
           </button>

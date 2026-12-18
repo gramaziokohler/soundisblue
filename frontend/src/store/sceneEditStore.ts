@@ -27,7 +27,7 @@ import type { ScenarioConfig } from '@/types/analysis';
 import { DEFAULT_LLM_MODEL, SCENE_EDIT } from '@/utils/constants';
 import { newConfigId } from '@/utils/config-id';
 import { captureGenerationSignature } from '@/utils/generationSignature';
-import { MS_PER_SECOND } from '@/utils/sceneWorkflow';
+import { MS_PER_SECOND, isSceneRunActive } from '@/utils/sceneWorkflow';
 import { applySceneEditOps } from '@/utils/sceneEdit/apply';
 import type { SceneEditApplyContext } from '@/utils/sceneEdit/applyContext';
 import { cardEvents, cardIndexByConfigId, cardSpeechLines } from '@/utils/sceneEdit/sceneCards';
@@ -272,7 +272,7 @@ export const useSceneEditStore = create<SceneEditStoreState>()(
           const sc = useAnalysisStore.getState().analysisConfigs[usageIndex];
           const sceneId = sc?.type === 'scenario' ? sc.scene_id : undefined;
           if (!text || !sceneId || get().turns[sceneId]) return;
-          if (useSceneWorkflowStore.getState().runs[usageIndex]?.status === 'running') return;
+          if (isSceneRunActive(useSceneWorkflowStore.getState().runs[usageIndex])) return;
           // Editing by prompt runs on the server: a signed-out visitor gets the sign-up prompt, no chat entry.
           if (!requireAccount()) return;
 

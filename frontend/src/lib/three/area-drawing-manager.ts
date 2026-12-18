@@ -584,6 +584,14 @@ export class AreaDrawingManager {
     }
   }
 
+  /** Show/hide a completed area's label sprite only (e.g. when an HTML label over the viewer names it instead). */
+  setAreaLabelVisible(cardIndex: number, visible: boolean): void {
+    const label = this.areaVisuals.get(cardIndex)?.label;
+    if (!label || label.visible === visible) return;
+    label.visible = visible;
+    this.requestRender();
+  }
+
   /** Update a completed area's label text in place (same canvas, no flash). */
   updateAreaLabel(cardIndex: number, text: string): void {
     const visuals = this.areaVisuals.get(cardIndex);

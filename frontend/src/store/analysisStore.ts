@@ -45,6 +45,7 @@ import {
   zoneSlotView,
   type ZoneRunResults,
 } from '@/utils/sceneZones';
+import { scenarioResetPatch } from '@/utils/scenarioReset';
 import { scenarioSourcePrompts, zonedScenePrompts } from '@/utils/zonePrompts';
 import {
   cardsLeavingSceneGroup,
@@ -2153,43 +2154,9 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         handleReset: (index) => {
           const config = get().analysisConfigs[index];
 
-          // Scenario: three-step reset
+          // Scenario: step-by-step reset (orchestration, foley + speech, foley, then the scenario and its zones)
           if (config?.type === 'scenario') {
-            const sc = config as ScenarioConfig;
-            if (sc.orchestrateResult) {
-              // Step 1: clear orchestrate only, keep foley + speech
-              get().handleUpdateConfig(index, {
-                orchestrateResult: null,
-                orchestrateId: null,
-              } as Partial<ScenarioConfig>);
-            } else if (sc.foleyResult && sc.speechResult) {
-              // Step 2: clear foley + speech only, keep scenario
-              get().handleUpdateConfig(index, {
-                foleyResult: null,
-                speechResult: null,
-                speechId: null,
-                selectedFoleyKeys: [],
-              } as Partial<ScenarioConfig>);
-            } else if (sc.foleyResult) {
-              // Step 3: clear foley only
-              get().handleUpdateConfig(index, {
-                foleyResult: null,
-                selectedFoleyKeys: [],
-              } as Partial<ScenarioConfig>);
-            } else {
-              // Step 4: clear entire scenario
-              get().handleUpdateConfig(index, {
-                scenarioRawText: '',
-                scenarioResult: null,
-                scenarioId: null,
-                foleyResult: null,
-                speechResult: null,
-                speechId: null,
-                orchestrateResult: null,
-                orchestrateId: null,
-                selectedFoleyKeys: [],
-              } as Partial<ScenarioConfig>);
-            }
+            get().handleUpdateConfig(index, scenarioResetPatch(config as ScenarioConfig));
             return;
           }
 

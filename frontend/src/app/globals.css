@@ -692,6 +692,22 @@ canvas {
   0%, 100% { box-shadow: var(--shadow-md), 0 0 0 0 var(--color-primary-lighter); }
   50%      { box-shadow: var(--shadow-md), 0 0 0 6px var(--color-primary-lighter); }
 }
+/* Paused until the user answers (zones step): the same breathing, plus a "needs you" dot in the accent. */
+.bubble--awaiting {
+  animation: bubble-breathe 2.4s ease-in-out infinite;
+}
+.bubble--awaiting::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  border: 1.5px solid var(--background);
+  pointer-events: none;
+}
 
 .bubble-ring {
   position: absolute;

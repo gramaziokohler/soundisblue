@@ -250,9 +250,21 @@ Sizing rules:
 
 Every button reacts to hover with a change of fill or colour, never of size (design system, "States and motion"):
 a new button class in `globals.css` ships with its `:hover:not(:disabled)` rule. Reuse the existing families
-before adding one: `.bar-btn` (bottom bar), `.bubble-chip` (panel actions; `.bubble-chip--action` for the line's
-main action, `--on` for a selected state), `.daw-ms-btn` (mute / solo), `IconButton` (card actions).
+before adding one: `.bar-btn` (bottom bar), `.bubble-chip` (panel actions; `--on` for a selected state),
+`.daw-ms-btn` (mute / solo), `IconButton` (card actions). Buttons of one family look and hover alike: no
+one-off variant for a single button (the "+ Add sound" chip is a plain `.bubble-chip`, like "Edit with chat").
 Density, one-line headers and colour-coding decisions live in the design system's Decisions, not here.
+
+## Frosted Surfaces — Blur on a Layer, Not on the Container
+
+An element with `backdrop-filter` becomes the backdrop of everything inside it: a child that also blurs its
+backdrop (a sticky list header, a sticky action footer) then sees only the container's tint, not the 3D view,
+and shows as a flat lighter stripe (seen in the Simple-mode scene panel, fixed 2026-12-18). So a frosted
+container never carries the blur itself: it holds an `aria-hidden` glass layer (`position: absolute; inset: 0;
+z-index: -1`, the `--sidebar-bg` background and the `backdrop-blur-lg backdrop-saturate-150` utilities) behind
+its content, as `.sidebar-glass` (sidebars, timeline dock) and `.bubble-panel__glass` (`BubblePanel`) do. The
+container must be positioned and a stacking context (a `z-index`), and must not have `opacity`, `filter`,
+`mask` or `clip-path`, which have the same effect.
 
 ---
 

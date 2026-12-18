@@ -959,11 +959,19 @@ canvas {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--sidebar-bg);
   border: 1px solid var(--color-overlay-border);
   border-radius: 12px;
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+}
+/* The panel's frosted glass, behind its content (BubblePanel.tsx): the blur utility sits on this layer, never on
+   the panel, so blurred bands inside the panel still see the 3D view. */
+.bubble-panel__glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sidebar-bg);
 }
 .bubble-panel__header {
   display: flex;
@@ -1135,18 +1143,7 @@ canvas {
   color: var(--foreground);
   border-color: var(--color-secondary-hover);
   background: var(--color-secondary-light);
-}
-/* A chip that is the line's action ("+ Add sound"): readable at rest, filled on hover. */
-.bubble-chip--action {
-  color: var(--foreground);
-  border-color: var(--color-secondary-hover);
-  background: var(--color-surface-2);
   cursor: pointer;
-}
-.bubble-chip--action:hover:not(:disabled) {
-  background: var(--foreground);
-  border-color: var(--foreground);
-  color: var(--background);
 }
 .bubble-chip--on {
   border-color: var(--color-primary);

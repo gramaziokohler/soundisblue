@@ -458,7 +458,7 @@ export function CardSection<TItem extends CardBaseConfig>({
                 onClick={handleToggleTypeSelector}
                 aria-label={addButtonTitle}
                 aria-expanded={showTypeSelector}
-                className={`bubble-chip ${showTypeSelector ? 'bubble-chip--on cursor-pointer' : 'bubble-chip--action'}`}
+                className={`bubble-chip cursor-pointer${showTypeSelector ? ' bubble-chip--on' : ''}`}
               >
                 <span aria-hidden="true">+</span>
                 {addButtonTitle}

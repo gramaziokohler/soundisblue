@@ -14,7 +14,6 @@ import {
   sharedBedsDone,
   withZoneRunPatched,
   zoneDecisionPatch,
-  zoneFileIds,
   zoneScenaristScope,
   zonedCrowdBeds,
 } from './sceneZones';
@@ -75,7 +74,7 @@ describe('zone slots', () => {
     expect(allZoneScenariosReady({ zoneRuns: [] })).toBe(false);
   });
 
-  it('lists the scenario ids of a zoned scene, and the files to keep on save', () => {
+  it('lists the scenario ids of a zoned scene', () => {
     const sc = {
       scenarioId: null,
       zoneRuns: [
@@ -84,7 +83,6 @@ describe('zone slots', () => {
       ],
     };
     expect(sceneScenarioIds(sc)).toEqual(['scn-a', 'scn-b']);
-    expect(zoneFileIds(sc)).toEqual(['scn-a', 'fol-a', 'scn-b']);
     expect(sceneScenarioIds({ scenarioId: 'one' })).toEqual(['one']);
   });
 });

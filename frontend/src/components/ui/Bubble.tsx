@@ -8,7 +8,8 @@ import { SIMPLE_MODE } from "@/utils/constants";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
-type BubbleStatus = "idle" | "queued" | "running" | "error";
+/** `awaiting` = paused until the user answers (pulses, with a "needs you" dot). */
+type BubbleStatus = "idle" | "queued" | "running" | "awaiting" | "error";
 /** Accent family: primary (scenes, simulations) or listener (the listener card color). */
 export type BubbleTone = "primary" | "listener";
 
@@ -27,7 +28,7 @@ export interface BubbleProps {
    *  Ready + selected = solid primary with an inverted icon. */
   selected?: boolean;
   status?: BubbleStatus;
-  /** 0..1 progress ring, shown while `status` is running or queued. */
+  /** 0..1 progress ring, shown while `status` is running, queued or awaiting. */
   progress?: number;
   /** Which side the hover label pops out on. */
   labelSide?: "left" | "right";
@@ -90,7 +91,7 @@ export function Bubble({
   const ringSize = size + SIMPLE_MODE.RING_STROKE * 4;
   const radius = ringSize / 2 - SIMPLE_MODE.RING_STROKE;
   const circumference = 2 * Math.PI * radius;
-  const showRing = status === "running" || status === "queued";
+  const showRing = status === "running" || status === "queued" || status === "awaiting";
 
   const classes = [
     "bubble backdrop-blur-lg backdrop-saturate-150",

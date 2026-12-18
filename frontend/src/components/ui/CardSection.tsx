@@ -86,6 +86,18 @@ export interface CardSectionProps<TItem extends CardBaseConfig> {
    * from the 3D scene or the DAW). A new `version` scrolls again.
    */
   scrollRequest?: { index: number; version: number } | null;
+  /**
+   * Content drawn before the card at `index` (e.g. sound-group headers); called with `items.length` for what
+   * follows the last card. Return null for nothing.
+   */
+  groupHeaderBefore?: (index: number) => ReactNode | null;
+  /** Hide a card (e.g. its group is collapsed); its header from `groupHeaderBefore` still shows. */
+  isItemHidden?: (index: number) => boolean;
+  /**
+   * A card dragged (not Ctrl-copied) and released at a viewport point: return true when that point was a drop
+   * target the caller handled (e.g. a group header), so no reorder follows.
+   */
+  onDropAt?: (fromIndex: number, clientX: number, clientY: number) => boolean;
 }
 
 // ============================================================================
@@ -136,6 +148,9 @@ export function CardSection<TItem extends CardBaseConfig>({
   addButtonLabel,
   scrollRequest = null,
   readOnly: readOnlyProp,
+  groupHeaderBefore,
+  isItemHidden,
+  onDropAt,
 }: CardSectionProps<TItem>) {
   const canEdit = useCanEdit();
   const readOnly = readOnlyProp ?? !canEdit;
@@ -203,6 +218,9 @@ export function CardSection<TItem extends CardBaseConfig>({
   const onDuplicateRef = useRef(onDuplicate);
   onDuplicateRef.current = onDuplicate;
 
+  const onDropAtRef = useRef(onDropAt);
+  onDropAtRef.current = onDropAt;
+
   const isControlledRef = useRef(isControlled);
   isControlledRef.current = isControlled;
 
@@ -222,7 +240,8 @@ export function CardSection<TItem extends CardBaseConfig>({
       if (i === 0) gapYs[0] = r.top;
       if (i < n - 1) {
         const nextEl = cardRefs.current.get(i + 1);
-        if (nextEl) gapYs[i + 1] = (r.bottom + nextEl.getBoundingClientRect().top) / 2;
+        // A hidden next card (collapsed group) has no element: the gap sits under this card.
+        gapYs[i + 1] = nextEl ? (r.bottom + nextEl.getBoundingClientRect().top) / 2 : r.bottom;
       } else {
         gapYs[n] = r.bottom;
       }
@@ -290,7 +309,7 @@ export function CardSection<TItem extends CardBaseConfig>({
       });
     };
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
       const drag = dragDataRef.current;
       dragDataRef.current = null;
       document.body.style.cursor = '';
@@ -298,6 +317,8 @@ export function CardSection<TItem extends CardBaseConfig>({
       setDragVisual(null);
 
       if (!drag?.hasMoved) return;
+
+      if (!drag.isCopyMode && onDropAtRef.current?.(drag.index, e.clientX, e.clientY)) return;
 
       const ins = drag.insertionIndex;
 
@@ -492,6 +513,8 @@ export function CardSection<TItem extends CardBaseConfig>({
 
         {items.map((item, index) => (
           <Fragment key={index}>
+            {groupHeaderBefore?.(index)}
+            {!isItemHidden?.(index) && (
             <div
               ref={(el) => {
                 if (el) cardRefs.current.set(index, el);
@@ -519,6 +542,7 @@ export function CardSection<TItem extends CardBaseConfig>({
             >
               {renderCard(item, index, expandedIndex === index, handleToggleExpand)}
             </div>
+            )}
 
             {/* Insertion line after this card */}
             {isDraggingMoved && !isNoOpInsertion && dragVisual.insertionIndex === index + 1 && (
@@ -526,6 +550,7 @@ export function CardSection<TItem extends CardBaseConfig>({
             )}
           </Fragment>
         ))}
+        {groupHeaderBefore?.(items.length)}
       </div>
 
       {/* Empty state + full "Add card" button — shown only when no cards exist yet.

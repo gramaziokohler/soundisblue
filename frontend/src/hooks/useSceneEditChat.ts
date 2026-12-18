@@ -6,7 +6,7 @@ import { useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAnalysisStore, useSceneEditStore, useSceneWorkflowStore, useSoundscapeStore } from '@/store';
 import type { SceneChatMessage, SceneEditTurn } from '@/types/sceneEdit';
-import { getSceneSoundIndices, isSoundConfigGenerated } from '@/utils/sceneWorkflow';
+import { getSceneSoundIndices, isSceneRunActive, isSoundConfigGenerated } from '@/utils/sceneWorkflow';
 import { useCanEdit } from '@/hooks/useCanEdit';
 
 const NO_MESSAGES: SceneChatMessage[] = [];
@@ -43,7 +43,7 @@ export function useSceneEditChat(usageIndex: number) {
     }),
   );
   const turn = useSceneEditStore((s) => (sceneId ? s.turns[sceneId] ?? null : null));
-  const workflowRunning = useSceneWorkflowStore((s) => s.runs[usageIndex]?.status === 'running');
+  const workflowRunning = useSceneWorkflowStore((s) => isSceneRunActive(s.runs[usageIndex]));
   const ready = useSoundscapeStore((s) =>
     getSceneSoundIndices(s.soundConfigs, usageIndex).some((i) =>
       isSoundConfigGenerated(s.soundConfigs, s.generatedSounds, i),

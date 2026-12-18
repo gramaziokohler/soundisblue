@@ -123,6 +123,36 @@ describe('duplicateSoundScene', () => {
     expect(useSoundscapeStore.getState().soundConfigs[2].parentUsageOriginalIndex).toBe(1);
   });
 
+  it('clones every zone scenario of a split scene; each copied card keeps its own zone ids', async () => {
+    const slot = (groupId: string, scenarioId: string) => ({
+      groupId, zoneId: groupId, scenarioResult: null, scenarioId, foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null,
+    });
+    const zoned = { type: 'scenario', display_name: 'Dinner', scenarioId: null, zoneRuns: [slot('z1', 'scn-a'), slot('z2', 'scn-b')] } as unknown as AnalysisConfig;
+    useAnalysisStore.setState({ analysisConfigs: [zoned], analysisResults: [] });
+    const zoneSound = (id: string, scenarioId: string, orchestrateId: string) => sound(id, 0, {
+      scenarioSource: { scenarioId, entryId: 'e1' } as SoundGenerationConfig['scenarioSource'],
+      orchestrateMeta: {
+        orchestrateId, entryId: 'e1', trigger: { type: 'absolute', expression: ['00:00'], delay: [0] }, variants: [0],
+      } as SoundGenerationConfig['orchestrateMeta'],
+    });
+    useSoundscapeStore.setState({
+      soundConfigs: [zoneSound('K', 'scn-a', 'orc-a'), zoneSound('D', 'scn-b', 'orc-b')],
+      soundscapeData: [],
+      generatedSounds: [],
+    });
+    vi.spyOn(apiService, 'duplicateScenario').mockImplementation(async (id: string) => ({ scenario_id: `${id}-copy` }));
+
+    expect(await duplicateSoundScene(0)).toBe(1);
+    vi.runAllTimers();
+    const copy = useAnalysisStore.getState().analysisConfigs[1] as AnalysisConfig & { zoneRuns: { scenarioId: string }[] };
+    expect(copy.zoneRuns.map((r) => r.scenarioId)).toEqual(['scn-a-copy', 'scn-b-copy']);
+    const [k, d] = useSoundscapeStore.getState().soundConfigs.slice(2);
+    expect([k.scenarioSource?.scenarioId, d.scenarioSource?.scenarioId]).toEqual(['scn-a-copy', 'scn-b-copy']);
+    // Two zones, two orchestrations: never one shared orchestrate id (their entry ids collide).
+    expect(k.orchestrateMeta?.orchestrateId).not.toBe(d.orchestrateMeta?.orchestrateId);
+    expect(k.orchestrateMeta?.orchestrateId).not.toBe('orc-a');
+  });
+
   it('copies nothing when the scenario clone fails', async () => {
     vi.spyOn(apiService, 'duplicateScenario').mockRejectedValue(new Error('404'));
     expect(await duplicateSoundScene(0)).toBeNull();

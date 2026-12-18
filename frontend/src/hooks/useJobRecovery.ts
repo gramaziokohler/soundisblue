@@ -308,6 +308,8 @@ function recoverLlmJob(record: JobRecord, status: Awaited<ReturnType<typeof apiS
   const kind = record.meta?.kind;
   const configIndex = record.meta?.configIndex;
   const scenarioId = record.meta?.scenarioId;
+  // A zone slot of a split scene (its result goes to that slot, not the card).
+  const zoneGroupId = record.meta?.zoneGroupId;
 
   // Nothing was marked as analyzing for this job yet (resumeLlmJob does that),
   // and other recovered jobs may already run — no store state to reset.
@@ -326,7 +328,7 @@ function recoverLlmJob(record: JobRecord, status: Awaited<ReturnType<typeof apiS
     if (kind === 'orchestrate') {
       applyRecoveredOrchestrateResult(status.result, scenarioId);
     } else if (configIndex != null && kind) {
-      applyRecoveredLlmResult(kind, configIndex, status.result);
+      applyRecoveredLlmResult(kind, configIndex, status.result, zoneGroupId);
     }
     removeInflightJob(jobId);
     return;
@@ -335,7 +337,7 @@ function recoverLlmJob(record: JobRecord, status: Awaited<ReturnType<typeof apiS
   if (kind === 'orchestrate') {
     resumeOrchestrateJob(jobId, scenarioId);
   } else if (kind) {
-    resumeLlmJob(jobId, configIndex, kind);
+    resumeLlmJob(jobId, configIndex, kind, zoneGroupId);
   } else {
     // Backend-discovered llm job without local metadata — cannot map it to a
     // config. Drop the record rather than resurrect unknown state.

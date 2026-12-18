@@ -80,7 +80,10 @@ const SIGNATURE_SPECS: Partial<Record<CardType, SignatureSpec>> = {
     customMaterials: true,
   },
   text: { fields: ['textInput', 'numSounds', 'useAnalysisResult', 'drawnArea'] },
-  scenario: { fields: ['userContext', 'peopleCount', 'likeliness', 'timelineDurationMs', 'useAnalysisResult'] },
+  // sceneScope / viewpointListenerId: unset on whole-model scenes, so signatures saved before them stay valid.
+  scenario: {
+    fields: ['userContext', 'peopleCount', 'likeliness', 'timelineDurationMs', 'useAnalysisResult', 'sceneScope', 'viewpointListenerId'],
+  },
 };
 
 /**

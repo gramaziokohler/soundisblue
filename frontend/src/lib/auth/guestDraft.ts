@@ -1,8 +1,8 @@
 /**
  * What a signed-out visitor typed in the scene composer, kept in sessionStorage so that it is still there after the trip
  * through sign-up: the composer saves it while the visitor is a guest, and takes it back once per page load
- * (`takeGuestDraft`). The picture, the models, the space typology (it needs a model, which a guest has none of) and the
- * re-analysis flag are never kept; the stored text is read as untrusted: a wrong type or an unknown value is dropped,
+ * (`takeGuestDraft`). The picture (and its point of view), the models, the scope (picked objects or a drawn area: they
+ * need a model), the space typology (same) and the re-analysis flag are never kept; the stored text is read as untrusted: a wrong type or an unknown value is dropped,
  * numbers are held to the range the composer's controls accept.
  */
 

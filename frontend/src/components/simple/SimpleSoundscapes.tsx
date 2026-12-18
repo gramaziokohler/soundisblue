@@ -99,10 +99,12 @@ function SceneBubble({ scene, selected, open, onClick, onOpen, onTogglePower, on
   const progress = useSceneProgress(scene);
   const envelope = useSceneWaveform(scene);
   const canEdit = useCanEdit();
+  // Awaiting = paused on the zones step until the user answers in the workflow view ("needs you" dot).
   const status =
     progress.status === 'running' ? 'running'
-      : progress.status === 'error' ? 'error'
-        : 'idle';
+      : progress.status === 'awaiting' ? 'awaiting'
+        : progress.status === 'error' ? 'error'
+          : 'idle';
   const ready = progress.status === 'done';
   const action = !canEdit && !selected && isPlayable(scene) ? 'turn on' : open ? 'reduce' : 'open';
   const detail = `${progress.statusText} · click to ${action}`;

@@ -118,6 +118,8 @@ export function useLowOutputHints({
         break;
       case 'unmute-all':
         audio.restoreMuteSolo([], []);
+        // Sound groups silence tracks too (their faders stay).
+        audio.restoreSceneGroupMix([], [], audio.groupVolumesDb);
         break;
       case 'open-timeline':
         onOpenTimeline();

@@ -46,6 +46,8 @@ from config.constants import DEFAULT_FOLEY_SOUND_DETAIL
 from config.constants import DEFAULT_SCENE_LIVELINESS
 from config.constants import SCENE_LIVELINESS_LEVELS
 from config.constants import SCENARIO_DEFAULT_DURATION_S
+from config.constants import SCENE_SCOPE_FOCUS_MAX
+from config.constants import SCENE_SCOPE_POLYGON_MAX_POINTS
 from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
 from config.constants import ELEVENLABS_DEFAULT_PROMPT_INFLUENCE
@@ -463,6 +465,8 @@ class SoundscapeSoundConfig(BaseModel):
     # Source directivity + orientation (None = omnidirectional); copied onto the
     # generated events of this card.
     directivity: Optional[SourceDirectivityRef] = None
+    # Sound group of the card inside its scene (an id of the scene card's `sceneGroups`); None = the Shared group.
+    scene_group_id: Optional[str] = None
 
 
 class SoundscapeSoundEvent(BaseModel):
@@ -829,6 +833,10 @@ class SoundscapeData(BaseModel):
     soloed_sound: Optional[str] = None
     # Variant sound IDs of every soloed DAW track (multi-solo)
     soloed_sounds: Optional[list[str]] = None
+    # Sound groups muted / soloed in the DAW timeline and their level offset in dB, keyed "<scene_id>::<group_id>"
+    muted_scene_groups: Optional[list[str]] = None
+    soloed_scene_groups: Optional[list[str]] = None
+    scene_group_volumes_db: Optional[dict[str, float]] = None
     # Solver-excluded iteration indices per sound ID (timing link unsatisfiable)
     excluded_iterations: Optional[dict] = None
     # Reason per excluded iteration, keyed f"{sound_id}-{iteration_index}"
@@ -1143,6 +1151,32 @@ class FoleyOutput(BaseModel):
     crowd: FoleyCrowdChoice
 
 
+# ── Shared beds (the Shared group of a scene split into zones) ─────────────────
+
+class SharedBedProposal(BaseModel):
+    """One global background bed as the shared-beds agent proposes it (structured LLM output)."""
+    id: str
+    soundName: str
+    description: str             # Text-to-Audio prompt of a seamless looping texture
+    duration: str = ""           # MM:SS of one loop
+    spl: str                     # "-42 dBFS"; clamped to the bed band by code
+
+
+class SharedBedsOutput(BaseModel):
+    beds: list[SharedBedProposal]
+
+
+class SharedBed(FoleySoundEvent):
+    """A shared bed shaped like a foley background entry, plus its level (no orchestration runs on it)."""
+    spl: str
+
+
+class SharedBedsResult(BaseModel):
+    """Job result of POST /api/shared-beds (``kind`` = "shared_beds")."""
+    kind: Literal["shared_beds"] = "shared_beds"
+    beds: list[SharedBed] = []
+
+
 # ── Speech Agent Schemas ───────────────────────────────────────────────────────
 
 class SpeechEntry(BaseModel):
@@ -1359,6 +1393,39 @@ class SceneEditResult(BaseModel):
 
 # ── Scenarist / Foley request schemas ─────────────────────────────────────────
 
+class SceneScopeArea(BaseModel):
+    """A drawn area: world XY outline (Speckle Z-up metres) and the height range of its storey."""
+    polygon: list[list[float]] = Field(min_length=3, max_length=SCENE_SCOPE_POLYGON_MAX_POINTS)  # world XY
+    z_min: float
+    z_max: float
+
+
+class SceneViewpoint(BaseModel):
+    """Where the reference image was taken from: a listener's camera pose."""
+    listener_name: str = ""
+    position: list[float]          # [x, y, z]
+    forward: list[float]           # unit vector, Z-up (computed in the browser)
+    focal_length_mm: float | None = None
+
+
+class SceneZoneContext(BaseModel):
+    """One zone of a space split into several scenes (people_share: 0-1 of the whole space's people)."""
+    title: str
+    index: int
+    count: int
+    people_share: float | None = None
+    other_titles: list[str] = []
+
+
+class SceneScopeRequest(BaseModel):
+    """The part of the model a scene is about (utils/scene_scope.py). Focus objects guide the
+    scenarist, a drawn area bounds every agent, the viewpoint locates the reference image."""
+    focus_ids: list[str] = Field(default_factory=list, max_length=SCENE_SCOPE_FOCUS_MAX)
+    area: SceneScopeArea | None = None
+    viewpoint: SceneViewpoint | None = None
+    zone: SceneZoneContext | None = None
+
+
 class ScenaristStreamRequest(BaseModel):
     user_context: str | None = None
     llm_model: str = DEFAULT_LLM_MODEL
@@ -1375,6 +1442,8 @@ class ScenaristStreamRequest(BaseModel):
     screenshots: list[str] | None = None
     # Scene atmosphere (a SCENE_LIVELINESS_LEVELS key).
     liveliness: str = DEFAULT_SCENE_LIVELINESS
+    # Focus objects / drawn area / photo viewpoint / zone; None = the whole model.
+    scope: SceneScopeRequest | None = None
 
     @field_validator("liveliness")
     @classmethod
@@ -1409,6 +1478,23 @@ class FoleyArtistRequest(BaseModel):
         if v not in FOLEY_SOUND_DETAIL_LEVELS:
             raise ValueError(f"sound_detail must be one of {list(FOLEY_SOUND_DETAIL_LEVELS)}")
         return v
+
+    @field_validator("liveliness")
+    @classmethod
+    def _check_liveliness(cls, v: str) -> str:
+        return validate_liveliness(v)
+
+
+class SharedBedsRequest(BaseModel):
+    """POST /api/shared-beds: the global beds of a space split into zones (its Shared group)."""
+    user_context: str = ""
+    space_typology: str = ""
+    liveliness: str = DEFAULT_SCENE_LIVELINESS
+    # None = the agent infers the people from the prompt.
+    people_count: int | None = Field(default=None, ge=0)
+    llm_model: str = DEFAULT_LLM_MODEL
+    # The model analysis: its extents place the beds at the centre of the space.
+    analysis_id: str | None = None
 
     @field_validator("liveliness")
     @classmethod

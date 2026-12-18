@@ -692,6 +692,22 @@ canvas {
   0%, 100% { box-shadow: var(--shadow-md), 0 0 0 0 var(--color-primary-lighter); }
   50%      { box-shadow: var(--shadow-md), 0 0 0 6px var(--color-primary-lighter); }
 }
+/* Paused until the user answers (zones step): the same breathing, plus a "needs you" dot in the accent. */
+.bubble--awaiting {
+  animation: bubble-breathe 2.4s ease-in-out infinite;
+}
+.bubble--awaiting::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  border: 1.5px solid var(--background);
+  pointer-events: none;
+}
 
 .bubble-ring {
   position: absolute;
@@ -1192,6 +1208,27 @@ canvas {
 }
 .bubble-chip__remove:hover {
   color: var(--foreground);
+}
+/* Context chips of the composer (where, typology, image): the × shows on hover and on keyboard focus, and always on
+   touch screens (no hover there). */
+.bubble-chip--context .bubble-chip__main {
+  cursor: pointer;
+}
+.bubble-chip--context .bubble-chip__remove {
+  opacity: 0;
+}
+.bubble-chip--context:hover .bubble-chip__remove,
+.bubble-chip--context:focus-within .bubble-chip__remove {
+  opacity: 1;
+}
+@media (hover: none) {
+  .bubble-chip--context .bubble-chip__remove {
+    opacity: 1;
+  }
+}
+/* A chip that stands for something that will be redone on send (typology removed). */
+.bubble-chip--dashed {
+  border-style: dashed;
 }
 /* Free-text input of an EditableTextChip (e.g. the speech language). */
 .bubble-chip__input--text {

@@ -33,6 +33,7 @@ const DEFAULTS: SceneWorkflowOptions = {
   liveliness: 'normal',
   speechLanguage: '',
   image: null,
+  scope: { objectIds: [], area: null },
   reanalyze: false,
   spaceTypology: '',
 };
@@ -63,19 +64,22 @@ describe('guest draft', () => {
     });
   });
 
-  it('never keeps the picture, the models or the re-analysis flag', () => {
+  it('never keeps the picture, its point of view, the scope, the models or the re-analysis flag', () => {
     const storage = new MemoryStorage();
     const options: SceneWorkflowOptions = {
       ...DEFAULTS,
       audioModel: 'other-audio',
       llmModel: 'other-llm',
       reanalyze: true,
-      image: { name: 'room.png', dataUrl: 'data:image/png;base64,AAAA' },
+      image: { name: 'room.png', dataUrl: 'data:image/png;base64,AAAA', viewpointListenerId: 'listener-1' },
+      scope: { objectIds: ['obj-1', 'obj-2'], area: null },
     };
 
     saveGuestDraft(storage, draftOf('x', options));
 
     expect(storage.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).not.toContain('AAAA');
+    expect(storage.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).not.toContain('listener-1');
+    expect(storage.getItem(AUTH.GUEST_DRAFT_STORAGE_KEY)).not.toContain('obj-1');
     expect(applyDraftOptions(DEFAULTS, readGuestDraft(storage))).toEqual(DEFAULTS);
   });
 

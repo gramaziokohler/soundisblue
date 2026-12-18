@@ -1158,6 +1158,8 @@ function HomeContent() {
           // Short one-shot (impact, knock): generated at auto length + trimmed.
           ...(!isBackground && p.metadata?.one_shot ? { one_shot: true } : {}),
           ...(parentUsageIndex !== undefined ? { parentUsageOriginalIndex: parentUsageIndex } : {}),
+          // A zone of a split scene: the card plays in that zone's group (unset = the Shared group).
+          ...(p.metadata?.sceneGroupId ? { sceneGroupId: p.metadata.sceneGroupId } : {}),
           ...(orchestrateMeta ? {
             orchestrateMeta: {
               orchestrateId: orchestrateMeta.orchestrateId,

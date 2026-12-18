@@ -255,6 +255,46 @@ ROOM_SOURCE_DEFAULT = "default"    # VIRTUAL_ROOM_BOUNDS fallback
 # extents, so a guess outside the room still lands in it.
 SOUND_POSITION_WALL_MARGIN_M = 0.2
 
+# Sound groups of a scene: group mute / solo / volume are keyed "<scene_id>::<group_id>"
+# (frontend sceneGroupKey), so a Shared group of one scene never leaks into another.
+SCENE_GROUP_KEY_SEPARATOR = "::"
+
+# Scene scope (utils/scene_scope.py): the part of the model a scene is about.
+# A drawn area cuts the object list the agents see to the objects in it, plus
+# the neighbours within SCENE_SCOPE_RING_M, plus every opening (by name).
+SCENE_SCOPE_RING_M = 2.0
+SCENE_SCOPE_POLYGON_MAX_POINTS = 64   # vertices of a drawn area (request limit)
+SCENE_SCOPE_FOCUS_MAX = 50            # focus object ids per request
+SCENE_SCOPE_OPENING_WORDS = ("door", "window", "opening", "gate")
+# Photo viewpoint (a listener's camera pose): which objects its frustum sees.
+SCENE_VIEW_FILM_GAUGE_MM = 35.0       # THREE.PerspectiveCamera default film gauge
+# The viewer's own FPS zoom when a listener has no saved focal length: the
+# @speckle/viewer camera's 55° vertical FOV at 16:9 (THREE getFocalLength).
+SCENE_VIEW_DEFAULT_FOCAL_MM = 18.9
+SCENE_VIEW_ASPECT = 16 / 9
+SCENE_VIEW_MAX_IDS = 40               # visible object ids named in the scenarist prompt
+# Zones of a space split into several scenes (utils/scene_zones.py): the model
+# analysis names them, code builds their outlines from the object bounds.
+SCENE_ZONES_MAX = 6
+# A group whose XY extent covers more than this share of the model footprint
+# (area) spans rooms: it cannot seed a zone, its members go to the nearest seed.
+SCENE_ZONE_SEED_MAX_FOOTPRINT_SHARE = 0.25
+# A zone with fewer objects (seeds + assigned) is dropped, its objects reassigned.
+SCENE_ZONE_MIN_OBJECTS = 2
+# A member spanning more than this share of the model's width or depth is
+# structure (floor, ceiling, slab, long wall): in no zone.
+SCENE_ZONE_STRUCTURE_FOOTPRINT_SHARE = 0.5
+# Storey of a zone: from its lowest seed's z minus this tolerance…
+SCENE_ZONE_STOREY_BELOW_M = 0.3
+# …up to this height above it (a member whose bottom is higher is on another storey).
+SCENE_ZONE_STOREY_HEIGHT_M = 3.0
+# A zone outline bounds the guessed positions of its sounds (people standing, walking around
+# the furniture), so the hull of the members is grown by this much (clipped to the model).
+SCENE_ZONE_OUTLINE_MARGIN_M = 1.0
+# Shared group of a zoned scene: the global beds of the whole space (async_shared_beds).
+SCENE_SHARED_BEDS_MAX = 3
+SCENE_SHARED_BED_DURATION = "00:20"   # one loop of a bed when the agent gives no duration
+
 # ============================================================================
 # Audio Processing Configuration
 # ============================================================================

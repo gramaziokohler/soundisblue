@@ -3,7 +3,6 @@
 /** Sound card configuration UI that shows a pre-loaded sample audio with its waveform player. */
 
 import type { SoundGenerationConfig } from '@/types';
-import { DEFAULT_DBFS } from '@/utils/constants';
 import { WaveSurferPlayer } from '@/components/audio/WaveSurferPlayer';
 import { registerPreviewInstance, seekPreviewInstances } from '@/lib/audio/previewRegistry';
 
@@ -41,7 +40,6 @@ export function SampleAudioMode({
         <div className="relative">
           <WaveSurferPlayer
             audioUrl={config.uploadedAudioUrl}
-            volumeDbfs={DEFAULT_DBFS}
             isPlaying={isPreviewPlaying}
             silent={silent}
             onPlayPause={() => onPreviewPlayPause?.()}

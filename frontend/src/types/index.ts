@@ -9,6 +9,7 @@ export type { RenderStyle, ModelLoadPhase, ModelLoadProgress };
 
 // Import and re-export SED types
 import type { SEDAudioInfo, DetectedSound, SEDAnalysisOptions } from './sed';
+import type { SoundLevelProfile } from './audio';
 export type { SEDAudioInfo, DetectedSound, SEDAnalysisOptions };
 
 // Import and re-export Receiver types
@@ -59,8 +60,12 @@ export interface SoundEvent {
   /** Stable identity of the owning config — generated-state matching key. */
   config_id?: string;
   total_copies?: number;
-  volume_dbfs?: number; // Level in dBFS (0 = full scale, negative = quieter)
-  current_volume_dbfs?: number; // Current volume override (user-adjustable)
+  /** Level in dB(A) at 1 m from the source (a global room tone: dB(A) in the room). */
+  level_dba?: number;
+  /** The user's fader level (dB(A) at 1 m); the live value is audioControlsStore.soundVolumes. */
+  current_level_dba?: number;
+  /** Measured level profile of the audio file (A-weighted correction, octave spectrum). */
+  level_profile?: SoundLevelProfile;
   interval_seconds?: number; // Playback interval in seconds
   current_interval_seconds?: number; // Current interval override (user-adjustable)
   isUploaded?: boolean; // Flag indicating this sound was uploaded (not generated)
@@ -147,7 +152,8 @@ export interface SoundGenerationConfig {
   entity?: any;
   entities?: SoundEntity[];
   display_name?: string;
-  dbfs?: number; // Level in dBFS from LLM estimation
+  /** Level in dB(A) at 1 m (LLM estimate, card default or the user's fader). */
+  level_dba?: number;
   interval_seconds?: number; // Playback interval from LLM estimation
   type?: CardType; // Card type from CardType (single source of truth)
   error?: string | null; // Per-card error message

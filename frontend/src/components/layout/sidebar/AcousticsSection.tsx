@@ -189,7 +189,6 @@ interface AcousticsSectionProps {
 
   // Import-IRs advanced settings
   onIRGainChange?: (index: number, gainOffset: number) => void;
-  onIRNormalizeChange?: (index: number, enabled: boolean) => void;
 
   /**
    * `section` (default) = card list in the right sidebar. `bubbles` = Simple-mode
@@ -233,12 +232,10 @@ function buildGridListenerSnapshot(gridListeners: GridListenerData[]): GridListe
  * The gain slider adds a flat offset to every assigned IR's peak. For a peak `p`
  * the offset mutes at `-p` and clips at `1-p`, so the safe range is the
  * intersection across all assigned IRs: `[max(-minPeak), min(1-maxPeak)]`.
- * With normalization on every effective peak becomes 1, collapsing the range to [-1, 0].
  */
 function computeIRGainSafeRange(
   mapping: Record<string, Record<string, ImpulseResponseMetadata>> | undefined,
   reportedPeaks: Record<string, number> | undefined,
-  normalizeEnabled: boolean,
 ): { lo: number; hi: number; hasPeaks: boolean } {
   const peaks: number[] = [];
   if (mapping) {
@@ -253,16 +250,11 @@ function computeIRGainSafeRange(
       }
     }
   }
-  const effectivePeaks = peaks.map((p) =>
-    (normalizeEnabled && p > IMPULSE_RESPONSE.MIN_AMPLITUDE_THRESHOLD)
-      ? IMPULSE_RESPONSE.NORMALIZATION_SCALE
-      : p
-  );
-  if (effectivePeaks.length === 0) {
+  if (peaks.length === 0) {
     return { lo: IMPULSE_RESPONSE.GAIN_OFFSET_MIN, hi: IMPULSE_RESPONSE.GAIN_OFFSET_MAX, hasPeaks: false };
   }
-  const loRaw = Math.max(IMPULSE_RESPONSE.GAIN_OFFSET_MIN, -Math.min(...effectivePeaks));
-  const hiRaw = Math.min(IMPULSE_RESPONSE.GAIN_OFFSET_MAX, 1 - Math.max(...effectivePeaks));
+  const loRaw = Math.max(IMPULSE_RESPONSE.GAIN_OFFSET_MIN, -Math.min(...peaks));
+  const hiRaw = Math.min(IMPULSE_RESPONSE.GAIN_OFFSET_MAX, 1 - Math.max(...peaks));
   return { lo: Math.min(loRaw, hiRaw), hi: Math.max(loRaw, hiRaw), hasPeaks: true };
 }
 
@@ -296,7 +288,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     isFPSModeActive = false,
     forcedActiveGroupId,
     onIRGainChange,
-    onIRNormalizeChange,
     presentation = 'section',
   } = props;
 
@@ -476,14 +467,13 @@ export function AcousticsSection(props: AcousticsSectionProps) {
   const handleUpdateConfig = onUpdateSimulationConfig || noopUpdateConfig;
 
   // Keep each import-irs card's stored gain inside its trimmed clip/mute range when the
-  // assigned IR peaks (or the normalize toggle) change. Converges after one write.
+  // assigned IR peaks change. Converges after one write.
   useEffect(() => {
     simulationConfigs.forEach((cfg, idx) => {
       if (cfg.type !== 'import-irs') return;
       const { lo, hi } = computeIRGainSafeRange(
         (cfg as any).sourceReceiverIRMapping as Record<string, Record<string, ImpulseResponseMetadata>> | undefined,
         irPeaksByCard[idx],
-        !!(cfg as any).irNormalizeEnabled
       );
       const gain = (cfg as any).irGain ?? IMPULSE_RESPONSE.GAIN_OFFSET_DEFAULT;
       const clamped = Math.min(hi, Math.max(lo, gain));
@@ -2011,11 +2001,9 @@ export function AcousticsSection(props: AcousticsSectionProps) {
     // ── IR gain: peaks of the IRs assigned to THIS card, and the resulting safe offset range ──
     // The slider value is a flat offset added to each IR's peak; the range is trimmed to the
     // intersection of every assigned IR's mute (−peak) and clip (1−peak) thresholds.
-    const irNormalizeEnabled = !!(config as any).irNormalizeEnabled;
     const { lo: safeLo, hi: safeHi, hasPeaks: hasAssignedPeaks } = computeIRGainSafeRange(
       (config as any).sourceReceiverIRMapping as Record<string, Record<string, ImpulseResponseMetadata>> | undefined,
       irPeaksByCard[index],
-      irNormalizeEnabled
     );
     const derivedIRGain = (config as any).irGain ?? IMPULSE_RESPONSE.GAIN_OFFSET_DEFAULT;
     const displayedIRGain = Math.min(safeHi, Math.max(safeLo, derivedIRGain));
@@ -2053,7 +2041,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
           onListenerAssignmentCleared={config.type === 'import-irs' ? handleListenerAssignmentCleared : undefined}
           onBlueBackground={isCompleted}
           irGain={displayedIRGain}
-          irNormalizeEnabled={irNormalizeEnabled}
           onIRPeaksChange={config.type === 'import-irs' ? handleIRPeaksForCard : undefined}
       />
     );
@@ -2104,7 +2091,7 @@ export function AcousticsSection(props: AcousticsSectionProps) {
       </div>
     ) : null;
 
-    // Advanced settings for the import-irs card (materials, IR gain, normalization).
+    // Advanced settings for the import-irs card (materials, IR gain).
     const importIrsAdvanced = config.type === 'import-irs' ? (
       <div>
         <button
@@ -2196,28 +2183,6 @@ export function AcousticsSection(props: AcousticsSectionProps) {
                 );
               })()}
             </div>
-            <ToggleField
-              checked={!!(config as any).irNormalizeEnabled}
-              onChange={(enabled) => {
-                // Normalize collapses every assigned IR to peak 1, so the safe offset range
-                // changes; clamp the stored gain into the new range before applying.
-                const nextRange = computeIRGainSafeRange(
-                  (config as any).sourceReceiverIRMapping as Record<string, Record<string, ImpulseResponseMetadata>> | undefined,
-                  irPeaksByCard[index],
-                  enabled
-                );
-                const nextGain = Math.min(nextRange.hi, Math.max(nextRange.lo, (config as any).irGain ?? 0));
-                handleUpdateConfig(index, { irNormalizeEnabled: enabled, irGain: nextGain } as any);
-                if (onIRNormalizeChange && index === activeSimulationIndex) {
-                  onIRNormalizeChange(index, enabled);
-                }
-                if (onIRGainChange && index === activeSimulationIndex) {
-                  onIRGainChange(index, nextGain);
-                }
-              }}
-              label={`Normalize IR (peak to ${IMPULSE_RESPONSE.NORMALIZATION_SCALE})`}
-              onBlueBackground={isCompleted}
-            />
           </div>
         )}
       </div>

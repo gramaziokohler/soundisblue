@@ -4,8 +4,8 @@
 
 import { useState } from 'react';
 import type { SoundEvent } from '@/types';
-import { DEFAULT_DBFS } from '@/utils/constants';
 import { useAudioControlsStore } from '@/store';
+import { defaultLevelDbA, playbackGainDb } from '@/lib/audio/utils/calibrated-level';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
 import { SoundCardWaveSurfer } from '@/components/audio/SoundCardWaveSurfer';
 import { SoundCardBody } from './SoundCardBody';
@@ -34,10 +34,13 @@ export interface SoundResultContentProps {
   isMuted: boolean;
   /** Silent mode: waveform renders visually but produces no audio (prevents double playback) */
   silent?: boolean;
+  /** The user's fader levels (dB(A) at 1 m) by sound id. */
   soundVolumes: { [soundId: string]: number };
+  /** The card plays as a global room tone (no origin): its level is the level in the room. */
+  isRoomTone?: boolean;
   onPreviewPlayPause?: (soundId: string) => void;
   onPreviewStop?: (soundId: string) => void;
-  onVolumeChange?: (soundId: string, volumeDbfs: number) => void;
+  onVolumeChange?: (soundId: string, levelDbA: number) => void;
   onUpdatePosition?: (soundId: string, position: [number, number, number]) => void;
   onUnlinkEntity?: () => void;
   onMute?: (soundId: string) => void;
@@ -65,6 +68,7 @@ export function SoundResultContent({
   isMuted,
   silent = false,
   soundVolumes,
+  isRoomTone = false,
   onPreviewPlayPause,
   onPreviewStop,
   onVolumeChange,
@@ -96,18 +100,21 @@ export function SoundResultContent({
     />
   );
 
-  // Volume is keyed by the PRIMARY (lowest copy_index) variant so the sound card
+  // The level is keyed by the PRIMARY (lowest copy_index) variant so the sound card
   // and the DAW track fader read/write the SAME entry and stay in sync. The
-  // orchestrator's per-sound SPL lives on the event's volume_dbfs.
+  // orchestrator's per-sound level lives on the event's level_dba (dB(A) at 1 m).
   const primaryVariant = [...variants].sort(
     (a, b) => ((a as any).copy_index ?? 0) - ((b as any).copy_index ?? 0),
   )[0];
   const volumeKey = primaryVariant?.id ?? generatedSound.id;
-  const currentVolumeDbfs = soundVolumes[volumeKey] ?? generatedSound.volume_dbfs ?? DEFAULT_DBFS;
-  // The WAV is calibrated to the GLOBAL base anchor — the preview gain is applied
-  // relative to it so the card preview matches timeline playback / export.
+  const categoryDefaultDbA = defaultLevelDbA((primaryVariant ?? generatedSound).category);
+  const currentLevelDbA = soundVolumes[volumeKey] ?? generatedSound.level_dba ?? categoryDefaultDbA;
+  // The WAV is calibrated to the GLOBAL base anchor — the preview gain (with the scene
+  // listening gain) is applied relative to it so the card preview matches playback / export.
   const globalBaseDbfs = useAudioControlsStore((s) => s.globalBaseDbfs);
-  const baseVolumeDbfs = globalBaseDbfs;
+  const listeningGainDb = useAudioControlsStore((s) => s.listeningGainDb);
+  const previewGainDb = playbackGainDb(currentLevelDbA, globalBaseDbfs, generatedSound.level_profile?.a_correction_db ?? 0)
+    + listeningGainDb;
   // Directivity is card-level state (shared by the variants), written straight to the store.
   const updateSoundDirectivity = useSoundscapeStore((s) => s.updateSoundDirectivity);
 
@@ -126,10 +133,12 @@ export function SoundResultContent({
             </span>
           </div>
         }
-        volumeDbfs={currentVolumeDbfs}
+        levelDbA={currentLevelDbA}
+        defaultLevelDbA={categoryDefaultDbA}
+        isRoomTone={isRoomTone}
         position={generatedSound.position}
         entityIndex={generatedSound.entity_index}
-        onVolumeChange={onVolumeChange ? (dbfs) => onVolumeChange(volumeKey, dbfs) : undefined}
+        onVolumeChange={onVolumeChange ? (level) => onVolumeChange(volumeKey, level) : undefined}
         onUpdatePosition={onUpdatePosition ? (pos) => onUpdatePosition(generatedSound.id, pos) : undefined}
         onUnlinkEntity={onUnlinkEntity ? () => setShowUnlinkConfirm(true) : undefined}
         isMuted={isMuted}
@@ -151,8 +160,7 @@ export function SoundResultContent({
       mainContent={
         <SoundCardWaveSurfer
           audioUrl={generatedSound.url}
-          volumeDbfs={currentVolumeDbfs}
-          baseVolumeDbfs={baseVolumeDbfs}
+          gainDb={previewGainDb}
           isPlaying={isPreviewPlaying}
           isMuted={isMuted}
           silent={silent}
@@ -161,12 +169,14 @@ export function SoundResultContent({
           onStop={() => onPreviewStop?.(generatedSound.id)}
         />
       }
-      volumeDbfs={currentVolumeDbfs}
+      levelDbA={currentLevelDbA}
+      defaultLevelDbA={categoryDefaultDbA}
+      isRoomTone={isRoomTone}
       position={generatedSound.position}
       entityIndex={generatedSound.entity_index}
       directivity={generatedSound.directivity}
       onUpdateDirectivity={onUpdatePosition ? (d) => updateSoundDirectivity(generatedSound.id, d) : undefined}
-      onVolumeChange={onVolumeChange ? (dbfs) => onVolumeChange(volumeKey, dbfs) : undefined}
+      onVolumeChange={onVolumeChange ? (level) => onVolumeChange(volumeKey, level) : undefined}
       onUpdatePosition={onUpdatePosition ? (pos) => onUpdatePosition(generatedSound.id, pos) : undefined}
       onUnlinkEntity={onUnlinkEntity ? () => setShowUnlinkConfirm(true) : undefined}
       isMuted={isMuted}

@@ -12,7 +12,8 @@ import { devtools } from 'zustand/middleware';
 import type { SEDAudioInfo, DetectedSound, SEDAnalysisOptions } from '@/types';
 import { loadAudioFileWithBuffer } from '@/lib/audio/utils/audio-info';
 import { requireAccount } from '@/lib/auth/requireAccount';
-import { DEFAULT_DBFS, LLM_SUGGESTED_INTERVAL_SECONDS, DEFAULT_DURATION_SECONDS } from '@/utils/constants';
+import { LLM_SUGGESTED_INTERVAL_SECONDS, DEFAULT_DURATION_SECONDS } from '@/utils/constants';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { apiService } from '@/services/api';
 import { startPolling, createPollRegistry } from '@/lib/poll-until-done';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
@@ -170,7 +171,7 @@ export const useSEDStore = create<SEDStoreState>()(
             seed_copies: 1,
             steps,
             type: 'text-to-audio',
-            dbfs: DEFAULT_DBFS,
+            level_dba: defaultLevelDbA(),
             interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
           }));
         },

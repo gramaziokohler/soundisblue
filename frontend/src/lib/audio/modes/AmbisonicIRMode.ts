@@ -80,7 +80,6 @@ interface SourceChain {
 
   // Volume and mute control
   gainNode: GainNode;
-  normGainNode: GainNode;
   muteGainNode: GainNode;
   irGainNode: GainNode;
 
@@ -97,7 +96,6 @@ interface SourceChain {
   sourceIRPeak: number; // Peak amplitude of the IR fed to the convolver (0 = no IR / identity)
   sourceIRL2: number; // W-channel L2 norm of that IR = broadband convolution gain (0 = no IR)
   irSilenced: boolean; // True while a zero-IR mutes the source (no IR for its position)
-  normGainValue: number; // Peak-normalization gain factor (1.0 = no normalization)
 
   // Source state
   position: Position;
@@ -156,12 +154,6 @@ export class AmbisonicIRMode implements IAudioMode {
 
   // Current IR gain as a linear peak-offset (-1..1), applied per source chain
   private currentIRGainOffset: number = 0;
-
-  // Normalization toggle state
-  private normalizeEnabled: boolean = false;
-
-  // Global normalization gain from irBuffer (setIr = global, setSourceIr = per-source)
-  private globalNormGain: number = 1.0;
 
   /**
    * Initialize ambisonic IR mode
@@ -236,9 +228,6 @@ export class AmbisonicIRMode implements IAudioMode {
     this.ambisonicOrder = order;
     this.numAmbisonicChannels = processedBuffer.numberOfChannels;
 
-    // Compute global normalization gain from the raw IR peak
-    this.globalNormGain = this.computeNormGain(processedBuffer);
-
     console.log(`[AmbisonicIRMode] IR buffer set (order ${order}, ${channels}ch → ${processedBuffer.numberOfChannels}ch, ${processedBuffer.sampleRate}Hz, ${processedBuffer.length} samples)`);
 
     // Initialize pipeline with detected order
@@ -289,7 +278,6 @@ export class AmbisonicIRMode implements IAudioMode {
    */
   clearGlobalImpulseResponse(): void {
     this.irBuffer = null;
-    this.globalNormGain = 1.0;
     console.log('[AmbisonicIRMode] Global IR cleared (per-source mode active)');
   }
 
@@ -456,9 +444,6 @@ export class AmbisonicIRMode implements IAudioMode {
     const gainNode = this.audioContext.createGain();
     gainNode.gain.value = 1.0; // Unity gain for physically accurate convolution
 
-    const normGainNode = this.audioContext.createGain();
-    normGainNode.gain.value = this.normalizeEnabled ? this.globalNormGain : 1.0;
-
     const muteGainNode = this.audioContext.createGain();
     muteGainNode.gain.value = 1.0; // Unmuted by default
 
@@ -470,10 +455,9 @@ export class AmbisonicIRMode implements IAudioMode {
     // analyser keeps every convolver after it rendering while the source is silent.
     const levelMeter = new SourceLevelMeter(this.audioContext);
 
-    // Connect: GainNode → NormGain → MuteGain → IRGain → (shared bank, see loadFilter)
-    gainNode.connect(normGainNode);
+    // Connect: GainNode → MuteGain → IRGain → (shared bank, see loadFilter)
+    gainNode.connect(muteGainNode);
     levelMeter.tap(gainNode);
-    normGainNode.connect(muteGainNode);
     muteGainNode.connect(irGainNode);
 
     const chain: SourceChain = {
@@ -481,7 +465,6 @@ export class AmbisonicIRMode implements IAudioMode {
       audioBuffer,
       bufferSource: null,
       gainNode,
-      normGainNode,
       muteGainNode,
       irGainNode,
       levelMeter,
@@ -492,7 +475,6 @@ export class AmbisonicIRMode implements IAudioMode {
       sourceIRPeak: initialIRPeak,
       sourceIRL2: this.irBuffer ? this.computeL2(this.irBuffer) : 0,
       irSilenced: false,
-      normGainValue: this.globalNormGain,
       position,
       isPlaying: false,
       isMuted: false
@@ -592,11 +574,7 @@ export class AmbisonicIRMode implements IAudioMode {
     chain.sourceIRPeak = 0;
     chain.sourceIRL2 = 0;
     chain.irSilenced = false;
-    chain.normGainValue = 1.0;
     this.applyIRGain(chain);
-    if (this.normalizeEnabled && this.audioContext) {
-      chain.normGainNode.gain.setValueAtTime(1.0, this.audioContext.currentTime);
-    }
 
     console.log(`[AmbisonicIRMode] 🧹 Cleared IR for source "${sourceId}" — dry playback`);
   }
@@ -667,8 +645,8 @@ export class AmbisonicIRMode implements IAudioMode {
 
   /**
    * Load a processed per-source IR into a chain. With fadeS > 0 the old bank's send
-   * fades out (its tail keeps ringing) while the new one fades in, and the IR gain /
-   * normalization stages glide to their new values over the same time.
+   * fades out (its tail keeps ringing) while the new one fades in, and the IR gain
+   * stage glides to its new value over the same time.
    */
   private applySourceIR(chain: SourceChain, processedBuffer: AudioBuffer, fadeS: number): void {
     this.loadFilter(chain, this.getConvolverIR(processedBuffer), fadeS);
@@ -677,10 +655,7 @@ export class AmbisonicIRMode implements IAudioMode {
     chain.sourceIRL2 = this.computeL2(processedBuffer);
     chain.irSilenced = false;
 
-    // Per-source normalization gain, then the current IR gain offset so the
-    // rendered peak matches the preview.
-    chain.normGainValue = this.computeNormGain(processedBuffer);
-    this.setParam(chain.normGainNode.gain, this.normalizeEnabled ? chain.normGainValue : 1.0, fadeS);
+    // The current IR gain offset, so the rendered peak matches the preview.
     this.setParam(chain.irGainNode.gain, this.computeIRGainValue(chain.sourceIRPeak), fadeS);
   }
 
@@ -691,9 +666,7 @@ export class AmbisonicIRMode implements IAudioMode {
     chain.sourceIRPeak = 0;
     chain.sourceIRL2 = 0;
     chain.irSilenced = true;
-    chain.normGainValue = 1.0;
     this.setParam(chain.irGainNode.gain, this.computeIRGainValue(0), fadeS);
-    this.setParam(chain.normGainNode.gain, 1.0, fadeS);
   }
 
   /** Set an AudioParam now, or glide to it linearly over fadeS seconds. */
@@ -816,7 +789,7 @@ export class AmbisonicIRMode implements IAudioMode {
   /**
    * Route a chain through the convolver bank for `filter`. Global chains get its
    * omni version (W only, level-matched); the original is kept in `filterBuffer`
-   * so a later global toggle can reload it either way. Peak/L2/normalization are
+   * so a later global toggle can reload it either way. Peak/L2 are
    * always measured on the original IR, so every gain stage matches the spatial render.
    *
    * Chains whose filter is the same AudioBuffer share one bank — their irGain
@@ -1069,7 +1042,7 @@ export class AmbisonicIRMode implements IAudioMode {
 
   /**
    * Start an independent playback voice for `sourceId`, connected into that
-   * source's persistent gain chain (feeds normGain → muteGain → irGain →
+   * source's persistent gain chain (feeds muteGain → irGain →
    * convolver, so it is convolved with exactly the same IR every other voice
    * on this source uses). See IAudioMode.startVoice.
    */
@@ -1326,7 +1299,7 @@ export class AmbisonicIRMode implements IAudioMode {
 
   /**
    * Convolution status for a source, used by the low-output hints.
-   * gainDb folds in the live normalization and IR-gain node values.
+   * gainDb folds in the live IR-gain node value.
    */
   getSourceIRStatus(sourceId: string): SourceIRStatus | null {
     const chain = this.sourceChains.get(sourceId);
@@ -1334,7 +1307,7 @@ export class AmbisonicIRMode implements IAudioMode {
     if (chain.irSilenced) return { state: 'silenced', gainDb: -Infinity };
     if (!(chain.sourceIRL2 > 0)) return { state: 'dry', gainDb: 0 };
     const omniGain = this.globalSourceIds.has(sourceId) ? omniLevelGain(this.ambisonicOrder) : 1;
-    const linear = chain.sourceIRL2 * omniGain * chain.normGainNode.gain.value * chain.irGainNode.gain.value;
+    const linear = chain.sourceIRL2 * omniGain * chain.irGainNode.gain.value;
     return { state: 'convolved', gainDb: linearToDbfs(linear) };
   }
 
@@ -1353,18 +1326,12 @@ export class AmbisonicIRMode implements IAudioMode {
 
   /**
    * Gain multiplier that realises the current peak offset for a chain whose IR
-   * has the given natural peak: (effectivePeak + offset) / effectivePeak.
-   * effectivePeak is 1.0 when normalization is on (normGain does the scaling),
-   * otherwise the IR's own peak. Returns 1.0 for identity / no-IR chains.
-   * Returns 0 when the offset reaches the mute point (peak + offset <= 0).
+   * has the given natural peak: (peak + offset) / peak. Returns 1.0 for identity /
+   * no-IR chains, and 0 when the offset reaches the mute point (peak + offset <= 0).
    */
   private computeIRGainValue(sourceIRPeak: number): number {
     if (!(sourceIRPeak > 0)) return 1.0;
-    const effectivePeak = (this.normalizeEnabled && sourceIRPeak > IMPULSE_RESPONSE.MIN_AMPLITUDE_THRESHOLD)
-      ? IMPULSE_RESPONSE.NORMALIZATION_SCALE
-      : sourceIRPeak;
-    if (effectivePeak <= 0) return 1.0;
-    return Math.max(0, (effectivePeak + this.currentIRGainOffset) / effectivePeak);
+    return Math.max(0, (sourceIRPeak + this.currentIRGainOffset) / sourceIRPeak);
   }
 
   /** Re-apply the current peak-offset gain to a single chain. */
@@ -1376,7 +1343,7 @@ export class AmbisonicIRMode implements IAudioMode {
   /**
    * Set the IR gain as a linear peak-offset (-1..1) applied uniformly to all
    * source chains. Each IR is scaled so its convolver-input peak becomes
-   * effectivePeak + offset; reaching 0 mutes, reaching 1 clips.
+   * peak + offset; reaching 0 mutes, reaching 1 clips.
    */
   setIRGain(offset: number, apply: boolean = true): void {
     this.currentIRGainOffset = Math.max(
@@ -1388,44 +1355,6 @@ export class AmbisonicIRMode implements IAudioMode {
     for (const chain of this.sourceChains.values()) {
       this.applyIRGain(chain);
     }
-  }
-
-  /**
-   * Enable or disable IR peak normalization.
-   * When enabled, the IR is scaled so its peak amplitude equals NORMALIZATION_SCALE.
-   * Re-applies the peak-offset gain because the effective peak changes.
-   */
-  setNormalize(enabled: boolean, apply: boolean = true): void {
-    this.normalizeEnabled = enabled;
-    // apply=false: only record it — commitSourceIRs applies it with the new IRs.
-    if (!apply || !this.audioContext) return;
-    for (const chain of this.sourceChains.values()) {
-      chain.normGainNode.gain.setValueAtTime(
-        enabled ? chain.normGainValue : 1.0,
-        this.audioContext.currentTime
-      );
-      this.applyIRGain(chain);
-    }
-  }
-
-  /**
-   * Compute peak-normalization gain for an IR buffer.
-   * Finds the global peak across all channels and returns the factor needed
-   * to scale it to NORMALIZATION_SCALE. Returns 1.0 if peak is below threshold.
-   */
-  private computeNormGain(buffer: AudioBuffer): number {
-    let peak = 0;
-    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
-      const data = buffer.getChannelData(ch);
-      for (let i = 0; i < data.length; i++) {
-        const abs = Math.abs(data[i]);
-        if (abs > peak) peak = abs;
-      }
-    }
-    if (peak > IMPULSE_RESPONSE.MIN_AMPLITUDE_THRESHOLD) {
-      return IMPULSE_RESPONSE.NORMALIZATION_SCALE / peak;
-    }
-    return 1.0;
   }
 
   /**

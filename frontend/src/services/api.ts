@@ -8,6 +8,7 @@ import type { GridHeatmapDocument, GridPointIRResponse } from '@/types/gridHeatm
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, PLAN, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { currentPlanAccess } from '@/lib/plan/currentPlan';
+import { dbAToLegacyDbfs } from '@/lib/audio/utils/calibrated-level';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { AnechoicSound } from '@/types/sceneWorkflow';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody, ShareReportReason } from '@/types';
@@ -381,7 +382,6 @@ const PREF_WIRE_KEYS: Record<keyof UserPreferences, string> = {
   applyDenoising: 'apply_denoising',
   trimSilence: 'trim_silence',
   applyNoiseReduction: 'apply_noise_reduction',
-  normalizeImpulseResponses: 'normalize_impulse_responses',
   listenerOrientation: 'listener_orientation',
   outputDeviceId: 'output_device_id',
   globalBaseDbfs: 'global_base_dbfs',
@@ -545,7 +545,12 @@ export const apiService = {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(withPlanModels(data)),
+          body: JSON.stringify(withPlanModels({
+            ...data,
+            // Each sound's level is dB(A) at 1 m; the legacy `dbfs` rides along for a backend
+            // that reads only it (it echoes the level back as volume_dbfs).
+            sounds: data.sounds.map((s) => (s.level_dba === undefined ? s : { ...s, dbfs: dbAToLegacyDbfs(s.level_dba) })),
+          })),
         },
         'Generate sounds'
       );

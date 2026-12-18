@@ -287,14 +287,6 @@ export function useAudioOrchestrator() {
     orchestratorRef.current.clearWarnings();
   }, []);
 
-  // Set normalization (for IR modes)
-  const setNormalize = useCallback((normalize: boolean) => {
-    if (!orchestratorRef.current) {
-      throw new Error('Orchestrator not initialized');
-    }
-    orchestratorRef.current.setNormalize(normalize);
-  }, []);
-
   const setResonanceRooms = useCallback((specs: import('@/types/audio').ResonanceRoomSpec[]) => {
     if (!orchestratorRef.current) {
       throw new Error('Orchestrator not initialized');
@@ -345,7 +337,6 @@ export function useAudioOrchestrator() {
     getSupportedOrders,
     getWarnings,
     clearWarnings,
-    setNormalize,
     setResonanceRooms,
     setReceiverMode,
     updateListener

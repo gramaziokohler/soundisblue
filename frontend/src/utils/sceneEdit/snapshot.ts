@@ -8,7 +8,8 @@ import { useAudioControlsStore, useDirectivityStore, useSoundscapeStore } from '
 import type { SceneEditRefMap, SceneEditSnapshot, SceneEditSnapshotCard } from '@/types/sceneEdit';
 import type { SoundGenerationConfig } from '@/types';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
-import { DEFAULT_DBFS, SCENE_EDIT, SIMPLE_MODE, TTS_VOICE_TO_CHARACTER } from '@/utils/constants';
+import { SCENE_EDIT, SIMPLE_MODE, TTS_VOICE_TO_CHARACTER } from '@/utils/constants';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { formatScenarioPeople } from '@/utils/scenarioSpeech';
 import { getSceneTitle, MS_PER_SECOND } from '@/utils/sceneWorkflow';
 import {
@@ -31,10 +32,13 @@ export function cardTimes(config: SoundGenerationConfig, trackId: string | null)
   return authored.map(parseAuthoredSeconds);
 }
 
-/** Current playback level (dBFS) of a card: the user's override, else the event / card level. */
+/**
+ * Current level (dB(A) at 1 m) of a card: the user's override, else the event / card level,
+ * else the category default.
+ */
 export function cardLevelDb(config: SoundGenerationConfig, trackId: string | null, eventLevel?: number): number {
   const override = trackId ? useAudioControlsStore.getState().soundVolumes[trackId] : undefined;
-  return override ?? eventLevel ?? config.dbfs ?? DEFAULT_DBFS;
+  return override ?? eventLevel ?? config.level_dba ?? defaultLevelDbA(config.category);
 }
 
 function anchorRefs(config: SoundGenerationConfig, groups: ObjectGroup[]): string[] {
@@ -86,7 +90,7 @@ export function buildSceneEditSnapshot(
         : '',
       style: speech ? config.voice_style ?? '' : '',
       times_s: cardTimes(config, trackId).map((t) => round(t, 1)),
-      level_db: round(cardLevelDb(config, trackId, primary?.volume_dbfs), 1),
+      level_db: round(cardLevelDb(config, trackId, primary?.level_dba), 1),
       muted: !!trackId && audio.mutedSounds.has(trackId),
       soloed: !!trackId && audio.soloedSounds.has(trackId),
       loopable: !!trackId && !!audio.soundLoopable[trackId],

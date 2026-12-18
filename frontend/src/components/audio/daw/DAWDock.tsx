@@ -36,7 +36,8 @@ import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSceneWorkflowStore } from '@/store/sceneWorkflowStore';
 import { clearPreferredPlaybackTarget, setPreferredPlaybackTarget } from '@/lib/shortcuts/shortcut-targets';
-import { DAW, DAW_FPS_ZOOM_HINT, DEFAULT_DBFS, SCENE_BOTTOM_BAR, UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE } from '@/utils/constants';
+import { DAW, DAW_FPS_ZOOM_HINT, SCENE_BOTTOM_BAR, UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE } from '@/utils/constants';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import type { TimelineSound, IterationLink } from '@/types/audio';
 import type { SoundGenerationConfig } from '@/types';
 import type { PlaybackSchedulerService } from '@/lib/audio/playback-scheduler-service';
@@ -1008,7 +1009,8 @@ export function DAWDock({
                   trackHeight={trackHeight}
                   isMuted={muteSolo.isMuted(sound.id)}
                   isSoloed={muteSolo.isSoloed(sound.id)}
-                  volumeDbfs={soundVolumes[sound.id] ?? soundConfigs[configIdx ?? -1]?.dbfs ?? DEFAULT_DBFS}
+                  levelDbA={soundVolumes[sound.id] ?? soundConfigs[configIdx ?? -1]?.level_dba ?? defaultLevelDbA(soundConfigs[configIdx ?? -1]?.category)}
+                  defaultLevelDbA={defaultLevelDbA(soundConfigs[configIdx ?? -1]?.category)}
                   onMute={() => handleMute(sound.id)}
                   onSolo={() => handleSolo(sound.id)}
                   onVolumeChange={(db) => handleVolumeChange(sound.id, db)}

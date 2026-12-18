@@ -6,7 +6,7 @@ import { useCanEdit } from '@/hooks/useCanEdit';
 import { useCallback, useRef, memo } from 'react';
 import { RangeSlider } from '@/components/ui/RangeSlider';
 import { HoverTip } from '@/components/ui/HoverTip';
-import { DAW, DEFAULT_DBFS, soundCategoryColor, soundCategoryTooltip } from '@/utils/constants';
+import { DAW, UI_VOLUME_SLIDER, soundCategoryColor, soundCategoryTooltip } from '@/utils/constants';
 import type { TimelineSound } from '@/types/audio';
 
 /** Where the dock opens the track menu (kebab click or right-click on the head). */
@@ -37,10 +37,13 @@ interface DAWTrackHeadProps {
   trackHeight: number;
   isMuted: boolean;
   isSoloed: boolean;
-  volumeDbfs: number;
+  /** Track level, dB(A) at 1 m (a global room tone: in the room). */
+  levelDbA: number;
+  /** Level a double-click resets to (the category default). */
+  defaultLevelDbA: number;
   onMute: () => void;
   onSolo: () => void;
-  onVolumeChange: (dbfs: number) => void;
+  onVolumeChange: (levelDbA: number) => void;
   onSelectSoundCard?: () => void;
   /** Kebab "Open sound card": reveal the card in its sound scene (opens a collapsed scene). */
   onOpenSoundCard?: () => void;
@@ -64,7 +67,8 @@ function DAWTrackHeadImpl({
   trackHeight,
   isMuted,
   isSoloed,
-  volumeDbfs,
+  levelDbA,
+  defaultLevelDbA,
   onMute,
   onSolo,
   onVolumeChange,
@@ -237,15 +241,15 @@ function DAWTrackHeadImpl({
         <div style={{ flex: 1, minWidth: 0 }}>
           <RangeSlider
             label=""
-            value={volumeDbfs}
-            min={-60}
-            max={0}
-            step={1}
-            unit="dB"
+            value={levelDbA}
+            min={UI_VOLUME_SLIDER.MIN}
+            max={UI_VOLUME_SLIDER.MAX}
+            step={UI_VOLUME_SLIDER.STEP}
+            unit={UI_VOLUME_SLIDER.UNIT}
             precision={0}
             onChange={onVolumeChange}
-            defaultValue={DEFAULT_DBFS}
-            hoverText="Double-click to reset"
+            defaultValue={defaultLevelDbA}
+            hoverText={`${UI_VOLUME_SLIDER.LABEL} (dB(A)). Double-click to reset.`}
           />
         </div>
         )}

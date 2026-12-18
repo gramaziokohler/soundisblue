@@ -51,6 +51,7 @@ import type { ActiveJob } from '@/services/api';
 import type { PffdtdSimulationConfig, PyroomAcousticsSimulationConfig } from '@/types/acoustics';
 import type { PffdtdJobPartial } from '@/types/pffdtd';
 import { EMPTY_IR_IMPORT, gridHeatmapsOf } from '@/lib/acoustics/grid-heatmap';
+import { backendSoundLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 const POLL_INTERVAL_MS = 1500;
 
@@ -588,6 +589,8 @@ function mergeRecoveredSounds(sounds: any[], prefix: 'generated' | 'tts', record
   const events = sounds.map((s: any) => ({
     ...rekeyRecoveredSound(s, prefix, record),
     geometry: s.geometry || { vertices: [], faces: [] },
+    // The backend echoes the level it was sent (legacy: as volume_dbfs, in dBFS).
+    level_dba: backendSoundLevelDbA(s),
     isUploaded: true,
     ...(prefix === 'tts' ? { category: 'speech' } : {}),
   }));

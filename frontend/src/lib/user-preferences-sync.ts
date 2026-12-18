@@ -91,7 +91,6 @@ function collectPreferences(): UserPreferences {
     showSpectrograms: ui.showSpectrograms,
     enableAutoSave: ui.enableAutoSave,
     seenHints: [...ui.seenHints],
-    normalizeImpulseResponses: audio.normalizeImpulseResponses,
     outputDeviceId: audio.outputDeviceId,
     globalBaseDbfs: audio.globalBaseDbfs,
     ttsLanguage: audio.ttsLanguage,
@@ -136,9 +135,6 @@ function applyPreferences(prefs: UserPreferences): void {
   if (prefs.enableAutoSave !== undefined) ui.setEnableAutoSave(prefs.enableAutoSave);
   if (prefs.seenHints !== undefined) ui.setSeenHints(prefs.seenHints);
 
-  if (prefs.normalizeImpulseResponses !== undefined) {
-    audio.setNormalizeImpulseResponses(prefs.normalizeImpulseResponses);
-  }
   if (prefs.outputDeviceId !== undefined) audio.setOutputDeviceId(prefs.outputDeviceId);
   if (prefs.globalBaseDbfs !== undefined) audio.setGlobalBaseDbfs(prefs.globalBaseDbfs);
   if (prefs.ttsLanguage !== undefined) audio.setTtsLanguage(prefs.ttsLanguage);

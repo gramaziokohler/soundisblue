@@ -82,7 +82,6 @@ export function useSpeckleSoundSpheres({
       impulseResponseUrl: null,
       impulseResponseBuffer: null,
       impulseResponseFilename: null,
-      normalize: false,
     }
   );
 

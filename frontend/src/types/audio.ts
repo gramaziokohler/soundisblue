@@ -48,6 +48,17 @@ export interface IterationLink {
   entityIndex?: number;
 }
 
+/**
+ * Level profile of a sound file, measured by the backend on the calibrated file.
+ * `a_correction_db`: A-weighted level of the active part minus its gated loudness
+ * (removed from the playback gain). `octave_db`: octave band levels 125 Hz–8 kHz minus
+ * the file's LAeq (null where not measured).
+ */
+export interface SoundLevelProfile {
+  a_correction_db: number;
+  octave_db: (number | null)[];
+}
+
 /** How much repeated occurrences of one sound vary in pitch and level. */
 export type ClipVariationMode = 'off' | 'subtle' | 'strong';
 
@@ -399,7 +410,6 @@ export interface AuralizationConfig {
   impulseResponseUrl: string | null;
   impulseResponseBuffer: AudioBuffer | null;
   impulseResponseFilename: string | null;
-  normalize: boolean;
 }
 
 
@@ -460,7 +470,6 @@ type LowOutputHintAction =
   | 'raise-master'
   | 'unmute-all'
   | 'open-timeline'
-  | 'normalize-irs'
   | 'move-closer';
 
 /** One helper hint shown next to the play button when the output is too quiet. */

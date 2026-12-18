@@ -132,8 +132,8 @@ export function AudioAnalysisAfterContent({
           if (m?.interval_seconds !== undefined) {
             metadataBits.push(`Interval: ${m.interval_seconds}s`);
           }
-          if (m?.dbfs !== undefined) {
-            metadataBits.push(`${m.dbfs.toFixed(2)} dBFS`);
+          if (m?.level_dba !== undefined) {
+            metadataBits.push(`${Math.round(m.level_dba)} dB(A)`);
           }
           if (m?.detection_segments && m.detection_segments.length > 0) {
             metadataBits.push(`${m.detection_segments.length} seg.`);

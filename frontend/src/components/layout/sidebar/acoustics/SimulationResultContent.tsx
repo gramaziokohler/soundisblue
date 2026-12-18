@@ -127,8 +127,6 @@ interface SimulationResultContentProps {
   onBlueBackground?: boolean;
   /** Linear IR peak-offset (-1..1) applied to the IR previews. */
   irGain?: number;
-  /** Whether IR previews peak-normalize to 1.0 (matches the audio normalize toggle). */
-  irNormalizeEnabled?: boolean;
   /** Reports each IR's peak amplitude upward (used by the import-irs gain slider). */
   onIRPeaksChange?: (peaks: Record<string, number>) => void;
 }
@@ -164,7 +162,6 @@ export function SimulationResultContent({
   onListenerAssignmentCleared,
   onBlueBackground = false,
   irGain = 0,
-  irNormalizeEnabled = false,
   onIRPeaksChange,
 }: SimulationResultContentProps) {
   const canEdit = useCanEdit();
@@ -610,7 +607,6 @@ export function SimulationResultContent({
         onListenerIRUploaded={canEdit ? onListenerIRUploaded : undefined}
         onListenerAssignmentCleared={canEdit ? onListenerAssignmentCleared : undefined}
         irGain={irGain}
-        irNormalizeEnabled={irNormalizeEnabled}
         onIRPeaksChange={onIRPeaksChange}
         soundToPosKey={simulationPositions?.soundToPosKey}
         followSoundFocus={isExpanded}

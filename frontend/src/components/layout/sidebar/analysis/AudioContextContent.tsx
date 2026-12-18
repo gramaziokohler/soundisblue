@@ -10,7 +10,7 @@ import { registerPreviewInstance } from '@/lib/audio/previewRegistry';
 import { Spinner } from '@/components/ui/Spinner';
 import { Notice } from '@/components/ui/Notice';
 import { useAnalysisStore } from '@/store';
-import { AUDIO_FILE_EXTENSIONS, DEFAULT_DBFS } from '@/utils/constants';
+import { AUDIO_FILE_EXTENSIONS } from '@/utils/constants';
 
 /**
  * AudioContextContent Component
@@ -152,7 +152,6 @@ export function AudioContextContent({
           {audioUrl && config.audioInfo && (
             <WaveSurferPlayer
               audioUrl={audioUrl}
-              volumeDbfs={DEFAULT_DBFS}
               isPlaying={isPreviewPlaying}
               onPlayPause={() => onPreviewPlayPause?.()}
               onStop={(ws) => {

@@ -1,0 +1,115 @@
+/**
+ * Calibrated sound levels: every sound's level is dB(A) at 1 m from its source
+ * (`level_dba`; a global room tone: dB(A) in the room). dBFS survives only as the
+ * calibration base of the files (`globalBaseDbfs`) and as the playback gain derived here.
+ *
+ * Playback gain (dB) = (level_dba − SPL_AT_0_DBFS) − base_dbfs − a_correction_db, where
+ * a_correction_db is the file's A-weighted level minus its gated loudness (level profile,
+ * 0 when not measured). With a_correction_db = 0 it equals the old `volume_dbfs − base`,
+ * so a migrated scene (level_dba = volume_dbfs + 98) sounds the same.
+ */
+
+import { LEVEL_DBA, SOURCE_LEVEL, normalizeSoundCategory } from '@/utils/constants';
+
+const dbToLinear = (db: number) => 10 ** (db / 20);
+
+/** dB(A) at 1 m of a legacy dBFS level (fader, card or event `volume_dbfs`). */
+export function legacyDbfsToDbA(dbfs: number): number {
+  return dbfs + SOURCE_LEVEL.SPL_AT_0_DBFS;
+}
+
+/**
+ * A fader map (sound id → level) stored before levels were dB(A): every dBFS value + 98.
+ * Anything that is not a finite number is dropped (localStorage is untyped).
+ */
+export function legacySoundVolumesToDbA(volumes: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!volumes || typeof volumes !== 'object') return out;
+  for (const [id, value] of Object.entries(volumes)) {
+    if (typeof value === 'number' && Number.isFinite(value)) out[id] = legacyDbfsToDbA(value);
+  }
+  return out;
+}
+
+/** Legacy dBFS value of a dB(A) level, written next to it so an older build still plays a scene. */
+export function dbAToLegacyDbfs(levelDbA: number): number {
+  return levelDbA - SOURCE_LEVEL.SPL_AT_0_DBFS;
+}
+
+/** Playback gain in dB of a sound at `levelDbA` whose file is calibrated to `baseDbfs`. */
+export function playbackGainDb(levelDbA: number, baseDbfs: number, correctionDb = 0): number {
+  return dbAToLegacyDbfs(levelDbA) - baseDbfs - correctionDb;
+}
+
+/**
+ * Linear playback gain of a sound (see `playbackGainDb`), at most
+ * LEVEL_DBA.MAX_GAIN_OVER_BASE_DB over the file and never negative.
+ */
+export function playbackGain(levelDbA: number, baseDbfs: number, correctionDb = 0): number {
+  const gainDb = Math.min(playbackGainDb(levelDbA, baseDbfs, correctionDb), LEVEL_DBA.MAX_GAIN_OVER_BASE_DB);
+  return Math.max(0, dbToLinear(gainDb));
+}
+
+/** Level of a sound the backend returned: `level_dba`, else its legacy `volume_dbfs` echo. */
+export function backendSoundLevelDbA(sound: { level_dba?: number | null; volume_dbfs?: number | null }): number | undefined {
+  if (typeof sound.level_dba === 'number' && Number.isFinite(sound.level_dba)) return sound.level_dba;
+  if (typeof sound.volume_dbfs === 'number' && Number.isFinite(sound.volume_dbfs)) return legacyDbfsToDbA(sound.volume_dbfs);
+  return undefined;
+}
+
+/** A level clamped to its category band (LEVEL_DBA.CLAMP), else to LEVEL_DBA.MIN..MAX. */
+export function clampLevelDbA(levelDbA: number, category?: string | null): number {
+  const key = normalizeSoundCategory(category);
+  const [min, max]: readonly [number, number] = key ? LEVEL_DBA.CLAMP[key] : [LEVEL_DBA.MIN, LEVEL_DBA.MAX];
+  return Math.max(min, Math.min(max, levelDbA));
+}
+
+/** Default level of a new sound of `category` (sound events for an unknown category). */
+export function defaultLevelDbA(category?: string | null): number {
+  return LEVEL_DBA.DEFAULTS[normalizeSoundCategory(category) ?? 'sound_event'];
+}
+
+/**
+ * Level in a text such as an orchestrator SPL: "62 dB(A)" or "62 dB" (positive) is dB(A) at
+ * 1 m; "-18 dBFS" or any value ≤ 0 is a legacy dBFS level (+98). Clamped to the category band;
+ * undefined when the text holds no number.
+ */
+export function parseLevelDbA(text: string | null | undefined, category?: string | null): number | undefined {
+  const match = text?.match(/(-?\d+(?:\.\d+)?)/);
+  if (!match) return undefined;
+  const value = parseFloat(match[1]);
+  const isDbfs = /dbfs/i.test(text ?? '') || value <= 0;
+  return clampLevelDbA(isDbfs ? legacyDbfsToDbA(value) : value, category);
+}
+
+/** The fields of a sound event a level reads. */
+interface LeveledSound {
+  id: string;
+  prompt_index?: number;
+  level_dba?: number;
+}
+
+/**
+ * Level (dB(A) at 1 m) of each sound as playback applies it: its fader (`soundVolumes`), else
+ * the fader of a variant of the same prompt (a track's fader is keyed by its primary variant,
+ * and an overridden clip plays a sibling), else the sound's own level, else `fallbackDbA`.
+ * Undefined for an unknown sound id.
+ */
+export function levelResolver(
+  sounds: readonly LeveledSound[],
+  soundVolumes: Readonly<Record<string, number>>,
+  fallbackDbA: number,
+): (soundId: string) => number | undefined {
+  const byId = new Map(sounds.map((s) => [s.id, s]));
+  const promptOverride = new Map<number, number>();
+  for (const s of sounds) {
+    const v = soundVolumes[s.id];
+    const pi = s.prompt_index ?? 0;
+    if (v !== undefined && !promptOverride.has(pi)) promptOverride.set(pi, v);
+  }
+  return (id) => {
+    const sound = byId.get(id);
+    if (!sound) return undefined;
+    return soundVolumes[id] ?? promptOverride.get(sound.prompt_index ?? 0) ?? sound.level_dba ?? fallbackDbA;
+  };
+}

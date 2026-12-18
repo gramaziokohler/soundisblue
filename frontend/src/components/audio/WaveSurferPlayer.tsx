@@ -6,7 +6,7 @@ import { backendFetch } from '@/services/backendFetch';
 import { useRef, useEffect, useState, useCallback } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import Spectrogram from 'wavesurfer.js/dist/plugins/spectrogram.esm.js';
-import { API_BASE_URL, DEFAULT_DBFS } from '@/utils/constants';
+import { API_BASE_URL } from '@/utils/constants';
 import { dbfsToLinear } from '@/utils/utils';
 import { useUIStore } from '@/store';
 import { subscribeColorTheme } from '@/utils/color-theme';
@@ -70,9 +70,8 @@ export interface WaveSurferPlayerProps {
   isPlaying: boolean;
   onPlayPause: () => void;
   onStop: (ws: WaveSurfer | null) => void;
-  volumeDbfs?: number;
-  /** Calibrated level of the audio file itself (the gain is applied relative to this base). */
-  baseVolumeDbfs?: number;
+  /** Preview gain (dB) applied to the file (0 = as calibrated). */
+  gainDb?: number;
   isMuted?: boolean;
   silent?: boolean;
   color?: string;
@@ -112,8 +111,7 @@ export function WaveSurferPlayer({
   isPlaying,
   onPlayPause,
   onStop,
-  volumeDbfs = DEFAULT_DBFS,
-  baseVolumeDbfs = DEFAULT_DBFS,
+  gainDb = 0,
   isMuted = false,
   silent = false,
   color = 'var(--color-primary)',
@@ -432,15 +430,14 @@ export function WaveSurferPlayer({
   useEffect(() => {
     const ws = wsRef.current;
     if (!ws) return;
-    // The audio file is already calibrated to baseVolumeDbfs, so the preview
-    // gain is the ratio of the desired level to that base. With the WebAudio
-    // backend the GainNode accepts gains > 1, so the displayed dBFS value maps
-    // truthfully to the actual output level (up to 0 dBFS).
-    const target = silent || isMuted ? 0 : Math.max(0, dbfsToLinear(volumeDbfs - baseVolumeDbfs));
+    // The audio file is calibrated to the base anchor; the caller's gain (the sound's
+    // playback gain from its dB(A) level) is applied to it. With the WebAudio backend
+    // the GainNode accepts gains > 1.
+    const target = silent || isMuted ? 0 : Math.max(0, dbfsToLinear(gainDb));
     // Remember the resting level so a source swap's fade-in can restore it.
     targetVolumeRef.current = target;
     ws.setVolume(target);
-  }, [volumeDbfs, baseVolumeDbfs, isMuted, silent]);
+  }, [gainDb, isMuted, silent]);
 
   const handleStop = useCallback(() => {
     onStop(wsRef.current);

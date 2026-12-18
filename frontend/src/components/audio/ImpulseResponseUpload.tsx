@@ -25,7 +25,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ImpulseResponseMetadata, IRMetricBlocks, SourceReceiverIRMapping } from "@/types/audio";
 import { acousticParametersOfIR, pairMetricsKey } from "@/utils/acousticMetrics";
-import { API_BASE_URL, AUDIO_SAMPLE_RATE, IR_HOVER_LINE, IR_PREVIEW_PANEL, AUDIO_VISUALIZATION, IMPULSE_RESPONSE, IR_LOAD_ERROR, SIMULATION_POSITION_MATCH_THRESHOLD } from "@/utils/constants";
+import { API_BASE_URL, AUDIO_SAMPLE_RATE, IR_HOVER_LINE, IR_PREVIEW_PANEL, AUDIO_VISUALIZATION, IR_LOAD_ERROR, SIMULATION_POSITION_MATCH_THRESHOLD } from "@/utils/constants";
 import { fetchRetryingNetworkErrors, irLoadErrorMessage } from "@/utils/fetchRetry";
 import { bandLimitPeakDropDb, isLowEnergyPeak } from "@/utils/irEnergy";
 import { formatHz } from "@/lib/acoustics/crossover-band";
@@ -81,8 +81,6 @@ interface ImpulseResponseUploadProps {
   onBlueBackground?: boolean;
   /** Linear peak-offset (-1..1) applied to every IR preview (import-irs gain). */
   irGain?: number;
-  /** When true, IRs are previewed peak-normalized to 1.0 (matches the audio normalize toggle). */
-  irNormalizeEnabled?: boolean;
   /** Reports each IR's peak amplitude (metadata, falling back to the decoded buffer). */
   onIRPeaksChange?: (peaks: Record<string, number>) => void;
   /** Sim-time sound ID → source position key; lets a sound focus (DAW track click) find its IRs. */
@@ -136,7 +134,6 @@ export function ImpulseResponseUpload({
   onListenerAssignmentCleared,
   onBlueBackground = false,
   irGain = 0,
-  irNormalizeEnabled = false,
   onIRPeaksChange,
   soundToPosKey,
   followSoundFocus = false,
@@ -355,17 +352,11 @@ export function ImpulseResponseUpload({
     return typeof meta === 'number' && Number.isFinite(meta) && meta > 0 ? meta : null;
   }, [bufferPeaks]);
 
-  // Combined preview scale = (effectivePeak + offset) / rawPeak.
-  // effectivePeak is 1.0 when the audio normalize toggle is on (normGain does the rest),
-  // otherwise the IR's own raw peak. Returns 0 when the offset reaches the mute point.
+  // Preview scale = (peak + offset) / peak; 0 when the offset reaches the mute point.
   const computePreviewScale = useCallback((peak: number | null): number => {
     if (peak === null || !Number.isFinite(peak) || peak <= 0) return 1;
-    const effectivePeak = (irNormalizeEnabled && peak > IMPULSE_RESPONSE.MIN_AMPLITUDE_THRESHOLD)
-      ? IMPULSE_RESPONSE.NORMALIZATION_SCALE
-      : peak;
-    if (effectivePeak <= 0) return 1;
-    return Math.max(0, (effectivePeak + irGain) / peak);
-  }, [irNormalizeEnabled, irGain]);
+    return Math.max(0, (peak + irGain) / peak);
+  }, [irGain]);
 
   // Only the import-irs card drives a gain-aware (full-scale) preview. The read-only
   // simulation lists keep their self-normalised thumbnails.

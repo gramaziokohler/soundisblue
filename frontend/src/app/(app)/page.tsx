@@ -47,7 +47,6 @@ import {
 import { useSpeckleEngineStore } from "@/store/speckleEngineStore";
 import { syncExpertNavigation } from "@/store/sceneWorkflowStore";
 import * as THREE from "three";
-import { useAudioNormalization } from "@/hooks/useAudioNormalization";
 import { useUserPreferencesSync } from "@/hooks/useUserPreferencesSync";
 import { clearChosenModels } from "@/lib/user-preferences-sync";
 import { useAudioOrchestrator } from "@/hooks/useAudioOrchestrator";
@@ -79,9 +78,10 @@ import { openSharedProject } from "@/lib/project/open-shared-project";
 import { isFreshHomeUrl } from "@/utils/homeStage";
 import { useListenerOrientationAutosave } from "@/hooks/useListenerOrientationAutosave";
 import { apiService } from "@/services/api";
-import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, DEFAULT_DBFS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
+import { API_BASE_URL, DEFAULT_BACKGROUND_DURATION_SECONDS, RECEIVER_CONFIG, SPIRAL_PLACEMENT, DEFAULT_LISTENER_ORIENTATION, TTS_DEFAULT_LANGUAGE, SHARE_VIEW, VIEWER_RECOVERY , LOCAL_PROJECT } from "@/utils/constants";
 import { parseAuthoredSeconds } from "@/lib/audio/utils/timeline-utils";
 import { isCardInActiveScene } from "@/lib/audio/utils/mute-solo";
+import { defaultLevelDbA } from "@/lib/audio/utils/calibrated-level";
 import { getCameraFrontSpiralPosition } from "@/lib/three/spiral-placement";
 import type { SoundGenerationConfig } from "@/types";
 import type { ProjectInfo } from "@/types";
@@ -413,9 +413,6 @@ function HomeContent() {
   useIRCacheBudgetSync(audioOrchestrator.orchestrator);
   // Wave-based free positioning: moved listeners / sources get their IR without re-running
   usePffdtdFreeMovement();
-
-  // Audio feature hooks (modular, integrate with orchestrator)
-  const audioNormalization = useAudioNormalization(audioOrchestrator.orchestrator);
 
   const receivers = useReceiversStore();
   const gridListeners = useGridListenersStore();
@@ -965,7 +962,7 @@ function HomeContent() {
     formData.append('file', config.audioFile);
     formData.append('segments_json', JSON.stringify(segmentsList));
     formData.append('apply_noise_reduction', String(config.applyNoiseReduction ?? false));
-    // Calibrate the segments to the global anchor; each sound's own level (dbfs
+    // Calibrate the segments to the global anchor; each sound's own level (level_dba
     // below) is applied at playback, so baking it in would apply it twice.
     formData.append('target_dbfs', String(useAudioControlsStore.getState().globalBaseDbfs));
 
@@ -977,7 +974,7 @@ function HomeContent() {
     const data = await res.json();
     const sounds = (data.sounds as any[]).map((s: any, si: number) => ({
       name: s.name,
-      dbfs: selectedPrompts[si]?.metadata?.dbfs,
+      level_dba: selectedPrompts[si]?.metadata?.level_dba,
       interval_seconds: selectedPrompts[si]?.metadata?.interval_seconds,
       variants: s.variants,
     }));
@@ -1139,7 +1136,7 @@ function HomeContent() {
           negative_prompt: '',
           seed_copies: variantCount,
           steps: useSoundscapeStore.getState().globalSteps,
-          dbfs: p.metadata?.dbfs ?? DEFAULT_DBFS,
+          level_dba: p.metadata?.level_dba ?? defaultLevelDbA(p.metadata?.category),
           interval_seconds: isBackground ? 0 : (p.metadata?.interval_seconds ?? 5),
           display_name: p.displayName || (p.text.length > 50 ? p.text.substring(0, 47) + '...' : p.text),
           entities: resolvedEntities,
@@ -1177,7 +1174,7 @@ function HomeContent() {
       });
 
       console.log('[Analysis→SoundGen] Converted configs with metadata:', 
-        newConfigs.map(c => ({ prompt: c.prompt.substring(0, 30), duration: c.duration, dbfs: c.dbfs, interval_seconds: c.interval_seconds, hasEntities: !!c.entities?.length })));
+        newConfigs.map(c => ({ prompt: c.prompt.substring(0, 30), duration: c.duration, level_dba: c.level_dba, interval_seconds: c.interval_seconds, hasEntities: !!c.entities?.length })));
 
       // Add to sound generation
       soundGen.setSoundConfigsFromPrompts(newConfigs);
@@ -1529,52 +1526,33 @@ function HomeContent() {
     }
   }, []);
 
-  const handleIRNormalizeChange = useCallback((_index: number, enabled: boolean) => {
-    const orchestrator = orchestratorRef.current;
-    if (orchestrator && typeof (orchestrator as any).setNormalize === 'function') {
-      (orchestrator as any).setNormalize(enabled);
-    }
-  }, []);
-
-  // Re-apply the active card's persisted IR gain/normalize whenever the active card
+  // Re-apply the active card's persisted IR gain whenever the active card
   // or its config changes — otherwise the values only take effect while dragging.
   //
   // The IR peak-offset gain is a GLOBAL control on the mode, but its value is
   // per-card. Applying a leftover import-irs offset (e.g. -0.87) to a   pyroom/pffdtd
   // IR with a different natural peak drives (peak + offset)/peak to <= 0, i.e. the
   // gain node mutes and the convolution goes silent. So always re-apply the ACTIVE
-  // card's values, defaulting to 0/off when the card does not define them.
+  // card's value, defaulting to 0 when the card does not define it.
   useEffect(() => {
     const idx = acousticsSimulation.activeSimulationIndex;
     if (idx === null) return;
     const cfg = acousticsSimulation.simulationConfigs[idx] as {
       type?: string;
       irGain?: number;
-      irNormalizeEnabled?: boolean;
     } | undefined;
     if (!cfg) return;
     const orchestrator = audioOrchestrator.orchestrator;
     if (!orchestrator) return;
-    if (typeof (orchestrator as any).setNormalize === 'function') {
-      (orchestrator as any).setNormalize(!!cfg.irNormalizeEnabled);
-    }
     if (typeof (orchestrator as any).setIRGain === 'function') {
       (orchestrator as any).setIRGain(cfg.irGain ?? 0);
     }
   }, [audioOrchestrator.orchestrator, acousticsSimulation.activeSimulationIndex, acousticsSimulation.simulationConfigs]);
 
-  /**
-   * Toggle IR normalization
-   */
-  const handleToggleNormalize = useCallback((enabled: boolean) => {
-    audioNormalization.toggleNormalize(enabled);
-  }, [audioNormalization]);
-
   const handleResetAdvancedSettings = useCallback(() => {
     // Models go back to following the constants.ts defaults (no longer persisted).
     clearChosenModels();
     soundGen.handleResetToDefaults();
-    audioNormalization.reset();
     setShowAxesHelper(false);
     setListenerOrientation({ ...DEFAULT_LISTENER_ORIENTATION });
     setShowLabelSprites(true);
@@ -1592,7 +1570,7 @@ function HomeContent() {
     setGroundGridSpacing(2);
     setGroundGridColor('');
     useUIStore.getState().setShowGroundGridLabels(true);
-  }, [soundGen.handleResetToDefaults, audioNormalization.reset,
+  }, [soundGen.handleResetToDefaults,
       setShowLabelSprites, setShowHoveringHighlight, setShowSoundSpheres, setShowSceneListeners,
       setGlobalSoundSpeed,
       setShowGroundGrid, setGroundGridSpacing, setGroundGridColor]);
@@ -1660,7 +1638,6 @@ function HomeContent() {
     impulseResponseUrl: null,
     impulseResponseBuffer: irState.buffer || null,
     impulseResponseFilename: irState.filename || null,
-    normalize: audioNormalization.normalize
   };
 
   // Handler: Receiver Mode Change (from ThreeScene)
@@ -2109,9 +2086,7 @@ function HomeContent() {
     onSendToSoundGeneration: handleSendAnalysisToGeneration,
     onAudioExtract: handleAudioExtract,
     // Advanced settings props
-    normalizeImpulseResponses: auralizationConfig.normalize,
     showAxesHelper: showAxesHelper,
-    onNormalizeImpulseResponsesChange: handleToggleNormalize,
     onShowAxesHelperChange: setShowAxesHelper,
     showLabelSprites: showLabelSprites,
     onShowLabelSpritesChange: setShowLabelSprites,
@@ -2307,7 +2282,6 @@ function HomeContent() {
         applyDenoising={soundGen.applyDenoising}
         trimSilence={soundGen.trimSilence}
         applyNoiseReduction={soundGen.applyNoiseReduction}
-        normalizeImpulseResponses={auralizationConfig.normalize}
         audioModel={soundGen.audioModel}
         llmModel={soundGen.llmModel}
         onGlobalStepsChange={soundGen.handleGlobalStepsChange}
@@ -2315,7 +2289,6 @@ function HomeContent() {
         onApplyDenoisingChange={soundGen.setApplyDenoising}
         onTrimSilenceChange={soundGen.setTrimSilence}
         onApplyNoiseReductionChange={soundGen.setApplyNoiseReduction}
-        onNormalizeImpulseResponsesChange={handleToggleNormalize}
         onAudioModelChange={soundGen.setAudioModel}
         onLlmModelChange={soundGen.setLlmModel}
         onResetToDefaults={handleResetAdvancedSettings}
@@ -2390,7 +2363,6 @@ function HomeContent() {
         onIRHover={handleIRHover}
         fpsExitTrigger={fpsExitCount}
         onIRGainChange={handleIRGainChange}
-        onIRNormalizeChange={handleIRNormalizeChange}
       />
       </main>
     </div>

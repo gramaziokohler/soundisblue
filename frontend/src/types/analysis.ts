@@ -362,7 +362,8 @@ export interface TextPromptResult {
   /** Pre-computed position from area drawing (overrides random placement) */
   position?: [number, number, number];
   metadata?: {
-    dbfs?: number;
+    /** Level in dB(A) at 1 m. */
+    level_dba?: number;
     interval_seconds?: number;
     duration_seconds?: number;
     confidence?: number;

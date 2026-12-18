@@ -4,7 +4,6 @@
 
 import { useState } from 'react';
 import type { SoundGenerationConfig } from '@/types';
-import { DEFAULT_DBFS } from '@/utils/constants';
 import { FileUploadArea } from '@/components/controls/FileUploadArea';
 import { WaveSurferPlayer } from '@/components/audio/WaveSurferPlayer';
 import { registerPreviewInstance, seekPreviewInstances } from '@/lib/audio/previewRegistry';
@@ -98,7 +97,6 @@ export function UploadMode({
         <div className="relative">
           <WaveSurferPlayer
             audioUrl={config.uploadedAudioUrl}
-            volumeDbfs={DEFAULT_DBFS}
             isPlaying={isPreviewPlaying}
             silent={silent}
             onPlayPause={() => onPreviewPlayPause?.()}

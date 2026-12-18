@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { diagnoseLowOutput, type LowOutputContext } from './low-output-diagnosis';
 import { AudioMode, type OutputDiagnostics, type OutputSourceDiagnostics } from '@/types/audio';
 
-const ctx: LowOutputContext = { normalizeEnabled: false, timelineOpen: false };
+const ctx: LowOutputContext = { timelineOpen: false };
 
 const src = (over: Partial<OutputSourceDiagnostics> = {}): OutputSourceDiagnostics => ({
   id: 's1',
@@ -59,15 +59,15 @@ describe('diagnoseLowOutput', () => {
     expect(diagnoseLowOutput(d, ctx)?.id).toBe('out-of-simulation');
   });
 
-  it('suggests normalization for low-energy IRs, and IR gain once it is on', () => {
+  it('points at the IR gain for low-energy IRs', () => {
     const d = diag({
       mode: AudioMode.AMBISONIC_IR,
       sources: [src({ distance: null, ir: { state: 'convolved', gainDb: -45 } })],
     });
-    expect(diagnoseLowOutput(d, ctx)?.action?.kind).toBe('normalize-irs');
-    const normalized = diagnoseLowOutput(d, { ...ctx, normalizeEnabled: true });
-    expect(normalized?.id).toBe('low-ir');
-    expect(normalized?.action).toBeNull();
+    const hint = diagnoseLowOutput(d, ctx);
+    expect(hint?.id).toBe('low-ir');
+    expect(hint?.message).toMatch(/IR gain/);
+    expect(hint?.action).toBeNull();
   });
 
   it('ignores healthy IRs', () => {

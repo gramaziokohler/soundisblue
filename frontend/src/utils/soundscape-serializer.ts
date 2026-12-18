@@ -32,7 +32,9 @@ import type { GridListenerData } from '@/types/receiver';
 import type { SourceReceiverIRMapping, ResonanceAudioConfig, ClipVariationMode, ClipVariationOverride } from '@/types/audio';
 import { defaultResonanceMaterials } from '@/lib/audio/utils/resonance-rooms';
 import type { AnalysisConfig, AnalysisResult, TextPromptResult } from '@/types/analysis';
-import { API_BASE_URL, AUDIO_PLAYBACK, PFFDTD, SCENE_EDIT, PYROOMACOUSTICS_DEFAULT_MAX_ORDER, PYROOMACOUSTICS_DEFAULT_PARALLEL, PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE } from '@/utils/constants';
+import { API_BASE_URL, AUDIO_PLAYBACK, PFFDTD, SCENE_DOCUMENT_VERSION, SCENE_EDIT, PYROOMACOUSTICS_DEFAULT_MAX_ORDER, PYROOMACOUSTICS_DEFAULT_PARALLEL, PYROOMACOUSTICS_DEFAULT_SIMULATION_MODE } from '@/utils/constants';
+import { dbAToLegacyDbfs, legacyDbfsToDbA } from '@/lib/audio/utils/calibrated-level';
+import { isGlobalSoundCategory } from '@/lib/audio/utils/global-source';
 import type { PffdtdFreeMode, PffdtdSettings } from '@/types/pffdtd';
 import { newConfigId } from '@/utils/config-id';
 import { pickGeometricEngineSettings } from '@/lib/acoustics/geometric-engine';
@@ -255,6 +257,17 @@ function linkedEntities(
   });
 }
 
+/** Legacy dBFS value written next to a dB(A) level (undefined stays undefined). */
+function legacyDbfs(levelDbA: number | undefined): number | undefined {
+  return levelDbA === undefined ? undefined : dbAToLegacyDbfs(levelDbA);
+}
+
+/** Saved level in dB(A) at 1 m: the new field, else the legacy dBFS field + 98. */
+function savedLevelDbA(levelDbA: number | null | undefined, legacyDbfsLevel: number | null | undefined): number | undefined {
+  if (levelDbA != null) return levelDbA;
+  return legacyDbfsLevel != null ? legacyDbfsToDbA(legacyDbfsLevel) : undefined;
+}
+
 /**
  * Build a save payload from the current runtime state.
  *
@@ -277,8 +290,10 @@ export function buildSoundscapeSavePayload(
     audioModel: string;
     ttsModel?: string;
     orchestrateSoundsEnabled?: boolean;
+    /** Scene listening gain on the master bus (dB). */
+    listeningGainDb?: number;
   },
-  /** User-adjusted volumes keyed by sound ID (from audioControls) */
+  /** User-adjusted levels (dB(A) at 1 m) keyed by sound ID (from audioControls) */
   soundVolumes?: Record<string, number>,
   /** Server filenames for blob-URL sounds (uploaded via upload-audio endpoint) */
   uploadedFilenames?: Record<string, string>,
@@ -321,7 +336,9 @@ export function buildSoundscapeSavePayload(
       type: config.type || undefined,
       duration: config.duration,
       display_name: config.display_name || undefined,
-      dbfs: config.dbfs,
+      // dB(A) at 1 m, and the legacy dBFS level so an older build still plays the scene.
+      level_dba: config.level_dba,
+      dbfs: legacyDbfs(config.level_dba),
       interval_seconds: config.interval_seconds,
       // A link is the linked objects' ids (the model's object ids) and, aligned with them, each entity's
       // index in the card, which the card's sound events point at with entity_index.
@@ -373,8 +390,8 @@ export function buildSoundscapeSavePayload(
         audioUrls.push(event.fx_url);
       }
 
-      // Merge user-adjusted volume from audioControls maps (overrides the event's own current_* field)
-      const adjustedVolume = soundVolumes?.[event.id] ?? event.current_volume_dbfs;
+      // Merge the user's fader level from audioControls (overrides the event's own current_* field)
+      const adjustedLevel = soundVolumes?.[event.id] ?? event.current_level_dba;
 
       // Stored per-track explicit schedule (only tracks that have been baked/edited
       // have an entry — untouched tracks re-derive their auto loop on load).
@@ -395,8 +412,13 @@ export function buildSoundscapeSavePayload(
         prompt: event.prompt,
         prompt_index: event.prompt_index,
         config_id: event.config_id || undefined,
-        volume_dbfs: event.volume_dbfs,
-        current_volume_dbfs: adjustedVolume,
+        level_dba: event.level_dba,
+        current_level_dba: adjustedLevel,
+        volume_dbfs: legacyDbfs(event.level_dba),
+        current_volume_dbfs: legacyDbfs(adjustedLevel),
+        level_profile: event.level_profile
+          ? { a_correction_db: event.level_profile.a_correction_db, octave_db: [...event.level_profile.octave_db] }
+          : undefined,
         interval_seconds: event.interval_seconds,
         is_uploaded: event.isUploaded || false,
         entity_index: event.entity_index,
@@ -421,6 +443,7 @@ export function buildSoundscapeSavePayload(
     audio_model: globalSettings.audioModel,
     tts_model: globalSettings.ttsModel,
     orchestrate_sounds_enabled: globalSettings.orchestrateSoundsEnabled ?? false,
+    listening_gain_db: globalSettings.listeningGainDb,
   };
 
   // Serialize receivers (strip non-serializable mesh property)
@@ -643,7 +666,6 @@ export function buildSoundscapeSavePayload(
           }
         : undefined,
       ir_gain: pyConfig.irGain ?? undefined,
-      ir_normalize_enabled: pyConfig.irNormalizeEnabled ?? undefined,
       material_assignments_enabled: pyConfig.materialAssignmentsEnabled ?? undefined,
       ir_import_mode: (pyConfig as any).irImportMode ?? undefined,
     });
@@ -663,7 +685,7 @@ export function buildSoundscapeSavePayload(
   const directivities = directivityRecordsFor(usedDirectivityIds);
 
   const soundscapePayload: SoundscapeData = {
-    version: '1.0',
+    version: SCENE_DOCUMENT_VERSION.CURRENT,
     project_id: projectId,
     model_name: modelName,
     created_at: new Date().toISOString(),
@@ -720,6 +742,8 @@ export function restoreSoundscapeState(
     audioModel: string;
     ttsModel?: string;
     orchestrateSoundsEnabled: boolean;
+    /** Scene listening gain (dB); 0 for scenes saved before it. */
+    listeningGainDb: number;
   };
   receivers: ReceiverData[];
   gridListeners: GridListenerData[];
@@ -737,6 +761,8 @@ export function restoreSoundscapeState(
   // Normalize the base URL (remove trailing slash) — used for both event audio
   // URLs below and the clip re-attach pass after events are rebuilt.
   const baseUrl = (audioBaseUrl || '').replace(/\/$/, '');
+  // A 1.0 scene (or one without a version) stored dBFS levels only.
+  const savedWithDbfsLevels = (loadedData.version ?? SCENE_DOCUMENT_VERSION.DBFS_LEVELS) === SCENE_DOCUMENT_VERSION.DBFS_LEVELS;
 
   // Rebuild SoundGenerationConfig[] from saved configs
   const soundConfigs: SoundGenerationConfig[] = loadedData.sound_configs.map(
@@ -749,13 +775,15 @@ export function restoreSoundscapeState(
       seed_copies: saved.seed_copies,
       steps: saved.steps,
       display_name: saved.display_name,
-      dbfs: saved.dbfs,
+      level_dba: savedLevelDbA(saved.level_dba, saved.dbfs),
       interval_seconds: saved.interval_seconds,
       type: restoreCardType(saved.type),
       parentUsageOriginalIndex: (saved as any).parent_usage_original_index,
       orchestrateMeta: saved.orchestrate_meta as SoundGenerationConfig['orchestrateMeta'],
       category: saved.category,
-      global_playback: saved.global_playback ?? undefined,
+      // A 1.0 background bed with the toggle unset played global (the default then): keep it global.
+      global_playback: saved.global_playback
+        ?? (savedWithDbfsLevels && isGlobalSoundCategory(saved.category) ? true : undefined),
       one_shot: saved.one_shot || undefined,
       scenarioSource: (saved as any).scenario_source as SoundGenerationConfig['scenarioSource'],
       // Manual override for a pending (not-yet-generated) non-entity sphere —
@@ -812,7 +840,7 @@ export function restoreSoundscapeState(
     })
   );
 
-  // Rebuild user-adjusted volume map (keyed by sound ID)
+  // Rebuild the user's fader levels (dB(A) at 1 m, keyed by sound ID)
   const soundVolumes: Record<string, number> = {};
   // Rebuild stored per-track schedules (keyed by sound ID). Only tracks that
   // were baked/edited have an entry — the rest stay "auto" and re-derive a
@@ -849,9 +877,10 @@ export function restoreSoundscapeState(
     const hasAudio = !!saved.audio_filename;
     const url = hasAudio ? `${baseUrl}/${saved.audio_filename}` : '';
 
-    // Populate user-adjusted volume map from current_* fields
-    if (saved.current_volume_dbfs != null) {
-      soundVolumes[saved.id] = saved.current_volume_dbfs;
+    // Populate the user's fader levels from current_* fields
+    const currentLevel = savedLevelDbA(saved.current_level_dba, saved.current_volume_dbfs);
+    if (currentLevel !== undefined) {
+      soundVolumes[saved.id] = currentLevel;
     }
     const restoredTs = toNumericTimestamps(saved.timestamps);
     if (restoredTs) {
@@ -887,8 +916,8 @@ export function restoreSoundscapeState(
       prompt: saved.prompt,
       prompt_index: promptIndex,
       config_id: configId,
-      volume_dbfs: saved.volume_dbfs,
-      current_volume_dbfs: saved.current_volume_dbfs ?? undefined,
+      level_dba: savedLevelDbA(saved.level_dba, saved.volume_dbfs),
+      current_level_dba: currentLevel,
       interval_seconds: saved.interval_seconds,
       current_interval_seconds: saved.current_interval_seconds ?? undefined,
       isUploaded: saved.is_uploaded,
@@ -899,6 +928,7 @@ export function restoreSoundscapeState(
     if (restoredOffset) event.simulation_offset = restoredOffset;
     if (saved.fx) event.fx = saved.fx;
     if (saved.fx_enabled) event.fx_enabled = true;
+    if (saved.level_profile) event.level_profile = saved.level_profile;
     if (saved.generated_signature) event.generated_signature = saved.generated_signature;
     const restoredDirectivity = serializeDirectivity(saved.directivity);
     if (restoredDirectivity) event.directivity = restoredDirectivity;
@@ -970,6 +1000,7 @@ export function restoreSoundscapeState(
     audioModel: loadedData.global_settings.audio_model,
     ttsModel: loadedData.global_settings.tts_model,
     orchestrateSoundsEnabled: (loadedData.global_settings as any).orchestrate_sounds_enabled ?? false,
+    listeningGainDb: loadedData.global_settings.listening_gain_db ?? 0,
   };
 
   // Build authoritative receiver position map from simulation configs
@@ -1206,7 +1237,6 @@ export function restoreSoundscapeState(
       simulatedRevision: saved.simulated_revision ?? undefined,
       // Import-IRs advanced settings
       irGain: saved.ir_gain ?? undefined,
-      irNormalizeEnabled: saved.ir_normalize_enabled ?? undefined,
       materialAssignmentsEnabled: saved.material_assignments_enabled ?? undefined,
       irImportMode: saved.ir_import_mode ?? undefined,
     } as any;
@@ -1469,6 +1499,16 @@ if (mc.analysisResult?.architecturalObjects) {
   };
 }
 
+/** A saved prompt's metadata; saves before dB(A) levels held a dBFS `dbfs` level (+98). */
+function restorePromptMetadata(metadata: Record<string, unknown> | undefined): TextPromptResult['metadata'] {
+  if (!metadata) return undefined;
+  const { dbfs, ...rest } = metadata;
+  // Saved JSON of our own TextPromptResult metadata (system boundary: the scene file).
+  const restored = rest as NonNullable<TextPromptResult['metadata']>;
+  if (restored.level_dba === undefined && typeof dbfs === 'number') restored.level_dba = legacyDbfsToDbA(dbfs);
+  return restored;
+}
+
 export function restoreAnalysisState(analysisState: AnalysisState): {
   analysisConfigs: AnalysisConfig[];
   analysisResults: AnalysisResult[];
@@ -1550,7 +1590,7 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
           selected: p.selected,
           entities: p.entities,
           position: p.position,
-          metadata: p.metadata as any,
+          metadata: restorePromptMetadata(p.metadata),
         })) as TextPromptResult[],
       });
     }

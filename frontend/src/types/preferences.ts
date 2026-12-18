@@ -41,7 +41,6 @@ export interface UserPreferences {
   trimSilence?: boolean;
   applyNoiseReduction?: boolean;
   // Audio rendering
-  normalizeImpulseResponses?: boolean;
   listenerOrientation?: ListenerOrientation;
   outputDeviceId?: string;
   globalBaseDbfs?: number;

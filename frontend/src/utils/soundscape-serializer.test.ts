@@ -164,3 +164,92 @@ describe('simulation offset of a linked sound', () => {
     expect(saved.every((e) => !('simulation_offset' in e) || e.simulation_offset === undefined)).toBe(true);
   });
 });
+
+describe('calibrated levels (dB(A) at 1 m)', () => {
+  const settings = { duration: 10, steps: 25, negativePrompt: '', audioModel: 'tangoflux', orchestrateSoundsEnabled: false };
+
+  const legacyScene = (): SoundscapeData => {
+    const scene = staleSave();
+    Object.assign(scene, { version: '1.0' });
+    Object.assign(scene.sound_configs[0], { dbfs: -30, category: 'background' });
+    Object.assign(scene.sound_configs[1], { dbfs: -12, category: 'background', global_playback: false });
+    Object.assign(scene.sound_events[0], { volume_dbfs: -30, current_volume_dbfs: -24 });
+    return scene;
+  };
+
+  it("reads a '1.0' scene's dBFS levels as dB(A) = dBFS + 98", () => {
+    const { soundConfigs, soundEvents, soundVolumes } = restoreSoundscapeState(legacyScene(), '/audio');
+    expect(soundConfigs[0].level_dba).toBe(68);
+    expect(soundConfigs[1].level_dba).toBe(86);
+    const a0 = soundEvents.find((e) => e.id === 'a0');
+    expect(a0?.level_dba).toBe(68);
+    expect(a0?.current_level_dba).toBe(74);
+    expect(soundVolumes.a0).toBe(74);
+    // Every other event of the fixture is at -18 dBFS.
+    expect(soundEvents.find((e) => e.id === 'b0')?.level_dba).toBe(80);
+  });
+
+  it('prefers level_dba over the legacy fields', () => {
+    const scene = legacyScene();
+    Object.assign(scene, { version: '1.1' });
+    Object.assign(scene.sound_configs[0], { level_dba: 45 });
+    Object.assign(scene.sound_events[0], { level_dba: 46, current_level_dba: 47 });
+    const { soundConfigs, soundEvents, soundVolumes } = restoreSoundscapeState(scene, '/audio');
+    expect(soundConfigs[0].level_dba).toBe(45);
+    expect(soundEvents.find((e) => e.id === 'a0')?.level_dba).toBe(46);
+    expect(soundVolumes.a0).toBe(47);
+  });
+
+  it("keeps a '1.0' background bed global when its toggle was unset", () => {
+    const scene = legacyScene();
+    const { soundConfigs } = restoreSoundscapeState(scene, '/audio');
+    expect(soundConfigs[0].global_playback).toBe(true);
+    expect(soundConfigs[1].global_playback).toBe(false);
+    expect(soundConfigs[2].global_playback).toBeUndefined();
+    // A 1.1 scene keeps an unset toggle unset.
+    Object.assign(scene, { version: '1.1' });
+    expect(restoreSoundscapeState(scene, '/audio').soundConfigs[0].global_playback).toBeUndefined();
+  });
+
+  it('treats a scene without a version as 1.0', () => {
+    const scene = legacyScene();
+    delete (scene as { version?: string }).version;
+    expect(restoreSoundscapeState(scene, '/audio').soundConfigs[0].global_playback).toBe(true);
+  });
+
+  it('saves level_dba and the legacy dBFS fields, as version 1.1', () => {
+    const restored = restoreSoundscapeState(legacyScene(), '/audio');
+    const scene = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      restored.soundVolumes, {}, [], [], null, [], null,
+    ).soundscape_data;
+    expect(scene.version).toBe('1.1');
+    expect(scene.sound_configs[0]).toMatchObject({ level_dba: 68, dbfs: -30 });
+    const a0 = scene.sound_events.find((e) => e.id === 'a0');
+    expect(a0).toMatchObject({ level_dba: 68, volume_dbfs: -30, current_level_dba: 74, current_volume_dbfs: -24 });
+  });
+
+  it('saves and restores the level profile of a sound', () => {
+    const scene = legacyScene();
+    const profile = { a_correction_db: -1.5, octave_db: [-8, -4, -2, 0, -3, -7, null] };
+    Object.assign(scene.sound_events[0], { level_profile: profile });
+    const restored = restoreSoundscapeState(scene, '/audio');
+    expect(restored.soundEvents.find((e) => e.id === 'a0')?.level_profile).toEqual(profile);
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, settings,
+      {}, {}, [], [], null, [], null,
+    ).soundscape_data;
+    expect(saved.sound_events.find((e) => e.id === 'a0')?.level_profile).toEqual(profile);
+  });
+
+  it('reads an absent listening gain as 0 dB and round-trips a set one', () => {
+    expect(restoreSoundscapeState(legacyScene(), '/audio').globalSettings.listeningGainDb).toBe(0);
+    const restored = restoreSoundscapeState(legacyScene(), '/audio');
+    const saved = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, restored.soundEvents, { ...settings, listeningGainDb: 20 },
+      {}, {}, [], [], null, [], null,
+    ).soundscape_data;
+    expect(saved.global_settings.listening_gain_db).toBe(20);
+    expect(restoreSoundscapeState(saved, '/audio').globalSettings.listeningGainDb).toBe(20);
+  });
+});

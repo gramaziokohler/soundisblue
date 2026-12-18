@@ -30,11 +30,5 @@ export const importIrs: DocEntry = {
       body: 'The slider range runs from where an assigned response mutes to where it clips.',
       hidden: true,
     },
-    {
-      key: 'irNormalizeEnabled',
-      label: `Normalize IR (peak to ${IMPULSE_RESPONSE.NORMALIZATION_SCALE})`,
-      summary: 'Turn it on to bring every assigned IR to the same peak.',
-      hidden: true,
-    },
   ],
 };

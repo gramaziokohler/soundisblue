@@ -8,7 +8,7 @@
 import type { HybridRunInfo } from '@/types/acoustics';
 import type { DrawnArea } from './area-drawing';
 import type { GridPlacementMode } from './receiver';
-import type { IRAcousticParameters, IRBandMetrics, ClipVariationMode, ClipVariationOverride } from './audio';
+import type { IRAcousticParameters, IRBandMetrics, ClipVariationMode, ClipVariationOverride, SoundLevelProfile } from './audio';
 import type { FoleySoundDetail, SceneLiveliness } from './analysis';
 import type { PffdtdVoxelProblem } from './pffdtd';
 import type { CustomMaterialRecord } from './materials';
@@ -23,6 +23,8 @@ export interface SoundscapeGlobalSettings {
   audio_model: string;
   tts_model?: string;
   orchestrate_sounds_enabled?: boolean;
+  /** Scene listening gain on the master bus (dB). Absent = 0 dB (scenes saved before it). */
+  listening_gain_db?: number;
 }
 
 /** Serializable sound configuration (one card) */
@@ -34,6 +36,9 @@ export interface SoundscapeSoundConfig {
   type?: string; // CardType: "text-to-audio", "upload", "catalog"
   duration: number;
   display_name?: string;
+  /** Level in dB(A) at 1 m (version 1.1). Absent in older saves: read `dbfs` + 98. */
+  level_dba?: number;
+  /** Legacy level (dBFS) = level_dba − 98, still written so an older build plays the scene. */
   dbfs?: number;
   interval_seconds?: number;
   /** @deprecated read from older saves only; no longer written. Use entity_indices. */
@@ -105,8 +110,15 @@ export interface SoundscapeSoundEvent {
   prompt_index?: number;
   /** Stable identity of the owning config. */
   config_id?: string;
+  /** Level in dB(A) at 1 m (version 1.1). Absent in older saves: read `volume_dbfs` + 98. */
+  level_dba?: number;
+  /** The user's fader level, dB(A) at 1 m. Absent in older saves: read `current_volume_dbfs` + 98. */
+  current_level_dba?: number;
+  /** Legacy levels (dBFS) = the dB(A) levels − 98, still written so an older build plays the scene. */
   volume_dbfs?: number;
   current_volume_dbfs?: number;
+  /** Measured level profile of the audio file (absent until measured). */
+  level_profile?: SoundLevelProfile;
   interval_seconds?: number;
   current_interval_seconds?: number;
   is_uploaded: boolean;
@@ -299,6 +311,7 @@ export interface SoundscapeSimulationConfig {
     }>; // grid configs at simulation time (for drift detection + reset)
   };
   ir_gain?: number;
+  /** @deprecated IR peak normalization was removed: read from older saves only (ignored), no longer written. */
   ir_normalize_enabled?: boolean;
   material_assignments_enabled?: boolean;
   ir_import_mode?: 'single' | 'per-pair';

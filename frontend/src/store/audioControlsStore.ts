@@ -39,7 +39,8 @@ import { parseAuthoredSeconds, formatReanchorReason } from '@/lib/audio/utils/ti
 import { computeTimelineOverrun } from '@/components/audio/daw/daw-overrun';
 import { pausePreviewInstance, pauseAllPreviewInstances } from '@/lib/audio/previewRegistry';
 import { requireAccount } from '@/lib/auth/requireAccount';
-import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, STORAGE_KEYS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
+import { AMBISONIC_SEND, AUDIO_CONTROL, AUDIO_PLAYBACK, AUDIO_TIMELINE, AUDIO_OUTPUT, DEFAULT_DBFS, LISTENING_GAIN, STORAGE_KEYS, TTS_DEFAULT_LANGUAGE } from '@/utils/constants';
+import { legacySoundVolumesToDbA } from '@/lib/audio/utils/calibrated-level';
 import { apiService } from '@/services/api';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useSpeckleEngineStore } from './speckleEngineStore';
@@ -153,6 +154,7 @@ export interface AudioControlsStoreState {
   // ── State ──
   individualSoundStates: Record<string, SoundState>;
   selectedVariants: Record<number, number>;
+  /** The user's fader level per sound (dB(A) at 1 m), keyed by the track's primary variant id. */
   soundVolumes: Record<string, number>;
   soundTrims: Record<string, TrimRange>;
   /** Mute intent (variant ids). Resolve what is silent with computeMuteSolo / useMuteSolo. */
@@ -250,7 +252,8 @@ export interface AudioControlsStoreState {
   // ── Actions ──
   toggleSound: (soundId: string) => void;
   handleVariantChange: (promptIdx: number, variantIdx: number) => void;
-  handleVolumeChange: (soundId: string, volumeDbfs: number) => void;
+  /** Set a sound's fader level (dB(A) at 1 m). */
+  handleVolumeChange: (soundId: string, levelDbA: number) => void;
   handleTimestampsChange: (soundId: string, timestamps: number[]) => void;
   /** Apply timestamp updates for multiple tracks in a single store commit — one undo entry per gesture, instead of one per affected track. */
   handleTimestampsChangeBatch: (updates: Record<string, number[]>) => void;
@@ -292,7 +295,10 @@ export interface AudioControlsStoreState {
   toggleSoundLoopable: (soundId: string, url: string) => Promise<void>;
   setTimelineDurationMs: (ms: number) => void;
   resetTimelineDurationMs: () => void;
-  /** Global base volume reference level for all generated sounds (dBFS). */
+  /**
+   * Calibration level of every sound file (dBFS): files are calibrated to it and each
+   * sound's dB(A) level is played relative to it. Internal (no longer a user setting).
+   */
   globalBaseDbfs: number;
   setGlobalBaseDbfs: (dbfs: number) => void;
   resetGlobalBaseDbfs: () => void;
@@ -300,12 +306,12 @@ export interface AudioControlsStoreState {
   ttsLanguage: string;
   setTtsLanguage: (lang: string) => void;
   /**
-   * Global IR peak-normalization toggle. Applied by the AudioOrchestrator to
-   * every ambisonic-IR convolution (kept in the store so it survives refresh
-   * and syncs to the user's preferences).
+   * Scene listening gain (dB) on the master bus, before the limiter. Saved with the
+   * scene (`global_settings.listening_gain_db`); a new scene starts at
+   * LISTENING_GAIN.NEW_SCENE_DB, a scene saved before it at 0 dB.
    */
-  normalizeImpulseResponses: boolean;
-  setNormalizeImpulseResponses: (v: boolean) => void;
+  listeningGainDb: number;
+  setListeningGainDb: (db: number) => void;
   /**
    * Selected audio output device (`AudioDeviceInfo.deviceId`). The sentinel
    * AUDIO_OUTPUT.DEFAULT_DEVICE_ID routes playback to the system default output.
@@ -462,7 +468,7 @@ export const audioControlsPartialize = (state: AudioControlsStoreState) => ({
   timelineDurationMs: state.timelineDurationMs,
   globalBaseDbfs: state.globalBaseDbfs,
   ttsLanguage: state.ttsLanguage,
-  normalizeImpulseResponses: state.normalizeImpulseResponses,
+  listeningGainDb: state.listeningGainDb,
   soundTimestamps: state.soundTimestamps,
   soundLoopable: state.soundLoopable,
   excludedIterations: state.excludedIterations,
@@ -520,7 +526,7 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
         ambisonicSendBridgeUrl: AMBISONIC_SEND.BRIDGE.DEFAULT_URL,
         ambisonicSendRotateWithListener: AMBISONIC_SEND.DEFAULT_ROTATE_WITH_LISTENER,
         ambisonicSendStatus: null,
-        normalizeImpulseResponses: false,
+        listeningGainDb: LISTENING_GAIN.NEW_SCENE_DB,
         masterVolume: AUDIO_CONTROL.MASTER_VOLUME.MAX,
         _generatedSounds: [],
         _soundConfigs: [],
@@ -637,9 +643,9 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
           );
         },
 
-        handleVolumeChange: (soundId, volumeDbfs) =>
+        handleVolumeChange: (soundId, levelDbA) =>
           set(
-            (state) => ({ soundVolumes: { ...state.soundVolumes, [soundId]: volumeDbfs } }),
+            (state) => ({ soundVolumes: { ...state.soundVolumes, [soundId]: levelDbA } }),
             false,
             'audio/handleVolumeChange',
           ),
@@ -1043,8 +1049,12 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
         setTtsLanguage: (lang) =>
           set({ ttsLanguage: lang }, false, 'audio/setTtsLanguage'),
 
-        setNormalizeImpulseResponses: (v) =>
-          set({ normalizeImpulseResponses: v }, false, 'audio/setNormalizeImpulseResponses'),
+        setListeningGainDb: (db) =>
+          set(
+            { listeningGainDb: Math.max(LISTENING_GAIN.MIN, Math.min(LISTENING_GAIN.MAX, db)) },
+            false,
+            'audio/setListeningGainDb',
+          ),
 
         setOutputDeviceId: (deviceId) =>
           set({ outputDeviceId: deviceId }, false, 'audio/setOutputDeviceId'),
@@ -2120,6 +2130,13 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
     name: STORAGE_KEYS.AUDIO_CONTROLS,
     storage: createJSONStorage(() => localStorage),
     skipHydration: true,
+    // 1: fader levels (soundVolumes) are dB(A) at 1 m, no longer dBFS.
+    version: 1,
+    migrate: (persisted: unknown, version: number) => {
+      if (version >= 1 || !persisted || typeof persisted !== 'object') return persisted as AudioControlsStoreState;
+      const old = persisted as Record<string, unknown>;
+      return { ...old, soundVolumes: legacySoundVolumesToDbA(old.soundVolumes) } as unknown as AudioControlsStoreState;
+    },
     partialize: (state: AudioControlsStoreState) => {
       // `selectedVariants` is model-bound (keyed by card position) — never persisted.
       const { individualSoundStates, previewingSoundId, _generatedSounds, _soundConfigs, selectedVariants,
@@ -2136,8 +2153,9 @@ export const useAudioControlsStore = create<AudioControlsStoreState>()(
       // Legacy single-solo key (pre multi-solo) — superseded by soloedSounds.
       // ambisonicSendTransport was persisted before it became OS-detected — drop stale values.
       // selectedVariants was persisted before it was recognised as model-bound.
+      // normalizeImpulseResponses: the IR peak normalization was removed.
       const { soloedSound: legacySolo, ambisonicSendTransport: _legacyTransport,
-        selectedVariants: _legacySelectedVariants, ...rest } = persisted ?? {};
+        selectedVariants: _legacySelectedVariants, normalizeImpulseResponses: _legacyNormalize, ...rest } = persisted ?? {};
       return {
         ...current,
         ...rest,

@@ -14,6 +14,7 @@ import {
   type ExportFormat,
 } from '@/lib/audio/SoundscapeExporter';
 import { UI_TIMING } from '@/utils/constants';
+import { legacyDbfsToDbA, levelResolver, playbackGain } from '@/lib/audio/utils/calibrated-level';
 import { useOnFloatingPanelsCollapse } from '@/hooks/useOnFloatingPanelsCollapse';
 import type { SoundEvent } from '@/types';
 import type { AudioOrchestrator } from '@/lib/audio/AudioOrchestrator';
@@ -278,13 +279,13 @@ export function useSpeckleTimeline({
     try {
       const exportState = audioOrchestrator.getExportState();
 
+      // Same gains as live playback (useSpeckleAudioSync): dB(A) at 1 m → playback gain.
+      const levelOf = levelResolver(soundscapeData ?? [], soundVolumes, legacyDbfsToDbA(globalBaseDbfs));
       const soundGains = new Map<string, number>();
       timelineSounds.forEach((ts) => {
         const soundEvent = soundscapeData?.find((s) => s.id === ts.id);
-        const targetVolumeDbfs = soundVolumes[ts.id] ?? soundEvent?.volume_dbfs ?? globalBaseDbfs;
-        const dbDiff = targetVolumeDbfs - globalBaseDbfs;
-        const gain = Math.pow(10, dbDiff / 20);
-        soundGains.set(ts.id, Math.max(0, Math.min(10, gain)));
+        const level = levelOf(ts.id) ?? legacyDbfsToDbA(globalBaseDbfs);
+        soundGains.set(ts.id, playbackGain(level, globalBaseDbfs, soundEvent?.level_profile?.a_correction_db ?? 0));
       });
 
       const { simulationConfigs, activeSimulationIndex } = useAcousticsSimulationStore.getState();
@@ -306,6 +307,7 @@ export function useSpeckleTimeline({
           : listenerOrientation,
         soundGains,
         masterVolume: useAudioControlsStore.getState().masterVolume,
+        listeningGainDb: useAudioControlsStore.getState().listeningGainDb,
         mutedSounds,
         soloedSounds,
         soundTrims,

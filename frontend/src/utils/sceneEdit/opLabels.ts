@@ -21,7 +21,7 @@ export function sceneEditOpLabel(op: SceneEditOp, names: Record<string, string>)
   const who = op.targets.map((t) => names[t] ?? t).join(', ');
   switch (op.op) {
     case 'set_level':
-      return op.delta_db !== null ? `${who} ${signedDb(op.delta_db)}` : `${who} at ${op.db} dBFS`;
+      return op.delta_db !== null ? `${who} ${signedDb(op.delta_db)}` : `${who} at ${op.db} dB(A)`;
     case 'mute': return `Muted ${who}`;
     case 'unmute': return `Unmuted ${who}`;
     case 'solo': return `Solo ${who}`;

@@ -16,6 +16,7 @@ import {
 } from '@/store';
 import type { AnalysisConfig, SoundEvent, SoundGenerationConfig } from '@/types';
 import type { SceneEditOp, SceneEditRefMap } from '@/types/sceneEdit';
+import { LEVEL_DBA } from '@/utils/constants';
 import { applySceneEditOps } from './apply';
 import { buildSceneEditSnapshot } from './snapshot';
 
@@ -44,7 +45,7 @@ const card = (id: string, extra: Partial<SoundGenerationConfig> = {}) =>
   }) as unknown as SoundGenerationConfig;
 
 const event = (id: string, configId: string, promptIndex: number, extra: Partial<SoundEvent> = {}) =>
-  ({ id, config_id: configId, prompt_index: promptIndex, url: `/${id}.wav`, position: [1, 2, 0], volume_dbfs: -20, ...extra }) as unknown as SoundEvent;
+  ({ id, config_id: configId, prompt_index: promptIndex, url: `/${id}.wav`, position: [1, 2, 0], level_dba: 78, ...extra }) as unknown as SoundEvent;
 
 const op = (partial: Partial<SceneEditOp> & Pick<SceneEditOp, 'op'>): SceneEditOp => ({
   targets: [], new_ref: '', db: null, delta_db: null, on: null, start: null, end: null, times_s: [],
@@ -114,14 +115,14 @@ afterEach(() => {
 });
 
 describe('scene edit snapshot', () => {
-  it('lists the scene cards with refs, kinds and levels', () => {
+  it('lists the scene cards with refs, kinds and levels (dB(A) at 1 m)', () => {
     const built = buildSceneEditSnapshot(0, 'English');
     expect(built?.snapshot.cards.map((c) => [c.ref, c.kind, c.name])).toEqual([
       ['S1', 'foley', 'HUM'], ['S2', 'foley', 'STEP'], ['S3', 'speech', 'SOFIA'],
     ]);
     expect(built?.snapshot.cards[2].lines).toEqual(['Hello', 'Bye']);
     expect(built?.snapshot.cards[1].times_s).toEqual([3]);
-    expect(built?.snapshot.cards[0].level_db).toBe(-20);
+    expect(built?.snapshot.cards[0].level_db).toBe(78);
     expect(built?.snapshot.duration_s).toBe(SCENE_SECONDS);
   });
 });
@@ -129,9 +130,16 @@ describe('scene edit snapshot', () => {
 describe('applySceneEditOps', () => {
   it('lowers a level relative to the current one on every variant', () => {
     const ctx = apply(op({ op: 'set_level', targets: ['S1'], delta_db: -6 }));
-    expect(useAudioControlsStore.getState().soundVolumes.generated_HUM_0).toBe(-26);
+    expect(useAudioControlsStore.getState().soundVolumes.generated_HUM_0).toBe(72);
     expect(ctx.labels).toHaveLength(1);
     expect(ctx.needsOrchestrate).toBe(false);
+  });
+
+  it('clamps a level to the category band', () => {
+    apply(op({ op: 'set_level', targets: ['S1'], db: 100 }), op({ op: 'set_level', targets: ['S3'], delta_db: -60 }));
+    const volumes = useAudioControlsStore.getState().soundVolumes;
+    expect(volumes.generated_HUM_0).toBe(LEVEL_DBA.CLAMP.background[1]);
+    expect(volumes.tts_SOFIA_0_Kore).toBe(LEVEL_DBA.CLAMP.speech[0]);
   });
 
   it('mutes whole tracks idempotently', () => {
@@ -156,7 +164,7 @@ describe('applySceneEditOps', () => {
   it('adds a speaker card that later ops can address by its new ref', () => {
     const ctx = apply(
       op({ op: 'add_speaker', new_ref: 'N1', character: 'Marc', lines: ['Sorry, quick question'], times_s: [25], position: [2, 3, 1.6] }),
-      op({ op: 'set_level', targets: ['N1'], db: -24 }),
+      op({ op: 'set_level', targets: ['N1'], db: 62 }),
     );
     const configs = useSoundscapeStore.getState().soundConfigs;
     const added = configs[configs.length - 1];
@@ -165,7 +173,7 @@ describe('applySceneEditOps', () => {
     expect(added.scenarioSource?.speechLines).toEqual(['Sorry, quick question']);
     expect(added.timestamps).toEqual(['00:25']);
     expect(added.position).toEqual([2, 3, 1.6]);
-    expect(added.dbfs).toBe(-24);
+    expect(added.level_dba).toBe(62);
     expect(ctx.regen.generateNew.has(added.config_id as string)).toBe(true);
     expect(ctx.needsOrchestrate).toBe(true);
   });
@@ -173,26 +181,26 @@ describe('applySceneEditOps', () => {
   it('adds a styled speaker at the proposed level', () => {
     apply(op({
       op: 'add_speaker', new_ref: 'N1', character: 'Marc', lines: ['Psst'], position: [2, 3, 1.6],
-      style: 'whispering', db: -30,
+      style: 'whispering', db: 45,
     }));
     const configs = useSoundscapeStore.getState().soundConfigs;
     const added = configs[configs.length - 1];
     expect(added.voice_style).toBe('whispering');
     expect(added.scenarioSource?.voiceStyle).toBe('whispering');
-    expect(added.dbfs).toBe(-30);
+    expect(added.level_dba).toBe(45);
   });
 
   it('restyles a speaker, regenerates it and applies the proposed level', () => {
-    const ctx = apply(op({ op: 'set_style', targets: ['S3'], style: 'shouting', db: -12 }));
+    const ctx = apply(op({ op: 'set_style', targets: ['S3'], style: 'shouting', db: 78 }));
     expect(useSoundscapeStore.getState().soundConfigs[2].voice_style).toBe('shouting');
     expect(ctx.regen.force.has('SOFIA')).toBe(true);
-    expect(useAudioControlsStore.getState().soundVolumes.tts_SOFIA_0_Kore).toBe(-12);
-    expect(useAudioControlsStore.getState().soundVolumes.tts_SOFIA_1_Kore).toBe(-12);
+    expect(useAudioControlsStore.getState().soundVolumes.tts_SOFIA_0_Kore).toBe(78);
+    expect(useAudioControlsStore.getState().soundVolumes.tts_SOFIA_1_Kore).toBe(78);
     expect(ctx.needsOrchestrate).toBe(true);
   });
 
   it('ignores set_style on foley and unchanged styles', () => {
-    const ctx = apply(op({ op: 'set_style', targets: ['S1'], style: 'whispering', db: -30 }));
+    const ctx = apply(op({ op: 'set_style', targets: ['S1'], style: 'whispering', db: 45 }));
     expect(ctx.regen.force.size).toBe(0);
     expect(useAudioControlsStore.getState().soundVolumes.generated_HUM_0).toBeUndefined();
   });
@@ -210,10 +218,10 @@ describe('applySceneEditOps', () => {
   });
 
   it('resolves refs by card identity after an earlier removal in the plan', () => {
-    apply(op({ op: 'remove', targets: ['S1'] }), op({ op: 'set_level', targets: ['S2'], db: -30 }));
+    apply(op({ op: 'remove', targets: ['S1'] }), op({ op: 'set_level', targets: ['S2'], db: 70 }));
     const configs = useSoundscapeStore.getState().soundConfigs;
     expect(configs.map((c) => c.config_id)).toEqual(['STEP', 'SOFIA']);
-    expect(useAudioControlsStore.getState().soundVolumes.generated_STEP_0).toBe(-30);
+    expect(useAudioControlsStore.getState().soundVolumes.generated_STEP_0).toBe(70);
   });
 
   it('is undone in one step', () => {
@@ -222,6 +230,7 @@ describe('applySceneEditOps', () => {
       op({ op: 'add_sound', new_ref: 'N1', name: 'Door', prompt: 'door creak', times_s: [10] }),
     );
     expect(useSoundscapeStore.getState().soundConfigs).toHaveLength(4);
+    expect(useSoundscapeStore.getState().soundConfigs[3].level_dba).toBe(LEVEL_DBA.DEFAULTS.sound_event);
     globalUndo();
     expect(useSoundscapeStore.getState().soundConfigs).toHaveLength(3);
     expect(useAudioControlsStore.getState().soundVolumes.generated_HUM_0).toBeUndefined();

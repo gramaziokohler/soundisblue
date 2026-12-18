@@ -45,9 +45,6 @@ import {
   normalizeTtsModel,
   AUDIO_MODEL_ELEVENLABS,
   DUPLICATE_POSITION_OFFSET,
-  DEFAULT_DBFS,
-  DBFS_MIN,
-  DBFS_MAX,
   TTS_DEFAULT_VOICE,
   DEFAULT_PROMPT_INFLUENCE,
   DEFAULT_SOUND_LOOP,
@@ -107,6 +104,7 @@ import { cardIndexOfPrompt } from '@/lib/audio/utils/mute-solo';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
 import { insertOrchestrateIteration, removeOrchestrateIteration } from '@/lib/audio/orchestrate-iteration-edit';
 import { cleanStyle } from '@/utils/ttsStyle';
+import { backendSoundLevelDbA, dbAToLegacyDbfs, defaultLevelDbA, legacyDbfsToDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 // ─── Module-level concurrency state ──────────────────────────────────────────
 // Multiple generations may run at once (e.g. TTA on the GPU pool while a
@@ -788,14 +786,10 @@ function applyOrchestrateDynamics(
     if (!src) return c;
     const dynamics = entryById.get(scopedEntryKey(src.scenarioId, src.entryId));
     if (!dynamics) return c;
-    const splMatch = dynamics.spl?.match(/(-?\d+(?:\.\d+)?)/);
-    // Clamp to the valid dBFS range — the orchestrator is asked for negative dBFS
-    // (−60..0) but can occasionally emit an out-of-range value; without clamping a
-    // rogue positive value would drive the playback gain into its ceiling.
-    const dbfsVal = splMatch
-      ? Math.max(DBFS_MIN, Math.min(DBFS_MAX, parseFloat(splMatch[1])))
-      : undefined;
-    if (dbfsVal !== undefined) splByIndex.set(index, dbfsVal);
+    // "62 dB(A)" is dB(A) at 1 m; a legacy "-18 dBFS" (or any value ≤ 0) reads +98.
+    // Clamped to the category band: a rogue value never drives the gain to its ceiling.
+    const levelDbA = parseLevelDbA(dynamics.spl, c.category);
+    if (levelDbA !== undefined) splByIndex.set(index, levelDbA);
     // Preserve the user's CURRENT edits on re-orchestration — never fall back to
     // the frozen scenarioSource snapshot for fields the sound section can edit.
     const prevMeta = c.orchestrateMeta;
@@ -803,7 +797,7 @@ function applyOrchestrateDynamics(
     const currentTimestamps = prevMeta?.timestamps ?? src.timestamps;
     return {
       ...c,
-      ...(dbfsVal !== undefined ? { dbfs: dbfsVal } : {}),
+      ...(levelDbA !== undefined ? { level_dba: levelDbA } : {}),
       orchestrateMeta: {
         orchestrateId: orchestrateIdByScenario.get(src.scenarioId) ?? '',
         entryId: src.entryId,
@@ -822,7 +816,7 @@ function applyOrchestrateDynamics(
     if (!events || splByIndex.size === 0) return events;
     return events.map((e) => {
       const spl = splByIndex.get(e.prompt_index);
-      return spl !== undefined ? { ...e, volume_dbfs: spl } : e;
+      return spl !== undefined ? { ...e, level_dba: spl } : e;
     });
   };
 
@@ -840,8 +834,9 @@ function applyOrchestrateDynamics(
  *
  * Scope: the scenes (parentUsageOriginalIndex) of `cardIndices` (all scenes when
  * omitted). A bed whose fader the user moved (`soundVolumes` entry) is left alone —
- * that value wins at playback anyway. Writes the bed card's `dbfs` and its events'
- * `volume_dbfs`, the same fields the orchestrator SPL writes.
+ * that value wins at playback anyway. Writes the bed card's `level_dba` and its events'
+ * `level_dba`, the same fields the orchestrator SPL writes. The maths runs on the legacy
+ * dBFS scale of its constants; levels are converted at this boundary.
  */
 function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
   const state = useSoundscapeStore.getState();
@@ -892,7 +887,7 @@ function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
       : undefined;
     const list = eventsByScene.get(key) ?? [];
     list.push({
-      levelDb: audio.soundVolumes[e.id] ?? e.volume_dbfs ?? config.dbfs ?? DEFAULT_DBFS,
+      levelDb: dbAToLegacyDbfs(audio.soundVolumes[e.id] ?? e.level_dba ?? config.level_dba ?? defaultLevelDbA(config.category)),
       distanceM: distanceBetween(e.position, listener),
       activeSec: activeSeconds(
         sceneSec,
@@ -914,16 +909,16 @@ function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
       isGlobal: isConfigGlobal(config),
       distanceM: distanceBetween(bedEvents[0]?.position, listener),
     });
-    console.log(`[bed-level] card ${cardIdx} "${config.display_name ?? config.prompt ?? ''}" → ${level} dB`);
-    levelByCard.set(cardIdx, level);
+    console.log(`[bed-level] card ${cardIdx} "${config.display_name ?? config.prompt ?? ''}" → ${legacyDbfsToDbA(level)} dB(A)`);
+    levelByCard.set(cardIdx, legacyDbfsToDbA(level));
   }
   if (levelByCard.size === 0) return;
 
   const withLevel = (list: any[] | null): any[] | null =>
-    list?.map((e) => (levelByCard.has(e.prompt_index) ? { ...e, volume_dbfs: levelByCard.get(e.prompt_index) } : e)) ?? null;
+    list?.map((e) => (levelByCard.has(e.prompt_index) ? { ...e, level_dba: levelByCard.get(e.prompt_index) } : e)) ?? null;
   useSoundscapeStore.setState(
     {
-      soundConfigs: configs.map((c, i) => (levelByCard.has(i) ? { ...c, dbfs: levelByCard.get(i) } : c)),
+      soundConfigs: configs.map((c, i) => (levelByCard.has(i) ? { ...c, level_dba: levelByCard.get(i) } : c)),
       generatedSounds: withLevel(state.generatedSounds) ?? state.generatedSounds,
       soundscapeData: withLevel(state.soundscapeData),
     },
@@ -1175,7 +1170,8 @@ export interface SoundscapeStoreState {
   ) => void;
   injectExtractedSEDSounds: (sounds: Array<{
     name: string;
-    dbfs?: number;
+    /** Level in dB(A) at 1 m. */
+    level_dba?: number;
     interval_seconds?: number;
     variants: Array<{ url: string; duration: number }>;
   }>, parentUsageOriginalIndex?: number) => void;
@@ -1975,6 +1971,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 const hasEntities = generationConfigs.some(({ config }) => config.entities?.length);
                 const configsWithNeg = generationConfigs.map(({ config }) => ({
                   ...config,
+                  level_dba: config.level_dba ?? defaultLevelDbA(config.category),
                   negative_prompt: globalNegativePrompt,
                 }));
 
@@ -2028,6 +2025,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                     prompt_index: actualIndex,
                     config_id: originalConfig?.config_id,
                     geometry: sound.geometry || { vertices: [], faces: [] },
+                    // The backend echoes the card level it was sent (legacy: as volume_dbfs).
+                    level_dba: backendSoundLevelDbA(sound)
+                      ?? originalConfig?.level_dba
+                      ?? defaultLevelDbA(originalConfig?.category),
                     ...cardFields,
                   };
                   return event;
@@ -2091,9 +2092,9 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       bumpSamples(originalIndex, 1);
                       return null;
                     }
-                    const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
+                    const resolvedLevel = config.level_dba ?? defaultLevelDbA(config.category);
                     // Files are calibrated to the GLOBAL base anchor; the per-sound
-                    // target level (resolvedDbfs / orchestrator SPL) is applied at
+                    // target level (resolvedLevel / orchestrator SPL) is applied at
                     // playback relative to that anchor. This keeps every source on one
                     // calibration reference so orchestrator mix levels are audible.
                     const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
@@ -2103,7 +2104,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       trimSilence,
                     );
                     const uploadedEvent = createSoundEventFromUpload(
-                      { ...config, dbfs: resolvedDbfs },
+                      { ...config, level_dba: resolvedLevel },
                       audioUrl,
                       originalIndex,
                       total,
@@ -2139,7 +2140,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       signal: controller.signal,
                     });
                     if (!dlRes.ok) throw new Error('Failed to download catalog sound');
-                    const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
+                    const resolvedLevel = config.level_dba ?? defaultLevelDbA(config.category);
                     const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
                       await dlRes.blob(),
                       globalBaseDbfs,
@@ -2147,7 +2148,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                       trimSilence,
                     );
                     const catalogEvent = createSoundEventFromUpload(
-                      { ...config, dbfs: resolvedDbfs },
+                      { ...config, level_dba: resolvedLevel },
                       audioUrl,
                       originalIndex,
                       total,
@@ -2196,7 +2197,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                         display_name: config.display_name || lineText,
                         position: config.position,
                         // Calibrate the WAV to the global anchor; the per-sound level
-                        // (config.dbfs / orchestrator SPL) is applied at playback.
+                        // (config.level_dba / orchestrator SPL) is applied at playback.
                         dbfs: globalBaseDbfs,
                         prompt_index: originalIndex,
                         copy_index: lineIdx,
@@ -2304,7 +2305,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                     isUploaded: true,
                     // Backend echoes the calibration dbfs (global anchor) — the
                     // playback TARGET is the card's own level / orchestrator SPL.
-                    volume_dbfs: originalConfig?.dbfs ?? globalBaseDbfs,
+                    level_dba: originalConfig?.level_dba ?? defaultLevelDbA(originalConfig?.category || 'speech'),
                     category: originalConfig?.category || 'speech',
                     display_name: ttsDisplayName,
                     ...(ttsEntityIndex !== undefined && { entity_index: ttsEntityIndex }),
@@ -2383,7 +2384,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                         loop,
                         promptInfluence: config.prompt_influence ?? DEFAULT_PROMPT_INFLUENCE,
                       });
-                      const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
+                      const resolvedLevel = config.level_dba ?? defaultLevelDbA(config.category);
                       const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
                         rawUrl,
                         globalBaseDbfs,
@@ -2391,7 +2392,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                         elReq.trimSilence,
                       );
                       const baseEvent = createSoundEventFromUpload(
-                        { ...config, dbfs: resolvedDbfs, ...(loop ? { interval_seconds: 0 } : {}) },
+                        { ...config, level_dba: resolvedLevel, ...(loop ? { interval_seconds: 0 } : {}) },
                         audioUrl,
                         originalIndex,
                         total,
@@ -2756,7 +2757,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 loop,
                 promptInfluence: config.prompt_influence ?? DEFAULT_PROMPT_INFLUENCE,
               });
-              const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
+              const resolvedLevel = config.level_dba ?? defaultLevelDbA(config.category);
               const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
                 rawUrl,
                 globalBaseDbfs,
@@ -2772,7 +2773,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               const newCopy = (existingCopyIdx.length > 0 ? Math.max(...existingCopyIdx) : -1) + 1;
 
               const baseEvent = createSoundEventFromUpload(
-                { ...config, dbfs: resolvedDbfs, ...(loop ? { interval_seconds: 0 } : {}) },
+                { ...config, level_dba: resolvedLevel, ...(loop ? { interval_seconds: 0 } : {}) },
                 audioUrl,
                 targetIndex,
                 1,
@@ -2807,6 +2808,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             const configForGeneration = {
               ...config,
               seed_copies: 1,
+              level_dba: config.level_dba ?? defaultLevelDbA(config.category),
               negative_prompt: globalNegativePrompt,
               _regeneration_ts: Date.now(),
             };
@@ -2895,6 +2897,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 copy_index: copyIdx,
                 position,
                 geometry: sound.geometry || { vertices: [], faces: [] },
+                level_dba: backendSoundLevelDbA(sound) ?? config.level_dba ?? defaultLevelDbA(config.category),
                 generated_signature: captureVariantSignature(config, {}),
                 ...(config.directivity ? { directivity: config.directivity } : {}),
                 ...(entityIndex !== undefined && { entity_index: entityIndex }),
@@ -3011,8 +3014,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   style: cleanStyle(config.voice_style),
                   display_name: config.display_name || prompt,
                   position: target.position ?? config.position,
-                  // Calibrate the WAV to the global anchor; config.dbfs is applied at
-                  // playback (volume_dbfs below), so baking it in would apply it twice.
+                  // Calibrate the WAV to the global anchor; config.level_dba is applied at
+                  // playback (level_dba below), so baking it in would apply it twice.
                   dbfs: globalBaseDbfs,
                   prompt_index: target.prompt_index ?? targetIndex,
                   copy_index: target.copy_index ?? variantIdx,
@@ -3046,7 +3049,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 patch = {
                   url: s.url,
                   duration: s.duration ?? target.duration,
-                  volume_dbfs: config.dbfs ?? target.volume_dbfs,
+                  level_dba: config.level_dba ?? target.level_dba,
                 };
               }
             } else if (audioModel === AUDIO_MODEL_ELEVENLABS) {
@@ -3059,7 +3062,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 loop,
                 promptInfluence: config.prompt_influence ?? DEFAULT_PROMPT_INFLUENCE,
               });
-              const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
+              const resolvedLevel = config.level_dba ?? defaultLevelDbA(config.category);
               const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
                 rawUrl,
                 globalBaseDbfs,
@@ -3068,7 +3071,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               );
               patch = {
                 url: audioUrl,
-                volume_dbfs: resolvedDbfs,
+                level_dba: resolvedLevel,
                 ...(noise_trim ? { noise_trim } : {}),
               };
             } else {
@@ -3077,6 +3080,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 ...config,
                 prompt,
                 seed_copies: 1,
+                level_dba: config.level_dba ?? defaultLevelDbA(config.category),
                 negative_prompt: state.globalNegativePrompt,
                 _regeneration_ts: Date.now(),
               };
@@ -3115,7 +3119,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   duration: s.duration ?? target.duration,
                   geometry: s.geometry || target.geometry,
                   ...(s.noise_trim ? { noise_trim: s.noise_trim } : {}),
-                  ...(s.volume_dbfs !== undefined ? { volume_dbfs: s.volume_dbfs } : {}),
+                  ...(backendSoundLevelDbA(s) !== undefined ? { level_dba: backendSoundLevelDbA(s) } : {}),
                 };
               }
             }
@@ -3350,7 +3354,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 seed_copies: newConfig.seed_copies,
                 scenarioSource: newConfig.scenarioSource,
                 orchestrateMeta: newConfig.orchestrateMeta,
-                dbfs: newConfig.dbfs,
+                level_dba: newConfig.level_dba,
                 interval_seconds: newConfig.interval_seconds,
                 timestamps: newConfig.timestamps,
                 duration: newConfig.duration,
@@ -4269,7 +4273,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               // Update metadata only — preserve generation state
               updatedConfigs[existingIdx] = {
                 ...updatedConfigs[existingIdx],
-                dbfs: s.dbfs ?? updatedConfigs[existingIdx].dbfs,
+                level_dba: s.level_dba ?? updatedConfigs[existingIdx].level_dba,
                 interval_seconds: s.interval_seconds ?? updatedConfigs[existingIdx].interval_seconds,
               };
               // Update variant URLs in existing events
@@ -4294,7 +4298,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 steps: globalSteps,
                 type: 'upload' as import('@/types').CardType,
                 display_name: s.name,
-                dbfs: s.dbfs,
+                level_dba: s.level_dba,
                 interval_seconds: s.interval_seconds,
                 parentUsageOriginalIndex,
               });
@@ -4309,7 +4313,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   prompt_index: promptIndex,
                   config_id: sedConfigId,
                   total_copies: vi,
-                  volume_dbfs: s.dbfs ?? DEFAULT_DBFS,
+                  level_dba: s.level_dba ?? defaultLevelDbA(),
                   interval_seconds: s.interval_seconds ?? 30,
                   isUploaded: true,
                 });

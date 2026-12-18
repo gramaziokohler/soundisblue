@@ -242,6 +242,9 @@ class ImpulseResponseMetadata(BaseModel):
     # Measured at upload, or carried over from the simulation results for an imported run IR.
     acoustic_parameters: Optional[dict] = None
     acoustic_parameters_bands: Optional[dict] = None
+    # Noise-free MTF and band gains re 1 m of this IR (measure_ir's ``speech_transfer``); an uploaded file of
+    # unknown scale has no gains
+    speech_transfer: Optional[dict] = None
 
 
 class ImpulseResponseListResponse(BaseModel):
@@ -628,6 +631,7 @@ class SoundscapeIRMetadata(BaseModel):
     peak_amplitude: Optional[float] = None
     acoustic_parameters: Optional[dict] = None
     acoustic_parameters_bands: Optional[dict] = None
+    speech_transfer: Optional[dict] = None
 
 
 class SoundscapeSimulationSettings(BaseModel):
@@ -683,6 +687,7 @@ class PffdtdFreeIRFile(BaseModel):
     ir_file: str                         # GET /api/pffdtd/get-result-file/{simulation_id}/wav?ir_filename=
     acoustic_parameters: Optional[dict] = None        # single numbers of this IR (same analysis as the run's)
     acoustic_parameters_bands: Optional[dict] = None  # per octave band, nothing above the run's fmax
+    speech_transfer: Optional[dict] = None            # noise-free MTF and band gains re 1 m, nothing above fmax
 
 
 class PffdtdFreeIRResponse(BaseModel):

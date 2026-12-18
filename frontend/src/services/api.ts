@@ -1396,6 +1396,21 @@ export const apiService = {
     return response.json();
   },
 
+  /**
+   * A grid listener's speech transfer file (each point's MTF per source, lib/acoustics/grid-speech.ts
+   * reads it); null for a run from before it existed.
+   */
+  async getGridSpeech(simulationId: string, gridId: string): Promise<ArrayBuffer | null> {
+    const response = await fetchWithErrorHandling(
+      `${API_BASE_URL}/api/pyroomacoustics/grid-speech/${encodeURIComponent(simulationId)}/${encodeURIComponent(gridId)}`,
+      undefined,
+      'Load grid speech transfer'
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(await responseErrorDetail(response, 'Failed to load the grid speech transfer'));
+    return response.arrayBuffer();
+  },
+
   /** The sound paths a run recorded at one grid point (no render); null when the run kept none. */
   async getGridPointPaths(simulationId: string, gridId: string, pointIndex: number): Promise<AcousticPathsPayload | null> {
     const response = await fetchWithErrorHandling(

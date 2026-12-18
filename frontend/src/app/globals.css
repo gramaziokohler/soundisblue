@@ -1226,10 +1226,6 @@ canvas {
     opacity: 1;
   }
 }
-/* A chip that stands for something that will be redone on send (typology removed). */
-.bubble-chip--dashed {
-  border-style: dashed;
-}
 /* Free-text input of an EditableTextChip (e.g. the speech language). */
 .bubble-chip__input--text {
   width: 12ch;

@@ -290,7 +290,8 @@ def test_every_zone_file_of_a_sent_scene_is_listed():
     package = extract_package(_zoned_source(), scene_numbers=[0])
     assert package_analysis_files(package) == [
         "analysis_an1.json",
-        "scenarios_sc1.json", "scenarios_sc-kitchen.json", "scenarios_fol-kitchen.json", "scenarios_sc-hall.json",
+        # Foley results live on the card (foleyResult): a foley id names no file to copy.
+        "scenarios_sc1.json", "scenarios_sc-kitchen.json", "scenarios_sc-hall.json",
     ]
 
 

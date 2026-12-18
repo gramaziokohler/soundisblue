@@ -61,6 +61,7 @@ def env(tmp_path, monkeypatch):
     grid_dir.mkdir(parents=True)
     grid_heatmap_store.store_path(sim, GRID).write_bytes(b"npz")
     grid_heatmap_store.heatmap_path(sim, GRID).write_text("{}", encoding="utf-8")
+    grid_heatmap_store.speech_path(sim, GRID).write_bytes(b"speech")
     grid_heatmap_store.paths_path(sim, GRID).write_text(json.dumps({"receivers": [{"id": f"{GRID}-0"}]}), encoding="utf-8")
     (temp / f"simulation_{sim}_results.json").write_text("{}", encoding="utf-8")
     (temp / f"pffdtd_{sim}_results.json").write_text("{}", encoding="utf-8")
@@ -70,6 +71,7 @@ def env(tmp_path, monkeypatch):
 def _requests(sim: str):
     return [
         ("get", f"/api/pyroomacoustics/grid-heatmap/{sim}/{GRID}", {}),
+        ("get", f"/api/pyroomacoustics/grid-speech/{sim}/{GRID}", {}),
         ("get", f"/api/pyroomacoustics/grid-point-paths/{sim}/{GRID}/0", {}),
         ("post", "/api/pyroomacoustics/grid-point-ir", {"json": {"simulation_id": sim, "grid_id": GRID, "point_index": 0}}),
         ("get", f"/api/pyroomacoustics/get-result-file/{sim}/json", {}),

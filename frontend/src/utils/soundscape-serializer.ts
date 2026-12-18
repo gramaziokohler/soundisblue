@@ -40,7 +40,7 @@ import { newConfigId } from '@/utils/config-id';
 import { pickGeometricEngineSettings } from '@/lib/acoustics/geometric-engine';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
 import { captureGenerationSignature } from '@/utils/generationSignature';
-import { zoneFileIds } from '@/utils/sceneZones';
+import { sceneScenarioIds } from '@/utils/sceneZones';
 import { customMaterialRecordsFor, useCustomMaterialStore } from '@/store/customMaterialStore';
 import { directivityRecordsFor, isLibraryDirectivityId, useDirectivityStore } from '@/store/directivityStore';
 import type { SoundDirectivity } from '@/types/directivity';
@@ -560,6 +560,7 @@ export function buildSoundscapeSavePayload(
             peak_amplitude: m.peakAmplitude ?? m.peak_amplitude,
             acoustic_parameters: m.acousticParameters ?? m.acoustic_parameters,
             acoustic_parameters_bands: m.acoustic_parameters_bands,
+            speech_transfer: m.speech_transfer,
           };
         }
       }
@@ -1141,6 +1142,7 @@ export function restoreSoundscapeState(
             peak_amplitude: irData.peak_amplitude,
             acoustic_parameters: irData.acoustic_parameters,
             acoustic_parameters_bands: irData.acoustic_parameters_bands,
+            speech_transfer: irData.speech_transfer,
             // camelCase aliases (for any code that uses TS interface keys)
             originalChannels: irData.original_channels,
             sampleRate: irData.sample_rate,
@@ -1454,10 +1456,11 @@ if (mc.analysisResult?.architecturalObjects) {
     }
     if (config.type === 'scenario') {
       const sc = config as any;
-      if (sc.scenarioId) scenario_ids.push(sc.scenarioId);
-      if (sc.foleyResult?.foleyId) scenario_ids.push(sc.foleyResult.foleyId);
-      // Every zone's scenario and foley file too, or the 24 h janitor deletes them.
-      scenario_ids.push(...zoneFileIds(config));
+      // The scenario files the agents read back (foley, speech, orchestration), the card's own and every zone's,
+      // or the 24 h janitor deletes them. Foley and speech results live on the card itself: no file to keep.
+      for (const id of [sc.scenarioId, ...sceneScenarioIds(config)]) {
+        if (id && !scenario_ids.includes(id)) scenario_ids.push(id);
+      }
     }
   }
 

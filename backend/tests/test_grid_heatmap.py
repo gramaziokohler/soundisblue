@@ -10,6 +10,8 @@ A 6 x 5 x 3 m shoebox far from the origin, two sources, a 3-point grid (one poin
 * rendering twice gives the same IR, the second request finds the files, and the results JSON gains the
   point's entries (without acoustic analysis) without losing the run's;
 * the run keeps each point's own sound paths up to the card's paths order;
+* the run writes each point's noise-free MTF per source (``speech.bin``, from the heatmap's 4 ms energy bins):
+  it reads back as written, outside points have none, and 1000 points x 5 sources stay near 0.5 MB;
 * the settings a grid run refuses (SOA, an FDN tail, diffraction).
 """
 
@@ -32,6 +34,7 @@ from services import grid_heatmap_store, grid_point_ir_service  # noqa: E402
 from services.compas_acoustics_engine import EngineSettings, simulate_pairs  # noqa: E402
 from services.grid_heatmap_service import grid_settings_error, run_grid_heatmap, split_grid_pairs  # noqa: E402
 from services.pyroomacoustics_room_builder import room_offset  # noqa: E402
+from utils.room_acoustics.sti import sti_from_mtf  # noqa: E402
 from services.simulation_mesh_service import MeshPrepOptions, SimulationMeshService  # noqa: E402
 
 ORIGIN = np.array([120.0, 80.0, 0.0])   # far from the origin: the documents must come back in model coordinates
@@ -156,6 +159,39 @@ def test_a_point_outside_the_room_exports_a_silent_ir(run):
     files = grid_point_ir_service.render_point(run["sim"], GRID, 2)
     results = json.loads((run["tmp"] / f"simulation_{run['sim']}_results.json").read_text())["results"]
     assert all(r.get("no_sound_path") for r in results if r["receiver_id"] == f"{GRID}-2") and len(files) == 2
+
+
+def test_the_run_writes_each_points_speech_transfer(run):
+    header, mtf = grid_heatmap_store.read_speech(grid_heatmap_store.speech_path(run["sim"], GRID))
+    assert header["sources"] == ["s1", "s2"] and header["points"] == 3
+    assert header["bands"] == [125, 250, 500, 1000, 2000, 4000, 8000] and len(header["modulation_frequencies"]) == 14
+    assert mtf.shape == (2, 3, 7, 14)
+    assert np.all(np.isnan(mtf[:, 2]))                       # the point above the ceiling
+    inside = mtf[:, :2]
+    assert np.all((inside >= 0) & (inside <= 1))
+    # a reverberant room: the MTF falls with the modulation frequency, and a near source keeps more of it
+    assert np.all(inside[..., 0] > inside[..., -1])
+    doc = json.loads(grid_heatmap_store.heatmap_path(run["sim"], GRID).read_text())
+    near = 0 if doc["sources"][0]["points"][0]["single"]["spl"] > doc["sources"][1]["points"][0]["single"]["spl"] else 1
+    assert sti_from_mtf(inside[near, 0]) > sti_from_mtf(inside[1 - near, 0]) - 0.02
+
+
+def test_speech_transfer_round_trip_and_size(tmp_path):
+    rng = np.random.default_rng(0)
+    n_sources, n_points = 5, 1000
+    mtf = rng.uniform(0, 1, (n_sources, n_points, 7, 14))
+    mtf[1, 7] = np.nan                                        # a point outside the room
+    mtf[3, 9, 6] = np.nan                                     # a band without energy
+    path = tmp_path / "grid_g_speech.bin"
+    grid_heatmap_store.write_speech(path, [f"s{i}" for i in range(n_sources)], mtf)
+    header, back = grid_heatmap_store.read_speech(path)
+    assert header["sources"] == [f"s{i}" for i in range(n_sources)] and header["points"] == n_points
+    assert np.array_equal(np.isnan(back), np.isnan(mtf))
+    finite = ~np.isnan(mtf)
+    assert np.max(np.abs(back[finite] - mtf[finite])) <= 0.5 / header["quantisation"]["scale"] + 1e-9
+    assert path.stat().st_size < 0.55e6
+    with pytest.raises(ValueError):
+        grid_heatmap_store.write_speech(path, ["s0"], mtf)
 
 
 def test_t30_falls_back_to_t20_where_the_decay_is_too_short():

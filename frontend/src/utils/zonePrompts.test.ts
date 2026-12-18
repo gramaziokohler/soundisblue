@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FoleySoundEvent, SceneZoneRun, ScenarioConfig } from '@/types/analysis';
-import { scenarioSourcePrompts, sharedBedPrompts, zonedScenePrompts } from './zonePrompts';
+import { missingZonedPromptScope, scenarioSourcePrompts, sharedBedPrompts, zonedScenePrompts } from './zonePrompts';
 
 const foleyEvent = (id: string, soundName: string, extra: Partial<FoleySoundEvent> = {}): FoleySoundEvent => ({
   id,
@@ -62,7 +62,7 @@ describe('scenarioSourcePrompts', () => {
 describe('zonedScenePrompts', () => {
   const sc = {
     zoneRuns: [zoneRun('zone_1', 'scn-a', 'fol-a'), zoneRun('zone_2', 'scn-b', 'fol-a')],
-    sharedBeds: { beds: [bed] },
+    sharedBeds: { beds: [bed], done: true },
   } as Pick<ScenarioConfig, 'zoneRuns' | 'sharedBeds'>;
 
   it('gives two zones with the same entry ids distinct cards, each in its zone group', () => {
@@ -96,5 +96,33 @@ describe('sharedBedPrompts', () => {
     const [p] = sharedBedPrompts([bed]);
     expect(p).toMatchObject({ text: 'Room tone sound', displayName: 'Room tone', selected: true, position: [5, 5, 1.5] });
     expect(p.metadata).toMatchObject({ dbfs: -44, category: 'background sound', spatial: false, duration_seconds: 30 });
+  });
+});
+
+describe('missing prompts of a split scene', () => {
+  const sc = {
+    zoneRuns: [zoneRun('zone_1', 'scn-a', 'fol-a'), zoneRun('zone_2', 'scn-b', 'fol-b')],
+    sharedBeds: { beds: [bed], done: true },
+  } as Pick<ScenarioConfig, 'zoneRuns' | 'sharedBeds'>;
+  const bedCard = { prompt: 'Room tone sound', display_name: 'Room tone' };
+
+  it('names the zones with results but no card in their group, and the beds no card holds', () => {
+    expect(missingZonedPromptScope(sc, [])).toEqual({ groupIds: ['zone_1', 'zone_2'], bedIds: ['bed_1'] });
+    expect(missingZonedPromptScope(sc, [{ prompt: 'Cups', sceneGroupId: 'zone_1' }, bedCard])).toEqual({ groupIds: ['zone_2'], bedIds: [] });
+  });
+
+  it('is null once every zone and bed has its cards; a zone that produced nothing is never missing', () => {
+    const cards = [{ prompt: 'x', sceneGroupId: 'zone_1' }, { prompt: 'y', sceneGroupId: 'zone_2' }, bedCard];
+    expect(missingZonedPromptScope(sc, cards)).toBeNull();
+    const empty = { ...zoneRun('zone_3', 'scn-c', 'fol-c'), foleyResult: null, speechResult: null, selectedFoleyKeys: [] };
+    expect(missingZonedPromptScope({ ...sc, zoneRuns: [...sc.zoneRuns!, empty] }, cards)).toBeNull();
+  });
+
+  it('limits the prompts to the given zones and beds', () => {
+    const prompts = zonedScenePrompts(sc, { groupIds: ['zone_2'], bedIds: [] });
+    expect(prompts.length).toBeGreaterThan(0);
+    expect(prompts.every((p) => p.metadata?.sceneGroupId === 'zone_2')).toBe(true);
+    const bedsOnly = zonedScenePrompts(sc, { groupIds: [], bedIds: ['bed_1'] });
+    expect(bedsOnly.map((p) => p.displayName)).toEqual(['Room tone']);
   });
 });

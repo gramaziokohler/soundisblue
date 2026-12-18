@@ -503,8 +503,8 @@ export interface SerializedAnalysisConfig {
   zoneRuns?: import('./analysis').SceneZoneRun[];
   /** Scenario cards: the zones step's answer ('single' | 'zones'). */
   zonesDecision?: 'single' | 'zones';
-  /** Scenario cards split into zones: the Shared group's beds. */
-  sharedBeds?: { beds: import('./analysis').SharedBed[] };
+  /** Scenario cards split into zones: the Shared group's beds (`done` absent in early saves = not done). */
+  sharedBeds?: { beds: import('./analysis').SharedBed[]; done?: boolean };
   // Hierarchical: generated prompts for this analysis card
   prompts?: Array<{
     id: string;

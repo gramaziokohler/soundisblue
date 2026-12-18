@@ -82,6 +82,92 @@ export function sceneScenarioIds(sc: Pick<ScenarioConfig, 'scenarioId' | 'zoneRu
   return sc.scenarioId ? [sc.scenarioId] : [];
 }
 
+/**
+ * Scenario ids "Re-orchestrate timeline" runs for the scene shown: every zone's of a split scene, else the scenario of
+ * the cards shown (`shownScenarioId`); undefined = every scenario.
+ */
+export function sceneReorchestrateIds(
+  sc: Pick<ScenarioConfig, 'scenarioId' | 'zoneRuns'> | undefined,
+  shownScenarioId: string | undefined,
+): string[] | undefined {
+  if (sc && isZonedScenario(sc)) return sceneScenarioIds(sc);
+  return shownScenarioId ? [shownScenarioId] : undefined;
+}
+
+/**
+ * Scenario a sound card of the scene orchestrates under, from its group: its zone's slot on a split scene (a card in
+ * the Shared group, or in a group with no slot, has none), the scene's own scenario otherwise.
+ */
+export function scenarioIdForGroup(
+  sc: Pick<ScenarioConfig, 'scenarioId' | 'zoneRuns'>,
+  sceneGroupId: string | undefined,
+): string | null {
+  if (!isZonedScenario(sc)) return sc.scenarioId ?? null;
+  return sceneGroupId ? zoneRunOf(sc, sceneGroupId)?.scenarioId ?? null : null;
+}
+
+/** The scene's scenario events as text lines ("MM:SS description"); a split scene's per zone, under its zone title. */
+export function sceneScenarioNarrative(sc: Pick<ScenarioConfig, 'scenarioResult' | 'zoneRuns' | 'sceneGroups'>): string {
+  const lines = (result: ScenarioConfig['scenarioResult']) =>
+    (result?.scenarios?.[0]?.events ?? []).map((e) => `${e.timestamp} ${e.description}`);
+  if (!isZonedScenario(sc)) return lines(sc.scenarioResult).join('\n');
+  const titles = new Map((sc.sceneGroups ?? []).map((g) => [g.id, g.name]));
+  return (sc.zoneRuns ?? [])
+    .flatMap((r) => {
+      const events = lines(r.scenarioResult);
+      return events.length > 0 ? [`${titles.get(r.groupId) ?? r.groupId}:`, ...events] : [];
+    })
+    .join('\n');
+}
+
+/** The shared-beds agent answered for this split scene (the crowd bed alone does not count). */
+export function sharedBedsDone(sc: Pick<ScenarioConfig, 'sharedBeds'>): boolean {
+  return sc.sharedBeds?.done === true;
+}
+
+/** A split scene with a zone slot still missing its scenario, foley or speech (its run must not end as done). */
+export function hasUnfinishedZones(sc: ScenarioConfig): boolean {
+  return isZonedScenario(sc) && (sc.zoneRuns ?? []).some((r) => !isZoneFoleyDone(sc, r));
+}
+
+/** What the expert scene card shows of the pipeline: scenario done, foley done, foley sound count. */
+export interface SceneCardSteps {
+  scenarioDone: boolean;
+  foleyDone: boolean;
+  foleyCount: number;
+}
+
+function foleyCountOf(foley: FoleyResult | null): number {
+  return foley?.scenarios.reduce((n, s) => n + s.sound_events.length, 0) ?? 0;
+}
+
+/** The expert card's steps: a split scene's from every zone slot (done = done in every zone), else the card's own. */
+export function sceneCardSteps(sc: ScenarioConfig): SceneCardSteps {
+  if (!isZonedScenario(sc)) {
+    return { scenarioDone: sc.scenarioResult !== null, foleyDone: !!sc.foleyResult, foleyCount: foleyCountOf(sc.foleyResult) };
+  }
+  const runs = sc.zoneRuns ?? [];
+  const scenarioDone = allZoneScenariosReady(sc);
+  return {
+    scenarioDone,
+    foleyDone: scenarioDone && runs.every((r) => !!r.foleyResult),
+    foleyCount: runs.reduce((n, r) => n + foleyCountOf(r.foleyResult), 0),
+  };
+}
+
+/** One-line summary of a collapsed expert scene card ('' before a scenario). */
+export function sceneCardCollapsedInfo(sc: ScenarioConfig): string {
+  const { scenarioDone, foleyDone, foleyCount } = sceneCardSteps(sc);
+  const sounds = `${foleyCount} foley sound${foleyCount !== 1 ? 's' : ''}`;
+  if (isZonedScenario(sc)) {
+    const zones = sc.zoneRuns?.length ?? 0;
+    if (foleyDone) return `(${sounds} · ${zones} zones)`;
+    return scenarioDone ? `(${zones} zone scenarios)` : '';
+  }
+  if (foleyDone) return `(${sounds})`;
+  return scenarioDone ? '(scenario generated)' : '';
+}
+
 /** Scenario and foley file ids of the zone slots (saved with the project, or the 24 h janitor deletes them). */
 export function zoneFileIds(sc: Pick<ScenarioConfig, 'zoneRuns'>): string[] {
   return (sc.zoneRuns ?? []).flatMap((r) => [r.scenarioId, r.foleyResult?.foleyId].filter((id): id is string => !!id));

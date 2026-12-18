@@ -13,7 +13,13 @@ import {
   sceneStepLabel,
   sceneStepWeight,
 } from '@/utils/sceneWorkflow';
-import { allZoneScenariosReady, isZoneFoleyDone, isZonedScenario, sceneScenarioIds } from '@/utils/sceneZones';
+import {
+  allZoneScenariosReady,
+  hasUnfinishedZones,
+  isZoneFoleyDone,
+  isZonedScenario,
+  sceneScenarioIds,
+} from '@/utils/sceneZones';
 import { useCardAnalysisStatus } from './useCardAnalysisStatus';
 
 const PERCENT = 100;
@@ -146,8 +152,9 @@ export function useSceneProgress(scene: SoundScene): SceneProgress {
       };
     }
 
-    // Idle: derive completed steps from the cards.
-    if (scene.soundCount > 0 && scene.generatedCount === scene.soundCount) {
+    // Idle: derive completed steps from the cards. A split scene with a zone still missing its sounds is not done.
+    const unfinishedZones = scenario?.type === 'scenario' && hasUnfinishedZones(scenario);
+    if (scene.soundCount > 0 && scene.generatedCount === scene.soundCount && !unfinishedZones) {
       return { status: 'done', step: null, fraction: 1, statusText: `${scene.soundCount} sounds`, ...IDLE_DETAIL };
     }
     let fraction = 0;

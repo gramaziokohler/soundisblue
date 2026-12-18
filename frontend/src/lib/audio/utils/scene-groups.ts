@@ -115,7 +115,10 @@ export function sceneGroupLayoutKey(analysisConfigs: ReadonlyArray<SceneGroupCar
     .join('|');
 }
 
-/** Group key of each prompt (a speech line resolves to its card); null for a card outside any scene. */
+/**
+ * Group key of each prompt (a speech line resolves to its card); null for a card outside any scene, and for a card of
+ * a scene with no stored group (it shows no group header, so a stale Shared mute / solo / fader can never reach it).
+ */
 export function buildGroupOfPrompt(
   soundConfigs: ReadonlyArray<SceneGroupSoundCard | undefined>,
   analysisConfigs: ReadonlyArray<SceneGroupCard | undefined>,
@@ -124,7 +127,7 @@ export function buildGroupOfPrompt(
     const usageIndex = sound?.parentUsageOriginalIndex;
     if (usageIndex === undefined || usageIndex === null || usageIndex < 0) return null;
     const card = analysisConfigs[usageIndex];
-    if (!card) return null;
+    if (!card || storedGroups(card).length === 0) return null;
     return sceneGroupKey(sceneIdOf(card, usageIndex), resolvedGroupId(card, sound?.sceneGroupId));
   });
   return (promptIndex) => byCard[cardIndexOfPrompt(promptIndex)] ?? null;
@@ -192,6 +195,25 @@ export function withoutSceneGroupKeys(mix: SceneGroupMix, drop: (key: string) =>
     soloedGroups: new Set([...mix.soloedGroups].filter((key) => !drop(key))),
     groupVolumesDb: Object.fromEntries(Object.entries(mix.groupVolumesDb).filter(([key]) => !drop(key))),
   };
+}
+
+/**
+ * The group-mix keys (mute, solo, fader) of scene `sceneId` to drop when its stored groups go from `before` to
+ * `after`: every key of the scene once only Shared is left, else the keys of the groups removed.
+ */
+export function staleSceneGroupKeys(
+  sceneId: string,
+  before: ReadonlyArray<SceneGroup> | undefined,
+  after: ReadonlyArray<SceneGroup> | undefined,
+): (key: string) => boolean {
+  const remaining = storedGroups({ sceneGroups: [...(after ?? [])] });
+  if (remaining.length === 0) {
+    const prefix = sceneGroupKeyPrefix(sceneId);
+    return (key) => key.startsWith(prefix);
+  }
+  const kept = new Set(remaining.map((g) => g.id));
+  const removed = new Set(storedGroups({ sceneGroups: [...(before ?? [])] }).filter((g) => !kept.has(g.id)).map((g) => sceneGroupKey(sceneId, g.id)));
+  return (key) => removed.has(key);
 }
 
 /** Group key → the scene (its card index) and the group; null when no scene card has that key. */

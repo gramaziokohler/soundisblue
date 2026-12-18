@@ -122,6 +122,8 @@ describe('shouldAskZones', () => {
     scope: undefined,
     zonesDecision: undefined,
     hasZoneGroups: false,
+    hasScenario: false,
+    hasSounds: false,
     isMember: true,
   };
 
@@ -148,6 +150,11 @@ describe('shouldAskZones', () => {
     expect(shouldAskZones({ ...base, zonesDecision: 'single' })).toBe(false);
     expect(shouldAskZones({ ...base, zonesDecision: 'zones' })).toBe(false);
     expect(shouldAskZones({ ...base, hasZoneGroups: true })).toBe(false);
+  });
+
+  it('does not pause a scene that already has a scenario or sound cards (made before zones existed, or by hand)', () => {
+    expect(shouldAskZones({ ...base, hasScenario: true })).toBe(false);
+    expect(shouldAskZones({ ...base, hasSounds: true })).toBe(false);
   });
 });
 

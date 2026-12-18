@@ -195,10 +195,49 @@ export function sharedBedPrompts(beds: SharedBed[]): TextPromptResult[] {
   }));
 }
 
-/** Prompts of a split scene: every zone slot's entries in its zone group, then the Shared beds. */
-export function zonedScenePrompts(sc: Pick<ScenarioConfig, 'zoneRuns' | 'sharedBeds'>): TextPromptResult[] {
-  return [
-    ...(sc.zoneRuns ?? []).flatMap((run) => scenarioSourcePrompts(run, run.groupId)),
-    ...sharedBedPrompts(sc.sharedBeds?.beds ?? []),
-  ];
+/** Part of a split scene to send to sound generation: these zone groups and these Shared beds. */
+export interface ZonedPromptScope {
+  groupIds: string[];
+  bedIds: string[];
+}
+
+/** Prompts of a split scene: every zone slot's entries in its zone group, then the Shared beds; `only` limits both. */
+export function zonedScenePrompts(
+  sc: Pick<ScenarioConfig, 'zoneRuns' | 'sharedBeds'>,
+  only?: ZonedPromptScope,
+): TextPromptResult[] {
+  const runs = (sc.zoneRuns ?? []).filter((run) => !only || only.groupIds.includes(run.groupId));
+  const beds = (sc.sharedBeds?.beds ?? []).filter((bed) => !only || only.bedIds.includes(bed.id));
+  return [...runs.flatMap((run) => scenarioSourcePrompts(run, run.groupId)), ...sharedBedPrompts(beds)];
+}
+
+/** The sound-card fields that tell which zone or bed of a split scene already has its card. */
+interface ZonedSceneCard {
+  prompt: string;
+  display_name?: string;
+  sceneGroupId?: string;
+}
+
+/** A bed card is matched like `setSoundConfigsFromPrompts` matches a re-sent prompt: same text and name. */
+function holdsBed(card: ZonedSceneCard, bed: SharedBed): boolean {
+  const [prompt] = sharedBedPrompts([bed]);
+  return card.prompt.trim().toLowerCase() === prompt.text.trim().toLowerCase()
+    && (card.display_name || '') === (prompt.displayName || '');
+}
+
+/**
+ * What a split scene still has to send to sound generation, given its current sound cards: the zones whose results
+ * give prompts but that have no card in their group (a zone that failed in the first pass, then resumed), and the
+ * beds no card holds. Null when nothing is missing, so existing cards are never sent (and reset) twice.
+ */
+export function missingZonedPromptScope(
+  sc: Pick<ScenarioConfig, 'zoneRuns' | 'sharedBeds'>,
+  sceneCards: ReadonlyArray<ZonedSceneCard>,
+): ZonedPromptScope | null {
+  const groupIds = (sc.zoneRuns ?? [])
+    .filter((run) => scenarioSourcePrompts(run, run.groupId).length > 0)
+    .filter((run) => !sceneCards.some((card) => card.sceneGroupId === run.groupId))
+    .map((run) => run.groupId);
+  const bedIds = (sc.sharedBeds?.beds ?? []).filter((bed) => !sceneCards.some((card) => holdsBed(card, bed))).map((bed) => bed.id);
+  return groupIds.length > 0 || bedIds.length > 0 ? { groupIds, bedIds } : null;
 }

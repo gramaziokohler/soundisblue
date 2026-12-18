@@ -7,6 +7,7 @@ import { usePlan } from '@/hooks/usePlan';
 import { requireAccount } from '@/lib/auth/requireAccount';
 import { planLockText } from '@/lib/plan/planAccess';
 import { scenarioIdOfSound } from '@/utils/generationScenario';
+import { sceneReorchestrateIds } from '@/utils/sceneZones';
 import { useMuteSolo } from '@/hooks/useMuteSolo';
 import { useMemo, useCallback, useEffect, useState, useRef } from "react";
 import type { SoundGenerationSectionProps } from "@/types/components";
@@ -1455,12 +1456,15 @@ export function SoundGenerationSection({
     () => orchestrateInputsSignature(soundConfigs),
     [soundConfigs],
   );
-  // Re-orchestrate only the scenario currently shown in the Sounds step.
-  const activeScenarioId = useMemo(
-    () => filteredCardItems.find((item) => item.originalConfig.scenarioSource)
-      ?.originalConfig.scenarioSource?.scenarioId,
-    [filteredCardItems],
-  );
+  // Re-orchestrate only the scene currently shown in the Sounds step: its scenario, or every zone's of a split scene.
+  const activeScenarioIds = useMemo(() => {
+    const shown = filteredCardItems.find((item) => item.originalConfig.scenarioSource)
+      ?.originalConfig.scenarioSource?.scenarioId;
+    const parent = visibleParentUsageIndex !== null && visibleParentUsageIndex !== undefined
+      ? analysisConfigs[visibleParentUsageIndex]
+      : undefined;
+    return sceneReorchestrateIds(parent?.type === 'scenario' ? parent : undefined, shown);
+  }, [filteredCardItems, visibleParentUsageIndex, analysisConfigs]);
 
   const showReorchestrate = !isSoundGenerating
     && pendingCardCount === 0
@@ -1469,8 +1473,8 @@ export function SoundGenerationSection({
     && currentOrchestrateSignature !== orchestrateBaselineSignature;
 
   const handleReorchestrate = useCallback(() => {
-    void reorchestrateTimeline(activeScenarioId);
-  }, [reorchestrateTimeline, activeScenarioId]);
+    void reorchestrateTimeline(activeScenarioIds);
+  }, [reorchestrateTimeline, activeScenarioIds]);
 
   const footer = (isSoundGenerating || isReorchestrating || showGenerateAll || hasPendingScenarioCards || showReorchestrate) ? (
     <div className="flex flex-col gap-2 pt-2">

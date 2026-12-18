@@ -1580,7 +1580,8 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
       if (saved.viewpointListenerId) config.viewpointListenerId = saved.viewpointListenerId;
       if (saved.zoneRuns?.length) config.zoneRuns = saved.zoneRuns;
       if (saved.zonesDecision) config.zonesDecision = saved.zonesDecision;
-      if (saved.sharedBeds) config.sharedBeds = saved.sharedBeds;
+      // A save without `done` predates it: not done, so a resume asks the shared-beds agent again.
+      if (saved.sharedBeds) config.sharedBeds = { beds: saved.sharedBeds.beds, done: saved.sharedBeds.done === true };
     }
 
     if (saved.prompts && saved.prompts.length > 0) {

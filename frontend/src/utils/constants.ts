@@ -4080,6 +4080,8 @@ export const SCENE_ZONES = {
   SCENARIOS_STATUS: 'Imagining a scenario per zone…',
   /** Prompt id prefix of a Shared-group bed card. */
   SHARED_BED_PROMPT_PREFIX: 'shared-bed-',
+  /** Run error when a split scene ends with a zone still missing its scenario or sounds (the bubble offers Resume). */
+  UNFINISHED_ZONES_ERROR: 'Some zones have no sounds yet: Resume to retry them',
   /** Zone labels over the 3D view on the zones step: above the viewer, below the Simple-mode bubbles and panels (25). */
   LABEL_Z_INDEX: 20,
 } as const;

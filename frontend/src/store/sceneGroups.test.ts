@@ -24,9 +24,11 @@ import {
   globalUndo,
   useAnalysisStore,
   useAudioControlsStore,
+  useSceneWorkflowStore,
   useSoundscapeStore,
   useUIStore,
 } from '@/store';
+import { defaultSceneOptions } from '@/store/sceneWorkflowStore';
 import type { AnalysisConfig } from '@/types/analysis';
 import type { SoundGenerationConfig } from '@/types';
 import type { SceneGroup } from '@/types/sceneGroup';
@@ -99,6 +101,70 @@ describe('scene group actions', () => {
     expect(useAnalysisStore.getState().analysisConfigs[0].sceneGroups).toEqual([kitchen]);
     expect(useSoundscapeStore.getState().soundConfigs[0].sceneGroupId).toBe('z1');
     expect(useAudioControlsStore.getState().groupVolumesDb).toEqual({ 'S0::z1': -6 });
+  });
+
+  it('removing the last group drops every group key of the scene (its Shared mute too)', () => {
+    useAudioControlsStore.setState({ mutedGroups: new Set(['S0::shared', 'S1::shared']), soloedGroups: new Set(['S0::z1']) });
+    interact(() => useAnalysisStore.getState().removeSceneGroup(0, 'z1'));
+    expect([...useAudioControlsStore.getState().mutedGroups]).toEqual(['S1::shared']);
+    expect(useAudioControlsStore.getState().soloedGroups.size).toBe(0);
+  });
+
+  it('removing one group of several keeps the Shared key', () => {
+    useAnalysisStore.getState().handleUpdateConfig(0, { sceneGroups: [kitchen, mine] });
+    useAudioControlsStore.setState({ mutedGroups: new Set(['S0::shared', 'S0::z1', 'S0::c1']) });
+    interact(() => useAnalysisStore.getState().removeSceneGroup(0, 'z1'));
+    expect([...useAudioControlsStore.getState().mutedGroups]).toEqual(['S0::shared', 'S0::c1']);
+  });
+
+  it('resetting a split scene drops the mix state of its zone groups, in one undo step with the card', () => {
+    const lounge: SceneGroup = { id: 'z2', name: 'Lounge', kind: 'zone' };
+    const slot = (groupId: string) => ({
+      groupId, zoneId: groupId, scenarioResult: null, scenarioId: `scn-${groupId}`, foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null,
+    });
+    useAnalysisStore.getState().handleUpdateConfig(0, {
+      sceneGroups: [kitchen, lounge, mine], zoneRuns: [slot('z1'), slot('z2')], zonesDecision: 'zones',
+      scenarioResult: null, scenarioId: null, foleyResult: null, speechResult: null, orchestrateResult: null,
+    } as Partial<AnalysisConfig>);
+    useAudioControlsStore.setState({ mutedGroups: new Set(['S0::shared', 'S0::z1', 'S0::c1']), groupVolumesDb: { 'S0::z2': -3 } });
+    clearUndoHistory();
+    vi.runAllTimers();
+
+    interact(() => useAnalysisStore.getState().handleReset(0));
+    expect(useAnalysisStore.getState().analysisConfigs[0].sceneGroups).toEqual([mine]);
+    expect([...useAudioControlsStore.getState().mutedGroups]).toEqual(['S0::shared', 'S0::c1']);
+    expect(useAudioControlsStore.getState().groupVolumesDb).toEqual({});
+
+    globalUndo(); vi.runAllTimers();
+    expect(useAnalysisStore.getState().analysisConfigs[0].sceneGroups).toEqual([kitchen, lounge, mine]);
+    expect(useAudioControlsStore.getState().groupVolumesDb).toEqual({ 'S0::z2': -3 });
+  });
+
+  it('resetting a split scene with no other group drops every group key of the scene', () => {
+    const slot = { groupId: 'z1', zoneId: 'z1', scenarioResult: null, scenarioId: 'scn', foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null };
+    useAnalysisStore.getState().handleUpdateConfig(0, {
+      zoneRuns: [slot], zonesDecision: 'zones', scenarioResult: null, scenarioId: null, foleyResult: null, speechResult: null, orchestrateResult: null,
+    } as Partial<AnalysisConfig>);
+    useAudioControlsStore.setState({ mutedGroups: new Set(['S0::shared', 'S1::shared']) });
+    interact(() => useAnalysisStore.getState().handleReset(0));
+    expect([...useAudioControlsStore.getState().mutedGroups]).toEqual(['S1::shared']);
+  });
+
+  it('"One scene for all" on the zones step drops the stale group keys of a scene left with Shared only', () => {
+    useAnalysisStore.getState().handleUpdateConfig(1, { sceneGroups: [] });
+    useSceneWorkflowStore.setState({
+      runs: {
+        1: {
+          runId: 'r1', startedAt: 0, usageIndex: 1, contextIndex: 0, options: defaultSceneOptions(),
+          status: 'awaiting', step: 'zones', reusedSteps: [], error: null, zoneProposals: [],
+        },
+      },
+    });
+    useAudioControlsStore.setState({ mutedGroups: new Set(['S0::z1', 'S1::shared']) });
+    useSceneWorkflowStore.getState().confirmZones(1, 'single');
+    expect(useAnalysisStore.getState().analysisConfigs[1]).toMatchObject({ zonesDecision: 'single' });
+    expect([...useAudioControlsStore.getState().mutedGroups]).toEqual(['S0::z1']);
+    useSceneWorkflowStore.setState({ runs: {} });
   });
 });
 

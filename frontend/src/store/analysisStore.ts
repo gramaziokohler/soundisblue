@@ -38,6 +38,7 @@ import {
   isZonedScenario,
   mergeSharedBeds,
   sceneScenarioIds,
+  sharedBedsDone,
   withZoneRunPatched,
   zonedCrowdBed,
   zoneRunOf,
@@ -46,11 +47,11 @@ import {
   type ZoneRunResults,
 } from '@/utils/sceneZones';
 import { scenarioResetPatch } from '@/utils/scenarioReset';
-import { scenarioSourcePrompts, zonedScenePrompts } from '@/utils/zonePrompts';
+import { missingZonedPromptScope, scenarioSourcePrompts, zonedScenePrompts } from '@/utils/zonePrompts';
 import {
   cardsLeavingSceneGroup,
-  sceneGroupKey,
   sceneGroupKeyPrefix,
+  staleSceneGroupKeys,
   withSceneGroupAdded,
   withSceneGroupRemoved,
   withSceneGroupRenamed,
@@ -1020,7 +1021,8 @@ async function runFoleySpeech(ref: LiveIndexRef, zoneGroupId?: string): Promise<
 
 /**
  * Shared-beds run of a split scene (members only, `POST /api/shared-beds`): the global beds of the whole space for
- * its Shared group, polled like the other agents. A failure leaves `sharedBeds` unset, so a resume asks again.
+ * its Shared group, polled like the other agents. Only its answer marks `sharedBeds.done`: after a failure (even with
+ * the crowd bed there) a resume asks again.
  */
 async function runSharedBeds(ref: LiveIndexRef): Promise<void> {
   const card = scenarioRunView(ref);
@@ -1039,7 +1041,7 @@ async function runSharedBeds(ref: LiveIndexRef): Promise<void> {
   try {
     const result = await pollLlmJob(SCENE_ZONES.SHARED_BEDS_PATH, body, ref, SCENE_ZONES.SHARED_BEDS_JOB_KIND);
     const live = scenarioRunView(ref);
-    if (live) updateCard(ref, { sharedBeds: { beds: mergeSharedBeds(live.sharedBeds, sharedBedsFrom(result)) } } as Partial<ScenarioConfig>);
+    if (live) updateCard(ref, { sharedBeds: { beds: mergeSharedBeds(live.sharedBeds, sharedBedsFrom(result)), done: true } } as Partial<ScenarioConfig>);
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') return;
     console.error('[runSharedBeds] job error:', e);
@@ -1383,11 +1385,12 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           if (!card?.sceneGroups?.some((g) => g.id === groupId)) return;
           const soundscape = useSoundscapeStore.getState();
           soundscape.setSoundSceneGroup(cardsLeavingSceneGroup(soundscape.soundConfigs, usageIndex, groupId), undefined);
+          const sceneGroups = withSceneGroupRemoved(card.sceneGroups, groupId);
+          // The group's mix state; every group key of the scene once only Shared is left (it shows no header).
           if (card.scene_id) {
-            const key = sceneGroupKey(card.scene_id, groupId);
-            useAudioControlsStore.getState().pruneSceneGroupMix((k) => k === key);
+            useAudioControlsStore.getState().pruneSceneGroupMix(staleSceneGroupKeys(card.scene_id, card.sceneGroups, sceneGroups));
           }
-          get().handleUpdateConfig(usageIndex, { sceneGroups: withSceneGroupRemoved(card.sceneGroups, groupId) });
+          get().handleUpdateConfig(usageIndex, { sceneGroups });
         },
 
         setSceneChat: (usageIndex, messages) => {
@@ -1702,7 +1705,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               const sc = config as ScenarioConfig;
               if (isZonedScenario(sc)) {
                 // A scene split into zones: the same steps, once per zone slot.
-                if (!allZoneScenariosReady(sc) || !sc.sharedBeds) await get().handleZonedScenarioAnalyze(index);
+                if (!allZoneScenariosReady(sc) || !sharedBedsDone(sc)) await get().handleZonedScenarioAnalyze(index);
                 else if (!(sc.zoneRuns ?? []).every((r) => isZoneFoleyDone(sc, r))) await get().handleZonedFoley(index);
                 else get().handleSendToSoundGeneration(undefined, index);
                 return;
@@ -2026,9 +2029,13 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             if (config.type !== 'scenario') return;
             const sc = config as ScenarioConfig;
 
-            // A scene split into zones: each zone's cards in its group, then the Shared beds.
+            // A scene split into zones: each zone's cards in its group, then the Shared beds — only those with no card
+            // yet, so a resumed zone gets its cards and the cards already there are neither doubled nor reset.
             if (isZonedScenario(sc)) {
-              foleyPrompts.push(...zonedScenePrompts(sc));
+              const usageIndex = analysisConfigs.indexOf(config);
+              const sceneCards = useSoundscapeStore.getState().soundConfigs.filter((c) => c.parentUsageOriginalIndex === usageIndex);
+              const missing = missingZonedPromptScope(sc, sceneCards);
+              if (missing) foleyPrompts.push(...zonedScenePrompts(sc, missing));
               return;
             }
 
@@ -2156,7 +2163,14 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
 
           // Scenario: step-by-step reset (orchestration, foley + speech, foley, then the scenario and its zones)
           if (config?.type === 'scenario') {
-            get().handleUpdateConfig(index, scenarioResetPatch(config as ScenarioConfig));
+            const patch = scenarioResetPatch(config as ScenarioConfig);
+            // The last step removes the zone groups: drop their mix state (every group key once only Shared is left).
+            if (patch.sceneGroups && config.scene_id) {
+              useAudioControlsStore.getState().pruneSceneGroupMix(
+                staleSceneGroupKeys(config.scene_id, config.sceneGroups, patch.sceneGroups),
+              );
+            }
+            get().handleUpdateConfig(index, patch);
             return;
           }
 
@@ -2484,7 +2498,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             const pending = (card.zoneRuns ?? []).filter((r) => !r.scenarioId);
             await Promise.all([
               ...pending.map((r) => runScenarist(ref, r.groupId)),
-              ...(card.sharedBeds ? [] : [runSharedBeds(ref)]),
+              ...(sharedBedsDone(card) ? [] : [runSharedBeds(ref)]),
             ]);
             const after = scenarioRunView(ref);
             // Snapshot the inputs the zone scenarios were made from (drives "Regenerate").
@@ -2506,7 +2520,12 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             // The crowd murmur bed: once for the whole scene, in its Shared group (never per zone).
             const done = scenarioRunView(ref);
             const bed = done ? zonedCrowdBed(done) : null;
-            if (done && bed) updateCard(ref, { sharedBeds: { beds: [...(done.sharedBeds?.beds ?? []), bed] } } as Partial<ScenarioConfig>);
+            // The crowd bed does not mark the shared beds done (a failed shared-beds call is still retried on resume).
+            if (done && bed) {
+              updateCard(ref, {
+                sharedBeds: { beds: [...(done.sharedBeds?.beds ?? []), bed], done: sharedBedsDone(done) },
+              } as Partial<ScenarioConfig>);
+            }
           } finally {
             endCardAnalysis(ref, owned);
           }
@@ -2595,7 +2614,7 @@ export function applyRecoveredLlmResult(kind: string, configIndex: number, resul
 
   if (kind === SCENE_ZONES.SHARED_BEDS_JOB_KIND) {
     handleUpdateConfig(configIndex, {
-      sharedBeds: { beds: mergeSharedBeds(config.sharedBeds, sharedBedsFrom(result)) },
+      sharedBeds: { beds: mergeSharedBeds(config.sharedBeds, sharedBedsFrom(result)), done: true },
     } as Partial<ScenarioConfig>);
   }
 }

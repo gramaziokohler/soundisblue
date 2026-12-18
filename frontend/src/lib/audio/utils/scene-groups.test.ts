@@ -14,6 +14,7 @@ import {
   findSceneGroupByKey,
   nextCustomGroupName,
   sceneGroupColorVar,
+  staleSceneGroupKeys,
 } from './scene-groups';
 import { buildDawDisplayRows, groupIdAfterReorder, scenePanelGroupLayout } from './scene-group-layout';
 import { DAW, SHARED_SCENE_GROUP_ID } from '@/utils/constants';
@@ -114,15 +115,39 @@ describe('buildMuteSoloGroups', () => {
     expect(groups.groupOfPrompt(3)).toBe('S1::z1');
     expect(groups.groupOfPrompt(30002)).toBe('S1::z1');
     expect(groups.groupOfPrompt(4)).toBe('S1::shared');
-    // S2 stores no groups: z1 is unknown there.
-    expect(groups.groupOfPrompt(5)).toBe('S2::shared');
     expect(groups.mutedGroups.has('S1::z1')).toBe(true);
+  });
+
+  it('puts no card of a scene without stored groups in a group, so a stale Shared key cannot silence it', () => {
+    const groups = buildMuteSoloGroups(soundConfigs, analysisConfigs, new Set(['S2::shared']), new Set());
+    // S2 stores no groups (z1 is unknown there): no header, no group.
+    expect(groups.groupOfPrompt(2)).toBeNull();
+    expect(groups.groupOfPrompt(5)).toBeNull();
   });
 
   it('has no group for a card outside any scene', () => {
     const groups = buildMuteSoloGroups([{}], analysisConfigs, new Set(), new Set());
     expect(groups.groupOfPrompt(0)).toBeNull();
     expect(groups.groupOfPrompt(9)).toBeNull();
+  });
+});
+
+describe('staleSceneGroupKeys', () => {
+  const keys = ['S1::shared', 'S1::z1', 'S1::z2', 'S1::c1', 'S2::shared', 'S2::z1'];
+  const dropped = (before: SceneGroup[] | undefined, after: SceneGroup[] | undefined) =>
+    keys.filter(staleSceneGroupKeys('S1', before, after));
+
+  it('drops the keys of the removed groups while other groups stay', () => {
+    expect(dropped([kitchen, lounge, mine], [mine])).toEqual(['S1::z1', 'S1::z2']);
+  });
+
+  it('drops every key of the scene once only Shared is left', () => {
+    expect(dropped([kitchen], [])).toEqual(['S1::shared', 'S1::z1', 'S1::z2', 'S1::c1']);
+    expect(dropped(undefined, undefined)).toEqual(['S1::shared', 'S1::z1', 'S1::z2', 'S1::c1']);
+  });
+
+  it('drops nothing when no group goes', () => {
+    expect(dropped([kitchen, mine], [kitchen, mine])).toEqual([]);
   });
 });
 
@@ -231,7 +256,8 @@ describe('scene group lookups', () => {
     expect(findSceneGroupByKey('S2::shared', analysisConfigs)).toMatchObject({ usageIndex: 2, group: { kind: 'shared' } });
     expect(findSceneGroupByKey('S9::z1', analysisConfigs)).toBeNull();
     expect(cardsInSceneGroup('S1::shared', soundConfigs, analysisConfigs)).toEqual([0, 4]);
-    expect(cardsInSceneGroup('S2::shared', soundConfigs, analysisConfigs)).toEqual([2, 5]);
+    // A scene without stored groups shows no group header: no card plays in its Shared key.
+    expect(cardsInSceneGroup('S2::shared', soundConfigs, analysisConfigs)).toEqual([]);
   });
 
   it('names a new custom group with the first free number', () => {

@@ -34,7 +34,7 @@ import type {
   SceneWorkflowStep,
   UIMode,
 } from '@/types/sceneWorkflow';
-import { DEFAULT_FOLEY_SOUND_DETAIL, DEFAULT_SCENE_LIVELINESS, SIMPLE_MODE } from '@/utils/constants';
+import { DEFAULT_FOLEY_SOUND_DETAIL, DEFAULT_SCENE_LIVELINESS, SCENE_ZONES, SIMPLE_MODE } from '@/utils/constants';
 import type { IndexMapper } from '@/utils/cardIndexRemap';
 import { remapIndexKeyedRecord } from '@/utils/cardIndexRemap';
 import { createLiveIndexRegistry, type LiveIndexRef } from '@/utils/liveIndexRegistry';
@@ -55,11 +55,15 @@ import {
 } from '@/utils/sceneWorkflow';
 import {
   allZoneScenariosReady,
+  hasUnfinishedZones,
   isZoneFoleyDone,
   isZonedScenario,
+  sharedBedsDone,
   zoneDecisionPatch,
   type ZonesDecision,
 } from '@/utils/sceneZones';
+import { missingZonedPromptScope } from '@/utils/zonePrompts';
+import { staleSceneGroupKeys } from '@/lib/audio/utils/scene-groups';
 import { useAnalysisStore } from './analysisStore';
 import { useSoundscapeStore } from './soundscapeStore';
 import { useAudioControlsStore } from './audioControlsStore';
@@ -379,6 +383,8 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
           scope: sc.sceneScope,
           zonesDecision: sc.zonesDecision,
           hasZoneGroups: (sc.sceneGroups ?? []).some((g) => g.kind === 'zone'),
+          hasScenario: !!sc.scenarioId || !!sc.scenarioResult,
+          hasSounds: getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex).length > 0,
           isMember: currentPlanAccess().canImport,
         });
         if (!ask || !zones) return 'skipped';
@@ -416,7 +422,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         const run = requireRun(runId);
         const sc = scenarioAt(run.usageIndex);
         if (!sc) throw new StepError('Scene card not found');
-        if (allZoneScenariosReady(sc) && sc.sharedBeds) return 'skipped';
+        if (allZoneScenariosReady(sc) && sharedBedsDone(sc)) return 'skipped';
         navigateIfFocus(run, 1);
         await useAnalysisStore.getState().handleZonedScenarioAnalyze(run.usageIndex);
         if (isStopped(runId)) return 'ran';
@@ -473,14 +479,24 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
         // The focus scene becomes the one shown in the DAW / 3D scene.
         if (isFocus(runId)) useUIStore.getState().setActiveSoundParentIndex(run.usageIndex);
 
-        let indices = getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex);
-        if (indices.length === 0) {
+        const soundsBefore = useSoundscapeStore.getState().soundConfigs;
+        let indices = getSceneSoundIndices(soundsBefore, run.usageIndex);
+        // A split scene also sends when a zone that has results has no card yet (it failed in an earlier pass and was
+        // resumed): only the missing zones and beds are sent, so existing cards are neither doubled nor reset.
+        const sc = scenarioAt(run.usageIndex);
+        const missingZones = !!sc && isZonedScenario(sc)
+          && missingZonedPromptScope(sc, indices.map((i) => soundsBefore[i])) !== null;
+        if (indices.length === 0 || missingZones) {
           if (!_sendToSoundGeneration) throw new StepError('Sound generation is not ready yet');
+          const before = new Set(indices.map((i) => soundsBefore[i].config_id));
           _sendToSoundGeneration(run.usageIndex);
-          indices = getSceneSoundIndices(useSoundscapeStore.getState().soundConfigs, run.usageIndex);
+          const soundsAfter = useSoundscapeStore.getState().soundConfigs;
+          indices = getSceneSoundIndices(soundsAfter, run.usageIndex);
           if (indices.length === 0) throw new StepError('No sounds to generate for this scene');
           const { handleUpdateConfig } = useSoundscapeStore.getState();
-          indices.forEach((i) => handleUpdateConfig(i, 'steps', SIMPLE_MODE.DIFFUSION_STEPS));
+          indices
+            .filter((i) => !before.has(soundsAfter[i].config_id))
+            .forEach((i) => handleUpdateConfig(i, 'steps', SIMPLE_MODE.DIFFUSION_STEPS));
         }
 
         const sound = useSoundscapeStore.getState();
@@ -544,8 +560,15 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
               return;
             }
           }
-          // Finished — the bubble now derives its state from the cards.
+          // Finished — the bubble now derives its state from the cards. A split scene with a zone still missing its
+          // scenario or sounds ends as an error instead, so the bubble offers Resume (it re-runs that zone only).
           const done = currentRun(runId);
+          const sc = done ? scenarioAt(done.usageIndex) : null;
+          if (sc && hasUnfinishedZones(sc)) {
+            patchRun(runId, { status: 'error', error: SCENE_ZONES.UNFINISHED_ZONES_ERROR });
+            notifySectionError(SCENE_ZONES.UNFINISHED_ZONES_ERROR);
+            return;
+          }
           if (done) get().clearRun(done.usageIndex);
         } finally {
           _stopRequested.delete(runId);
@@ -655,10 +678,14 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
           const sc = scenarioAt(usageIndex);
           if (!run || run.status !== 'awaiting' || !sc) return;
           // One card write: the zone groups, their empty slots and the decision (one undo step with the click).
-          useAnalysisStore.getState().handleUpdateConfig(
-            usageIndex,
-            zoneDecisionPatch(sc, run.zoneProposals ?? [], decision) as Partial<ScenarioConfig>,
-          );
+          const patch = zoneDecisionPatch(sc, run.zoneProposals ?? [], decision);
+          // A scene left with the Shared group only drops its stale group mix (a Shared mute would have no control).
+          if (sc.scene_id) {
+            useAudioControlsStore.getState().pruneSceneGroupMix(
+              staleSceneGroupKeys(sc.scene_id, sc.sceneGroups, patch.sceneGroups ?? sc.sceneGroups),
+            );
+          }
+          useAnalysisStore.getState().handleUpdateConfig(usageIndex, patch as Partial<ScenarioConfig>);
           resolveZonesWait(run.runId, 'decided');
         },
 

@@ -1141,9 +1141,10 @@ export interface SoundscapeStoreState {
    * Re-run the orchestrate agent on the current edited scene, then apply its new
    * triggers/variants/SPL and re-bake the timeline. Used by the "Re-orchestrate
    * timeline" button. Falls back to a pure re-bake when no scenario sources exist.
+   * `scenarioIds`: one scenario or several (every zone of a split scene, run in parallel; the baseline advances
+   * once all of them are done); none or empty = every scenario. `instruction` = scene edit chat request to honour.
    */
-  /** Re-run the orchestrate agent on the edited cards. `instruction` = scene edit chat request to honour. */
-  reorchestrateTimeline: (scenarioId?: string, options?: { instruction?: string }) => Promise<void>;
+  reorchestrateTimeline: (scenarioIds?: string | string[], options?: { instruction?: string }) => Promise<void>;
   /** Ctrl+drag duplicate — deep-clones the config at `from` (and soundscape data) and inserts at `toInsertion`. */
   duplicateConfigAt: (from: number, toInsertion: number) => void;
   /**
@@ -3454,17 +3455,18 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         setOrchestrateSoundsEnabled: (val) =>
           set({ orchestrateSoundsEnabled: val }, false, 'soundscape/setOrchestrateSoundsEnabled'),
 
-        reorchestrateTimeline: async (scenarioId, options) => {
+        reorchestrateTimeline: async (scenarioIds, options) => {
           const { soundConfigs } = get();
 
           // Group the current (edited) scenario-source cards by scenario id.
-          // When a scenario is given, re-run only that scenario (the active
-          // Sounds step) and leave the others untouched.
+          // When scenarios are given, re-run only those (the active Sounds step:
+          // one scene, or every zone of a split scene) and leave the others untouched.
+          const wanted = new Set([scenarioIds ?? []].flat().filter(Boolean));
           const scenarioGroups = new Map<string, SoundGenerationConfig[]>();
           soundConfigs.forEach((config) => {
             const src = config.scenarioSource;
             if (!src) return;
-            if (scenarioId && src.scenarioId !== scenarioId) return;
+            if (wanted.size > 0 && !wanted.has(src.scenarioId)) return;
             const arr = scenarioGroups.get(src.scenarioId) ?? [];
             arr.push(config);
             scenarioGroups.set(src.scenarioId, arr);

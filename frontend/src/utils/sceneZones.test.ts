@@ -4,7 +4,14 @@ import type { ScenaristScopePayload } from '@/types/sceneGroup';
 import {
   allZoneScenariosReady,
   emptyZoneRun,
+  hasUnfinishedZones,
+  sceneCardCollapsedInfo,
+  sceneCardSteps,
+  sceneReorchestrateIds,
   sceneScenarioIds,
+  sceneScenarioNarrative,
+  scenarioIdForGroup,
+  sharedBedsDone,
   withZoneRunPatched,
   zoneDecisionPatch,
   zoneFileIds,
@@ -116,12 +123,12 @@ describe('zonedCrowdBed', () => {
         run('a', { scenarioResult: scenario(6), speechResult: speech('Anna'), foleyResult: foley([]) }),
         run('b', { scenarioResult: scenario(6), speechResult: speech('Ben'), foleyResult: foley([]) }),
       ],
-      sharedBeds: { beds: [] },
+      sharedBeds: { beds: [], done: true },
     } as Partial<ScenarioConfig> as ScenarioConfig;
     const bed = zonedCrowdBed(sc);
     expect(bed?.category).toBe('background sound');
     // Idempotent: a scene whose shared beds hold it gets no second one.
-    expect(zonedCrowdBed({ ...sc, sharedBeds: { beds: [bed!] } })).toBeNull();
+    expect(zonedCrowdBed({ ...sc, sharedBeds: { beds: [bed!], done: true } })).toBeNull();
   });
 
   it('adds none when speech is off', () => {
@@ -130,5 +137,86 @@ describe('zonedCrowdBed', () => {
       zoneRuns: [run('a', { scenarioResult: scenario(12), foleyResult: foley([]) })],
     } as Partial<ScenarioConfig> as ScenarioConfig;
     expect(zonedCrowdBed(sc)).toBeNull();
+  });
+});
+
+describe('zone-aware readers of a scene card', () => {
+  const groups = [
+    { id: 'a', name: 'Kitchen', kind: 'zone' as const },
+    { id: 'b', name: 'Dining', kind: 'zone' as const },
+  ];
+  const events = (...descriptions: string[]) => ({
+    scenarios: [{ title: 'T', duration: '00:30', peopleCount: 2, likeliness: 9, events: descriptions.map((d, i) => ({ timestamp: `00:0${i}`, description: d })) }],
+    scenarioId: '',
+  });
+  const foley = (n: number) => ({
+    scenarios: [{ scenario_title: 'T', sound_events: Array.from({ length: n }, (_, i) => ({ id: `e${i}` }) as FoleySoundEvent) }],
+    foleyId: 'f',
+  });
+  const zoned = (runs: SceneZoneRun[], patch: Partial<ScenarioConfig> = {}) =>
+    ({ scenarioId: null, scenarioResult: null, foleyResult: null, speechResult: null, includeSpeech: false, sceneGroups: groups, zoneRuns: runs, ...patch }) as Partial<ScenarioConfig> as ScenarioConfig;
+  const single = (patch: Partial<ScenarioConfig> = {}) =>
+    ({ scenarioId: null, scenarioResult: null, foleyResult: null, speechResult: null, includeSpeech: false, ...patch }) as Partial<ScenarioConfig> as ScenarioConfig;
+
+  it('re-orchestrates every zone scenario of a split scene, the shown scenario of a single one', () => {
+    const sc = zoned([run('a', { scenarioId: 'scn-a' }), run('b', { scenarioId: 'scn-b' })]);
+    expect(sceneReorchestrateIds(sc, 'scn-a')).toEqual(['scn-a', 'scn-b']);
+    expect(sceneReorchestrateIds(single({ scenarioId: 'one' }), 'one')).toEqual(['one']);
+    expect(sceneReorchestrateIds(undefined, 'x')).toEqual(['x']);
+    expect(sceneReorchestrateIds(undefined, undefined)).toBeUndefined();
+  });
+
+  it('gives a card the scenario of its zone; a Shared card of a split scene has none', () => {
+    const sc = zoned([run('a', { scenarioId: 'scn-a' }), run('b', { scenarioId: 'scn-b' })]);
+    expect(scenarioIdForGroup(sc, 'b')).toBe('scn-b');
+    expect(scenarioIdForGroup(sc, undefined)).toBeNull();
+    expect(scenarioIdForGroup(sc, 'gone')).toBeNull();
+    expect(scenarioIdForGroup(single({ scenarioId: 'one' }), undefined)).toBe('one');
+    expect(scenarioIdForGroup(single(), 'a')).toBeNull();
+  });
+
+  it('writes the scenario narrative of every zone, labelled by its zone title', () => {
+    const sc = zoned([run('a', { scenarioResult: events('Kettle boils') }), run('b', { scenarioResult: events('Plates', 'Chairs') })]);
+    expect(sceneScenarioNarrative(sc)).toBe('Kitchen:\n00:00 Kettle boils\nDining:\n00:00 Plates\n00:01 Chairs');
+    expect(sceneScenarioNarrative(single({ scenarioResult: events('Door') }))).toBe('00:00 Door');
+    expect(sceneScenarioNarrative(single())).toBe('');
+  });
+
+  it('counts the shared beds as done only once the shared-beds agent answered', () => {
+    expect(sharedBedsDone({ sharedBeds: { beds: [], done: true } })).toBe(true);
+    // The crowd bed alone does not make the agent's beds done.
+    expect(sharedBedsDone({ sharedBeds: { beds: [{ id: 'crowd_murmur_1' } as FoleySoundEvent], done: false } })).toBe(false);
+    expect(sharedBedsDone({ sharedBeds: null })).toBe(false);
+    expect(sharedBedsDone({})).toBe(false);
+  });
+
+  it('a split scene with a zone still missing its scenario or foley is unfinished', () => {
+    const doneRun = run('a', { scenarioId: 'scn-a', foleyResult: foley(2) });
+    expect(hasUnfinishedZones(zoned([doneRun, run('b')]))).toBe(true);
+    expect(hasUnfinishedZones(zoned([doneRun, run('b', { scenarioId: 'scn-b' })]))).toBe(true);
+    expect(hasUnfinishedZones(zoned([doneRun, run('b', { scenarioId: 'scn-b', foleyResult: foley(0) })]))).toBe(false);
+    expect(hasUnfinishedZones(single())).toBe(false);
+  });
+
+  it('the expert card reads a split scene from its zones', () => {
+    const half = zoned([run('a', { scenarioId: 'scn-a', foleyResult: foley(2) }), run('b')]);
+    expect(sceneCardSteps(half)).toEqual({ scenarioDone: false, foleyDone: false, foleyCount: 2 });
+    const scenarios = zoned([run('a', { scenarioId: 'scn-a' }), run('b', { scenarioId: 'scn-b' })]);
+    expect(sceneCardSteps(scenarios)).toEqual({ scenarioDone: true, foleyDone: false, foleyCount: 0 });
+    expect(sceneCardCollapsedInfo(scenarios)).toBe('(2 zone scenarios)');
+    const finished = zoned([run('a', { scenarioId: 'scn-a', foleyResult: foley(2) }), run('b', { scenarioId: 'scn-b', foleyResult: foley(1) })]);
+    expect(sceneCardSteps(finished)).toEqual({ scenarioDone: true, foleyDone: true, foleyCount: 3 });
+    expect(sceneCardCollapsedInfo(finished)).toBe('(3 foley sounds · 2 zones)');
+  });
+
+  it('the expert card reads a single scene from its own fields', () => {
+    expect(sceneCardSteps(single())).toEqual({ scenarioDone: false, foleyDone: false, foleyCount: 0 });
+    expect(sceneCardCollapsedInfo(single())).toBe('');
+    const scenario = single({ scenarioResult: events('Door'), scenarioId: 's' });
+    expect(sceneCardSteps(scenario)).toEqual({ scenarioDone: true, foleyDone: false, foleyCount: 0 });
+    expect(sceneCardCollapsedInfo(scenario)).toBe('(scenario generated)');
+    const withFoley = single({ scenarioResult: events('Door'), scenarioId: 's', foleyResult: foley(1) });
+    expect(sceneCardSteps(withFoley)).toEqual({ scenarioDone: true, foleyDone: true, foleyCount: 1 });
+    expect(sceneCardCollapsedInfo(withFoley)).toBe('(1 foley sound)');
   });
 });

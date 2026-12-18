@@ -295,7 +295,7 @@ describe('zones of a space and the zone runs of a scene', () => {
     const runs = [slot('zone_1', 'scn-1', 'fol-1'), slot('zone_2', 'scn-2', 'fol-2')];
     const card = {
       type: 'scenario', display_name: 'Dinner', scenarioId: null,
-      zoneRuns: runs, zonesDecision: 'zones', sharedBeds: { beds: [bed] },
+      zoneRuns: runs, zonesDecision: 'zones', sharedBeds: { beds: [bed], done: false },
     } as unknown as AnalysisConfig;
     const { analysis_state, scenario_ids } = buildAnalysisStateSave([card], [], 0);
     expect(scenario_ids).toEqual(['scn-1', 'fol-1', 'scn-2', 'fol-2']);
@@ -303,7 +303,16 @@ describe('zones of a space and the zone runs of a scene', () => {
     const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
     expect(restored.type === 'scenario' && restored.zoneRuns).toEqual(runs);
     expect(restored.type === 'scenario' && restored.zonesDecision).toBe('zones');
-    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed] });
+    // `done` false (only the crowd bed, say) survives a reload, so a resume asks the shared-beds agent again.
+    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed], done: false });
+  });
+
+  it('reads shared beds saved without `done` as not done', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', zoneRuns: [slot('zone_1', 'scn-1', 'fol-1')], sharedBeds: { beds: [bed], done: true } } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    delete analysis_state.configs[0].sharedBeds?.done;
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed], done: false });
   });
 
   it('writes no zone key for a scene that was never split', () => {

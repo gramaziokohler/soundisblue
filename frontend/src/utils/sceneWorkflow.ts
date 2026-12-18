@@ -85,17 +85,22 @@ export function deriveObservedSceneStep(args: {
 
 /**
  * Whether the zones step pauses the scene for the user's choice: only for a member, when the analysis found 2+ zones,
- * the scene covers the whole model (an explicit area or picked objects win) and nothing was decided yet.
+ * the scene covers the whole model (an explicit area or picked objects win), nothing was decided yet, and the scene
+ * has no scenario and no sound card yet (one made before zones existed, or by hand, is never split afterwards).
  */
 export function shouldAskZones(args: {
   zones: AnalysisZone[] | undefined;
   scope: SceneCardScope | undefined;
   zonesDecision: ScenarioConfig['zonesDecision'];
   hasZoneGroups: boolean;
+  /** The card has a (possibly partial) single-scene scenario. */
+  hasScenario: boolean;
+  /** The scene has sound cards. */
+  hasSounds: boolean;
   isMember: boolean;
 }): boolean {
-  const { zones, scope, zonesDecision, hasZoneGroups, isMember } = args;
-  if (!isMember || zonesDecision !== undefined || hasZoneGroups) return false;
+  const { zones, scope, zonesDecision, hasZoneGroups, hasScenario, hasSounds, isMember } = args;
+  if (!isMember || zonesDecision !== undefined || hasZoneGroups || hasScenario || hasSounds) return false;
   if ((zones?.length ?? 0) < SCENE_ZONES.MIN_ZONES) return false;
   return !scope || (scope.objectIds.length === 0 && scope.area === null);
 }

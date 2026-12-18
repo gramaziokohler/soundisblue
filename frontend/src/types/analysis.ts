@@ -370,8 +370,11 @@ export interface ScenarioConfig extends AnalysisBaseConfig {
   zoneRuns?: SceneZoneRun[];
   /** The zones step's answer: 'single' = one scene for the whole space, 'zones' = split. Absent = not asked. Saved. */
   zonesDecision?: 'single' | 'zones';
-  /** Global beds of a split scene (its Shared group), from `/api/shared-beds` plus the crowd bed. Saved. */
-  sharedBeds?: { beds: SharedBed[] } | null;
+  /**
+   * Global beds of a split scene (its Shared group), from `/api/shared-beds` plus the crowd bed. `done` = the
+   * shared-beds agent answered (the crowd bed alone leaves it false, so a resume asks the agent again). Saved.
+   */
+  sharedBeds?: { beds: SharedBed[]; done: boolean } | null;
 }
 
 /** One zone's pipeline results on a split scene card (the same fields as the single-scene path). */

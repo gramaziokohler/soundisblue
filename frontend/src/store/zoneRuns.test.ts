@@ -71,7 +71,7 @@ beforeEach(() => {
       sceneGroups: groups,
       zonesDecision: 'zones',
       zoneRuns: [halfSlot, filledSlot],
-      sharedBeds: { beds: [] },
+      sharedBeds: { beds: [], done: true },
     }] as unknown as AnalysisConfig[],
     analysisResults: [],
   });
@@ -101,6 +101,37 @@ describe('zone runs of a scene card', () => {
     const [path, body] = enqueue.mock.calls[0] as [string, { scope?: { zone?: { title: string } } }];
     expect(path).toBe('/api/scenarist');
     expect(body.scope?.zone?.title).toBe('Kitchen');
+  });
+
+  it('asks the shared beds again when only the crowd bed is there (the shared-beds call failed)', async () => {
+    const crowd = { id: 'crowd_murmur_1', soundName: 'Crowd', description: 'murmur', duration: '00:30', timestamps: [], category: 'background sound', objectsInvolved: [], position: [], spl: '' };
+    useAnalysisStore.getState().handleUpdateConfig(0, { sharedBeds: { beds: [crowd], done: false } } as Partial<ScenarioConfig>);
+    const enqueue = vi.spyOn(apiService, 'enqueueLlmJob').mockReturnValue(new Promise(() => {}));
+    void useAnalysisStore.getState().handleZonedScenarioAnalyze(0);
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(2));
+    expect(enqueue.mock.calls.map(([path]) => path).sort()).toEqual(['/api/scenarist', '/api/shared-beds']);
+  });
+
+  it('sends to sound generation only the zones and beds that have no card yet', () => {
+    const event = { id: 'e1', soundName: 'Cups', description: 'cups', duration: '00:02', timestamps: [], category: 'sound_event', objectsInvolved: [], position: [], spl: '' };
+    const bed = { id: 'b1', soundName: 'Hum', description: 'hum', duration: '00:30', timestamps: ['00:00'], category: 'background sound', objectsInvolved: [], position: [], spl: '-44 dBFS' };
+    const withSounds = (groupId: string): SceneZoneRun => ({
+      ...filledSlot,
+      groupId,
+      zoneId: groupId,
+      scenarioId: `scn-${groupId}`,
+      foleyResult: { scenarios: [{ scenario_title: 'T', sound_events: [event] }], foleyId: `fol-${groupId}` },
+      selectedFoleyKeys: ['T__Cups'],
+    });
+    useAnalysisStore.getState().handleUpdateConfig(0, {
+      zoneRuns: [withSounds('zone_1'), withSounds('zone_2')],
+      sharedBeds: { beds: [bed], done: true },
+    } as Partial<ScenarioConfig>);
+    // zone_1 already has its card ('kitchen'); zone_2's card is gone and the bed has none.
+    useSoundscapeStore.setState({ soundConfigs: [sound('kitchen', 'zone_1'), sound('shared')] });
+
+    const prompts = useAnalysisStore.getState().handleSendToSoundGeneration(undefined, 0);
+    expect(prompts.map((p) => [p.displayName, p.metadata?.sceneGroupId])).toEqual([['Cups', 'zone_2'], ['Hum', undefined]]);
   });
 
   it('keeps the card analyzing until its last recovered zone job ends', async () => {
@@ -148,7 +179,7 @@ describe('recovered zone results', () => {
   it('a recovered shared-beds result becomes the scene shared beds', () => {
     const bed = { id: 'b1', soundName: 'Hum', description: 'hum', duration: '00:30', timestamps: ['00:00'], category: 'background sound', objectsInvolved: [], position: [], spl: '-44 dBFS' };
     applyRecoveredLlmResult('shared_beds', 0, { kind: 'shared_beds', beds: [bed] });
-    expect(card().sharedBeds).toEqual({ beds: [bed] });
+    expect(card().sharedBeds).toEqual({ beds: [bed], done: true });
   });
 
   it('drops a result for a slot the scene no longer has', () => {

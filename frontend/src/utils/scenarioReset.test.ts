@@ -65,7 +65,7 @@ describe('scenarioResetPatch', () => {
       scenarioResult: null,
       zoneRuns: [{ ...emptyZoneRun('zone_1', 'zone_1'), scenarioId: 'z1' }],
       zonesDecision: 'zones',
-      sharedBeds: { beds: [] },
+      sharedBeds: { beds: [], done: true },
       sceneGroups: [zoneGroup('zone_1'), custom],
     }));
     expect(patch).toMatchObject({

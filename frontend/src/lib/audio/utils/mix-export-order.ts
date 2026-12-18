@@ -18,6 +18,19 @@ export function mixExportOrder(mode: AudioMode, irChannelCount: number): MixExpo
   return Math.max(0, Math.min(AMBISONIC.ORDER.TOA, order)) as MixExportOrder;
 }
 
+/** A rendered timeline mix (the dry stems are not one). */
+export type MixExportFormat = 'mono' | 'binaural' | 'ambisonic';
+
+/**
+ * Listening gain (dB) applied to an exported mix. Mono and binaural take the scene listening
+ * gain like live playback, before their post limiter. A raw ambisonic export has no limiter
+ * and is written as 24-bit integers, so a gain of +20 dB would clip it: it stays at its own
+ * level, to be decoded and levelled downstream (the dry-stem manifest still publishes the gain).
+ */
+export function mixExportListeningGainDb(format: MixExportFormat, listeningGainDb: number | undefined): number {
+  return format === 'ambisonic' ? 0 : (listeningGainDb ?? 0);
+}
+
 /** Short name used in menu labels and file names. */
 export const MIX_EXPORT_ORDER_LABEL: Record<AmbisonicOrder, { short: string; ordinal: string }> = {
   1: { short: 'foa', ordinal: '1st' },

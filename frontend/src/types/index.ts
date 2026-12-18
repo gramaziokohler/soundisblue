@@ -66,6 +66,11 @@ export interface SoundEvent {
   current_level_dba?: number;
   /** Measured level profile of the audio file (A-weighted correction, octave spectrum). */
   level_profile?: SoundLevelProfile;
+  /**
+   * In memory only, never saved: the levels were converted from a legacy dBFS save (+98) and
+   * still lack the A correction; `applyLevelProfile` adds it once the profile is measured.
+   */
+  level_from_dbfs?: true;
   interval_seconds?: number; // Playback interval in seconds
   current_interval_seconds?: number; // Current interval override (user-adjustable)
   isUploaded?: boolean; // Flag indicating this sound was uploaded (not generated)

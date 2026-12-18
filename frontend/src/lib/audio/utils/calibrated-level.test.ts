@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyLevelProfile,
   backendSoundLevelDbA,
   clampLevelDbA,
   dbAToLegacyDbfs,
@@ -13,6 +14,7 @@ import {
   soundUrlsWithoutProfile,
 } from './calibrated-level';
 import { LEVEL_DBA, SOURCE_LEVEL } from '@/utils/constants';
+import type { SoundLevelProfile } from '@/types/audio';
 
 const dbToLinear = (db: number) => 10 ** (db / 20);
 
@@ -119,6 +121,48 @@ describe('levelResolver', () => {
     expect(levelOf('a1')).toBe(64);
     expect(levelOf('b0')).toBe(80);
     expect(levelOf('gone')).toBeUndefined();
+  });
+
+  it('keeps the fader of a sound without prompt index to that sound', () => {
+    const loose = [
+      { id: 'u1', level_dba: 50 },
+      { id: 'u2', level_dba: 55 },
+      { id: 'p0', prompt_index: 0, level_dba: 60 },
+    ];
+    const levelOf = levelResolver(loose, { u1: 70 }, 80);
+    expect(levelOf('u1')).toBe(70);
+    expect(levelOf('u2')).toBe(55);
+    expect(levelOf('p0')).toBe(60);
+    // Nor does the fader of prompt 0 move a sound without prompt index.
+    expect(levelResolver(loose, { p0: 72 }, 80)('u2')).toBe(55);
+  });
+});
+
+describe('applyLevelProfile', () => {
+  const profile: SoundLevelProfile = { a_correction_db: -3.5, octave_db: [] };
+  const base = -20;
+  const gainOf = (event: { id: string; level_dba?: number; level_profile?: SoundLevelProfile }, volumes: Record<string, number>) =>
+    playbackGain(volumes[event.id] ?? event.level_dba ?? 0, base, event.level_profile?.a_correction_db ?? 0);
+
+  it('shifts a level converted from dBFS by the A correction, so the sound plays as before', () => {
+    const event = { id: 'a', level_dba: 80, current_level_dba: 74, level_from_dbfs: true as const };
+    const volumes = { a: 74 };
+    const before = gainOf(event, volumes);
+    const { patch, faderDbA } = applyLevelProfile(event, profile, volumes);
+    expect(patch).toEqual({ level_profile: profile, level_dba: 76.5, current_level_dba: 70.5, level_from_dbfs: undefined });
+    expect(faderDbA).toBe(70.5);
+    expect(gainOf({ ...event, ...patch }, { a: faderDbA ?? 0 })).toBeCloseTo(before, 12);
+    // Without a fader the level alone keeps the gain.
+    const { patch: noFader, faderDbA: none } = applyLevelProfile(event, profile, {});
+    expect(none).toBeUndefined();
+    expect(gainOf({ ...event, ...noFader }, {})).toBeCloseTo(gainOf(event, {}), 12);
+  });
+
+  it('keeps the level of a sound made by this build: its correction applies', () => {
+    const event = { id: 'n', level_dba: 62, current_level_dba: 65 };
+    const { patch, faderDbA } = applyLevelProfile(event, profile, { n: 65 });
+    expect(patch).toEqual({ level_profile: profile });
+    expect(faderDbA).toBeUndefined();
   });
 });
 

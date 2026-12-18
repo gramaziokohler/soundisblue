@@ -950,6 +950,11 @@ export function restoreSoundscapeState(
     if (saved.fx) event.fx = saved.fx;
     if (saved.fx_enabled) event.fx_enabled = true;
     if (saved.level_profile) event.level_profile = saved.level_profile;
+    // A level read from a legacy dBFS field lacks the A correction of its file: the level
+    // profile adds it once measured (applyLevelProfile), so the sound keeps its balance.
+    const levelFromDbfs = (saved.level_dba == null && saved.volume_dbfs != null)
+      || (saved.current_level_dba == null && saved.current_volume_dbfs != null);
+    if (levelFromDbfs && !saved.level_profile) event.level_from_dbfs = true;
     if (saved.generated_signature) event.generated_signature = saved.generated_signature;
     const restoredDirectivity = serializeDirectivity(saved.directivity);
     if (restoredDirectivity) event.directivity = restoredDirectivity;

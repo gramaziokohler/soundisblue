@@ -159,6 +159,8 @@ export function withBandHeadline(
     : { t30: null, edt: null, c50: null, sti: null };
   const headlineBands: NonNullable<AcousticParameters['headlineBands']> = {};
   for (const { key, band } of HEADLINE_FROM_BANDS) {
+    // a T30 the backend took from T20 is not the mean of the T30 bands: keep it as measured
+    if (key === 't30' && out.t30FromT20 && out.t30 !== null) continue;
     const a = lo < 0 ? null : bands.values[band][lo];
     const b = hi < 0 ? null : bands.values[band][hi];
     if (a !== null && b !== null) {

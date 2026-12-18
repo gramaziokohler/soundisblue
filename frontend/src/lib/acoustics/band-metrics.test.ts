@@ -29,6 +29,21 @@ describe('withBandHeadline on a band-limited (wave) response', () => {
   });
 });
 
+describe('withBandHeadline with a T30 taken from T20', () => {
+  it('keeps the measured T30 (the T20) instead of the raw band T30 mean', () => {
+    const bands = averageBandMetrics([{
+      frequency_bands: FREQS,
+      T30: [1.8, 1.7, 1.6, 1.6, 1.5, 1.2, 1.0],
+      EDT: [1.0, 1.0, 0.9, 0.9, 0.8, 0.7, 0.6],
+      C50: [0, 0, 1, 1, 2, 3, 4],
+      STI: none,
+    }]);
+    const out = withBandHeadline({ t30: 0.9, edt: null, c50: null, sti: null, t30FromT20: true }, bands);
+    expect(out?.t30).toBe(0.9);
+    expect(out?.edt).toBeCloseTo(0.9);
+  });
+});
+
 describe('withBandHeadline on a full-band response', () => {
   it('keeps the ISO mean of 500 Hz and 1 kHz and no band range', () => {
     const bands = averageBandMetrics([{

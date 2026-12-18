@@ -1607,6 +1607,9 @@ class PreflightIssue(BaseModel):
     object_ids: list[str] = Field(default_factory=list)
     loop_ids: list[int] = Field(default_factory=list)
     fix: Optional[PreflightSeedFix] = None
+    # Grid problems of the wave check (voxel preview): every marked point, and the clearance sphere's radius.
+    positions: list[list[float]] = Field(default_factory=list)
+    radius_m: Optional[float] = None
 
 
 class ClientDiagnosticEvent(BaseModel):

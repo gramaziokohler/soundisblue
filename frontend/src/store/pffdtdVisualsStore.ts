@@ -121,6 +121,11 @@ export interface PffdtdVisualsStoreState {
   fieldViews: Record<string, PffdtdFieldView | null>;
 
   runVoxelPreview: (args: RunVoxelPreviewArgs) => Promise<void>;
+  /**
+   * Load the voxel grid a wave-based card's geometry check built (same files as a voxel preview) as the card's
+   * preview, computed for `signature`; with a null id (the check built no grid) clear it and hide its voxels.
+   */
+  adoptVoxelPreview: (configId: string, previewId: string | null, signature: string) => Promise<void>;
   cancelVoxelPreview: (configId: string) => void;
   /** Note that a card's voxel panel is mounted; returns the function that undoes it (call on unmount). */
   registerVoxelPanel: (configId: string) => () => void;
@@ -193,7 +198,17 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
           action,
         );
 
-      const patchField = (simulationId: string, update: Partial<PffdtdFieldCacheEntry>, action: string) =>
+      /** A finished grid as a card's entry: payload, points, and auto-show when a voxel panel of the card is mounted. */
+      const loadDone = async (configId: string, previewId: string, signature: string): Promise<Partial<PffdtdVoxelPreviewEntry>> => {
+        const payload = await apiService.getPffdtdVoxelPreview(previewId);
+        const points = payload.n_points > 0
+          ? await apiService.getPffdtdVoxelPoints(payload.preview_id, payload.n_points)
+          : null;
+        const panelMounted = (get().mountedVoxelPanels[configId] ?? 0) > 0;
+        return { status: 'done', progress: 100, statusText: 'Done', signature, payload, points, autoShow: panelMounted };
+      };
+
+      const patchField =(simulationId: string, update: Partial<PffdtdFieldCacheEntry>, action: string) =>
         set(
           (s) => ({
             fields: { ...s.fields, [simulationId]: { ...(s.fields[simulationId] ?? EMPTY_FIELD), ...update } },
@@ -273,12 +288,7 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
                     return;
                   }
                   stopPoller(configId);
-                  const payload = await apiService.getPffdtdVoxelPreview(st.result.preview_id);
-                  const points = payload.n_points > 0
-                    ? await apiService.getPffdtdVoxelPoints(payload.preview_id, payload.n_points)
-                    : null;
-                  const panelMounted = (get().mountedVoxelPanels[configId] ?? 0) > 0;
-                  finish({ status: 'done', progress: 100, statusText: 'Done', signature, payload, points, autoShow: panelMounted }, 'pffdtd/previewDone');
+                  finish(await loadDone(configId, st.result.preview_id, signature), 'pffdtd/previewDone');
                 } catch (err) {
                   finish({
                     status: 'error',
@@ -295,6 +305,26 @@ export const usePffdtdVisualsStore = create<PffdtdVisualsStoreState>()(
               error: err instanceof Error ? err.message : 'Voxel preview failed',
               statusText: 'Error',
             }, 'pffdtd/previewSubmitError');
+          }
+        },
+
+        adoptVoxelPreview: async (configId, previewId, signature) => {
+          stopPoller(configId);
+          if (!previewId) {
+            const overlay = get().overlay;
+            if (overlay?.configId === configId && overlay.kind === 'voxels') get().setOverlay(null);
+            patchPreview(configId, { ...EMPTY_PREVIEW }, 'pffdtd/previewCleared');
+            return;
+          }
+          try {
+            patchPreview(configId, { ...EMPTY_PREVIEW, ...await loadDone(configId, previewId, signature) }, 'pffdtd/previewAdopted');
+          } catch (err) {
+            patchPreview(configId, {
+              ...EMPTY_PREVIEW,
+              status: 'error',
+              error: err instanceof Error ? err.message : 'Voxel grid unavailable',
+              statusText: 'Error',
+            }, 'pffdtd/previewAdoptError');
           }
         },
 

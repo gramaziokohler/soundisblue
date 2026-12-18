@@ -1,6 +1,6 @@
 /**
- * PffdtdVoxelPreviewPanel — the voxel grid a wave solve will simulate (wave-based card, hybrid card's
- * Check step for its wave part).
+ * PffdtdVoxelPreviewPanel — the voxel grid a wave solve will simulate, on the hybrid card's Check step for its
+ * wave part (the wave-based card's geometry check builds its grid itself: PffdtdVoxelDetails).
  *
  * Runs a voxelisation-only job (no solve) for the card's geometry and grid settings. While it runs
  * the button is greyed out (Cancel sits by the progress bar); once it is done the button shows / hides
@@ -14,18 +14,17 @@
 
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useAcousticMaterialStore, usePffdtdVisualsStore, useSimulationPreflightStore } from '@/store';
+import { useMemo, useState } from 'react';
+import { usePffdtdVisualsStore } from '@/store';
 import { Badge } from '@/components/ui/Badge';
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { Notice } from '@/components/ui/Notice';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { PFFDTD_VISUALS } from '@/utils/constants';
 import { PlanLockNote } from '@/components/ui/PlanLock';
 import { planLockText, type PlanFeature } from '@/lib/plan/planAccess';
-import { pffdtdMaterialColor, resolvePffdtdMaterial } from '@/lib/acoustics/pffdtd-materials';
-import type { PffdtdProblemSeverity, PffdtdVoxelPreviewPayload } from '@/types/pffdtd';
+import { useVoxelPanel, VoxelGridSummary } from './PffdtdVoxelDetails';
+import type { PffdtdProblemSeverity } from '@/types/pffdtd';
 
 /** Wiring provided by the simulation card (AcousticsSection). */
 export interface VoxelPreviewControl {
@@ -54,17 +53,6 @@ const BUTTON = 'cursor-pointer rounded border border-primary px-2 text-xxs font-
 const BUTTON_OFF = `${BUTTON} bg-transparent text-primary hover:bg-primary hover:text-white`;
 const BUTTON_ON = `${BUTTON} bg-primary text-white hover:opacity-80`;
 
-function gridLine(grid: PffdtdVoxelPreviewPayload['grid']): string {
-  const [nx, ny, nz] = grid.shape;
-  return [
-    `h = ${(grid.h * 100).toFixed(1)} cm`,
-    `${nx}×${ny}×${nz}`,
-    `${grid.nodes.toLocaleString()} nodes`,
-    `${grid.boundary_nodes.toLocaleString()} boundary`,
-    `${grid.gpu_memory_gb.toFixed(2)} GB`,
-  ].join(' · ');
-}
-
 export function PffdtdVoxelPreviewPanel({
   configId,
   currentSignature,
@@ -72,42 +60,15 @@ export function PffdtdVoxelPreviewPanel({
   disabled = false,
   locked,
 }: PffdtdVoxelPreviewPanelProps) {
-  const entry = usePffdtdVisualsStore((s) => s.voxelPreviews[configId]);
-  const overlay = usePffdtdVisualsStore((s) => s.overlay);
-  const setOverlay = usePffdtdVisualsStore((s) => s.setOverlay);
+  const { entry, isShown, showVoxels } = useVoxelPanel(configId);
   const cancelVoxelPreview = usePffdtdVisualsStore((s) => s.cancelVoxelPreview);
   const focusedProblemId = usePffdtdVisualsStore((s) => s.focusedProblemId);
   const focusProblem = usePffdtdVisualsStore((s) => s.focusProblem);
-  const availableMaterials = useAcousticMaterialStore((s) => s.availableMaterials);
   const [showInfo, setShowInfo] = useState(false);
 
   const isRunning = entry?.status === 'running';
   const payload = entry?.status === 'done' ? entry.payload : null;
   const isStale = !!payload && !!currentSignature && entry?.signature !== currentSignature;
-  const isShown = overlay?.configId === configId && overlay.kind === 'voxels';
-  const showVoxels = (on: boolean) => setOverlay(on ? { configId, kind: 'voxels', simulationId: null, sourceId: null } : null);
-
-  // A finished preview shows its voxels once (the flag is consumed, so a re-render or a reopened card
-  // does not force them back on), unless this card's mesh preview is on: the user chose that view.
-  const autoShow = entry?.status === 'done' && entry.autoShow;
-  const registerVoxelPanel = usePffdtdVisualsStore((s) => s.registerVoxelPanel);
-  // Tell the store a panel for this card is mounted: only then does a finishing job flag autoShow.
-  useEffect(() => registerVoxelPanel(configId), [registerVoxelPanel, configId]);
-  useEffect(() => {
-    if (!autoShow) return;
-    const visuals = usePffdtdVisualsStore.getState();
-    if (!visuals.consumeAutoShow(configId)) return;
-    if (useSimulationPreflightStore.getState().previewConfigId === configId) return;
-    if (visuals.voxelPreviews[configId]?.payload) {
-      visuals.setOverlay({ configId, kind: 'voxels', simulationId: null, sourceId: null });
-    }
-  }, [autoShow, configId]);
-
-  // Hide this card's voxel overlay when the panel unmounts (collapsed / removed / another step).
-  useEffect(() => () => {
-    const s = usePffdtdVisualsStore.getState();
-    if (s.overlay?.configId === configId && s.overlay.kind === 'voxels') s.setOverlay(null);
-  }, [configId]);
 
   const problems = useMemo(
     () =>
@@ -118,10 +79,6 @@ export function PffdtdVoxelPreviewPanel({
   );
   const nErrors = payload?.problems.filter((p) => p.severity === 'error').length ?? 0;
   const nWarnings = payload?.problems.filter((p) => p.severity === 'warning').length ?? 0;
-
-  const rigidColor = typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(PFFDTD_VISUALS.COLOR_VARS.RIGID).trim()
-    : undefined;
 
   // The button: greyed out while voxelising; a show / hide toggle on a current result; else (re-)runs.
   const button = isRunning ? (
@@ -195,33 +152,7 @@ export function PffdtdVoxelPreviewPanel({
           label={`Voxel grid details${problems.length ? ` (${problems.length} problem${problems.length === 1 ? '' : 's'})` : ''}`}
           variant="section"
         >
-          <span className="text-xxs text-secondary-hover">{gridLine(payload.grid)}</span>
-
-          {/* Material legend: boundary nodes per material (same colours as the 3D points) */}
-          <ul className="card-stack--tight">
-            {payload.materials.map((m) => {
-              const material = resolvePffdtdMaterial(m.material_id, availableMaterials);
-              return (
-                <li key={m.index} className="flex items-center gap-1.5 text-xxs">
-                  <span
-                    className="h-2 w-2 flex-none rounded-sm"
-                    style={{ backgroundColor: pffdtdMaterialColor(m.material_id, availableMaterials) ?? rigidColor }}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{material?.name ?? m.material_id ?? m.name}</span>
-                  <span className="text-secondary-hover">{m.count.toLocaleString()}</span>
-                </li>
-              );
-            })}
-            {payload.rigid_count > 0 && (
-              <li className="flex items-center gap-1.5 text-xxs">
-                <span className="h-2 w-2 flex-none rounded-sm" style={{ backgroundColor: rigidColor }} />
-                <span className="min-w-0 flex-1 truncate">Rigid (no material)</span>
-                <span className="text-secondary-hover">{payload.rigid_count.toLocaleString()}</span>
-              </li>
-            )}
-          </ul>
-
-          {payload.leak_check.note && <p className="text-xxs text-secondary-hover">{payload.leak_check.note}</p>}
+          <VoxelGridSummary payload={payload} />
 
           {problems.length === 0 ? (
             <p className="text-xxs text-secondary-hover">No grid problems found.</p>

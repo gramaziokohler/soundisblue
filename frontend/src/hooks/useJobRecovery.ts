@@ -453,7 +453,6 @@ function startPolling(jobType: JobType, jobId: string, record: JobRecord): void 
 /** Card fields carried by a running PFFDTD job's milestones. */
 function pffdtdPartialPatch(partial: PffdtdJobPartial | null): Partial<PffdtdSimulationConfig> {
   return {
-    runVoxelised: partial?.voxelised === true,
     ...(partial?.problems ? { runProblems: partial.problems } : {}),
   };
 }

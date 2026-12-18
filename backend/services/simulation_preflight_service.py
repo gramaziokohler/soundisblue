@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Optional
 
 import numpy as np
 from compas_acoustics.geometry import Issues, ReportOptions, Seed
@@ -30,6 +31,7 @@ from config.constants import (
     PREFLIGHT_MODEL_DIAGONAL_MAX_M,
     PREFLIGHT_MODEL_DIAGONAL_MIN_M,
     PREFLIGHT_SURFACE_ERROR_DISTANCE_M,
+    PREFLIGHT_WAVE_DROPPED_CODES,
     PFFDTD_DEFAULT_DURATION,
     PFFDTD_DEFAULT_FMAX,
     PFFDTD_DEFAULT_PPW,
@@ -50,7 +52,7 @@ ENGINES = (ENGINE_PYROOMACOUSTICS, ENGINE_PFFDTD)
 
 # The issues of a seed that is too close to a surface, and the distance below which each one fires.
 PROXIMITY_CODES = ("seed_on_surface", "receiver_near_surface", "pffdtd_seed_clearance")
-_NO_FIX_DETAIL = " No automatic fix: not enough room between surfaces."
+NO_FIX_DETAIL = " No automatic fix: not enough room between surfaces."
 
 # Appended to the skipped-faces issue when whole objects are unreached: how to leave them out in this app.
 _EXCLUDE_UNREACHED_HINT = " Exclude them by removing their material."
@@ -154,8 +156,10 @@ class SimulationPreflightService:
             pffdtd_clearance = _pffdtd_checks(mesh, ctx, out, report.seed_surface_distance)
         if ctx.engine == ENGINE_PYROOMACOUSTICS and ctx.geometric_engine == "compas_acoustics" and len(mesh.faces):
             _compas_acoustics_checks(mesh, ctx, out)
+        # a wave run voxelises: topology and line of sight do not matter on a grid
+        dropped = PREFLIGHT_WAVE_DROPPED_CODES if ctx.engine == ENGINE_PFFDTD else ()
         return PreflightAnalysis(
-            issues=[PreflightIssue(**issue.to_dict()) for issue in out.items],
+            issues=[PreflightIssue(**issue.to_dict()) for issue in out.items if issue.code not in dropped],
             enclosure=report.enclosure,
             loop_leaking=report.loop_leaking,
             blocked_paths=report.blocked_paths,
@@ -189,27 +193,34 @@ def attach_seed_fixes(mesh: SimulationMesh, ctx: PreflightContext, analysis: Pre
     it). ``ctx.seeds`` is aligned with ``analysis.seed_surface_distance``. A seed's fix moves it to its largest
     triggered threshold plus ``PREFLIGHT_FIX_MARGIN_M``; when no room exists the issues say so instead.
     """
-    # A skipped face (no air reaches it) has no air side: push away from it like from a two-sided panel.
-    no_air_side = np.asarray(mesh.two_sided, dtype=bool) | (np.asarray(mesh.face_class) == FACE_CLASS_SKIPPED)
     for meta in ctx.seeds:
         if meta.grid:
             continue
         issues = _seed_issues(meta, analysis)
         if not issues:
             continue
-        threshold = max(_seed_threshold(i.code, analysis) for i in issues)
-        result = push_to_air(mesh.vertices, mesh.faces, mesh.normals, no_air_side, np.asarray(meta.position, float),
-                             threshold, threshold + PREFLIGHT_FIX_MARGIN_M)
+        fix = seed_fix(mesh, meta, max(_seed_threshold(i.code, analysis) for i in issues))
         for issue in issues:
-            if result is None:
-                issue.detail += _NO_FIX_DETAIL
+            if fix is None:
+                issue.detail += NO_FIX_DETAIL
             else:
-                issue.fix = PreflightSeedFix(
-                    seed_id=meta.id, seed_kind=meta.kind,
-                    from_position=[float(x) for x in meta.position],
-                    to_position=[float(x) for x in result.position],
-                    moved_m=result.moved_m, clearance_m=result.clearance_m,
-                )
+                issue.fix = fix
+
+
+def seed_fix(mesh: SimulationMesh, meta: SeedMeta, threshold: float) -> Optional[PreflightSeedFix]:
+    """The move of ``meta`` to ``threshold`` + ``PREFLIGHT_FIX_MARGIN_M`` from every surface, or None when no room exists."""
+    # A skipped face (no air reaches it) has no air side: push away from it like from a two-sided panel.
+    no_air_side = np.asarray(mesh.two_sided, dtype=bool) | (np.asarray(mesh.face_class) == FACE_CLASS_SKIPPED)
+    result = push_to_air(mesh.vertices, mesh.faces, mesh.normals, no_air_side, np.asarray(meta.position, float),
+                         threshold, threshold + PREFLIGHT_FIX_MARGIN_M)
+    if result is None:
+        return None
+    return PreflightSeedFix(
+        seed_id=meta.id, seed_kind=meta.kind,
+        from_position=[float(x) for x in meta.position],
+        to_position=[float(x) for x in result.position],
+        moved_m=result.moved_m, clearance_m=result.clearance_m,
+    )
 
 
 def _live_gpu_budget() -> int:

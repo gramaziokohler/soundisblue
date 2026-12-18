@@ -34,7 +34,7 @@ from models.schemas import AdminUserChange
 from services.admin_service import AdminService
 from services.email_service import EmailService
 from services.metadata_store import MetadataStore
-from services.notification_service import NotificationService
+from services.notification_service import NotificationService, _format_time
 
 KEY = "re_test_secret_key_123"
 ADMINS = ("root@example.com", "second@example.com")
@@ -181,7 +181,8 @@ def test_a_new_request_emails_every_administrator_with_the_user_as_reply_to(env)
     (mail,) = env.sent
     assert mail["to"] == list(ADMINS) and mail["reply_to"] == "alice@example.com"
     assert mail["subject"] == "Access request: alice@example.com"
-    for expected in ("alice@example.com", "Alice", "I teach acoustics at ETH", "2026-12-17", f"{SITE_URL_DEFAULT}/admin"):
+    created = _format_time(alice["created_at"])   # the store stamps accounts with the real clock, not the test's
+    for expected in ("alice@example.com", "Alice", "I teach acoustics at ETH", created, f"{SITE_URL_DEFAULT}/admin"):
         assert expected in mail["text"]
     assert "<" not in mail["text"]  # plain text: no markup
 

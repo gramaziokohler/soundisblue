@@ -192,8 +192,6 @@ export interface PffdtdSimulationConfig extends BaseSimulationConfig, CardExecut
   currentSimulationId?: string | null;
   /** Unified job id of the in-flight run. */
   currentSimulationRunId?: string | null;
-  /** The in-flight run has finished voxelising (the voxel preview may run alongside the GPU solve). */
-  runVoxelised?: boolean;
   /** Grid problems the last run reported after voxelising (kept with its result). */
   runProblems?: PffdtdVoxelProblem[];
   speckleMaterialAssignments?: Record<string, string>;

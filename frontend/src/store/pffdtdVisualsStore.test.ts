@@ -59,3 +59,20 @@ describe('voxel preview auto-show', () => {
     expect(store().consumeAutoShow('card-1')).toBe(false);
   });
 });
+
+describe('voxel grid of a wave check', () => {
+  it('adopts the grid a geometry check built, with the check signature', async () => {
+    store().registerVoxelPanel('card-1');
+    await store().adoptVoxelPreview('card-1', 'p1', 'check-sig');
+    expect(store().voxelPreviews['card-1']).toMatchObject({ status: 'done', signature: 'check-sig', autoShow: true });
+    expect(store().voxelPreviews['card-1'].payload).toMatchObject({ preview_id: 'p1' });
+  });
+
+  it('clears the grid and hides its voxels when the check built none', async () => {
+    await store().adoptVoxelPreview('card-1', 'p1', 'sig');
+    store().setOverlay({ configId: 'card-1', kind: 'voxels', simulationId: null, sourceId: null });
+    await store().adoptVoxelPreview('card-1', null, 'sig-2');
+    expect(store().voxelPreviews['card-1']).toMatchObject({ status: 'idle', payload: null });
+    expect(store().overlay).toBeNull();
+  });
+});

@@ -1278,6 +1278,27 @@ PFFDTD_PREVIEW_MAX_POINTS = 150_000         # boundary nodes sent to the viewer 
 PFFDTD_PREVIEW_MAX_LABEL_NODES = 60_000_000  # leak / reachability labelling above this is skipped (RAM)
 PFFDTD_PREVIEW_MAX_LEAK_POINTS = 2_000
 
+# Wave-based card's geometry check (services/wave_preflight.py): mesh checks, then the voxel grid, one job.
+WAVE_CHECK_STAGE_MESH_CHECKED = "mesh_checked"  # progress partial "stage": the mesh issues are in the payload
+WAVE_CHECK_PROGRESS_GEOMETRY_END = 15           # geometry load
+WAVE_CHECK_PROGRESS_PREPARE = 20                # weld and orient (once, for the checks and the voxeliser)
+WAVE_CHECK_PROGRESS_CHECKS = 35                 # mesh checks
+WAVE_CHECK_PROGRESS_MESH_CHECKED = 45           # mesh issues written; the voxeliser takes 45..98
+WAVE_CHECK_PROGRESS_VOXEL_END = 98
+# Mesh checks that mean nothing on a grid: topology (the grid seals gaps under one cell) and a blocked
+# direct path (waves diffract round obstacles).
+PREFLIGHT_WAVE_DROPPED_CODES = ("open_edges", "non_manifold", "closed_not_welded", "direct_path_blocked")
+# Ray-walk leak estimates: the grid's flood fill answers them when it ran (leak_check.done).
+PREFLIGHT_WAVE_LEAK_CODES = ("sound_leak", "leaking_hole", "seed_leaky", "no_acoustic_path")
+# Triangle-distance seed checks: the grid's clearance (to boundary nodes) answers them.
+PREFLIGHT_WAVE_SEED_CODES = ("seed_on_surface", "pffdtd_seed_clearance")
+# The grid's seed problems that a move fixes.
+PFFDTD_GRID_SEED_CODES = ("pffdtd_seed_clearance", "pffdtd_seed_on_boundary")
+# Mesh errors that make voxelising pointless (the grid could not be built or run anyway).
+PREFLIGHT_WAVE_BLOCKING_CODES = (
+    "pffdtd_grid_too_large", "seed_outside", "pffdtd_directional_too_many_runs", "pffdtd_directional_free_listener",
+)
+
 # Free positioning: every run also records a 3D grid of candidate points (exact grid nodes);
 # after the run a moved listener ("listener", forward runs per source) or source ("source",
 # reciprocal runs per listener, x4 for an FOA listener) gets its IR from the stored signals

@@ -15,7 +15,7 @@ import type {
 } from '@/types/analysis';
 import type { SceneGroup, ScenaristScopePayload } from '@/types/sceneGroup';
 import { withSceneGroupAdded } from '@/lib/audio/utils/scene-groups';
-import { buildCrowdBeds } from '@/utils/crowdBed';
+import { buildCrowdBeds, silentPeopleCount } from '@/utils/crowdBed';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
 
 /** The pipeline result fields a zone slot holds (the same names as on the scene card). */
@@ -271,5 +271,7 @@ export function zonedCrowdBeds(sc: ScenarioConfig): SharedBed[] {
     foleyId: '',
     crowd: runs.map((r) => r.foleyResult?.crowd).find((c) => !!c?.prompt?.trim()) ?? null,
   };
-  return buildCrowdBeds({ scenario, foley, speech, liveliness: sc.liveliness, includeSpeech: sc.includeSpeech });
+  // Zones reuse character names, so the silent people are counted zone by zone, not over the merged speakers.
+  const silentPeople = runs.reduce((n, r) => n + silentPeopleCount(r.scenarioResult?.scenarios?.[0], r.speechResult), 0);
+  return buildCrowdBeds({ scenario, foley, speech, liveliness: sc.liveliness, includeSpeech: sc.includeSpeech, silentPeople });
 }

@@ -15,6 +15,7 @@ import {
   MAX_SEED_COPIES,
   SCENE_ZONES,
   TTS_VOICES,
+  normalizeSoundCategory,
   resolveVoiceForCharacter,
 } from '@/utils/constants';
 import { defaultLevelDbA, foleyLevelDbA } from '@/lib/audio/utils/calibrated-level';
@@ -184,8 +185,9 @@ export function sharedBedPrompts(beds: SharedBed[]): TextPromptResult[] {
       level_dba: foleyLevelDbA(bed),
       duration_seconds: parseDurationSec(bed.duration, FALLBACK_FOLEY_DURATION_S),
       interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
-      category: bed.category,
-      spatial: false,
+      category: normalizeSoundCategory(bed.category) ?? bed.category,
+      // Only an explicit `false` is a global room tone; the crowd murmur points (`spatial: true`) stay positioned.
+      spatial: bed.spatial !== false,
     },
   }));
 }

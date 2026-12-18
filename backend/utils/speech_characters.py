@@ -29,12 +29,17 @@ def canonical_character(name: str) -> str | None:
     return next((c for c in TTS_CHARACTER_NAMES if c.lower() == wanted), None)
 
 
-def characters_by_gender() -> str:
-    """Prompt listing of the allowed names, grouped by the gender of their voice."""
-    return "; ".join(
-        f"{gender} voices: " + ", ".join(n for n in TTS_CHARACTER_NAMES if character_gender(n) == gender)
-        for gender in TTS_CUSTOM_VOICE_GENDERS
-    )
+def characters_by_gender(part: int = 0, parts: int = 1) -> str:
+    """Prompt listing of the allowed names, grouped by the gender of their voice. With ``parts`` > 1,
+    only part ``part`` of each gender's names (every ``parts``-th name): the parts share no name, so
+    scenes written separately (the zones of a split space) can each draw from their own."""
+    parts = max(1, parts)
+
+    def names(gender: str) -> list[str]:
+        own = [n for n in TTS_CHARACTER_NAMES if character_gender(n) == gender]
+        return own[part % parts::parts]
+
+    return "; ".join(f"{gender} voices: " + ", ".join(names(gender)) for gender in TTS_CUSTOM_VOICE_GENDERS)
 
 
 def _stated_gender(entry: dict) -> str | None:

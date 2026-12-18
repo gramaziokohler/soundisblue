@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisZone, FoleySoundEvent, SceneZoneRun, ScenarioConfig } from '@/types/analysis';
 import type { ScenaristScopePayload } from '@/types/sceneGroup';
+import { crowdLevelDbA } from '@/utils/crowdBed';
 import {
   allZoneScenariosReady,
   emptyZoneRun,
@@ -128,6 +129,19 @@ describe('zonedCrowdBeds', () => {
     expect(beds.every((b) => b.category === 'background sound')).toBe(true);
     // Idempotent: a scene whose shared beds hold them gets no second set.
     expect(zonedCrowdBeds({ ...sc, sharedBeds: { beds, done: true } })).toEqual([]);
+  });
+
+  it('counts the silent people zone by zone, not by speaker name across zones', () => {
+    const zone = () => run('x', { scenarioResult: scenario(4), speechResult: speech('Elena'), foleyResult: foley([]) });
+    const sc = {
+      liveliness: 'lively',
+      zoneRuns: [{ ...zone(), groupId: 'a' }, { ...zone(), groupId: 'b' }],
+    } as Partial<ScenarioConfig> as ScenarioConfig;
+    const beds = zonedCrowdBeds(sc);
+    // 3 silent people per zone (4 people, one Elena each): 6 in all, not 8 − 1 = 7 deduped by name.
+    const total = 10 * Math.log10(beds.reduce((sum, b) => sum + 10 ** ((b.levelDbA ?? 0) / 10), 0));
+    expect(Math.abs(total - crowdLevelDbA(6))).toBeLessThan(0.2);
+    expect(Math.abs(total - crowdLevelDbA(7))).toBeGreaterThan(0.4);
   });
 
   it('adds none when speech is off', () => {

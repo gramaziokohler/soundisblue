@@ -13,13 +13,17 @@ import { LEVEL_PROFILE } from '@/utils/constants';
  * legacy dBFS save moves by the correction, so its balance holds: `applyLevelProfile`). Runs once the saved
  * scene is restored (`ready`) and again whenever sounds are added (generation, upload, library).
  * Each file is asked once per page: a file the backend cannot measure stays without a profile
- * (playback then uses no A correction). Not in the read-only share view.
+ * (playback then uses no A correction). The batches go one after another: the backend decodes one
+ * request per user at a time and refuses a burst (429), which left most sounds of a large scene
+ * without a profile. A batch that fails is asked again with the next change of the sounds.
+ * Not in the read-only share view.
  */
 export function useLevelProfiles(ready: boolean): void {
   const canEdit = useCanEdit();
   const generatedSounds = useSoundscapeStore((s) => s.generatedSounds);
   const soundscapeData = useSoundscapeStore((s) => s.soundscapeData);
   const asked = useRef(new Set<string>());
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (!ready || !canEdit) return;
@@ -28,8 +32,8 @@ export function useLevelProfiles(ready: boolean): void {
     urls.forEach((url) => asked.current.add(url));
     for (let i = 0; i < urls.length; i += LEVEL_PROFILE.BATCH_FILES) {
       const batch = urls.slice(i, i + LEVEL_PROFILE.BATCH_FILES);
-      apiService
-        .getLevelProfiles(batch)
+      queue.current = queue.current
+        .then(() => apiService.getLevelProfiles(batch))
         .then((profiles) => {
           const store = useSoundscapeStore.getState();
           const audio = useAudioControlsStore.getState();
@@ -45,7 +49,10 @@ export function useLevelProfiles(ready: boolean): void {
             if (faderDbA !== undefined) audio.handleVolumeChange(event.id, faderDbA);
           }
         })
-        .catch((error: unknown) => console.warn('Level profiles not measured:', error));
+        .catch((error: unknown) => {
+          batch.forEach((url) => asked.current.delete(url));
+          console.warn('Level profiles not measured:', error);
+        });
     }
   }, [ready, canEdit, generatedSounds, soundscapeData]);
 }

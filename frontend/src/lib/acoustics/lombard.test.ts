@@ -21,6 +21,15 @@ describe('backgroundLevelAt', () => {
     expect(backgroundLevelAt(two)).toBeCloseTo(50 + 10 * Math.log10(2));
   });
 
+  it('never counts a source nearer than its minimum distance', () => {
+    const at = (distanceM: number | null) => backgroundLevelAt([{ levelDbA: 65, distanceM, isGlobal: false, minDistanceM: 3 }]);
+    expect(at(0)).toBeCloseTo(65 - 20 * Math.log10(3));
+    expect(at(null)).toBeCloseTo(65 - 20 * Math.log10(3));
+    expect(at(1)).toBeCloseTo(65 - 20 * Math.log10(3));
+    expect(at(10)).toBeCloseTo(45); // farther than the minimum: the plain loss
+    expect(backgroundLevelAt([{ levelDbA: 40, distanceM: 0, isGlobal: true, minDistanceM: 3 }])).toBeCloseTo(40);
+  });
+
   it('is null without any source', () => {
     expect(backgroundLevelAt([])).toBeNull();
   });

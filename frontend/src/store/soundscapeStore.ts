@@ -52,10 +52,12 @@ import {
   ELEVENLABS_DURATION_MAX,
   ELEVENLABS_DURATION_MIN,
   normalizeSoundCategory,
+  LOMBARD,
   type SoundCategoryKey,
   SOUND_GEN_CONCURRENCY,
   AUTH,
 } from '@/utils/constants';
+import { isCrowdBedCard } from '@/utils/crowdBed';
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { reprocessBatches } from '@/utils/reprocessBatches';
 import { loadAudioFile, revokeAudioUrl } from '@/lib/audio/utils/audio-upload';
@@ -864,7 +866,7 @@ export function applyLombardRaise(speechEfforts: ReadonlyMap<string, string>): v
     events.filter((e) => typeof e.prompt_index === 'number' && cardIndexOfPrompt(e.prompt_index) === cardIdx);
   const sceneKey = (cardIdx: number): string => String(configs[cardIdx]?.parentUsageOriginalIndex ?? 'none');
 
-  const noiseByScene = new Map<string, { levelDbA: number; position: [number, number, number] | null; isGlobal: boolean }[]>();
+  const noiseByScene = new Map<string, { levelDbA: number; position: [number, number, number] | null; isGlobal: boolean; minDistanceM?: number }[]>();
   configs.forEach((config, i) => {
     if (normalizeSoundCategory(config.category) !== 'background') return;
     const audible = eventsOf(i).filter((e) => !audio.mutedSounds.has(e.id));
@@ -875,6 +877,8 @@ export function applyLombardRaise(speechEfforts: ReadonlyMap<string, string>): v
       levelDbA: audio.soundVolumes[primary.id] ?? primary.level_dba ?? config.level_dba ?? defaultLevelDbA(config.category),
       position: point3(primary.position) ?? point3(config.position),
       isGlobal: isConfigGlobal(config),
+      // The crowd bed stands for people around, so a point on a talker is not one at 1 m.
+      ...(isCrowdBedCard(config) ? { minDistanceM: LOMBARD.CROWD_MIN_DISTANCE_M } : {}),
     });
     noiseByScene.set(sceneKey(i), list);
   });
@@ -891,6 +895,7 @@ export function applyLombardRaise(speechEfforts: ReadonlyMap<string, string>): v
       levelDbA: n.levelDbA,
       distanceM: distanceBetween(n.position, talker),
       isGlobal: n.isGlobal,
+      minDistanceM: n.minDistanceM,
     }));
     const base = config.level_dba ?? defaultLevelDbA(config.category);
     const level = Math.round(lombardLevelDbA(base, effort, sources) * 10) / 10;

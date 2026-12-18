@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildCrowdBeds, crowdLevelDbA, silentPeopleCount, withCrowdBed } from './crowdBed';
+import { buildCrowdBeds, crowdLevelDbA, isCrowdBedCard, silentPeopleCount, withCrowdBed } from './crowdBed';
 import type { FoleyResult, ScenarioItem, SpeechResult } from '@/types/analysis';
 import { CROWD_BED, LEVEL_DBA } from '@/utils/constants';
 
@@ -104,5 +104,27 @@ describe('crowd level and points', () => {
     expect(buildCrowdBeds({ scenario: scenario(11), foley: foley(), speech: speech('A') })).toHaveLength(1);
     const twoSilent = buildCrowdBeds({ scenario: scenario(7), foley: foley(), speech: speech('A', 'B', 'C', 'D', 'E'), liveliness: 'lively' });
     expect(twoSilent).toHaveLength(2);
+  });
+});
+
+describe('silent people override', () => {
+  it('uses the given silent count for the level and the points instead of counting speakers by name', () => {
+    const speakers = speech('A', 'B', 'C', 'D', 'E');
+    const [bed] = buildCrowdBeds({ scenario: scenario(7), foley: foley(), speech: speakers, silentPeople: 1, liveliness: 'lively' });
+    expect(bed).toBeUndefined(); // 1 silent person: below what the atmosphere needs
+    const beds = buildCrowdBeds({ scenario: scenario(7), foley: foley(), speech: speakers, silentPeople: 9 });
+    expect(beds).toHaveLength(CROWD_BED.MAX_POINTS);
+    expect(energySum(beds.map((b) => b.levelDbA ?? 0))).toBeCloseTo(crowdLevelDbA(9), 1);
+  });
+});
+
+describe('isCrowdBedCard', () => {
+  it('recognises the crowd murmur background card only', () => {
+    expect(isCrowdBedCard({ display_name: CROWD_BED.SOUND_NAME, category: 'background' })).toBe(true);
+    expect(isCrowdBedCard({ display_name: CROWD_BED.SOUND_NAME, category: 'background sound' })).toBe(true);
+    expect(isCrowdBedCard({ display_name: 'Crowd Murmur', category: 'background' })).toBe(true);
+    expect(isCrowdBedCard({ display_name: 'Room tone', category: 'background' })).toBe(false);
+    expect(isCrowdBedCard({ display_name: CROWD_BED.SOUND_NAME, category: 'speech' })).toBe(false);
+    expect(isCrowdBedCard({ category: 'background' })).toBe(false);
   });
 });

@@ -86,7 +86,7 @@ describe('zonedScenePrompts', () => {
     const beds = zonedScenePrompts(sc).filter((p) => !p.metadata?.scenarioSource);
     expect(beds).toHaveLength(1);
     expect(beds[0].metadata?.sceneGroupId).toBeUndefined();
-    expect(beds[0].metadata?.category).toBe('background sound');
+    expect(beds[0].metadata?.category).toBe('background');
     expect(beds[0].metadata?.level_dba).toBe(42);
     expect(beds[0].metadata).not.toHaveProperty('dbfs');
   });
@@ -102,7 +102,15 @@ describe('sharedBedPrompts', () => {
   it('makes one global background card per bed at its level', () => {
     const [p] = sharedBedPrompts([bed]);
     expect(p).toMatchObject({ text: 'Room tone sound', displayName: 'Room tone', selected: true, position: [5, 5, 1.5] });
-    expect(p.metadata).toMatchObject({ level_dba: 42, category: 'background sound', spatial: false, duration_seconds: 30 });
+    expect(p.metadata).toMatchObject({ level_dba: 42, category: 'background', spatial: false, duration_seconds: 30 });
+  });
+
+  it('keeps a positioned bed (the crowd murmur) positioned, and a bed without a flag positioned', () => {
+    const crowd = { ...bed, id: 'crowd_murmur_1', soundName: 'crowd murmur', spatial: true };
+    const { spatial: _spatial, ...unflagged } = bed;
+    expect(sharedBedPrompts([crowd])[0].metadata?.spatial).toBe(true);
+    expect(sharedBedPrompts([unflagged])[0].metadata?.spatial).toBe(true);
+    expect(sharedBedPrompts([bed])[0].metadata?.spatial).toBe(false);
   });
 
   it('reads a bed saved before levels were dB(A) (its spl, dB(A) = dBFS + 98)', () => {

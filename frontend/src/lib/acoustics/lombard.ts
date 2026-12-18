@@ -24,6 +24,8 @@ export interface NoiseSource {
   distanceM: number | null;
   /** Global room tone: no distance loss. */
   isGlobal: boolean;
+  /** The distance used is at least this (m), e.g. a crowd point placed on the talker; default: the reference distance. */
+  minDistanceM?: number;
 }
 
 /** dB(A) of the background sources at the talker (energy sum), or null without any. */
@@ -33,7 +35,7 @@ export function backgroundLevelAt(sources: ReadonlyArray<NoiseSource>): number |
   for (const s of sources) {
     const lossDb = s.isGlobal
       ? 0
-      : 20 * Math.log10(Math.max(LOMBARD.REFERENCE_DISTANCE_M, s.distanceM ?? LOMBARD.REFERENCE_DISTANCE_M));
+      : 20 * Math.log10(Math.max(s.minDistanceM ?? 0, LOMBARD.REFERENCE_DISTANCE_M, s.distanceM ?? LOMBARD.REFERENCE_DISTANCE_M));
     energy += 10 ** ((s.levelDbA - lossDb) / 10);
   }
   return 10 * Math.log10(energy);

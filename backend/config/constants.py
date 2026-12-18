@@ -95,7 +95,8 @@ SPEECH_EFFORT_LEVELS_DBA = (
      "level": 72.0},
     {"key": "raised", "keywords": ("raised", "projecting", "announc", "lectur", "presenting", "addressing"),
      "level": 66.0},
-    {"key": "relaxed", "keywords": ("soft", "quiet", "gentle", "murmur", "mumbl", "tired", "sleepy", "sad", "shy"),
+    {"key": "relaxed", "keywords": ("soft", "quiet", "gentle", "murmur", "mumbl", "tired", "sleepy", "sad", "shy",
+                                   "subdued", "low voice", "lowered voice", "discreet"),
      "level": 54.0},
 )
 # Level bands and defaults per sound category, dB(A) at 1 m (= LEVEL_DBA.CLAMP / DEFAULTS in the frontend).
@@ -303,20 +304,26 @@ SCENE_VIEW_DEFAULT_FOCAL_MM = 18.9
 SCENE_VIEW_ASPECT = 16 / 9
 SCENE_VIEW_MAX_IDS = 40               # visible object ids named in the scenarist prompt
 # Zones of a space split into several scenes (utils/scene_zones.py): the model
-# analysis names them, code builds their outlines from the object bounds.
+# analysis names them from spatial areas cut in code, code builds their outlines.
 SCENE_ZONES_MAX = 6
-# A group whose XY extent covers more than this share of the model footprint
-# (area) spans rooms: it cannot seed a zone, its members go to the nearest seed.
-SCENE_ZONE_SEED_MAX_FOOTPRINT_SHARE = 0.25
-# A zone with fewer objects (seeds + assigned) is dropped, its objects reassigned.
+# Spatial areas the analysis LLM composes zones from: at most this many in the model
+# (shared between storeys by footprint), one per this much floor (m²) of a storey.
+SCENE_ZONE_AREAS_MAX = 12
+SCENE_ZONE_AREA_TARGET_M2 = 25.0
+SCENE_ZONE_KMEANS_ITERATIONS = 30     # Lloyd steps cutting a storey into areas
+SCENE_ZONE_PROMPT_GROUPS_MAX = 8      # groups named per area line in the analysis prompt
+# A zone with fewer objects is dropped, its areas given to the others; an area holds at least as many.
 SCENE_ZONE_MIN_OBJECTS = 2
 # A member spanning more than this share of the model's width or depth is
 # structure (floor, ceiling, slab, long wall): in no zone.
 SCENE_ZONE_STRUCTURE_FOOTPRINT_SHARE = 0.5
-# Storey of a zone: from its lowest seed's z minus this tolerance…
+# A member belongs to the highest storey whose floor is at most this far above its bottom.
 SCENE_ZONE_STOREY_BELOW_M = 0.3
-# …up to this height above it (a member whose bottom is higher is on another storey).
+# A storey floor is at least this far above the one below, and a zone outline is this high.
 SCENE_ZONE_STOREY_HEIGHT_M = 3.0
+# Storey floors are found in height bins of this size (m) holding at least this share of the objects.
+SCENE_ZONE_STOREY_BIN_M = 0.5
+SCENE_ZONE_STOREY_MIN_SHARE = 0.05
 # A zone outline bounds the guessed positions of its sounds (people standing, walking around
 # the furniture), so the hull of the members is grown by this much (clipped to the model).
 SCENE_ZONE_OUTLINE_MARGIN_M = 1.0

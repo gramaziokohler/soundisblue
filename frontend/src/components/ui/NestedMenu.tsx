@@ -9,9 +9,9 @@ import { NESTED_MENU } from "@/utils/constants";
 import { OptionalHoverTip } from "@/components/ui/HoverTip";
 
 export type NestedMenuItem =
-  /** `title` (submenu / radio) is shown as the row's hover tip. */
+  /** `title` (submenu / radio) is shown as the row's hover tip; `hint` is a muted note at the row's end. */
   | { kind: "submenu"; key: string; label: string; hint?: string; title?: string; items: NestedMenuItem[] }
-  | { kind: "radio"; key: string; label: string; title?: string; checked: boolean; onSelect: () => void }
+  | { kind: "radio"; key: string; label: string; hint?: string; title?: string; checked: boolean; onSelect: () => void }
   | { kind: "toggle"; key: string; label: string; checked: boolean; onChange: (checked: boolean) => void }
   | {
       kind: "stepper";
@@ -256,6 +256,7 @@ function MenuPanel({ x, y, items, onClose, flipLeftX, flipBottomY }: PanelProps)
                 >
                   <Check visible={item.checked} />
                   <span className="flex-1 truncate">{item.label}</span>
+                  {item.hint && <span className="nested-menu__hint">{item.hint}</span>}
                 </button>
               </OptionalHoverTip>
             );

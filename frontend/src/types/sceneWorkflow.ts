@@ -5,6 +5,7 @@
  * Analyze model → Scenario → Foley + Speech → Generate all sounds.
  */
 
+import type { DrawnArea } from './area-drawing';
 import type { FoleySoundDetail, SceneLiveliness } from './analysis';
 
 /** Top-level UI presentation. `simple` = floating bubbles, `expert` = sidebars + cards. */
@@ -18,6 +19,17 @@ interface SceneReferenceImage {
   name: string;
   /** base64 data URI — the format model analysis accepts for screenshots. */
   dataUrl: string;
+  /** Listener the picture was taken from (its position and view become the picture's point of view); null = none. */
+  viewpointListenerId: string | null;
+}
+
+/**
+ * Where in the model a scene happens. Empty = the whole model. Picked objects guide the scenario (activity
+ * around them); a drawn area is a boundary. Picking objects clears the area and drawing an area clears the objects.
+ */
+export interface SceneScope {
+  objectIds: string[];
+  area: DrawnArea | null;
 }
 
 /** Options chosen in the prompt composer for one scene. */
@@ -40,9 +52,11 @@ export interface SceneWorkflowOptions {
   speechLanguage: string;
   /** Optional reference image for the model analysis. */
   image: SceneReferenceImage | null;
-  /** Run a fresh model analysis for this scene: set only when `spaceTypology` differs from the analyzed title. */
+  /** Part of the model the scene is about (empty = whole model). */
+  scope: SceneScope;
+  /** Run a fresh model analysis for this scene: set when `spaceTypology` differs from the analyzed title, or when the user removed the typology. */
   reanalyze: boolean;
-  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one. */
+  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one, or lets the LLM infer it on a re-analysis. */
   spaceTypology: string;
 }
 

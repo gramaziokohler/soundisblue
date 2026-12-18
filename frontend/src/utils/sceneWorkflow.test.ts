@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisConfig } from '@/types';
-import { analyzedSpaceTitle, latestAnalyzedContextIndex, reanalysisContext } from './sceneWorkflow';
+import { analyzedSpaceTitle, composerReanalysis, latestAnalyzedContextIndex, reanalysisContext } from './sceneWorkflow';
 import { SIMPLE_MODE } from './constants';
 
 // Test fixtures: only the fields the helpers read.
@@ -40,5 +40,40 @@ describe('reanalysisContext', () => {
   it('keeps only the part that is given', () => {
     expect(reanalysisContext('', 'Café')).toBe(`${SIMPLE_MODE.SPACE_TYPOLOGY_CONTEXT_PREFIX}Café.`);
     expect(reanalysisContext('Lunch rush', '  ')).toBe('Lunch rush');
+  });
+
+  it('accepts an empty typology and prompt: the model analysis infers the typology itself', () => {
+    expect(reanalysisContext('', '')).toBe('');
+  });
+});
+
+describe('composerReanalysis', () => {
+  const base = { canReanalyze: true, typed: '', analyzedTitle: 'Café', forceReanalyze: false };
+
+  it('keeps the analysis when nothing changed', () => {
+    expect(composerReanalysis(base)).toEqual({ reanalyze: false, spaceTypology: '' });
+    expect(composerReanalysis({ ...base, typed: ' Café ' })).toEqual({ reanalyze: false, spaceTypology: '' });
+  });
+
+  it('re-analyzes with the typology the user wrote', () => {
+    expect(composerReanalysis({ ...base, typed: ' Library ' })).toEqual({ reanalyze: true, spaceTypology: 'Library' });
+  });
+
+  it('re-analyzes with an empty typology when the user removed it (the LLM infers it)', () => {
+    expect(composerReanalysis({ ...base, forceReanalyze: true })).toEqual({ reanalyze: true, spaceTypology: '' });
+  });
+
+  it('prefers the written typology over a forced re-analysis', () => {
+    expect(composerReanalysis({ ...base, typed: 'Library', forceReanalyze: true })).toEqual({
+      reanalyze: true,
+      spaceTypology: 'Library',
+    });
+  });
+
+  it('never re-analyzes when the account or the model cannot', () => {
+    expect(composerReanalysis({ ...base, canReanalyze: false, typed: 'Library', forceReanalyze: true })).toEqual({
+      reanalyze: false,
+      spaceTypology: '',
+    });
   });
 });

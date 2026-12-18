@@ -2843,6 +2843,10 @@ export const AREA_DRAWING = {
   MIN_VERTICES: 3,
   RENDER_ORDER: 90,
   LABEL_FONT_SIZE: 14,
+  /** Sentinel DrawnArea.cardIndex (key in the area store) of the area drawn in the scene composer, before the scene card exists. */
+  COMPOSER_DRAFT_INDEX: -2,
+  /** Label of that area in the 3D view. */
+  COMPOSER_DRAFT_LABEL: 'Scene area',
 } as const;
 
 // ============================================================================
@@ -2995,6 +2999,10 @@ export const SIMPLE_MODE = {
   SPACE_TYPOLOGY_PLACEHOLDER: 'Open-plan office',
   /** Prefix of the typology in the re-analysis context sent to the LLM. */
   SPACE_TYPOLOGY_CONTEXT_PREFIX: 'Space typology: ',
+  /** Typology chip after its × : the analysis is redone on send and the LLM names the space again. */
+  REANALYZE_LABEL: 'Re-analyze on send',
+  /** Longest image / listener name shown on the composer's image chip (px, then ellipsis). */
+  IMAGE_CHIP_NAME_MAX_PX: 120,
   /** Composer single source mode: recordings placed as sound sources, no generation. */
   COMPOSER_MODE_LABELS: { scene: 'AI scene', source: 'Single source' },
   SOURCE_AUDIO_ACCEPT: ['audio/*', ...AUDIO_FILE_EXTENSIONS].join(','),

@@ -38,6 +38,7 @@ import { remapIndexKeyedRecord } from '@/utils/cardIndexRemap';
 import { createLiveIndexRegistry, type LiveIndexRef } from '@/utils/liveIndexRegistry';
 import { newConfigId } from '@/utils/config-id';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
+import { emptySceneScope } from '@/utils/sceneScope';
 import {
   SCENE_WORKFLOW_STEPS,
   deriveSceneTitle,
@@ -230,6 +231,7 @@ export function defaultSceneOptions(): SceneWorkflowOptions {
     // Empty = keep the app-wide TTS language (Settings › Audio).
     speechLanguage: '',
     image: null,
+    scope: emptySceneScope(),
     reanalyze: false,
     spaceTypology: '',
   };

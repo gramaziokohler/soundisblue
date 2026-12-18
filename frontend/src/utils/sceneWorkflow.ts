@@ -93,6 +93,24 @@ export function reanalysisContext(prompt: string, spaceTypology: string): string
   return parts.filter(Boolean).join(' ');
 }
 
+/**
+ * What the composer sends for the space typology: a typology the user wrote (different from the analyzed title) or
+ * a forced re-analysis ("Re-analyze on send", typology removed). A forced one sends no typology, so the LLM infers it.
+ */
+export function composerReanalysis(args: {
+  canReanalyze: boolean;
+  typed: string;
+  analyzedTitle: string;
+  forceReanalyze: boolean;
+}): { reanalyze: boolean; spaceTypology: string } {
+  const typed = args.typed.trim();
+  const typologyChanged = args.canReanalyze && typed !== '' && typed !== args.analyzedTitle;
+  return {
+    reanalyze: typologyChanged || (args.canReanalyze && args.forceReanalyze),
+    spaceTypology: typologyChanged ? typed : '',
+  };
+}
+
 /** Short provisional scene title from the user's prompt (the scenarist later renames the card). */
 export function deriveSceneTitle(prompt: string): string {
   const clean = prompt.trim().replace(/\s+/g, ' ');

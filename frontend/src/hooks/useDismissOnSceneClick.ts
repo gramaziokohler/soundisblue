@@ -34,9 +34,10 @@ function clickSelectedSomething(before: SelectionSnapshot, after: SelectionSnaps
   return pickedObject || pickedEntity || pickedSound;
 }
 
-/** Viewer interaction modes during which a 3D click belongs to the open card. */
+/** Viewer interaction modes during which a 3D click belongs to the open card (drawing an area, picking layers or the composer's objects). */
 function viewerModeActive(): boolean {
-  return useAreaDrawingStore.getState().isDrawing || useUIStore.getState().acousticLayerSelectionMode;
+  const area = useAreaDrawingStore.getState();
+  return area.isDrawing || area.composerScopePicking || useUIStore.getState().acousticLayerSelectionMode;
 }
 
 /** True when the press landed on a visible viewer object of one of `types`. */

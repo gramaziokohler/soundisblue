@@ -3,7 +3,8 @@
 
 A 6 x 5 x 3 m shoebox far from the origin, two sources, a 3-point grid (one point above the ceiling):
 
-* the run's grid phase writes a heatmap (parameters per point, band and source; null outside) and a store;
+* the run's grid phase writes a heatmap (spl, t30, edt, c50 per point, band and source; null outside) and a
+  store; T30 falls back to T20 where the decay does not reach -35 dB;
 * a point's on-demand FOA IR is the one the normal pair path renders at that point: the same early part
   and, as the rays are the same Monte-Carlo estimate, the same decay within a dB;
 * rendering twice gives the same IR, the second request finds the files, and the results JSON gains the
@@ -102,12 +103,12 @@ def test_the_heatmap_has_every_parameter_per_point_and_none_outside(run):
     doc = json.loads(grid_heatmap_store.heatmap_path(run["sim"], GRID).read_text())
     assert doc["inside"] == [True, True, False] and doc["point_index"] == [0, 1, 2]
     assert np.allclose(doc["points"], np.round(np.asarray(POINTS), 2))
+    assert doc["parameters"] == ["spl", "t30", "edt", "c50"]
     for source in doc["sources"]:
         near, far, outside = source["points"]
         assert outside is None
-        assert set(near["single"]) == set(doc["parameters"]) and len(near["bands"]["t30"]) == 7
-        assert 0.1 < near["single"]["t30"] < 3.0 and 0.0 < near["single"]["d50"] < 1.0
-        assert near["single"]["g"] == pytest.approx(near["single"]["spl"] + 20.0, abs=0.02)
+        assert set(near["single"]) == set(near["bands"]) == set(doc["parameters"]) and len(near["bands"]["t30"]) == 7
+        assert 0.1 < near["single"]["t30"] < 3.0 and near["single"]["c50"] is not None
     # the source nearer the first point is louder there
     s1, s2 = (s["points"][0]["single"]["spl"] for s in doc["sources"])
     assert s1 > s2
@@ -155,6 +156,27 @@ def test_a_point_outside_the_room_exports_a_silent_ir(run):
     files = grid_point_ir_service.render_point(run["sim"], GRID, 2)
     results = json.loads((run["tmp"] / f"simulation_{run['sim']}_results.json").read_text())["results"]
     assert all(r.get("no_sound_path") for r in results if r["receiver_id"] == f"{GRID}-2") and len(files) == 2
+
+
+def test_t30_falls_back_to_t20_where_the_decay_is_too_short():
+    from config.constants import GRID_HEATMAP_DECAY_RANGES_DB
+    from utils.energy_parameters import band_parameters, decay_time, single_numbers
+
+    bin_size = 0.004
+    times = (np.arange(100) + 0.5) * bin_size
+    fast = np.exp(-13.8 * times / 0.5)    # T = 0.5 s over 0.4 s: the curve falls below -35 dB
+    slow = np.exp(-13.8 * times / 1.5)    # T = 1.5 s: the curve ends near -30 dB, below -25 dB
+    bands = band_parameters(np.vstack([fast, slow]), bin_size, 0.0, GRID_HEATMAP_DECAY_RANGES_DB)
+    assert set(bands) == {"spl", "t30", "edt", "c50"}
+    assert bands["t30"][0] == pytest.approx(0.5, rel=0.05)
+    edc = np.cumsum(slow[::-1])[::-1]
+    edc_db = 10 * np.log10(edc / edc[0])
+    assert decay_time(edc_db, times, *GRID_HEATMAP_DECAY_RANGES_DB["t30"]) is None
+    t20 = decay_time(edc_db, times, *GRID_HEATMAP_DECAY_RANGES_DB["t20"])
+    assert t20 is not None and bands["t30"][1] == t20
+    single = single_numbers(bands, (500.0, 1000.0), (500.0, 1000.0))
+    assert set(single) == {"spl", "t30", "edt", "c50"}
+    assert single["t30"] == pytest.approx((bands["t30"][0] + bands["t30"][1]) / 2)
 
 
 @pytest.mark.parametrize("changes, message", [

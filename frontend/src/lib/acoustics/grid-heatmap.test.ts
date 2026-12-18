@@ -4,26 +4,26 @@ import { gridAverageMetrics, gridHeatmapsOf, gridHeatmapValues, isPendingGridPoi
 import type { GridHeatmapDocument, GridPointParameters } from '@/types/gridHeatmap';
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 
-function point(spl: number, t30: number, d50: number): GridPointParameters {
+function point(spl: number, t30: number, c50: number): GridPointParameters {
   const rows = (v: number) => [v, v + 1];
   return {
-    bands: { spl: rows(spl), g: rows(spl + 20), t30: rows(t30), t20: rows(t30), edt: rows(t30), c50: rows(0), c80: rows(2), d50: rows(d50 * 100) },
-    single: { spl, g: spl + 20, t30, t20: t30, edt: t30, c50: 0, c80: 2, d50 },
+    bands: { spl: rows(spl), t30: rows(t30), edt: rows(t30), c50: rows(c50) },
+    single: { spl, t30, edt: t30, c50 },
   };
 }
 
 const DOC: GridHeatmapDocument = {
   grid_id: 'grid-listener-a',
   bands: [500, 1000],
-  parameters: ['spl', 'g', 't30', 't20', 'edt', 'c50', 'c80', 'd50'],
+  parameters: ['spl', 't30', 'edt', 'c50'],
   point_index: [0, 1, 2],
   points: [[0, 0, 1], [1, 0, 1], [9, 9, 9]],
   inside: [true, true, false],
   sources: [
-    { id: 's1', position: [0, 0, 1], points: [point(-10, 0.8, 0.6), point(-16, 0.9, 0.4), null] },
-    { id: 's2', position: [1, 0, 1], points: [point(-16, 0.7, 0.5), point(-10, 0.6, 0.7), null] },
+    { id: 's1', position: [0, 0, 1], points: [point(-10, 0.8, 6), point(-16, 0.9, 4), null] },
+    { id: 's2', position: [1, 0, 1], points: [point(-16, 0.7, 5), point(-10, 0.6, 7), null] },
   ],
-  all: [point(-9, 0.75, 0.55), point(-9, 0.7, 0.6), null],
+  all: [point(-9, 0.75, 5.5), point(-9, 0.7, 6), null],
 };
 
 describe('grid heatmap values', () => {
@@ -41,8 +41,7 @@ describe('grid heatmap values', () => {
   it('reads one source, a band, and the run combination for the other parameters', () => {
     expect(gridHeatmapValues(DOC, 't30', 1, 's2', null)).toEqual([1.7, 1.6, null]);
     expect(gridHeatmapValues(DOC, 't30', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, { s1: 80 })).toEqual([0.75, 0.7, null]);
-    // the single D50 shows in % like its bands
-    expect(gridHeatmapValues(DOC, 'd50', GRID_HEATMAP.BROADBAND, 's1', null)[0]).toBeCloseTo(60, 6);
+    expect(gridHeatmapValues(DOC, 'c50', GRID_HEATMAP.BROADBAND, 's1', null)[0]).toBeCloseTo(6, 6);
   });
 
   it('gives the range of the finite values', () => {
@@ -53,10 +52,23 @@ describe('grid heatmap values', () => {
   it('averages the run over the points inside the room', () => {
     const m = gridAverageMetrics([DOC]);
     expect(m?.params.t30).toBeCloseTo(0.725, 9);
-    expect(m?.params.d50).toBeCloseTo(0.575, 9);
+    expect(m?.params.c50).toBeCloseTo(5.75, 9);
     expect(m?.bands.values.T30).toEqual([0.725, 1.725]);
     expect(m?.bands.pairs).toBe(2);
     expect(gridAverageMetrics([])).toBeNull();
+  });
+
+  it('loads a document of an older run that still holds G, T20, C80 and D50', () => {
+    const old = {
+      ...DOC,
+      parameters: ['spl', 'g', 't30', 't20', 'edt', 'c50', 'c80', 'd50'],
+      all: DOC.all.map((p) => p && {
+        bands: { ...p.bands, g: [1, 2], t20: [1, 2], c80: [2, 2], d50: [60, 60] },
+        single: { ...p.single, g: 1, t20: 1, c80: 2, d50: 0.6 },
+      }),
+    } as unknown as GridHeatmapDocument;
+    expect(gridHeatmapValues(old, 't30', GRID_HEATMAP.BROADBAND, GRID_HEATMAP.ALL_SOURCES, null)).toEqual([0.75, 0.7, null]);
+    expect(gridAverageMetrics([old])?.params.t30).toBeCloseTo(0.725, 9);
   });
 
   it('keeps the heard IRs only for an on-demand grid point without IRs yet', () => {

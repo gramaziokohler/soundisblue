@@ -126,7 +126,7 @@ export function GridHeatmapResults({
   if (!first) return <Notice type="warning" message="The grid listeners' heatmap is no longer available (the run expired)." />;
 
   const meta = gridParameterMeta(parameter);
-  const levelParameter = parameter === 'spl' || parameter === 'g';
+  const levelParameter = parameter === 'spl';
   return (
     <div className="card-stack--md">
       {average && <AcousticMetricsTable params={average.params} bands={average.bands} />}
@@ -186,7 +186,7 @@ export function GridHeatmapResults({
         />
       )}
       {!levelParameter && source === GRID_HEATMAP.ALL_SOURCES && first.sources.length > 1 && (
-        <p className="text-[10px]" style={MUTED}>All sources at equal level; the level and G follow the sound cards.</p>
+        <p className="text-[10px]" style={MUTED}>All sources at equal level; the level follows the sound cards.</p>
       )}
 
       {selected && selectedPointId && (

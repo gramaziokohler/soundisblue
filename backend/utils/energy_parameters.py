@@ -5,15 +5,13 @@ octave band in time bins (the ray tracer's 4 ms bins, the image sources added at
 energy parameters read straight off it:
 
 * decay times from the backward-integrated energy (Schroeder) fitted by least squares over a range
-  (EDT 0 to -10 dB, T20 -5 to -25 dB, T30 -5 to -35 dB), scaled to 60 dB;
-* C50 / C80 (dB) and D50 (0-1 single number, % per band, as ``acoustic_parameters`` /
-  ``acoustic_parameters_bands``) split at 50 / 80 ms after the first arrival, the bin holding the split
-  counted pro rata;
-* the level of a 0 dB source at 1 m (package scale: the free field at 1 m is 1 / (16 pi^2)) and the
-  strength G (re the free field at 10 m).
+  (EDT 0 to -10 dB, T30 -5 to -35 dB), scaled to 60 dB; T30 falls back to T20 (-5 to -25 dB) where the
+  curve does not reach -35 dB, as ``acoustic_parameters``;
+* C50 (dB) split at 50 ms after the first arrival, the bin holding the split counted pro rata;
+* the level of a 0 dB source at 1 m (package scale: the free field at 1 m is 1 / (16 pi^2)).
 
-The bins limit the split times to 4 ms; the IR rendered for a point is measured on its own by the
-Analyser (utils/acoustic_measurement.py) when it is selected.
+The bins limit the split time to 4 ms; the IR rendered for a point is measured on its own by the
+app's analyser (utils/acoustic_measurement.py) when it is selected.
 """
 
 from __future__ import annotations
@@ -52,42 +50,38 @@ def _ratio_db(early: float, late: float) -> Optional[float]:
     return 10.0 * np.log10(early / late) if early > 0.0 and late > 0.0 else None
 
 
-def band_parameters(energy: np.ndarray, bin_size: float, t0: float, decay_ranges: dict, g_reference_db: float) -> dict:
-    """Per band, every parameter of ``energy`` (bands, bins) whose time zero is ``t0`` (s): ``{name: [value or
-    None per band]}``; ``d50`` in %."""
+def band_parameters(energy: np.ndarray, bin_size: float, t0: float, decay_ranges: dict) -> dict:
+    """Per band, ``spl``, ``t30``, ``edt`` and ``c50`` of ``energy`` (bands, bins) whose time zero is ``t0``
+    (s): ``{name: [value or None per band]}``. ``decay_ranges`` holds the ``edt``, ``t20`` and ``t30`` ranges;
+    T20 only stands in for T30 where the curve does not reach the T30 range's end."""
     energy = np.asarray(energy, dtype=float)
     first = int(np.floor(t0 / bin_size))
     times = (np.arange(energy.shape[1]) + 0.5) * bin_size
-    out: dict = {name: [] for name in ("spl", "g", *decay_ranges, "c50", "c80", "d50")}
+    out: dict = {name: [] for name in ("spl", "t30", "edt", "c50")}
     for row in energy:
         total = float(row.sum())
-        level = 10.0 * np.log10(total * PACKAGE_LEVEL_FACTOR) if total > 0.0 else None
-        out["spl"].append(level)
-        out["g"].append(None if level is None else level + g_reference_db)
+        out["spl"].append(10.0 * np.log10(total * PACKAGE_LEVEL_FACTOR) if total > 0.0 else None)
         tail = row[first:]
         edc = np.cumsum(tail[::-1])[::-1]
         with np.errstate(divide="ignore", invalid="ignore"):
             edc_db = 10.0 * np.log10(edc / edc[0]) if edc.size and edc[0] > 0.0 else np.full(tail.size, np.nan)
-        for name, (start, stop) in decay_ranges.items():
-            out[name].append(decay_time(edc_db, times[: tail.size], start, stop))
+        decay = {name: decay_time(edc_db, times[: tail.size], start, stop) for name, (start, stop) in decay_ranges.items()}
+        out["t30"].append(decay["t30"] if decay["t30"] is not None else decay["t20"])
+        out["edt"].append(decay["edt"])
         # the bins from the first arrival's on, with the split in seconds after it
-        offset = t0 - first * bin_size
-        e50, l50 = _split(tail, bin_size, offset + 0.050)
-        e80, l80 = _split(tail, bin_size, offset + 0.080)
+        e50, l50 = _split(tail, bin_size, t0 - first * bin_size + 0.050)
         out["c50"].append(_ratio_db(e50, l50))
-        out["c80"].append(_ratio_db(e80, l80))
-        out["d50"].append(100.0 * e50 / (e50 + l50) if e50 + l50 > 0.0 else None)
     return out
 
 
 def single_numbers(bands: dict, centres: Sequence[float], over: Sequence[float]) -> dict:
     """The single numbers of :func:`band_parameters`' rows: the mean over the ``over`` bands (dB parameters and
-    decay times alike, as the Analyser), None when any of them is missing; ``d50`` back to 0-1. The level and G
-    are broadband: every band's energy added."""
+    decay times alike, as the analyser), None when any of them is missing. The level is broadband: every band's
+    energy added."""
     index = [int(np.argmin(np.abs(np.asarray(centres, dtype=float) - f))) for f in over]
     out = {}
     for name, rows in bands.items():
-        if name in ("spl", "g"):
+        if name == "spl":
             present = [v for v in rows if v is not None]
             out[name] = float(10.0 * np.log10(np.sum(10.0 ** (np.asarray(present) / 10.0)))) if present else None
             continue
@@ -95,6 +89,5 @@ def single_numbers(bands: dict, centres: Sequence[float], over: Sequence[float])
         if any(v is None for v in values):
             out[name] = None
             continue
-        mean = float(np.mean(values))
-        out[name] = mean / 100.0 if name == "d50" else mean
+        out[name] = float(np.mean(values))
     return out

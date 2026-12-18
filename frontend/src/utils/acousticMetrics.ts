@@ -19,24 +19,23 @@ export interface AcousticParameters {
   t30: number | null;
   edt: number | null;
   c50: number | null;
-  c80: number | null;
-  /** 0-1 */
-  d50: number | null;
   sti: number | null;
   /** T30 / EDT decay long and straight enough at 500 Hz and 1 kHz in every pair (backend *_reliable) */
   t30Reliable?: boolean;
   edtReliable?: boolean;
+  /** T30 is the pair's T20: the T30 decay range was too short (backend t30_from_t20) */
+  t30FromT20?: boolean;
   /** Image-source-only simulation (no ray-traced diffuse tail): the decay times are an estimate */
   t30IsEstimate?: boolean;
   /**
    * Band-limited response: the single numbers that are the mean of the calculated bands instead of
    * 500 Hz and 1 kHz, with the lowest and highest band averaged (band-metrics withBandHeadline).
    */
-  headlineBands?: Partial<Record<'t30' | 'edt' | 'c50' | 'c80' | 'd50', [number, number]>>;
+  headlineBands?: Partial<Record<'t30' | 'edt' | 'c50', [number, number]>>;
 }
 
 /** The single-number keys a card averages (and the gradient map can show). */
-const ACOUSTIC_PARAMETER_KEYS = ['t30', 'edt', 'c50', 'c80', 'd50', 'sti'] as const;
+const ACOUSTIC_PARAMETER_KEYS = ['t30', 'edt', 'c50', 'sti'] as const;
 export type AcousticParameterKey = (typeof ACOUSTIC_PARAMETER_KEYS)[number];
 
 /**
@@ -106,11 +105,10 @@ function aggregateParamList(allParams: any[]): AcousticParameters | null {
     t30: calculateAverage(allParams, 't30'),
     edt: calculateAverage(allParams, 'edt'),
     c50: calculateAverage(allParams, 'c50'),
-    c80: calculateAverage(allParams, 'c80'),
-    d50: calculateAverage(allParams, 'd50'),
     sti: calculateAverage(allParams, 'sti'),
     t30Reliable: allReliable('t30'),
     edtReliable: allReliable('edt'),
+    t30FromT20: allParams.some((p: any) => p.t30_from_t20 === true),
     t30IsEstimate: allParams.some((p: any) => p.t30_is_estimate === true),
   };
 }
@@ -151,7 +149,6 @@ export function acousticParametersOfIR(params: IRAcousticParameters | null | und
  * Format acoustic parameters into a display string
  * 
  * @param params - Acoustic parameters to format
- * @param includeC80 - Whether to include C80 in output (default: false)
  * @returns Formatted string with acoustic metrics
  */
 function formatAcousticMetrics(
@@ -164,8 +161,6 @@ function formatAcousticMetrics(
   if (params.t30 !== null) metrics.push(`T30: ${params.t30.toFixed(2)}s`);
   if (params.edt !== null) metrics.push(`EDT: ${params.edt.toFixed(2)}s`);
   if (params.c50 !== null) metrics.push(`C50: ${params.c50.toFixed(1)} dB`);
-  if (params.c80 !== null) metrics.push(`C80: ${params.c80.toFixed(1)} dB`);
-  if (params.d50 !== null) metrics.push(`D50: ${(params.d50 * 100).toFixed(1)}%`);
   if (params.sti !== null) metrics.push(`STI: ${params.sti.toFixed(2)}`);
 
   if (metrics.length === 0) return '';

@@ -753,10 +753,10 @@ GRID_HEATMAP_AMBISONIC_ORDERS = (0, 1)
 GRID_HEATMAP_BANDS = (125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0)
 # Single numbers are the mean of these bands (ISO 3382-1), as `acoustic_parameters`
 GRID_HEATMAP_SINGLE_BANDS = (500.0, 1000.0)
-# Parameters per point: level (dB re a 0 dB source at 1 m), strength G, decay times, clarity, definition
-GRID_HEATMAP_PARAMETERS = ("spl", "g", "t30", "t20", "edt", "c50", "c80", "d50")
+# Parameters per point: level (dB re a 0 dB source at 1 m), decay times, clarity
+GRID_HEATMAP_PARAMETERS = ("spl", "t30", "edt", "c50")
+# Decay ranges (dB below the start); T20 is not a parameter: T30 falls back to it where it cannot be fitted
 GRID_HEATMAP_DECAY_RANGES_DB = {"edt": (0.0, 10.0), "t20": (5.0, 25.0), "t30": (5.0, 35.0)}
-GRID_HEATMAP_G_REFERENCE_DB = 20.0  # G = L + 20 dB: a 0 dB source's free field at 10 m is -20 dB
 # The grid phase's bar per compas_acoustics stage (services/ca_progress.Lane), as a run's pairs: the rays dominate
 GRID_HEATMAP_PROGRESS_SPANS = {
     "energy map: rays": (0.0, 0.02),
@@ -779,7 +779,7 @@ GRID_HEATMAP_LOCK_TIMEOUT_S = 30.0  # waiting for the results JSON while another
 WARM_CPU_VARIANTS = (GRID_HEATMAP_VARIANT,)
 WARM_CPU_PRELOAD = (
     "services.grid_point_ir_service", "services.pyroomacoustics_worker", "services.compas_acoustics_engine",
-    "compas_acoustics.hybrid.stored", "utils.acoustic_measurement",
+    "compas_acoustics.hybrid.stored", "utils.acoustic_measurement", "utils.room_acoustics.analyser",
 )
 WARM_CPU_WARM_UP = "services.grid_point_ir_service:warm_up"  # one tiny render + analysis per process
 CHILD_POLL_S = 0.3  # how often a slot reads its job's progress (a fresh child process)
@@ -1076,10 +1076,10 @@ PYROOMACOUSTICS_USE_RAND_ISM = False  # Use randomized ISM for better realism
 IR_TRIM_DECAY_DB = 60.0
 IR_TRIM_FADE_S = 0.01
 
-# Acoustic metrics (utils/acoustic_measurement.measure_ir): every IR is analysed by the
-# compas_acoustics Analyser, on the untrimmed response. Per octave band 125 Hz - 8 kHz plus the
-# ISO 3382-1 single numbers (mean of 500 Hz and 1 kHz; STI its own).
-ACOUSTIC_METRIC_PARAMETERS = ("T30", "EDT", "C50", "C80", "D50", "STI")
+# Acoustic metrics (utils/acoustic_measurement.measure_ir): every IR is analysed by the app's own
+# analyser (utils/room_acoustics), on the untrimmed response. Per octave band 125 Hz - 8 kHz plus the
+# ISO 3382-1 single numbers (mean of 500 Hz and 1 kHz; STI its own). T30 falls back to T20.
+ACOUSTIC_METRIC_PARAMETERS = ("T30", "EDT", "C50", "STI")
 ACOUSTIC_METRIC_HEADLINE_BANDS = (500, 1000)   # the bands whose T30 / EDT reliability the headline needs
 
 # Parameter Ranges

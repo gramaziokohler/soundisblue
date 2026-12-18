@@ -167,26 +167,23 @@ export interface IRAcousticParameters {
   t30?: number | null;
   edt?: number | null;
   c50?: number | null;
-  c80?: number | null;
-  /** 0-1 (the per-band values are in %). */
-  d50?: number | null;
   sti?: number | null;
   /** T30 / EDT decay long and straight enough at both 500 Hz and 1 kHz. */
   t30_reliable?: boolean;
   edt_reliable?: boolean;
+  /** T30 is this IR's T20: the T30 decay range was too short. */
+  t30_from_t20?: boolean;
   /** Image-source-only run (no diffuse tail): the decay times are an estimate. */
   t30_is_estimate?: boolean;
 }
 
 /** Per-octave-band metrics of one IR (same analysis as `IRAcousticParameters`); null where a band
- *  cannot be measured or lies above a band-limited (PFFDTD) IR's limit. D50 in %. */
+ *  cannot be measured or lies above a band-limited (PFFDTD) IR's limit. */
 export interface IRBandMetrics {
   frequency_bands?: number[];
   T30?: Array<number | null>;
   EDT?: Array<number | null>;
   C50?: Array<number | null>;
-  C80?: Array<number | null>;
-  D50?: Array<number | null>;
   STI?: Array<number | null>;
   reliability?: { freqs?: number[]; T30_reliable?: boolean[]; EDT_reliable?: boolean[]; range_db?: Array<number | null> };
 }

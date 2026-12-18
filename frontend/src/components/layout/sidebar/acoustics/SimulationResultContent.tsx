@@ -5,7 +5,7 @@
  * Displayed in the `afterContent` slot of the card after completion.
  *
  * When grid receivers are detected in sourceReceiverIRMapping, the text metrics block
- * is replaced by a gradient-map metric selector (RT60 / EDT / D50 / C50) + color legend.
+ * is replaced by a gradient-map metric selector (T30 / EDT / C50 / STI) + color legend.
  */
 
 'use client';
@@ -325,7 +325,7 @@ export function SimulationResultContent({
     sourceDisplayNames, receiverDisplayNames,
   });
 
-  // A metric key saved by an older version (e.g. 'rt60') reads as no selection
+  // A metric key saved by an older version (e.g. 'rt60', 'c80', 'd50') reads as no selection
   const selectedMetric = acousticMetricMeta(controlledMetric) ? controlledMetric : null;
   const setSelectedMetric = onMetricChange ?? (() => {});
 
@@ -527,8 +527,7 @@ export function SimulationResultContent({
           {selectedMetric && legendRange && (
             <ColorScale
               label={acousticMetricMeta(selectedMetric)?.label ?? selectedMetric}
-              // D50 is stored 0-1 and its bounds are raw: no % unit next to them
-              unit={selectedMetric === 'd50' ? undefined : acousticMetricMeta(selectedMetric)?.unit}
+              unit={acousticMetricMeta(selectedMetric)?.unit}
               scale={heatmapColorScale}
               onBlueBackground
               min={displayMin}

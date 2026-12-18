@@ -302,7 +302,7 @@ def test_mono_metrics_from_the_pool_match():
     pairs = [{"source_id": "s1", "source_position": source, "receiver_id": r, "receiver_position": rp} for r, rp in receivers.items()]
     mesh = _prepared_shoebox([source] + list(receivers.values()))
     offset = room_offset(mesh)
-    # order 6: the response outlasts 50 ms, so C50 and D50 have a late part (the Analyser gives NaN without one)
+    # order 6: the response outlasts 50 ms, so C50 has a late part (the analyser gives NaN without one)
     base = dict(max_order=6, ray_tracing=False, air_absorption=False)
     serial = engine.simulate_pairs(mesh, offset, pairs, engine.EngineSettings(**base, n_jobs=1), lambda f, t, d: None)
     pooled = engine.simulate_pairs(mesh, offset, pairs, engine.EngineSettings(**base, n_jobs=2), lambda f, t, d: None)
@@ -310,7 +310,7 @@ def test_mono_metrics_from_the_pool_match():
         np.testing.assert_allclose(b.rir, a.rir)
         assert a.metrics is not None and b.metrics is not None
         bands_a, bands_b = a.metrics["acoustic_parameters_bands"], b.metrics["acoustic_parameters_bands"]
-        for key in ("C50", "D50"):   # float32 hand-over to the pool: equal to rounding
+        for key in ("C50", "EDT"):   # float32 hand-over to the pool: equal to rounding
             assert None not in bands_a[key], key
             np.testing.assert_allclose(bands_b[key], bands_a[key], atol=0.05)
 

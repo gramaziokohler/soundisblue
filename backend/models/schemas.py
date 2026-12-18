@@ -215,8 +215,8 @@ class ImpulseResponseMetadata(BaseModel):
     # Upper band limit (Hz) of a band-limited IR (a wave-based run stops at its fmax), else None.
     # Its peak is lower than a broadband IR's by about band_limit_hz / Nyquist at the same band levels.
     band_limit_hz: Optional[float] = None
-    # Acoustic metrics of this IR (utils.acoustic_measurement.measure_ir, the compas_acoustics
-    # Analyser): single numbers (T30/EDT/C50/C80/D50/STI, relative level) and per octave band.
+    # Acoustic metrics of this IR (utils.acoustic_measurement.measure_ir, the app's analyser
+    # utils.room_acoustics): single numbers (T30/EDT/C50/STI) and per octave band.
     # Measured at upload, or carried over from the simulation results for an imported run IR.
     acoustic_parameters: Optional[dict] = None
     acoustic_parameters_bands: Optional[dict] = None

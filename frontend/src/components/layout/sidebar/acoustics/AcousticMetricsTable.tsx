@@ -1,7 +1,7 @@
 /**
  * AcousticMetricsTable — the acoustic metrics of a simulation card (averaged over its pairs) or of
- * one IR (the IR preview panel), as one expandable table: a row of single numbers (T30, EDT, C50,
- * C80, D50 = mean of the 500 Hz and 1 kHz bands, or of the calculated bands for a band-limited
+ * one IR (the IR preview panel), as one expandable table: a row of single numbers (T30, EDT, C50
+ * = mean of the 500 Hz and 1 kHz bands, or of the calculated bands for a band-limited
  * response that has neither; STI over all bands) that the chevron next to the title expands into one
  * row per octave band (125 Hz - 8 kHz) under it, column by column.
  *
@@ -62,8 +62,6 @@ export const ACOUSTIC_METRICS: AcousticMetricMeta[] = [
   { key: 't30', band: 'T30', label: 'T30', unit: 's', digits: 2, title: 'Reverberation time (−5 to −35 dB decay)', overall: ISO_MEAN },
   { key: 'edt', band: 'EDT', label: 'EDT', unit: 's', digits: 2, title: 'Early decay time (first 10 dB)', overall: ISO_MEAN },
   { key: 'c50', band: 'C50', label: 'C50', unit: 'dB', digits: 1, title: 'Clarity for speech: early (50 ms) to late energy', overall: ISO_MEAN },
-  { key: 'c80', band: 'C80', label: 'C80', unit: 'dB', digits: 1, title: 'Clarity for music: early (80 ms) to late energy', overall: ISO_MEAN },
-  { key: 'd50', band: 'D50', label: 'D50', unit: '%', digits: 0, title: 'Definition: share of the energy in the first 50 ms', overall: ISO_MEAN },
   { key: 'sti', band: 'STI', label: 'STI', unit: '', digits: 2, title: 'Speech transmission index', overall: 'weighted over all bands' },
 ];
 
@@ -71,9 +69,9 @@ export function acousticMetricMeta(key: string | null | undefined): AcousticMetr
   return ACOUSTIC_METRICS.find((m) => m.key === key) ?? null;
 }
 
-/** A single number in its unit (D50 is stored 0-1 and shown in %). */
+/** A single number in its unit. */
 function formatAcousticMetric(meta: AcousticMetricMeta, value: number): string {
-  return `${(meta.key === 'd50' ? value * 100 : value).toFixed(meta.digits)}${meta.unit}`;
+  return `${value.toFixed(meta.digits)}${meta.unit}`;
 }
 
 type AcousticMetricsTableTone = 'blue' | 'surface';

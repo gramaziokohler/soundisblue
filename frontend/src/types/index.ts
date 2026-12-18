@@ -140,9 +140,10 @@ export interface SoundGenerationConfig {
   /** ElevenLabs seamless looping. Defaults to true at generation time for background beds. */
   loop?: boolean;
   /**
-   * Background cards only: play as a global (non-spatial) bed — no direction or
-   * distance attenuation, still convolved by the room — with its sphere hidden.
-   * Unset = GLOBAL_SOURCE.DEFAULT_ENABLED. Playback-only: not a generation input.
+   * Background cards only: play as a global (non-spatial) room tone with no origin —
+   * no direction or distance attenuation, at its level in the room, still convolved by
+   * the room — with its sphere hidden. Unset = GLOBAL_SOURCE.DEFAULT_ENABLED (off: a
+   * positioned source). Playback-only: not a generation input.
    */
   global_playback?: boolean;
   /**

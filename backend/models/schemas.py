@@ -1154,6 +1154,9 @@ class FoleySoundEvent(BaseModel):
     timestamps: list[str]        # starting positions in MM:SS format
     objectsInvolved: list[str]   # hex IDs chronologically ordered
     position: list[float] = []   # [x,y,z]; empty when objectsInvolved is populated
+    # Background bed along an opening wider than FOLEY_WIDE_OPENING_M: 2-4 [x,y,z] points along it.
+    # Code splits the entry into one positioned entry per point (utils/foley_points.py).
+    points: list[list[float]] = []
     # Number of distinct audio variants worth generating for this sound type,
     # estimated from how often it recurs (1-5). 1 = a single occurrence or an
     # always-identical sound; higher for frequently repeated actions so the

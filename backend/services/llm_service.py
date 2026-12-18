@@ -44,6 +44,8 @@ from config.constants import (
     DEFAULT_FOLEY_SOUND_DETAIL,
     AUDIO_MODEL_ELEVENLABS,
     FOLEY_SOUND_DETAIL_LEVELS,
+    FOLEY_POINTS_MAX,
+    FOLEY_WIDE_OPENING_M,
     LLM_SUGGESTED_INTERVAL_SECONDS,
     DEFAULT_DURATION_SECONDS,
     LEVEL_DBA_CLAMP,
@@ -80,6 +82,7 @@ from config.constants import (
     SCENE_ZONES_MAX,
 )
 from utils.spatial import clamp_position, room_extents_text
+from utils.foley_points import split_foley_points
 from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
 from utils.scene_zones import build_zones, parse_zone_lines, strip_zone_lines
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
@@ -2411,19 +2414,23 @@ For the duration estimation (in seconds with 0.1 precision):
             "The position will be derived from the linked objects by the audio engine.\n"
             '   - "position": when objectsInvolved is empty (e.g. footsteps, ambient hum, HVAC), '
             "provide the [x, y, z] where the sound happens, following the SPATIAL PLACEMENT rules below and "
-            "using the room extents and nearby object bounds as reference. Diffuse background beds go at the "
-            "room centroid; spatial background beds (rule 9) and discrete events go where their source is, "
-            "NOT at the centre.\n"
+            "using the room extents and nearby object bounds as reference. Only a room tone with no origin "
+            "goes at the room centroid; every other background sound (rule 9) and discrete events go where "
+            "their source is, NOT at the centre.\n"
             f"{background_rule}"
             '9. Classify each entry with a "category": use "background" for continuous/ambient '
             'beds (HVAC, a fridge hum, distant traffic) and "sound event" for discrete, punctual actions '
             "(footsteps, door, object placement). Describe background beds as a single seamless looping "
             "texture suitable for repeat playback.\n"
-            '   Set "spatial" for every background bed: true when the bed comes from a place or a direction '
-            "(e.g. traffic or rain through a window, distant construction on one side, a fountain outside, "
-            "music through a wall, an HVAC vent, a fridge hum in the kitchen corner) — place it at that source "
-            "(the window, the wall, the vent); false for a diffuse texture heard equally everywhere (air "
-            'handling throughout the room). Discrete sound events always get "spatial": false.\n'
+            '   Set "spatial" for every background bed: true for every background sound with an origin, placed '
+            "at it: HVAC at its grille or vent, an outdoor sound (traffic, rain, a fountain, construction) at "
+            "the window or door it comes through, with its outdoor level minus that opening's reduction "
+            "(rule 16), a machine (fridge, coffee machine) at the machine, music through a wall at that wall. "
+            "Only a room tone with no identifiable origin gets false. An opening wider than about "
+            f'{FOLEY_WIDE_OPENING_M:g} m (a long window, a glass front): give 2 to {FOLEY_POINTS_MAX} "points" '
+            '([x, y, z] each) spread along it instead of one "position", "objectsInvolved" empty, and the '
+            'level of the whole opening (code splits it into one source per point). Discrete sound events '
+            'always get "spatial": false and no "points".\n'
             '10. Estimate a realistic "duration" (MM:SS) for a SINGLE occurrence of the sound: short for '
             "impacts (e.g. 00:02), longer for continuous beds (e.g. 00:20).\n"
             '   Set "oneShot": true for a short, discrete, self-contained sound whose natural length the '
@@ -2464,7 +2471,8 @@ For the duration estimation (in seconds with 0.1 precision):
             '    "recurrence": null | {"perMinute": 2, "regularity": "irregular", "start": "00:00 or '
             'after(<id>#<k>)", "end": "MM:SS"},\n'
             '    "objectsInvolved": ["hex IDs chronologically, or empty list []"],\n'
-            '    "position": [x, y, z or empty list []]\n'
+            '    "position": [x, y, z or empty list []],\n'
+            '    "points": [] (rule 9: 2-4 [x, y, z] along a wide opening)\n'
             "  }\n"
             "]\n"
             'and "crowd" is {"prompt": "Text-to-Audio prompt of the indistinct voices"} (rule 15).\n\n'
@@ -2713,7 +2721,8 @@ For the duration estimation (in seconds with 0.1 precision):
     ) -> dict:
         """Shared foley post-processing: positions inside the room (and the scene's drawn
         area), copy counts in range, recurring activities spread over their window (seeded
-        by the scenario text so a re-run of the same scenario gives the same rhythm).
+        by the scenario text so a re-run of the same scenario gives the same rhythm), a bed along a
+        wide opening split into one entry per point (``utils.foley_points``), clamped like the rest.
         ``include_background`` False (a zone): a global bed the agent added anyway is dropped,
         a located one (linked to an object, or ``spatial``) is kept."""
         if not include_background:
@@ -2722,8 +2731,9 @@ For the duration estimation (in seconds with 0.1 precision):
                 if not (isinstance(s, dict) and _is_background_entry(s))
                 or s.get("objectsInvolved") or s.get("spatial")
             ]
-        self._clamp_entry_positions(result.get("sounds"), furniture_list, area)
         result["sounds"] = _expand_foley_recurrences(result.get("sounds") or [], scenarios, seed_key, liveliness)
+        result["sounds"] = split_foley_points(result["sounds"])
+        self._clamp_entry_positions(result["sounds"], furniture_list, area)
         return result
 
     async def async_foley_artist(

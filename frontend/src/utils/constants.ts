@@ -1497,8 +1497,10 @@ export const AMBISONIC_SEND = {
 // Global (non-spatial) sources — background beds in the DAW mix
 // ============================================================================
 export const GLOBAL_SOURCE = {
-  // Default of each background card's "Global" toggle (config.global_playback unset).
-  DEFAULT_ENABLED: true,
+  // Default of each background card's "Room tone (no origin)" toggle (config.global_playback
+  // unset). Off: a background sound with an origin (grille, window, machine) is a positioned
+  // source; only room tone without one plays global, at its level in the room (dB(A)).
+  DEFAULT_ENABLED: false,
 
   // A global source is encoded omnidirectionally (W channel only) with no
   // distance attenuation. W-only decodes ~2–6 dB quieter than a point source, so

@@ -139,7 +139,8 @@ export class AnechoicMode implements IAudioMode {
   /**
    * Write the encoder gains for a source and return its distance gain.
    * Spatial: direction relative to the listener (SN3D), 1/r beyond 1 m.
-   * Global: omni (W only, level-matched), no distance attenuation — `position`
+   * Global: omni (W only, level-matched: as loud as at 1 m, i.e. room tone at its
+   * level in the room, like the IR modes' unit-energy omni filter), no distance attenuation — `position`
    * is still stored by the caller so switching back re-encodes from it.
    */
   private encodeSource(sourceId: string, encoder: AmbisonicMonoEncoder, position: Position): number {

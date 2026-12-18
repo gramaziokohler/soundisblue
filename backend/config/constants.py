@@ -118,6 +118,12 @@ LEVEL_REFERENCE_LADDER_DBA = (
 # Level reduction of an opening for an outdoor sound heard through it, dB (outdoor level at 1 m
 # minus this, at the opening). Order of magnitude of a facade's sound insulation.
 OPENING_REDUCTION_DB = (("closed window", 30), ("tilted window", 15), ("open window", 10))
+# Positioned background sources (foley rule 9): a bed heard along an opening wider than this gets
+# 2..FOLEY_POINTS_MAX "points"; utils/foley_points.split_foley_points makes one entry per point,
+# each at the level minus 10·log10(N) (rounded to FOLEY_POINT_LEVEL_DECIMALS) so the sum keeps it.
+FOLEY_WIDE_OPENING_M = 3.0
+FOLEY_POINTS_MAX = 4
+FOLEY_POINT_LEVEL_DECIMALS = 1
 # Level profile of a sound file (utils/loudness.measure_level_profile, POST /api/sounds/level-profiles)
 LEVEL_PROFILE_DECIMALS = 2
 # White noise this far under full scale (RMS) is added before the filters: a file with digital

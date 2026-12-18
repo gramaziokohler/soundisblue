@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import { resolve } from "path";
 import { loadEnvConfig } from "@next/env";
-import { LEGACY_APP_REDIRECTS, PRIVATE_PAGE_HEADERS } from "./src/utils/routes";
+import { APP_REDIRECTS, PRIVATE_PAGE_HEADERS } from "./src/utils/routes";
 
 const projectDir = process.cwd();
 // The repo-root .env.local. @next/env must stay a different version from the one inside `next`: with the same
@@ -45,12 +45,12 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: `frame-ancestors ${SHARE_FRAME_ANCESTORS}` },
         ],
       },
-      // /app, /account, /admin: no-store, so Back after a sign-out never shows the previous user's page.
+      // /, /account, /admin: no-store, so Back after a sign-out never shows the previous user's page.
       ...PRIVATE_PAGE_HEADERS,
     ];
   },
   async redirects() {
-    return LEGACY_APP_REDIRECTS;
+    return APP_REDIRECTS;
   },
   transpilePackages: ['@speckle/viewer', '@speckle/shared'],
   turbopack: {

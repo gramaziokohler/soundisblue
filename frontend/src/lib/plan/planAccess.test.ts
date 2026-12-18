@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { generationsLeft, modelForPlan, planAccess, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
-import type { Me } from '@/types';
+import {
+  generationsLeft,
+  modelForPlan,
+  planAccess,
+  sceneStartBlock,
+  sceneStartBlockText,
+  simulationTypeLock,
+  simulationTypeLockText,
+} from '@/lib/plan/planAccess';
+import type { CardType, Me } from '@/types';
 import { AUDIO_MODEL_ELEVENLABS, PLAN, generationsLeftLabel } from '@/utils/constants';
 
 const me = (over: Partial<Me> = {}): Me => ({
@@ -96,5 +104,42 @@ describe('modelForPlan', () => {
     expect(modelForPlan(access, 'audioModel', AUDIO_MODEL_ELEVENLABS)).toBe(PLAN.FREE_MODELS.audioModel);
     expect(modelForPlan(access, 'llmModel', 'gemini-3.1-pro-preview')).toBe(PLAN.FREE_MODELS.llmModel);
     expect(modelForPlan(access, 'ttsModel', 'other-tts')).toBe(PLAN.FREE_MODELS.ttsModel);
+  });
+});
+
+describe('simulationTypeLock', () => {
+  const ENGINES: CardType[] = ['pyroomacoustics', 'pffdtd', 'hybrid'];
+  const OPEN_TO_FREE: CardType[] = ['resonance', 'import-irs'];
+
+  it('opens Resonance and the import of impulse responses to a free account', () => {
+    const access = planAccess('clerk', me());
+    for (const type of OPEN_TO_FREE) expect(simulationTypeLock(access, type)).toBeNull();
+  });
+
+  it('keeps every engine locked for a free account, with the simulation text', () => {
+    const access = planAccess('clerk', me());
+    for (const type of ENGINES) expect(simulationTypeLock(access, type)).toBe('simulation');
+    expect(simulationTypeLockText(access, 'pffdtd')).toBe(`${PLAN.LOCKED}: ${PLAN.FEATURES.simulation}`);
+  });
+
+  it('locks nothing for a member, outside Clerk mode or without an account', () => {
+    const everyone = [
+      planAccess('clerk', me({ plan: 'member', generations: null })),
+      planAccess('dev', me()),
+      planAccess('cloudflare', null),
+      planAccess('clerk', null),
+    ];
+    for (const access of everyone) {
+      for (const type of [...ENGINES, ...OPEN_TO_FREE]) {
+        expect(simulationTypeLock(access, type)).toBeNull();
+        expect(simulationTypeLockText(access, type)).toBeNull();
+      }
+    }
+  });
+
+  it('keeps the other simulation features of a free account locked', () => {
+    const access = planAccess('clerk', me());
+    expect(access.canSimulate).toBe(false);
+    expect(access.canImportImpulseResponses).toBe(true);
   });
 });

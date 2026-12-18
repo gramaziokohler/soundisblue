@@ -184,7 +184,7 @@ commitStore('myDomain') // one step — nothing if the state ended unchanged
 
 | Store | Undoable part (`id`) | Not undoable |
 | ----- | -------------------- | ------------ |
-| `soundscapeStore` | cards, generated events, global generation settings (`soundscape`) | generation progress, card library-search results, card errors |
+| `soundscapeStore` | cards, generated events, global generation settings (`soundscape`) | generation progress, card errors |
 | `analysisStore` | analysis cards + results / prompt selection (`analysis`) | active tab, streaming text, live screenshots, errors |
 | `audioControlsStore` | volumes, trims, timestamps, iteration links / trims, variants, mute / solo, timeline length, base dBFS, TTS language, foley max, IR normalize (`audioControls`) | play state, buffers, output device; the bake runs untracked |
 | `acousticsSimulationStore` | simulation cards + settings, per-card Resonance room bounds/materials (`acousticsSimulation`) | runs / results, active IR card, `activeResonanceIds`, expanded card, hidden boxes |

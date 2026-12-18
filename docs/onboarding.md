@@ -5,7 +5,7 @@ Two pages for a person joining the project. Agents read `AGENTS.md` instead; thi
 ## What the app does
 
 A web app for designing the soundscape of an architectural space. You upload a 3D model file into a project, place
-sound sources and listeners, generate or search sounds (AI text-to-audio, Freesound, BBC), simulate the room
+sound sources and listeners, generate or pick sounds (AI text-to-audio, speech, the sound catalog), simulate the room
 acoustics (geometric engine *compas_acoustics*, wave solver *PFFDTD*, or a hybrid of both), and listen to the
 result binaurally or in ambisonics. An LLM (Gemini) can orchestrate the whole scene from a text prompt.
 
@@ -27,10 +27,10 @@ System overview: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Product term → file:
 1. Follow [`deploy/README.md`](../deploy/README.md) once: conda/mamba envs (`soundisblue`, `soundisblue-sa3`,
    `soundisblue-pffdtd`), Memurai (Redis), `pnpm install` in `frontend/`, `.env` keys.
 2. Start Redis, the backend, the frontend, and the workers you need — commands in
-   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000/app` (`/` is the public landing page). There
+   [`AGENTS.md` § Run Commands](../AGENTS.md). Open `http://localhost:3000/` (the app; there is no landing page). There
    is no login on the dev PC: with `AUTH_MODE` unset every account is a member.
 3. A scene to try things on: start a `cpu` worker, then upload any .3dm, .obj, .stl, .glb or .ply on Home. It
-   becomes a project at `http://localhost:3000/app?project=<project_id>`.
+   becomes a project at `http://localhost:3000/?project=<project_id>`.
 
 ## Day-to-day rules
 

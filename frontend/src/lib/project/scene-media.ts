@@ -51,7 +51,7 @@ export function createMediaSkippedNotice(show: () => void): (projectId: string, 
   };
 }
 
-/** Library and uploaded sounds. */
+/** Uploaded sounds. */
 async function uploadBlobSounds(projectId: string): Promise<UploadedMedia> {
   let isComplete = true;
   let refusal: string | undefined;

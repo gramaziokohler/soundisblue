@@ -23,6 +23,7 @@ function clerk(overrides: Partial<GateState> = {}): GateState {
     cookieMatches: true,
     me: null,
     exchange: null,
+    guestAllowed: false,
     ...overrides,
   };
 }
@@ -48,9 +49,9 @@ describe('decideGate', () => {
     expect(decideGate(clerk({ me: { kind: 'ok', value: ME } }))).toEqual({ kind: 'open' });
   });
 
-  it('asks a first login to accept the terms before the app opens', () => {
+  it('opens for a first login too: the terms are a notice over the app, not a step before it', () => {
     const me = { ...ME, terms_accepted: false };
-    expect(decideGate(clerk({ me: { kind: 'ok', value: me } }))).toEqual({ kind: 'terms', me });
+    expect(decideGate(clerk({ me: { kind: 'ok', value: me } }))).toEqual({ kind: 'open' });
   });
 
   it('exchanges the Clerk token once when our cookie expired', () => {
@@ -65,10 +66,36 @@ describe('decideGate', () => {
     expect(decideGate(clerk({ me: signedOut, clerkSignedIn: false }))).toEqual({ kind: 'login' });
   });
 
+  it('shows the app to a signed-out visitor where guests are allowed, and sends them to the login elsewhere', () => {
+    const visitor = { clerkSignedIn: false, me: signedOut };
+    expect(decideGate(clerk({ ...visitor, guestAllowed: true }))).toEqual({ kind: 'guest' });
+    expect(decideGate(clerk({ ...visitor, guestAllowed: false }))).toEqual({ kind: 'login' });
+  });
+
+  it('waits for Clerk before it decides a visitor is a guest', () => {
+    expect(decideGate(clerk({ clerkLoaded: false, clerkSignedIn: false, guestAllowed: true }))).toEqual({
+      kind: 'wait',
+    });
+  });
+
+  it('runs the normal flow once a guest signs in', () => {
+    expect(decideGate(clerk({ guestAllowed: true, cookieMatches: false }))).toEqual({ kind: 'exchange' });
+    expect(decideGate(clerk({ guestAllowed: true }))).toEqual({ kind: 'load-me' });
+    expect(decideGate(clerk({ guestAllowed: true, me: { kind: 'ok', value: ME } }))).toEqual({ kind: 'open' });
+  });
+
+  it('never makes a guest of a visitor in the other auth modes', () => {
+    expect(decideGate(clerk({ config: { kind: 'ok', value: 'dev' }, clerkSignedIn: false, guestAllowed: true }))).toEqual({
+      kind: 'open',
+    });
+  });
+
   it('never opens the account of a cookie left by another login', () => {
     const leftover = { me: { kind: 'ok', value: ME } as const, cookieMatches: false };
     expect(decideGate(clerk(leftover))).toEqual({ kind: 'exchange' });
     expect(decideGate(clerk({ ...leftover, clerkSignedIn: false }))).toEqual({ kind: 'login' });
+    // A guest page never reads the leftover cookie either: it is a visitor, not that account.
+    expect(decideGate(clerk({ ...leftover, clerkSignedIn: false, guestAllowed: true }))).toEqual({ kind: 'guest' });
     expect(decideGate(clerk({ ...leftover, exchange: { kind: 'unreachable' } }))).toEqual({
       kind: 'problem',
       problem: 'unreachable',
@@ -81,6 +108,8 @@ describe('decideGate', () => {
   it.each([
     ['email_unverified', 403],
     ['email_in_use', 409],
+    ['email_not_allowed', 403],
+    ['network_signup_limit', 429],
     ['rate_limited', 429],
     ['blocked', 403],
     ['deleting', 403],

@@ -34,7 +34,6 @@ class Feature(str, Enum):
 
     IMPORT = "import"
     SIMULATION = "simulation"
-    LIBRARY = "library"
     TOOL = "tool"
 
 
@@ -47,8 +46,7 @@ class Rule:
 
 MEMBERS_ONLY_TEXT = {
     Feature.IMPORT: "Importing models and project files, and model analysis, are part of full accounts.",
-    Feature.SIMULATION: "Acoustic simulations, impulse responses and source directivities are part of full accounts.",
-    Feature.LIBRARY: "The sound library is part of full accounts.",
+    Feature.SIMULATION: "Acoustic simulations and source directivities are part of full accounts.",
     Feature.TOOL: "This tool is part of full accounts.",
 }
 
@@ -62,7 +60,6 @@ _METERED = Rule(Level.SIGNED_IN, metered=True)
 _SCENE = Rule(Level.SCENE)
 _IMPORT = Rule(Level.MEMBER, Feature.IMPORT)
 _SIMULATION = Rule(Level.MEMBER, Feature.SIMULATION)
-_LIBRARY = Rule(Level.MEMBER, Feature.LIBRARY)
 _TOOL = Rule(Level.MEMBER, Feature.TOOL)
 _ADMIN = Rule(Level.ADMIN)
 
@@ -118,6 +115,7 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/reprocess-sounds"): _METERED,
     ("POST", "/api/analyze-loop"): _METERED,
     ("DELETE", "/api/extract-sed-segments/{filename}"): _SIGNED_IN,
+    ("POST", "/api/impulse-responses/upload"): _METERED,  # import: FREE_MEDIA_MAX_BYTES, decode limits, the daily tools
     ("DELETE", "/api/impulse-responses/{ir_id}"): _SIGNED_IN,
     ("POST", "/api/tokens"): _SIGNED_IN,  # administrators only, by access_service.may_change_api_keys
     ("POST", "/api/tts/resolve-language"): _SIGNED_IN,  # local lookup, needed for the speech of a scene
@@ -141,7 +139,7 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/projects/{project_id}/model/impact"): _IMPORT,
     ("POST", "/api/analyze-3dmodel"): _IMPORT,
     ("PATCH", "/api/analyze-3dmodel-result/{analysis_id}/objects/{object_index}"): _IMPORT,
-    # ── members: simulations, impulse responses, directivities ───────────
+    # ── members: simulations and directivities ───────────────────────────
     ("POST", "/api/simulation/preflight"): _SIMULATION,
     ("POST", "/api/pyroomacoustics/run-simulation"): _SIMULATION,
     ("POST", "/api/pyroomacoustics/run-simulation-geometry"): _SIMULATION,
@@ -152,12 +150,8 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/pffdtd/free-ir"): _SIMULATION,
     ("GET", "/api/pffdtd/gpu-memory"): _SIMULATION,  # runs nvidia-smi
     ("POST", "/api/hybrid/run-simulation"): _SIMULATION,
-    ("POST", "/api/impulse-responses/upload"): _SIMULATION,
     ("POST", "/api/me/directivities/inspect"): _SIMULATION,
     ("POST", "/api/me/directivities/import"): _SIMULATION,
-    # ── members: the sound library ───────────────────────────────────────
-    ("POST", "/api/library/search"): _LIBRARY,
-    ("POST", "/api/library/download"): _LIBRARY,
     # ── members: other tools ─────────────────────────────────────────────
     ("POST", "/api/generate-prompts-stream"): _TOOL,
     ("POST", "/api/scene-edit"): _TOOL,

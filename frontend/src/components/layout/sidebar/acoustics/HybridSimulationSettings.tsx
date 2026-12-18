@@ -10,7 +10,7 @@
  * with the part's colour; switching a part off runs the other alone (`settings.parts`).
  *
  * The settings stay editable while the card runs: the card then offers to re-run with them
- * (AcousticsSection). The geometry check is the next step (HybridSteps).
+ * (AcousticsSection). The geometry check is the next step (SimulationSteps).
  */
 
 'use client';

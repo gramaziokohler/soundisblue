@@ -8,6 +8,7 @@ import type { CardType, CardBaseConfig, CardColor } from '@/types/card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { HoverTip, OptionalHoverTip } from '@/components/ui/HoverTip';
 import type { HoverHelp } from '@/types/help';
+import { Lock } from 'lucide-react';
 import { getScrollParent, scrollIntoContainer } from '@/utils/scrollIntoContainer';
 import { FOCUS_SCROLL } from '@/utils/constants';
 
@@ -22,6 +23,9 @@ import { FOCUS_SCROLL } from '@/utils/constants';
  * - Magnetic insertion line indicator
  */
 
+/** Size (px) of the lock before the label of an option the plan locks. */
+const PLAN_LOCK_ICON_PX = 12;
+
 /** Pixel height of the card header region that initiates a drag on mousedown. */
 const DRAG_HEADER_PX = 40;
 
@@ -34,6 +38,15 @@ export interface CardTypeOption {
   label: string;
   enabled: boolean;
   disabledTooltip?: string;
+  /**
+   * The option is off because of the account's plan (`disabledTooltip` says so): it stays focusable (`aria-disabled`)
+   * so a keyboard or screen reader reaches the reason, and shows a lock.
+   */
+  planLocked?: boolean;
+  /** What picking a plan-locked option offers ("Request a full account"), shown under its label and read after the reason. */
+  lockedAction?: string;
+  /** Picking a plan-locked option runs this and closes the list (opens the request for a full account). */
+  onLockedPick?: () => void;
   /** Help card shown on hover of an enabled option (the type's doc entry). */
   help?: HoverHelp;
 }
@@ -374,6 +387,16 @@ export function CardSection<TItem extends CardBaseConfig>({
     setShowTypeSelector(false);
   }, [onAddItem]);
 
+  // A plan-locked option stays pickable: it opens the request for a full account when it has one.
+  const handleOptionPick = useCallback((option: CardTypeOption) => {
+    if (option.enabled) {
+      handleTypeSelect(option.type);
+    } else if (option.planLocked && option.onLockedPick) {
+      option.onLockedPick();
+      setShowTypeSelector(false);
+    }
+  }, [handleTypeSelect]);
+
   const totalCount = items.length;
   const pendingCount = getPendingCount ? getPendingCount(items) : 0;
   const addCardLabel = addButtonLabel ?? `Add a ${statusLabel}`;
@@ -432,8 +455,10 @@ export function CardSection<TItem extends CardBaseConfig>({
                   return (
                     <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
-                      disabled={!option.enabled}
+                      onClick={() => handleOptionPick(option)}
+                      disabled={!option.enabled && !option.planLocked}
+                      aria-disabled={!option.enabled}
+                      aria-label={option.planLocked && option.disabledTooltip ? `${option.label}. ${option.disabledTooltip}${option.lockedAction ? `. ${option.lockedAction}` : ''}` : undefined}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
                         option.enabled
                           ? 'text-foreground cursor-pointer hover:text-white'
@@ -442,7 +467,11 @@ export function CardSection<TItem extends CardBaseConfig>({
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
                     >
+                      {option.planLocked && <Lock size={PLAN_LOCK_ICON_PX} className="inline mr-1 align-[-1px]" aria-hidden="true" />}
                       {option.label}
+                      {option.planLocked && option.lockedAction && (
+                        <span className="block text-[10px] leading-tight" aria-hidden="true">{option.lockedAction}</span>
+                      )}
                     </button>
                     </OptionalHoverTip>
                   );
@@ -531,8 +560,10 @@ export function CardSection<TItem extends CardBaseConfig>({
                   return (
                     <OptionalHoverTip key={option.type} label={option.enabled ? (option.help ? option.label : undefined) : option.disabledTooltip} help={option.enabled ? option.help : undefined}>
                     <button
-                      onClick={() => option.enabled ? handleTypeSelect(option.type) : null}
-                      disabled={!option.enabled}
+                      onClick={() => handleOptionPick(option)}
+                      disabled={!option.enabled && !option.planLocked}
+                      aria-disabled={!option.enabled}
+                      aria-label={option.planLocked && option.disabledTooltip ? `${option.label}. ${option.disabledTooltip}${option.lockedAction ? `. ${option.lockedAction}` : ''}` : undefined}
                       className={`w-full text-left px-3 py-2 text-xs transition-colors ${roundedClass} ${
                         option.enabled
                           ? 'text-foreground cursor-pointer hover:text-white'
@@ -541,7 +572,11 @@ export function CardSection<TItem extends CardBaseConfig>({
                       onMouseEnter={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = 'var(--card-color)'; }}
                       onMouseLeave={(e) => { if (option.enabled) e.currentTarget.style.backgroundColor = ''; }}
                     >
+                      {option.planLocked && <Lock size={PLAN_LOCK_ICON_PX} className="inline mr-1 align-[-1px]" aria-hidden="true" />}
                       {option.label}
+                      {option.planLocked && option.lockedAction && (
+                        <span className="block text-[10px] leading-tight" aria-hidden="true">{option.lockedAction}</span>
+                      )}
                     </button>
                     </OptionalHoverTip>
                   );

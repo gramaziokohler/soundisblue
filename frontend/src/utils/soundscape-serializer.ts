@@ -102,6 +102,18 @@ function restorePffdtdSettings(s: SoundscapeSimulationSettings | undefined): Pff
 }
 
 /**
+ * Card types that no longer exist, and the one a saved card of that type becomes. A 'library' card (a sound searched in the removed sound library) was
+ * an upload in disguise: its audio was copied into the project, so it restores as an upload card holding that clip.
+ */
+const REMOVED_CARD_TYPES: Readonly<Record<string, SoundGenerationConfig['type']>> = { library: 'upload' };
+
+function restoreCardType(type: string | undefined): SoundGenerationConfig['type'] {
+  // Own keys only: `in` would also match Object.prototype names such as "constructor".
+  if (type && Object.prototype.hasOwnProperty.call(REMOVED_CARD_TYPES, type)) return REMOVED_CARD_TYPES[type];
+  return type as SoundGenerationConfig['type'];
+}
+
+/**
  * Coerce a persisted schedule to numbers. The backend `SoundscapeSoundEvent`
  * schema requires `list[float]`, but a stale localStorage / legacy payload can
  * carry `MM:SS` strings or numeric strings that would otherwise fail save
@@ -192,7 +204,7 @@ export function deserializeObjectVisibility(
 
 /**
  * Get a list of sound events that have blob URLs (need server upload before save).
- * These are library downloads and user-uploaded audio that only exist in browser memory.
+ * These are user-uploaded audio and other blob sounds that only exist in browser memory.
  */
 /**
  * Earlier saves dropped a card's entities on load whenever the entity id started
@@ -739,7 +751,7 @@ export function restoreSoundscapeState(
       display_name: saved.display_name,
       dbfs: saved.dbfs,
       interval_seconds: saved.interval_seconds,
-      type: saved.type as SoundGenerationConfig['type'],
+      type: restoreCardType(saved.type),
       parentUsageOriginalIndex: (saved as any).parent_usage_original_index,
       orchestrateMeta: saved.orchestrate_meta as SoundGenerationConfig['orchestrateMeta'],
       category: saved.category,
@@ -925,7 +937,7 @@ export function restoreSoundscapeState(
   // dropzone. sample-audio cards are skipped: their clip is the deterministic
   // bundled sample, reloaded after restore (rehydrateSampleAudioConfigs).
   (loadedData.sound_configs || []).forEach((savedConfig) => {
-    if (savedConfig.type !== 'upload') return;
+    if (restoreCardType(savedConfig.type) !== 'upload') return;
     const runtimeConfig = soundConfigs[savedConfig.index];
     if (!runtimeConfig || runtimeConfig.uploadedAudioUrl || runtimeConfig.uploadedAudioInfo) return;
     const clipEvent = (loadedData.sound_events || [])

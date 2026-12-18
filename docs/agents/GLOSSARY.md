@@ -41,7 +41,6 @@ Start here when a request uses one of these words: open the file, find the symbo
 | DAW | timeline, dock, clips | `frontend/src/components/audio/daw/DAWDock.tsx` | `DAWDock` |
 | scene edit chat | edit by prompt | `backend/services/scene_edit_service.py` | `SceneEditService` |
 | sound events detection | SED, YAMNet | `backend/services/sed_service.py` | `analyze_audio_file` |
-| library search | BBC sounds | `backend/services/bbc_service.py` | `search_sounds` |
 | API client | backend calls from the frontend | `frontend/src/services/api.ts` | `fetchWithErrorHandling` |
 | bug report | report a problem | `backend/services/bug_report_service.py` | `BugReportService` |
 | generation signature | regenerate, settings dirty | `frontend/src/utils/generationSignature.ts` | `captureGenerationSignature` |

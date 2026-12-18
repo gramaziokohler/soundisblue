@@ -1,0 +1,30 @@
+# The user's "Mark as ready" on a draft PR into master is the merge decision: squash-merge the PR as soon as every
+# required check passes (at once when they already have). Agents keep their PRs as drafts and never mark them ready.
+# A merge made with GITHUB_TOKEN starts no other workflow on master; production deploys from master by itself
+# (the supervisor polls it). The branch is kept: a stacked PR may be based on it (AGENTS.md § Git).
+name: merge-on-ready
+on:
+  pull_request:
+    types: [ready_for_review]
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    # a fork's PR gets a read-only token: merge it by hand
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Squash-merge when the checks pass
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # --auto waits for the required checks; GitHub refuses it when nothing is left to wait for, so merge then
+          gh pr merge "$PR" --repo "$REPO" --squash --auto --subject "$TITLE (#$PR)" \
+            || gh pr merge "$PR" --repo "$REPO" --squash --subject "$TITLE (#$PR)"

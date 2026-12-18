@@ -4,6 +4,7 @@ import type { RenderStyle } from '@/types/speckle-scene';
 import type { ColorScaleId } from '@/types/colorScale';
 import type { FoleySoundDetail, SceneLiveliness } from '@/types/analysis';
 import type { ClipVariationMode } from '@/types/audio';
+import type { ProjectBusyReason } from '@/types/project';
 import { OLD_MODEL_QUERY_PARAM, PROJECT_QUERY_PARAM } from '@/utils/routes';
 
 // ============================================================================
@@ -1112,7 +1113,6 @@ export const AUDIO_FILE_EXTENSIONS = ['.wav', '.mp3', '.ogg', '.flac', '.m4a', '
 export const DEFAULT_NUM_SOUNDS = 5;
 export const NUM_SOUNDS_MIN = 1;
 export const NUM_SOUNDS_MAX = 30;
-export const LIBRARY_MAX_SEARCH_RESULTS = 10; // Max results for BBC/Freesound library search
 
 // Max simultaneous per-item generations within each non-ML sound-generation lane.
 // The GPU (TangoFlux) and TTS lanes are single serial jobs; these caps apply to the
@@ -1122,7 +1122,6 @@ export const LIBRARY_MAX_SEARCH_RESULTS = 10; // Max results for BBC/Freesound l
 export const SOUND_GEN_CONCURRENCY = {
   ELEVENLABS: 5,
   CALIBRATE: 3,
-  LIBRARY: 3,
   CATALOG: 3,
 } as const;
 
@@ -3647,6 +3646,19 @@ export const MODEL_UPLOAD = {
 export const PROJECT_EVENTS = {
   HEAD: 'model.head',
   REVISION: 'model.revision',
+  /** Only event of a refused stream: the server has no room for one more, or the user has too many open. */
+  BUSY: 'busy',
+  /** Asking again after a refusal waits the server's `retry_ms` plus up to this share of it, at random. */
+  BUSY_JITTER: 0.5,
+  /** Wait when a refusal does not say. */
+  BUSY_RETRY_FALLBACK_MS: 30_000,
+  /** Shown while the stream is refused (`ModelNotices`); saving, playing and editing go on as usual. */
+  BUSY_NOTICE: {
+    server_busy:
+      'Many people are using Sound is blue right now. Live updates from your other tabs and devices are paused and will resume by themselves. Your work is saved as usual.',
+    too_many_tabs:
+      'This project is open in too many tabs. Live updates are paused in this one; close another tab and they resume.',
+  } satisfies Record<ProjectBusyReason, string>,
   /** Revisions arriving within this window are handed on as one, the newest. */
   BURST_WINDOW_MS: 200,
   /** Wait before the first reconnect; doubles for each later one, up to the maximum. */
@@ -3760,13 +3772,28 @@ export const AUTH = {
   SIGN_OUT: 'Sign out',
   SIGN_IN_AGAIN: 'Sign in again',
   TRY_AGAIN: 'Try again',
-  HOME: 'Back to the home page',
-  TERMS_TITLE: 'Terms and privacy',
-  TERMS_TEXT: 'Before you start, please read and accept the terms of use and the privacy notice.',
-  TERMS_ACCEPT: 'Accept and continue',
-  TERMS_FAILED: 'Your acceptance could not be saved. Try again.',
+  /** The notice over the app on a first login: "By using Sound is blue you accept the <terms> and the <privacy>." */
+  TERMS_NOTICE_BEFORE: 'By using Sound is blue you accept the ',
+  TERMS_NOTICE_BETWEEN: ' and the ',
+  TERMS_NOTICE_AFTER: '.',
+  TERMS_NOTICE_OK: 'OK',
   TERMS_LINK: 'Terms of use',
   PRIVACY_LINK: 'Privacy notice',
+  DOCS_LINK: 'Docs',
+  /** sessionStorage: what a signed-out visitor typed in the scene composer, kept for the trip through sign-up. */
+  GUEST_DRAFT_STORAGE_KEY: 'soundisblue-guest-draft',
+  /** The speech language of a restored draft is cut to this many characters (it is free text). */
+  GUEST_DRAFT_MAX_TEXT_CHARS: 100,
+  /** The bottom bar's button for a signed-out visitor, and its tooltip. */
+  SIGN_UP_BUTTON: 'Sign up',
+  SIGN_UP_BUTTON_TITLE: 'Sign up to use Sound is blue',
+  /** The prompt a signed-out visitor gets when an action needs the server (generating, uploading, saving…). */
+  SIGN_UP_PROMPT_TITLE: 'Create a free account',
+  SIGN_UP_PROMPT_TEXT: 'Sign up to generate scenes and save your work. It takes a minute.',
+  SIGN_UP_PROMPT_SIGN_UP: 'Sign up',
+  SIGN_UP_PROMPT_SIGN_IN: 'Sign in',
+  SIGN_UP_PROMPT_CANCEL: 'Cancel',
+  SIGN_UP_PROMPT_TERMS_BEFORE: 'By signing up you accept the ',
 } as const;
 
 /** What the account gate says when it cannot open the app, and what the user can do next. */
@@ -3786,6 +3813,14 @@ export const AUTH_PROBLEMS = {
   email_in_use: {
     title: 'This email address belongs to another account',
     text: 'Sign out, then sign in with the account that already uses this address.',
+  },
+  email_not_allowed: {
+    title: 'Use a permanent email address',
+    text: 'Temporary mailboxes are not accepted. Sign out, then sign up with an address you keep.',
+  },
+  network_signup_limit: {
+    title: 'Too many new accounts from this connection today',
+    text: 'Try again tomorrow, or sign out and use the account you already have.',
   },
   rate_limited: {
     title: 'Too many attempts',
@@ -3814,18 +3849,22 @@ export const PLAN = {
     audioModel: AUDIO_MODEL_SA3,
     ttsModel: DEFAULT_TTS_MODEL,
   },
+  /**
+   * Simulation card types a free account may still add: Resonance runs in the browser, and importing impulse
+   * responses uploads files to its own space (its storage limit and daily tool allowance apply). The others are
+   * shown locked.
+   */
+  FREE_SIMULATION_TYPES: ['resonance', 'import-irs'],
   /** What each locked feature is, after "Part of full accounts:". */
   FEATURES: {
     import: 'importing models and project files',
     versions: 'model versions',
     analysis: 'model analysis',
     simulation: 'acoustic simulations',
-    impulseResponses: 'impulse response uploads',
     directivity: 'source directivities',
     sceneEdit: 'editing a scene by prompt',
     customVoices: 'custom voices',
     singlePrompt: 'sounds outside a scene',
-    library: 'the sound library',
     transform: 'Stable Audio restyle and inpaint',
     soundEvents: 'sound event detection',
     models: 'choosing the AI models',
@@ -3835,12 +3874,17 @@ export const PLAN = {
   NO_GENERATIONS_LEFT: 'You have used all your scene generations.',
   EXISTING_STAY: 'Your scenes stay usable: play, mix, edit, share and export them as before.',
   RUNNING: 'A scene is being generated. Wait until it is done to start the next one.',
-  REQUEST_ACCESS: 'Request access',
+  /** The action of every entry point (account page, scene credits, locked controls). */
+  REQUEST_FULL_ACCOUNT: 'Request a full account',
+  /** Where the action was: it is not offered again, and says so. */
+  REQUEST_ALREADY_SENT: 'Request sent: we will reply by email',
+  /** The same, short, after a lock sentence. */
+  REQUEST_SENT_SHORT: 'Request sent',
   REQUEST_TITLE: 'Request a full account',
   REQUEST_TEXT: 'Say in a few words what you would like to do. The administrator reads every request.',
   REQUEST_PLACEHOLDER: 'What I would like to use Sound is blue for…',
   REQUEST_SEND: 'Send request',
-  REQUEST_SENT: 'Your request was sent. You will hear back by email.',
+  REQUEST_SENT: 'Your request was sent. We will reply by email.',
   REQUEST_FAILED: 'Your request could not be sent. Try again.',
   REQUEST_MAX_CHARS: 1000,
   /**
@@ -3952,6 +3996,13 @@ export const SHARE_ACTIONS = {
   REPORT_FAILED: 'The report could not be sent. Try again.',
   REPORT_TOO_MANY: 'Too many reports from this connection. Try again later.',
   REPORT_MAX_CHARS: 1000,
+} as const;
+
+/** Who runs the service, as the terms of use and the privacy notice name it. */
+export const LEGAL = {
+  OPERATOR: 'Gramazio Kohler Research, ETH Zurich',
+  CONTACT_EMAIL: 'tbouizargan@ethz.ch',
+  MINIMUM_AGE: 18,
 } as const;
 
 /** The Stability AI notice where Stable Audio generates sounds and on the docs (licence: public/assets/licenses). */

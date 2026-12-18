@@ -121,6 +121,11 @@ async def _generations(request: Request) -> Optional[GenerationAllowance]:
 def _current_user(request: Request, user: Optional[dict],
                   generations: Optional[GenerationAllowance] = None) -> CurrentUser:
     state = request.state
+    account = Account(user_hash=getattr(state, "user_hash", None), plan=getattr(state, "plan", None))
+    requested = bool(
+        auth_mode() == AUTH_MODE_CLERK and account.free and account.user_hash
+        and metadata_store.has_access_request(account.user_hash)
+    )
     return CurrentUser(
         email=getattr(state, "user_email", None),
         user_id=getattr(state, "user_hash", None),
@@ -131,13 +136,15 @@ def _current_user(request: Request, user: Optional[dict],
         auth_mode=auth_mode(),
         terms_accepted=bool((user or {}).get("terms_accepted_at")),
         generations=generations,
+        access_requested=requested,
     )
 
 
 @router.get("/me", response_model=CurrentUser)
 async def get_me(request: Request) -> CurrentUser:
     """The caller's identity and account (plan, status, administrator, accepted terms; a free account's scene
-    generations ``{used, limit, running}``, null for members), never the space id.
+    generations ``{used, limit, running}``, null for members; ``access_requested``: a free account has an open request
+    for a full one), never the space id.
 
     ``email`` is the verified one (Cloudflare Access, the Clerk account) or the dev bypass's; anonymous fallback
     sessions report a synthetic ``anon+…@local`` address. In clerk mode a caller without a session never gets here:
@@ -153,9 +160,11 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     """Exchange a Clerk session token for our session cookie (clerk mode only; 404 otherwise).
 
     401 "signed_out" for a missing or invalid token, 403 "email_unverified", 409 "email_in_use", 403 "blocked" /
-    "deleting", 429 "rate_limited" (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk
-    user, and an address past AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges; no limit over all addresses; an IPv6
-    address counts as its /64), 503 "login_unavailable".
+    "deleting", 403 "email_not_allowed" (a NEW account at a throwaway email domain), 429 "network_signup_limit" (a NEW
+    free account past FREE_SIGNUPS_PER_NETWORK_PER_DAY from this address), 429 "rate_limited"
+    (AUTH_EXCHANGE_RATE_PER_CLIENT per address, AUTH_EXCHANGE_RATE_PER_SUBJECT per Clerk user, and an address past
+    AUTH_EXCHANGE_FAILED_PER_CLIENT failed exchanges; no limit over all addresses; an IPv6 address counts as its /64),
+    503 "login_unavailable".
     """
     if auth_mode() != AUTH_MODE_CLERK:
         raise ApiError(404, "Not found.", API_ERROR_NOT_FOUND)
@@ -168,7 +177,7 @@ async def create_session(request: Request, response: Response) -> CurrentUser:
     try:
         if not bearer:
             raise ApiError(401, "Sign in to continue.", API_ERROR_SIGNED_OUT)
-        token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE), _subject_limiter.allow)
+        token, user = await service.sign_in(bearer, request.cookies.get(AUTH_COOKIE), _subject_limiter.allow, address)
     except ApiError as exc:
         if exc.status_code in _FAILED_EXCHANGE_STATUSES:
             _failed_limiter.allow(address)  # counts the failure

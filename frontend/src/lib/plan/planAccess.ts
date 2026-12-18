@@ -6,7 +6,7 @@
  * account (the share view, which `useCanEdit()` governs) get everything, exactly as before accounts existed.
  */
 
-import type { AuthMode, GenerationAllowance, Me } from '@/types';
+import type { AuthMode, CardType, GenerationAllowance, Me } from '@/types';
 import { PLAN } from '@/utils/constants';
 
 export interface PlanAccess {
@@ -15,9 +15,11 @@ export interface PlanAccess {
   generations: GenerationAllowance | null;
   /** Model upload, `.sibproj` import, model versions and model analysis. */
   canImport: boolean;
-  /** Simulations, impulse responses and directivities. */
+  /** The simulation engines (ray tracing, wave, hybrid), their results' tools and directivities. */
   canSimulate: boolean;
-  /** Scene-edit chat, custom voices, sounds outside a scene, library, SA3 transform, sound events, model choice. */
+  /** Importing, listing, playing and deleting one's own impulse responses; also the free plan's. */
+  canImportImpulseResponses: boolean;
+  /** Scene-edit chat, custom voices, sounds outside a scene, SA3 transform, sound events, model choice. */
   canUseMemberTools: boolean;
 }
 
@@ -26,6 +28,7 @@ const FULL_ACCESS: PlanAccess = {
   generations: null,
   canImport: true,
   canSimulate: true,
+  canImportImpulseResponses: true,
   canUseMemberTools: true,
 };
 
@@ -36,6 +39,7 @@ export function planAccess(authMode: AuthMode | null, me: Me | null): PlanAccess
     generations: me.generations ?? null,
     canImport: false,
     canSimulate: false,
+    canImportImpulseResponses: true,
     canUseMemberTools: false,
   };
 }
@@ -67,6 +71,22 @@ export type PlanFeature = keyof typeof PLAN.FEATURES;
 /** "Part of full accounts: importing models and project files", for tooltips, disabled options and card errors. */
 export function planLockText(feature: PlanFeature): string {
   return `${PLAN.LOCKED}: ${PLAN.FEATURES[feature]}`;
+}
+
+/**
+ * Why a simulation card type is locked for this account, or null when it may be added. A free account keeps
+ * Resonance (it runs in the browser) and the import of impulse responses (`PLAN.FREE_SIMULATION_TYPES`); the engines
+ * stay with members.
+ */
+export function simulationTypeLock(access: PlanAccess, type: CardType): PlanFeature | null {
+  if (access.canSimulate) return null;
+  return (PLAN.FREE_SIMULATION_TYPES as readonly CardType[]).includes(type) ? null : 'simulation';
+}
+
+/** The sentence of a locked simulation type, for its tooltip and screen readers; null when it is open. */
+export function simulationTypeLockText(access: PlanAccess, type: CardType): string | null {
+  const feature = simulationTypeLock(access, type);
+  return feature === null ? null : planLockText(feature);
 }
 
 type ModelKind = keyof typeof PLAN.FREE_MODELS;

@@ -260,7 +260,7 @@ SOUND_POSITION_WALL_MARGIN_M = 0.2
 # ============================================================================
 
 # Loudness calibration (utils/loudness.py) — every sound file the backend writes
-# (generated, TTS, uploaded, library, catalog, ElevenLabs, SED extract, FX save)
+# (generated, TTS, uploaded, catalog, ElevenLabs, SED extract, FX save)
 # is normalized to one perceived-loudness anchor, so the per-sound dB sliders are
 # pure offsets from that anchor.
 # Loudness = ITU-R BS.1770 gated integrated loudness: K-weighting + 400 ms blocks
@@ -1068,7 +1068,6 @@ TEMP_PARENT_DIR = str(BACKEND_DIR / "temp")
 # Temporary Subdirectories (using absolute paths from BACKEND_DIR)
 TEMP_UPLOADS_DIR = str(BACKEND_DIR / "temp" / "uploads")
 TEMP_EXPORTS_DIR = str(BACKEND_DIR / "temp" / "exports")  # + /<space_id>/<export_id>.sibproj
-TEMP_LIBRARY_DIR = str(BACKEND_DIR / "temp" / "library_downloads")
 TEMP_SIMULATIONS_DIR = str(BACKEND_DIR / "temp" / "simulations")
 # One JSON record per finished acoustics simulation job (<space_id>/<project_id>_r<revision>_<job_id>.json),
 # written by the worker so a client can apply the result after the Redis job hash
@@ -1117,29 +1116,6 @@ YAMNET_MODEL_URL = "https://www.kaggle.com/models/google/yamnet/TensorFlow2/yamn
 # TF Hub defaults to %TEMP%\tfhub_modules, which Windows temp cleanup can gut
 # (leaving a folder without saved_model.pb). Keep the cache somewhere durable.
 TFHUB_CACHE_DIR = os.environ.get("TFHUB_CACHE_DIR") or str(BACKEND_DIR / "data" / "tfhub_modules")
-
-# ============================================================================
-# BBC Sound Library Configuration
-# ============================================================================
-
-# BBC Search API (public web API)
-BBC_API_URL = "https://sound-effects-api.bbcrewind.co.uk/api/sfx/search"
-BBC_API_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-    "Content-Type": "application/json",
-    "Origin": "https://sound-effects.bbcrewind.co.uk",
-    "Referer": "https://sound-effects.bbcrewind.co.uk/",
-}
-BBC_API_BATCH_SIZE = 20  # Items per API request (matches website default)
-BBC_API_MAX_OFFSET = 900  # Maximum pagination offset (API depth limit)
-BBC_API_REQUEST_DELAY = 0.2  # Delay between paginated requests (seconds)
-
-# BBC Download
-BBC_DOWNLOAD_URL_TEMPLATE = 'https://sound-effects-media.bbcrewind.co.uk/zip/{location}.wav.zip'
-MACOSX_SYSTEM_FOLDER = '__MACOSX'  # macOS system folder to skip during extraction
-
-# Search Parameters
-MAX_SEARCH_RESULTS = 10  # Maximum number of search results to return
 
 # ============================================================================
 # Web Server Configuration
@@ -1424,13 +1400,20 @@ PROJECT_EVENTS_HEARTBEAT_S = 15
 PROJECT_EVENTS_POLL_S = 1  # how soon an open stream notices that the server is stopping
 PROJECT_EVENTS_CONNECT_TIMEOUT_S = 2  # a commit never waits longer than this for a Redis that is down
 # Open streams: per user (a few tabs; the browser opens one per open project), for the whole server, and of that for
-# all free accounts together (members keep the rest); 429 "rate_limited" beyond, and the browser tries again later with
-# growing delays. All streams of the process share one Redis pub/sub connection, so each costs one socket: the API's
-# Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector loop, whose
-# select() takes at most 512 sockets).
+# all free accounts together (members keep the rest). Beyond a limit the stream is answered with one "busy" event
+# (services/project_events.py), which the browser can read, and it asks again after PROJECT_EVENTS_RETRY_MS.
+# The totals fit nginx for Windows, which serves at most 1024 connections (worker_connections; only one worker does
+# work): a stream holds two of them (browser side and upstream), so 400 streams take 800 and leave about 200 for
+# ordinary requests. All streams of the process share one Redis pub/sub connection, so each costs one socket: the
+# API's Proactor event loop on Windows has no select() limit (uvicorn without --reload; --reload runs a selector
+# loop, whose select() takes at most 512 sockets).
 PROJECT_EVENTS_STREAMS_PER_USER = int(os.environ.get("PROJECT_EVENTS_STREAMS_PER_USER", "6"))
-PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "2000"))
-PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "1000"))
+PROJECT_EVENTS_STREAMS_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_TOTAL", "400"))
+PROJECT_EVENTS_STREAMS_FREE_TOTAL = int(os.environ.get("PROJECT_EVENTS_STREAMS_FREE_TOTAL", "200"))
+PROJECT_EVENT_BUSY = "busy"  # the only event of a refused stream; data: ProjectBusyEvent
+PROJECT_EVENTS_BUSY_SERVER = "server_busy"  # reason: the server's total or the free accounts' share is used up
+PROJECT_EVENTS_BUSY_TABS = "too_many_tabs"  # reason: the user's own limit
+PROJECT_EVENTS_RETRY_MS = {PROJECT_EVENTS_BUSY_SERVER: 30_000, PROJECT_EVENTS_BUSY_TABS: 60_000}  # asked of the browser
 PROJECT_EVENTS_QUEUE_MAX = 100  # messages waiting for one stream; a stream that does not read ends instead
 PROJECT_EVENT_HEAD = "model.head"          # first event of every stream
 PROJECT_EVENT_REVISION = "model.revision"  # the head moved
@@ -1846,6 +1829,45 @@ USER_HASH_BYTES = 32  # a random user_hash has the length of an email hash (64 h
 FREE_GENERATIONS = int(os.environ.get("FREE_GENERATIONS", "3"))
 FREE_GENERATIONS_PER_DAY_ALL = int(os.environ.get("FREE_GENERATIONS_PER_DAY_ALL", "100"))  # all free users together
 FREE_STARTS_PER_DAY = int(os.environ.get("FREE_STARTS_PER_DAY", "10"))  # per free user, refunded starts included
+# Sign-up rules (services/network_limits.py, utils/email_policy.py, services/auth_session_service.py). A "network" is
+# the client address as the API derives it (client_address.client_ip: an IPv4 address, or an IPv6 /64). Per UTC day, a
+# network may make this many NEW free accounts, and its free accounts together may start this many scene generations
+# (a refunded one is given back). Members, and the networks of FREE_LIMIT_EXEMPT_NETWORKS, are never limited. The
+# counters are keyed by an HMAC of the day and the address, never the address (NETWORK_HASH_SECRET_ENV).
+FREE_SIGNUPS_PER_NETWORK_PER_DAY = int(os.environ.get("FREE_SIGNUPS_PER_NETWORK_PER_DAY", "3"))
+FREE_GENERATIONS_PER_NETWORK_PER_DAY = int(os.environ.get("FREE_GENERATIONS_PER_NETWORK_PER_DAY", "6"))
+# Comma-separated CIDRs. The default is ETH Zurich's networks (129.132.0.0/16, 82.130.64.0/18, 2001:67c:10ec::/48):
+# one campus address is shared by hundreds of students. The operator must confirm these ranges.
+FREE_LIMIT_EXEMPT_NETWORKS = tuple(
+    part.strip()
+    for part in os.environ.get("FREE_LIMIT_EXEMPT_NETWORKS", "129.132.0.0/16,82.130.64.0/18,2001:67c:10ec::/48").split(",")
+    if part.strip()
+)
+# An account whose VERIFIED primary email is at one of these domains, or at a subdomain of one, is a member from its
+# creation, and a free account of such an address is raised at its next sign-in.
+MEMBER_EMAIL_DOMAINS = tuple(
+    part.strip().lstrip("@").strip(".").lower()
+    for part in os.environ.get("MEMBER_EMAIL_DOMAINS", "ethz.ch").split(",")
+    if part.strip().strip("@.")
+)
+# ...except these domains and their subdomains: mailing-list hosts, whose addresses anyone reading the list's mail
+# could verify at the login provider.
+MEMBER_EMAIL_EXCLUDED_DOMAINS = tuple(
+    part.strip().lstrip("@").strip(".").lower()
+    for part in os.environ.get("MEMBER_EMAIL_EXCLUDED_DOMAINS", "lists.ethz.ch").split(",")
+    if part.strip().strip("@.")
+)
+# Throwaway email domains (CC0 list, header of the file: source, licence, date): a NEW account at one is refused.
+DISPOSABLE_EMAIL_DOMAINS_FILE = Path(__file__).with_name("disposable_email_domains.txt")
+# Secret of the keyed hash that names a network in the counters. Without it a random one is made once and kept in
+# app_settings (the counters then do not survive a database leak: set it, it can be any long random text).
+NETWORK_HASH_SECRET_ENV = "NETWORK_HASH_SECRET"
+APP_SETTING_NETWORK_HASH_SECRET = "network_hash_secret"
+NETWORK_HASH_SECRET_BYTES = 32
+NETWORK_HASH_HEX_CHARS = 32  # of the 64 an HMAC-SHA256 gives
+USAGE_SCOPE_NETWORK_PREFIX = "net:"  # daily_usage scope of a network: this + the day's keyed hash
+USAGE_NETWORK_SIGNUPS = "network_signups"
+USAGE_NETWORK_FREE_GENERATIONS = "network_free_generations"
 FREE_STEP_RUNS = int(os.environ.get("FREE_STEP_RUNS", "3"))  # runs of foley, speech and orchestrate per generation
 FREE_CLIPS_PER_GENERATION = int(os.environ.get("FREE_CLIPS_PER_GENERATION", "60"))
 FREE_SPEECH_LINES_PER_GENERATION = int(os.environ.get("FREE_SPEECH_LINES_PER_GENERATION", "60"))
@@ -1973,6 +1995,21 @@ SHARE_REPORT_STATUS_OPEN = "open"
 SHARE_REPORT_STATUS_CLOSED = "closed"
 # Access requests (POST /api/access-request): a free account asks for a full one.
 ACCESS_REQUEST_MESSAGE_MAX_CHARS = 1000
+# Email through Resend (services/email_service.py, services/notification_service.py). Plain text only, no tracking.
+# RESEND_API_KEY is read when used, never logged; unset: no email is sent and the service says so once at start.
+RESEND_API_KEY_ENV = "RESEND_API_KEY"
+RESEND_API_URL = "https://api.resend.com/emails"
+EMAIL_FROM_ENV = "EMAIL_FROM"
+EMAIL_FROM_DEFAULT = "Sound is blue <noreply@soundisblue.com>"
+SITE_URL_ENV = "SITE_URL"
+SITE_URL_DEFAULT = "https://soundisblue.com"
+EMAIL_TIMEOUT_S = 10.0
+EMAIL_SEND_THREADS = 2  # sends wait on Resend off the request path; a few at a time is plenty
+EMAIL_HTTP_OK_MAX = 299  # Resend answers 200 on success; any status above is a failure
+CONTACT_EMAIL = "tbouizargan@ethz.ch"  # the operator, named in every email sent to a user
+# At most one email to the administrators per account in this time, however often its message changes.
+ACCESS_REQUEST_NOTIFY_INTERVAL_S = 86400.0
+ADMIN_PAGE_PATH = "/admin"
 # Administration (routers/admin.py, services/admin_service.py)
 ADMIN_USERS_PAGE_SIZE = 50
 ADMIN_USERS_QUERY_MAX_CHARS = 200
@@ -1980,6 +2017,8 @@ ADMIN_CURSOR_MAX_CHARS = 512
 ADMIN_REPORTS_MAX = 200
 ADMIN_EXTRA_GENERATIONS_MAX = 1000
 ADMIN_LOG_DELETED_USER = "deleted"  # what admin_log keeps of a user whose account was deleted
+# The "admin" of an admin_log row the server wrote itself: an account raised to member by its email's domain.
+ADMIN_LOG_MEMBER_EMAIL_DOMAIN = "system:member-email-domain"
 
 # ElevenLabs sound effects on the server (services/elevenlabs_service.py, POST /api/elevenlabs/sound-effects). The key
 # is read from the environment when used (an administrator can set it like the other keys, POST /api/tokens); never
@@ -2049,6 +2088,9 @@ API_ERROR_NOT_LOCAL = "not_local"  # implicit dev mode: a request that is not fr
 API_ERROR_MEMBERS_ONLY = "members_only"
 API_ERROR_NO_CREDITS = "no_credits"
 API_ERROR_DAILY_LIMIT = "daily_limit"
+API_ERROR_EMAIL_NOT_ALLOWED = "email_not_allowed"  # a throwaway email domain tried to sign up (403)
+API_ERROR_NETWORK_SIGNUP_LIMIT = "network_signup_limit"  # too many new accounts from one network today (429)
+API_ERROR_NETWORK_LIMIT = "network_limit"  # too many free generations from one network today (429)
 API_ERROR_GENERATION_RUNNING = "generation_running"
 API_ERROR_GENERATION_LIMIT = "generation_limit"
 API_ERROR_PROJECT_LIMIT = "project_limit"

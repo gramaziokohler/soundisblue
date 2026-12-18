@@ -7,6 +7,7 @@ is written to admin_log, and an administrator cannot block or demote their own a
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -195,6 +196,22 @@ def test_granting_generations_and_the_member_plan_take_effect_on_the_next_reques
     assert env.rows("SELECT COUNT(*) FROM access_requests") == [(0,)]
 
 
+def test_the_routes_hand_the_emails_to_the_notification_service(env, monkeypatch):
+    """The wording and the rules of the emails are in test_email_service.py; here: who calls it, with whom."""
+    told: list[tuple] = []
+    monkeypatch.setattr(env.admin, "_notifications", SimpleNamespace(
+        became_member=lambda user_hash: told.append(("member", user_hash)),
+        access_requested=lambda user_hash, message: told.append(("request", user_hash, message))))
+    root, alice = env.browser("root"), env.browser("alice")
+    user_id = env.user("alice")["user_hash"]
+    alice.post("/api/access-request", json={"message": "please"})
+    alice.post("/api/access-request", json={"message": "please"})  # the same text: nobody is told again
+    root.patch(f"/api/admin/users/{user_id}", json={"extra_generations": 2})
+    root.patch(f"/api/admin/users/{user_id}", json={"plan": PLAN_MEMBER})
+    root.patch(f"/api/admin/users/{user_id}", json={"plan": PLAN_MEMBER})  # already a member
+    assert told == [("request", user_id, "please"), ("member", user_id)]
+
+
 @pytest.mark.parametrize("change", [{"plan": "gold"}, {"status": "deleting"}, {"extra_generations": 1001},
                                     {"extra_generations": -1}, {"email": "x@example.com"}])
 def test_a_change_out_of_range_is_refused(env, change):
@@ -296,6 +313,21 @@ def test_an_access_request_is_stored_once_per_user(env):
     assert alice.post("/api/access-request", json={"message": "second"}).status_code == 204
     assert env.rows("SELECT message FROM access_requests") == [("second",)]
     assert alice.post("/api/access-request", json={"message": "x" * 1001}).status_code == 422
+
+
+def test_me_tells_a_free_account_that_its_request_is_open(env):
+    alice = env.browser("alice")
+    assert alice.get("/api/me").json()["access_requested"] is False
+    alice.post("/api/access-request", json={"message": "please"})
+    assert alice.get("/api/me").json()["access_requested"] is True
+    env.browser("root").patch(f"/api/admin/users/{env.user('alice')['user_hash']}", json={"plan": PLAN_MEMBER})
+    assert alice.get("/api/me").json()["access_requested"] is False  # granted: the request is gone
+
+
+def test_me_never_reports_a_request_for_a_member(env):
+    mia = env.member("mia")
+    env.metadata.upsert_access_request(env.user("mia")["user_hash"], "left over")
+    assert mia.get("/api/me").json()["access_requested"] is False
 
 
 def test_a_member_has_nothing_to_request(env):

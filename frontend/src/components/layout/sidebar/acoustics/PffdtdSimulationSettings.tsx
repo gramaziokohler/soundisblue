@@ -111,79 +111,83 @@ export function PffdtdSimulationSettings({ config, onUpdateConfig }: PffdtdSimul
         />
       )}
 
-      {/* Grid: max frequency and spacing h (stored as points per wavelength at fmax) */}
-      <RangeSlider
-        label="Max frequency"
-        help={help('fmax')}
-        unit="Hz"
-        modified={isSettingModified('fmax')}
-        value={s.fmax}
-        min={PFFDTD.FMAX_MIN}
-        max={PFFDTD.FMAX_MAX}
-        step={PFFDTD.FMAX_STEP}
-        onChange={(v) => handleSettingChange('fmax', v)}
-        disabled={disabled}
-        defaultValue={PFFDTD.DEFAULT_FMAX}
-        markers={fmaxGpu.markers}
-        shadedRange={fmaxGpu.shadedRange}
-        sliderTitle={gpuTitle}
-      />
-      <PffdtdGridSpacingSlider
-        fmax={s.fmax}
-        ppw={s.ppw}
-        precision={s.precision}
-        onChange={(v) => handleSettingChange('ppw', v)}
-        disabled={disabled}
-        modified={isSettingModified('ppw')}
-        gpuMaxPpw={maxProduct === null ? null : maxProduct / s.fmax}
-        title={gpuTitle}
-      />
-
-      <ToggleField
-        checked={autoDuration}
-        onChange={(on) => handleSettingChange('duration', on ? null : PFFDTD.DEFAULT_DURATION)}
-        label="Length from the room's decay"
-        help={help('duration')}
-        modified={isSettingModified('duration')}
-        disabled={disabled}
-      />
-      {!autoDuration && (
+      {/* The solver's settings, grouped as on the hybrid card */}
+      <div className="card-stack--md">
+        <span className="text-xxs text-secondary-hover">Simulation settings</span>
+        {/* Grid: max frequency and spacing h (stored as points per wavelength at fmax) */}
         <RangeSlider
-          label="IR length"
-          help={help('duration')}
-          unit="s"
-          value={s.duration ?? PFFDTD.DEFAULT_DURATION}
-          min={PFFDTD.DURATION_MIN}
-          max={PFFDTD.DURATION_MAX}
-          step={PFFDTD.DURATION_STEP}
-          onChange={(v) => handleSettingChange('duration', v)}
+          label="Max frequency"
+          help={help('fmax')}
+          unit="Hz"
+          modified={isSettingModified('fmax')}
+          value={s.fmax}
+          min={PFFDTD.FMAX_MIN}
+          max={PFFDTD.FMAX_MAX}
+          step={PFFDTD.FMAX_STEP}
+          onChange={(v) => handleSettingChange('fmax', v)}
           disabled={disabled}
-          defaultValue={PFFDTD.DEFAULT_DURATION}
+          defaultValue={PFFDTD.DEFAULT_FMAX}
+          markers={fmaxGpu.markers}
+          shadedRange={fmaxGpu.shadedRange}
+          sliderTitle={gpuTitle}
         />
-      )}
+        <PffdtdGridSpacingSlider
+          fmax={s.fmax}
+          ppw={s.ppw}
+          precision={s.precision}
+          onChange={(v) => handleSettingChange('ppw', v)}
+          disabled={disabled}
+          modified={isSettingModified('ppw')}
+          gpuMaxPpw={maxProduct === null ? null : maxProduct / s.fmax}
+          title={gpuTitle}
+        />
 
-      <PffdtdPrecisionToggle
-        precision={s.precision}
-        onChange={(v) => handleSettingChange('precision', v)}
-        disabled={disabled}
-        modified={isSettingModified('precision')}
-      />
+        <ToggleField
+          checked={autoDuration}
+          onChange={(on) => handleSettingChange('duration', on ? null : PFFDTD.DEFAULT_DURATION)}
+          label="Length from the room's decay"
+          help={help('duration')}
+          modified={isSettingModified('duration')}
+          disabled={disabled}
+        />
+        {!autoDuration && (
+          <RangeSlider
+            label="IR length"
+            help={help('duration')}
+            unit="s"
+            value={s.duration ?? PFFDTD.DEFAULT_DURATION}
+            min={PFFDTD.DURATION_MIN}
+            max={PFFDTD.DURATION_MAX}
+            step={PFFDTD.DURATION_STEP}
+            onChange={(v) => handleSettingChange('duration', v)}
+            disabled={disabled}
+            defaultValue={PFFDTD.DEFAULT_DURATION}
+          />
+        )}
 
-      <ToggleField
-        checked={s.air_absorption}
-        onChange={(checked) => handleSettingChange('air_absorption', checked)}
-        label="Air absorption"
-        help={help('air_absorption')}
-        modified={isSettingModified('air_absorption')}
-        disabled={disabled}
-      />
+        <PffdtdPrecisionToggle
+          precision={s.precision}
+          onChange={(v) => handleSettingChange('precision', v)}
+          disabled={disabled}
+          modified={isSettingModified('precision')}
+        />
 
-      <PffdtdFreePositioningSettings
-        settings={s}
-        disabled={disabled}
-        isSettingModified={isSettingModified}
-        onChange={handleSettingChange}
-      />
+        <ToggleField
+          checked={s.air_absorption}
+          onChange={(checked) => handleSettingChange('air_absorption', checked)}
+          label="Air absorption"
+          help={help('air_absorption')}
+          modified={isSettingModified('air_absorption')}
+          disabled={disabled}
+        />
+
+        <PffdtdFreePositioningSettings
+          settings={s}
+          disabled={disabled}
+          isSettingModified={isSettingModified}
+          onChange={handleSettingChange}
+        />
+      </div>
     </div>
   );
 }

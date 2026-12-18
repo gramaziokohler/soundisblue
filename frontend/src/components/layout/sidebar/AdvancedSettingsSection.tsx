@@ -26,6 +26,8 @@ import type { TokenStatus, LLMProviders } from "@/services/api";
 import type { ProjectStats } from "@/types/soundscape";
 import { formatBytes } from "@/utils/formatBytes";
 import { useTextGenerationStore } from "@/store/textGenerationStore";
+import { isGuestActive } from "@/store/guestStore";
+import { requireAccount } from "@/lib/auth/requireAccount";
 import { useSoundscapeStore, useSceneWorkflowStore, useModelStore } from "@/store";
 import { setElevenLabsApiKey, isElevenLabsKeySet } from "@/services/elevenlabs";
 import { setServerKeySet } from "@/services/elevenlabsAvailability";
@@ -410,10 +412,16 @@ function TokensSection({ searchQuery = "" }: { searchQuery?: string }) {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    // A signed-out visitor has no keys on the server to read.
+    if (isGuestActive()) {
+      setLoaded(true);
+      return;
+    }
     apiService.getTokenStatus().then(setStatus).catch(() => {}).finally(() => setLoaded(true));
   }, []);
 
   const handleSave = async () => {
+    if (!requireAccount()) return;
     setSaving(true);
     setSaveMsg(null);
     try {

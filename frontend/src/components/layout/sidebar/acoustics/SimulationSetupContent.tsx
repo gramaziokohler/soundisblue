@@ -1,11 +1,9 @@
 /**
  * SimulationSetupContent Component
  *
- * Wrapper component for simulation setup UI.
- * Shows the simulation-specific settings (Pyroomacoustics or wave-based
- * PFFDTD) and the pre-simulation check: the mesh geometry check for
- * pyroomacoustics, the voxel preview for PFFDTD (it simulates the voxel grid,
- * not the mesh).
+ * The body of a simulation card's steps (SimulationStepsBody): on Setup, the card's settings
+ * (ray-tracing, wave-based or hybrid); on Check and Run, the step's body in their place
+ * (`stepBody`); on Results, nothing (`bodyHidden`).
  * Source / listener / material counts live in the card footer (SimulationSummaryBar).
  *
  * Also mounts the headless SpeckleSurfaceMaterialsSection so the acoustic
@@ -20,10 +18,8 @@
 import { SpeckleSurfaceMaterialsSection } from '@/components/acoustics/SpeckleSurfaceMaterialsSection';
 import { PyroomAcousticsSimulationSettings } from './PyroomAcousticsSimulationSettings';
 import { PffdtdSimulationSettings } from './PffdtdSimulationSettings';
-import { SimulationPreflightPanel, type PreflightPanelControl } from './SimulationPreflightPanel';
-import { PffdtdVoxelPreviewPanel, type VoxelPreviewControl } from './PffdtdVoxelPreviewPanel';
 import { HybridSimulationSettings } from './HybridSimulationSettings';
-import { isGeometricSimulation, materialColumnsType } from '@/types/acoustics';
+import { materialColumnsType } from '@/types/acoustics';
 import type { SimulationConfig, PyroomAcousticsSimulationConfig } from '@/types/acoustics';
 import type { AcousticMaterial } from '@/types/materials';
 import type { Viewer } from '@speckle/viewer';
@@ -43,16 +39,12 @@ interface SimulationSetupContentProps {
   onMaterialAssignmentsChange: (assignments: Record<string, string>, layerName: string | null, geometryObjectIds: string[], scatteringAssignments: Record<string, number>) => void;
   onUpdateConfig: (updates: Partial<SimulationConfig>) => void;
   onIsolationChange?: (ids: string[] | null) => void;
-  /** Pre-simulation geometry check wiring (pyroomacoustics cards). */
-  preflight?: PreflightPanelControl;
-  /** Voxel preview wiring (PFFDTD cards). */
-  voxelPreview?: VoxelPreviewControl;
   /**
-   * Hybrid card: the body of its Check or Run step. When given, it replaces the
-   * settings; the headless material section stays mounted so the materials keep showing.
+   * The body of the Check or Run step. When given, it replaces the settings; the headless
+   * material section stays mounted so the materials keep showing.
    */
   stepBody?: React.ReactNode;
-  /** Hybrid card on its Results / Run step: only the headless material section is mounted. */
+  /** Results step (or Run on a completed card): only the headless material section is mounted. */
   bodyHidden?: boolean;
 }
 
@@ -70,12 +62,10 @@ export function SimulationSetupContent({
   onMaterialAssignmentsChange,
   onUpdateConfig,
   onIsolationChange,
-  preflight,
-  voxelPreview,
   stepBody,
   bodyHidden = false,
 }: SimulationSetupContentProps) {
-  // the settings, panels and previews give way to a step's body, or to nothing (bodyHidden)
+  // the settings give way to a step's body, or to nothing (bodyHidden)
   const replaced = bodyHidden || !!stepBody;
   // Extract persisted Speckle state from config
   const initialAssignments = (config as any).speckleMaterialAssignments as Record<string, string> | undefined;
@@ -103,7 +93,7 @@ export function SimulationSetupContent({
         onIsolationChange={onIsolationChange}
       />
 
-      {/* Hybrid card, Check step: the geometry check in place of the settings */}
+      {/* Check / Run step: its body in place of the settings */}
       {!bodyHidden && stepBody}
 
       {/* Pyroomacoustics Settings */}
@@ -128,21 +118,6 @@ export function SimulationSetupContent({
           config={config}
           onUpdateConfig={(updates) => onUpdateConfig(updates as Partial<SimulationConfig>)}
         />
-      )}
-
-      {/* Pre-simulation geometry check: the exact mesh the engine will use */}
-      {/* (the hybrid card shows it as its own step: stepBody) */}
-      {preflight && isGeometricSimulation(config) && config.type !== 'hybrid' && (
-        <SimulationPreflightPanel
-          configId={config.id}
-          engine="pyroomacoustics"
-          {...preflight}
-        />
-      )}
-
-      {/* PFFDTD voxel grid: what the wave solver will actually see */}
-      {voxelPreview && !replaced && config.type === 'pffdtd' && (
-        <PffdtdVoxelPreviewPanel configId={config.id} {...voxelPreview} />
       )}
 
     </div>

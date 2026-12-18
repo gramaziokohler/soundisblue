@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Wraps the pages that need a login (/app, /account, /admin). It reads the backend's auth mode: in Cloudflare
+ * Wraps the pages that need a login (the app at /, /account, /admin). It reads the backend's auth mode: in Cloudflare
  * and dev mode the app opens as it always did; in Clerk mode it loads Clerk (only then) and lets `ClerkGate`
  * decide. Nothing inside mounts before the gate opens, so the app's mount effects never run signed out.
  *
@@ -9,6 +9,9 @@
  * to a minute), then the unreachable panel shows and keeps trying. A tab that last read a mode other than Clerk
  * opens at once and checks in the background. An answer of Cloudflare Access reloads the page once, into its login.
  * In Clerk mode a page restored from the back/forward cache (Back after a sign-out) reloads before it shows.
+ *
+ * `allowGuest` (the app page only): in Clerk mode a signed-out visitor of the fresh Home sees the app instead of the
+ * login, and only an action that needs the server asks them to sign up (`ClerkGate`, `GuestGate`).
  *
  * Usage:
  * ```tsx
@@ -35,9 +38,10 @@ const Connecting = () => <AuthChecking message={AUTH.CONNECTING} />;
 
 interface AuthGateProps {
   children: ReactNode;
+  allowGuest?: boolean;
 }
 
-export function AuthGate({ children }: AuthGateProps) {
+export function AuthGate({ children, allowGuest = false }: AuthGateProps) {
   const [config, setConfig] = useState<Answer<AuthMode> | null>(null);
   const [publishableKey, setPublishableKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -114,10 +118,22 @@ export function AuthGate({ children }: AuthGateProps) {
   }, []);
 
   if (config?.kind === 'ok' && config.value === 'clerk' && publishableKey) {
-    return <ClerkGate publishableKey={publishableKey}>{children}</ClerkGate>;
+    return (
+      <ClerkGate publishableKey={publishableKey} allowGuest={allowGuest}>
+        {children}
+      </ClerkGate>
+    );
   }
   // Before Clerk loads only the config matters: wait, open, or say the server cannot be reached.
-  const step = decideGate({ config, clerkLoaded: false, clerkSignedIn: false, cookieMatches: false, me: null, exchange: null });
+  const step = decideGate({
+    config,
+    clerkLoaded: false,
+    clerkSignedIn: false,
+    cookieMatches: false,
+    me: null,
+    exchange: null,
+    guestAllowed: false,
+  });
   if (step.kind === 'open') return <>{children}</>;
   if (step.kind === 'problem') return <AuthProblemPanel problem={step.problem} onRetry={retry} />;
   return <Connecting />;

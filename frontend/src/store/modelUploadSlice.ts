@@ -6,6 +6,7 @@
  */
 
 import type { StateCreator } from 'zustand';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { completeUpload, isGone, uploadModelFile, waitForJob, type QueuedImport } from '@/lib/model/model-upload';
 import { isWaitingForSpace, resumeStep } from '@/lib/model/upload-resume';
 import { apiService } from '@/services/api';
@@ -202,6 +203,8 @@ export const createModelUploadSlice: StateCreator<
   const start = async (
     kind: ModelUpload['kind'], file: File, projectId: string | null,
   ): Promise<ImportCommitted | null> => {
+    // A signed-out visitor gets the sign-up prompt, and no upload card or request: the server needs an account.
+    if (!requireAccount()) return null;
     if (selectIsUploading(get())) return null;
     discardStopped();
     const upload: ModelUpload = {

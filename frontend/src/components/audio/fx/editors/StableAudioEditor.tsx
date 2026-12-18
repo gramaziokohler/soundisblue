@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { notifyError, pauseStore, commitStore, useSoundFxStore } from '@/store';
 import {
   STABLE_AUDIO_MODES,
@@ -80,6 +81,7 @@ export function StableAudioEditor({ soundId, instanceId, mode, params, onLive, o
     (mode !== STABLE_AUDIO_MODES.INPAINT || params.regions.length > 0);
 
   const handleGenerate = async () => {
+    if (!requireAccount()) return;
     const srcBuffer = getStableAudioSource(soundId);
     if (!srcBuffer) {
       notifyError('Load a sound before generating');

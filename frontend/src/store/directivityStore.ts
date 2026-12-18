@@ -19,6 +19,8 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
+import { isGuestActive } from '@/store/guestStore';
 import { isShareViewActive } from '@/store/shareViewStore';
 import { DIRECTIVITY } from '@/utils/constants';
 import type { DirectivityRecord } from '@/types/directivity';
@@ -82,8 +84,8 @@ export const useDirectivityStore = create<DirectivityStoreState>()(
       load: async (force = false) => {
         const { status } = get();
         if (!force && (status === 'loading' || status === 'ready')) return;
-        // The share view has no library, only the payload's snapshot.
-        if (isShareViewActive()) {
+        // The share view and a signed-out visitor have no library, only the payload's snapshot.
+        if (isShareViewActive() || isGuestActive()) {
           set({ status: 'ready', error: null }, false, 'directivity/loaded');
           return;
         }
@@ -146,8 +148,15 @@ export const useDirectivityStore = create<DirectivityStoreState>()(
       setSnapshot: (records) => set({ snapshot: records }, false, 'directivity/setSnapshot'),
 
       dialog: null,
-      openImport: (options = {}) => set({ dialog: { kind: 'import', ...options } }, false, 'directivity/openImport'),
-      openManager: () => set({ dialog: { kind: 'manager' } }, false, 'directivity/openManager'),
+      // The library is the account's: a signed-out visitor gets the sign-up prompt instead of a dialog.
+      openImport: (options = {}) => {
+        if (!requireAccount()) return;
+        set({ dialog: { kind: 'import', ...options } }, false, 'directivity/openImport');
+      },
+      openManager: () => {
+        if (!requireAccount()) return;
+        set({ dialog: { kind: 'manager' } }, false, 'directivity/openManager');
+      },
       closeDialog: () =>
         set(
           (s) => ({

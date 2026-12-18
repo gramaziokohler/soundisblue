@@ -5,9 +5,11 @@
  */
 
 import { backoffDelay } from '@/utils/backoff';
+import type { ProjectBusyReason } from '@/types';
 import { PROJECT_EVENTS } from '@/utils/constants';
 
-export type ProjectEventsStatus = 'idle' | 'connecting' | 'open' | 'reconnecting';
+/** `busy`: the server refused the stream (no room, or too many tabs); the reason goes with it. */
+export type ProjectEventsStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'busy';
 
 /** The part of `EventSource` used here. */
 export interface ProjectEventSource {
@@ -19,7 +21,7 @@ export interface ProjectEventsOptions {
   open: () => ProjectEventSource;
   /** Newest head revision since the last call. Not called while the project has no model. */
   onHead: (revision: number) => void;
-  onStatus: (status: ProjectEventsStatus) => void;
+  onStatus: (status: ProjectEventsStatus, busyReason?: ProjectBusyReason) => void;
   /** Runs before each automatic reconnect, e.g. to renew an expired login: an error event does not say why. */
   beforeReconnect?: () => Promise<void>;
 }
@@ -40,6 +42,25 @@ function readRevision(data: string): number | null {
     console.warn('[projectEvents] unreadable event:', data);
     return null;
   }
+}
+
+/**
+ * A refusal (`busy` event, `ProjectBusyEvent`): why, and how long to wait. An unreadable one counts as a full
+ * server and waits the fallback, so a refused tab never asks faster than the server wants.
+ */
+function readBusy(data: string): { reason: ProjectBusyReason; retryMs: number } {
+  let reason: ProjectBusyReason = 'server_busy';
+  let retryMs: number = PROJECT_EVENTS.BUSY_RETRY_FALLBACK_MS;
+  try {
+    const event: unknown = JSON.parse(data);
+    if (typeof event === 'object' && event !== null) {
+      if ('reason' in event && event.reason === 'too_many_tabs') reason = 'too_many_tabs';
+      if ('retry_ms' in event && typeof event.retry_ms === 'number' && event.retry_ms > 0) retryMs = event.retry_ms;
+    }
+  } catch {
+    console.warn('[projectEvents] unreadable busy event:', data);
+  }
+  return { reason, retryMs };
 }
 
 export function connectProjectEvents({
@@ -68,6 +89,16 @@ export function connectProjectEvents({
     if (revision !== null) newest = Math.max(newest ?? 0, revision);
   };
 
+  const scheduleReconnect = (delayMs: number) => {
+    clearTimeout(retryTimer);
+    const retry = beforeReconnect
+      ? () => void beforeReconnect().finally(() => {
+          if (!closed) connect();
+        })
+      : connect;
+    retryTimer = setTimeout(retry, delayMs);
+  };
+
   const connect = () => {
     clearTimeout(retryTimer);
     source?.close();
@@ -94,14 +125,18 @@ export function connectProjectEvents({
     listen('error', () => {
       current.close();
       onStatus('reconnecting');
-      clearTimeout(retryTimer);
-      const retry = beforeReconnect
-        ? () => void beforeReconnect().finally(() => {
-            if (!closed) connect();
-          })
-        : connect;
-      retryTimer = setTimeout(retry, backoffDelay(failures, PROJECT_EVENTS));
+      scheduleReconnect(backoffDelay(failures, PROJECT_EVENTS));
       failures += 1;
+    });
+    // The server has no room (or the user too many tabs) and answers with one event, then ends the response.
+    // That end reaches `error` too: forgetting the source here makes the retry below the only one. The refusal
+    // is not a failure, so it leaves the error delay alone: the head of a later connection starts it over.
+    listen(PROJECT_EVENTS.BUSY, (data) => {
+      const { reason, retryMs } = readBusy(data);
+      current.close();
+      source = null;
+      onStatus('busy', reason);
+      scheduleReconnect(Math.round(retryMs * (1 + Math.random() * PROJECT_EVENTS.BUSY_JITTER)));
     });
   };
 

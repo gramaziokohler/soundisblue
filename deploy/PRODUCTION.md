@@ -182,14 +182,25 @@ Anyone can sign up and use a free plan. Login is Clerk; sessions, plans and limi
 
 **Merging the accounts branch into `master` does not open the site.** The API keeps the Cloudflare Access login until
 `AUTH_MODE=clerk` is set in `.env.local` and the API is restarted. Until then every account is a member and no limit
-applies. What does change at the merge: `/` is a landing page and the app is at `/app` (old `/?project=…` links
-redirect), media files answer only to their owner, and the ElevenLabs key is read on the server (below).
+applies. What does change at the merge: the app is at `/` (there is no landing page; the old `/app` and `/app?project=…` links
+redirect to `/`), media files answer only to their owner, and the ElevenLabs key is read on the server (below).
 
 | `AUTH_MODE` | Who names the user | Chosen when |
 | --- | --- | --- |
 | `cloudflare` | The Access JWT. Without a valid one the request is an anonymous member unless `CF_ACCESS_REQUIRE=true` (then 401). | Unset, and `CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD` are set |
 | `clerk` | Our cookie `soundisblue_auth`, made from a Clerk login. No cookie: 401, never an anonymous user. | `AUTH_MODE=clerk` |
 | `dev` | The dev bypass or an anonymous cookie. The API refuses to start in this mode while Access is configured. Left unset (no `AUTH_MODE`, no Access), it answers this computer only: another device, another host name than `localhost` / `127.0.0.1` / `[::1]`, or a request through Cloudflare gets 403 `not_local`. The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) exist in this mode only. | Unset and no Access settings (this computer only), or `AUTH_MODE=dev` (LAN tests) |
+
+**`/` is open to signed-out visitors, as a Home preview.** In clerk mode a visitor without a Clerk session who opens
+`https://soundisblue.com/` sees the real Home stage (the rotating room and the scene composer) instead of the login. It
+is read-only in effect: the API still answers 401 `signed_out` to every route but `/api/public/*`, `/api/healthz`,
+`/api/auth/*` and the Clerk webhook, and no route was made public for it. The page makes no server call of its own (no
+`/api/me`, preferences, storage, or session exchange) and registers no session renewer, so a 401 never sends it to the
+login. Anything that needs the server (send in the composer, uploading a model, opening or saving a project, the
+project list, storage, bug reports, simulations, saving settings keys) opens the "Create a free account" prompt, and a
+"Sign up" button sits in the bottom bar. What the visitor typed in the composer is kept in `sessionStorage` and is back
+after sign-up. A project address (`/?project=…`), `/account` and `/admin` still go to the login. Cloudflare and dev
+modes are unchanged.
 
 ### Environment variables
 
@@ -206,8 +217,28 @@ Put every value in `.env.local` (untracked), never in `.env`, in git or in a cha
 | `ADMIN_EMAILS` | Comma-separated emails of administrators (case-insensitive). In clerk mode it is the verified email of the account. | You decide |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Keep both set in clerk mode: with both set, an administrator also needs a valid Access login (below). | Zero Trust, Access, the application of `/admin`, Audience tag |
 | `ELEVENLABS_API_KEY` | Replaces `NEXT_PUBLIC_ELEVENLABS_API_KEY`, which is no longer read: a `NEXT_PUBLIC_` variable is built into the page, so every visitor could read it. Treat a key that was ever in it as exposed and rotate it at ElevenLabs. The server now makes the sound effects (`POST /api/elevenlabs/sound-effects`, members only). | ElevenLabs account |
-| `NEXT_PUBLIC_DEMO_SHARE_ID` | Optional. A share id the landing page shows as a demo. Read when the frontend is built: after a change run `soundisblue build`, then `soundisblue restart frontend`. | Share link of the demo project (`/share/<id>`) |
+| `RESEND_API_KEY` | The `re_…` key of the Resend account, with "Sending access" only. Secret. Unset: the API sends no email and says so once at start (see [Email (Resend)](#email-resend)). | Resend dashboard, API Keys |
+| `EMAIL_FROM` | The sender of every email. Default `Sound is blue <noreply@soundisblue.com>`; its domain must be the verified one. | You decide |
+| `SITE_URL` | The address the links in the emails point at, no trailing slash. Default `https://soundisblue.com`. | You decide |
 | `COOKIE_SECURE` | Leave unset (true): the login cookie is `Secure`, so it works over HTTPS and on `localhost` only. | |
+
+### Email (Resend)
+
+Two plain-text emails go out through Resend (`https://api.resend.com/emails`): to every address of `ADMIN_EMAILS` when
+a free account sends a new or changed access request (Reply-To is the person; at most one per person per 24 hours),
+and to a user whose account becomes a full account. Sending runs in the background and never fails a request. Setup:
+
+1. Create an account at https://resend.com.
+2. Add the domain `soundisblue.com` in Resend (Domains).
+3. Add the DNS records Resend lists (SPF, DKIM, MX for bounces) in Cloudflare DNS, each set to **DNS only** (grey
+   cloud, not proxied).
+4. Wait until Resend shows the domain as **Verified**.
+5. Create an API key with **Sending access** only and put it in `.env.local` as `RESEND_API_KEY`.
+6. From an Administrator PowerShell: `soundisblue restart api`. The log (`C:\soundisblue\logs\`) no longer has the line
+   "RESEND_API_KEY is not set".
+
+The privacy page names Resend as the service that receives these addresses. A failed send leaves one warning line
+("An email could not be sent: …") with the error kind or HTTP status, never the key or the text.
 
 The API checks these at start. In clerk mode a missing or malformed Clerk setting stops it and the message names the
 setting (never its value); see [Startup errors and refusals](#startup-errors-and-refusals).
@@ -219,11 +250,17 @@ last row also needs `soundisblue restart gpu` and `soundisblue restart sa3`, bec
 | --- | --- | --- |
 | `FREE_GENERATIONS` | 3 | Scene generations per free account, in total (an administrator can add more per user) |
 | `FREE_GENERATIONS_PER_DAY_ALL` | 100 | Free generations per UTC day, all free accounts together |
+| `FREE_GENERATIONS_PER_NETWORK_PER_DAY` | 6 | Free generations per UTC day from one network (below), all free accounts of it together; a refunded one is given back. Beyond: 429 `network_limit` |
+| `FREE_SIGNUPS_PER_NETWORK_PER_DAY` | 3 | New free accounts per UTC day from one network. Beyond: 429 `network_signup_limit`, no account is made |
+| `FREE_LIMIT_EXEMPT_NETWORKS` | `129.132.0.0/16,82.130.64.0/18,2001:67c:10ec::/48` | Comma-separated CIDRs that neither of the two network caps applies to (ETH Zurich). **Confirm these ranges** with ETH's network office before relying on them: one campus address is shared by hundreds of students |
+| `MEMBER_EMAIL_DOMAINS` | `ethz.ch` | Comma-separated domains whose verified emails (and their subdomains, such as `student.ethz.ch`) are full accounts (see Sign-up rules) |
+| `MEMBER_EMAIL_EXCLUDED_DOMAINS` | `lists.ethz.ch` | Domains (and their subdomains) that are never full accounts by the rule above: mailing-list hosts, whose addresses anyone reading the list could verify |
+| `NETWORK_HASH_SECRET` | made once, kept in `app.db` | Secret of the keyed hash that names a network in the counters. Set a long random text in `.env.local`: without it the secret sits in the database that holds the counters |
 | `FREE_STARTS_PER_DAY` | 10 | Generation starts per free account per day; a refunded start counts |
 | `FREE_STEP_RUNS` | 3 | Runs of foley, of speech and of orchestrate, each, per generation |
 | `FREE_CLIPS_PER_GENERATION`, `FREE_SPEECH_LINES_PER_GENERATION` | 60, 60 | Sound clips and speech lines per generation |
 | `FREE_STEP_STARTS_PER_DAY` | 60 | Starts of those three steps per free account per day; never given back |
-| `FREE_AUDIO_TOOLS_PER_DAY` | 200 | Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, together |
+| `FREE_AUDIO_TOOLS_PER_DAY` | 200 | Calibrate, post-process, reprocess, loop analysis, export, scene audio and image uploads, and impulse response imports, together |
 | `FREE_PROJECTS_MAX` | 20 | Projects per free account |
 | `FREE_PROMPT_MAX_CHARS`, `FREE_TTS_LINE_MAX_CHARS`, `FREE_AGENT_INPUT_MAX_CHARS` | 2000, 1000, 500000 | Text sent to the models |
 | `FREE_REFERENCE_IMAGES_MAX` | 3 | Reference images per request |
@@ -244,14 +281,42 @@ Limits for everyone (same file; `soundisblue restart api` after a change):
 | `AUDIO_DECODE_MAX_SECONDS`, `AUDIO_DECODE_MAX_CHANNELS`, `AUDIO_DECODE_MAX_SAMPLE_RATE`, `AUDIO_DECODE_MAX_SAMPLES` | 20 min, 64, 384 kHz, 60 million | An uploaded or named sound or IR the server decodes (a small FLAC can expand to gigabytes). 413 `too_large` |
 | `AUDIO_DECODE_MAX_PARALLEL`, `AUDIO_DECODE_QUEUE_PER_USER` | 2, 4 | Decodes at once in the API process, one per user; the others wait, users in turn. A user with 4 waiting: 429 `rate_limited` |
 | `REPROCESS_SOUNDS_MAX` | 50 | Different sounds of one reprocess request (the app sends more in parts); each is one audio-tool use of a free account |
-| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL`, `PROJECT_EVENTS_STREAMS_FREE_TOTAL` | 6, 2000, 1000 | Open project tabs (event streams) per user, in all, and of all free accounts together. 429 `rate_limited`; the tab tries again later. All streams share one Redis connection. nginx must carry them (below) |
+| `PROJECT_EVENTS_STREAMS_PER_USER`, `PROJECT_EVENTS_STREAMS_TOTAL`, `PROJECT_EVENTS_STREAMS_FREE_TOTAL` | 6, 400, 200 | Open project tabs (event streams) per user, in all, and of all free accounts together. Past a limit the stream answers with one `busy` event (`server_busy` or `too_many_tabs`), the app shows a notice and asks again by itself after 30 s or 60 s (`PROJECT_EVENTS_RETRY_MS`). All streams share one Redis connection. 400 streams take 800 of nginx's 1024 connections (below) |
 | `BUG_REPORTS_PER_MINUTE`, `BUG_REPORTS_PER_DAY`, `BUG_REPORTS_OPEN_PER_ADDRESS` | 3, 10, 5 | Bug reports per sender (anonymous ones too, without storing who), and anonymous reports still open per address. No limit over all senders. 429; 503 when the disk is down to its reserve |
 | `AUTH_EXCHANGE_RATE_PER_CLIENT`, `AUTH_EXCHANGE_RATE_PER_SUBJECT`, `AUTH_EXCHANGE_FAILED_PER_CLIENT` | 300, 20, 60 | Sign-ins per minute per address (a class behind one network), per Clerk user, and failed sign-ins per address; no limit over all addresses. An IPv6 address counts as its /64 in every per-address limit |
 | `AUTH_SESSION_RECHECK_S` | 900 | How often a login session is checked with Clerk again (behind a request); a session Clerk ended is removed |
 
-Free accounts have no model or `.sibproj` import, no simulation, impulse-response or directivity tools, no scene-edit
-chat, custom voices, single prompts outside a scene, sound-library search or ElevenLabs; they run the default
-models. The table that decides it is `backend/config/access_policy.py`.
+Free accounts have no model or `.sibproj` import, no simulation engines (ray tracing, wave, hybrid, preflight) or
+directivity tools, no scene-edit chat, custom voices, single prompts outside a scene or ElevenLabs; they run the default
+models. In Acoustics they keep Resonance (runs in the browser, calls no route) and the import of impulse responses
+(upload, list, play, delete their own): that upload counts as one use of the daily audio tools and stops at
+`FREE_MEDIA_MAX_BYTES` like every other upload; the other simulation types show greyed out with a lock. The table that
+decides it is `backend/config/access_policy.py`.
+
+### Sign-up rules
+
+Three rules apply when a person signs up (the first exchange of a Clerk login that has no account yet); none of them
+touches an account that exists:
+
+- **Throwaway email domains.** A new account whose verified email is at a domain of `backend/config/disposable_email_domains.txt`,
+  or at a subdomain of one, is refused with 403 `email_not_allowed` and no account is made. The file is the CC0 list
+  `disposable_email_blocklist.conf` of [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+  (its header names the source, licence and date). To refresh it, download the raw file from the `main` branch of that
+  repository, keep the header comment, replace the domains below it, and publish like any change; `master` deploys it
+  and `soundisblue restart api` loads it.
+- **Network caps.** A network is the client address as the API derives it (an IPv4 address, an IPv6 /64). Per UTC day a
+  network may create `FREE_SIGNUPS_PER_NETWORK_PER_DAY` free accounts and start `FREE_GENERATIONS_PER_NETWORK_PER_DAY`
+  scenes for all its free accounts together; members, and `FREE_LIMIT_EXEMPT_NETWORKS`, are never limited. The counters
+  are rows of `daily_usage` named `net:<HMAC>` of the day and the address under `NETWORK_HASH_SECRET`: no address is
+  stored, a new day has new names, and counters of earlier days are deleted. A change of the secret only restarts the
+  day's counts. Some people share an address (a campus, a company, mobile carriers), so raise the caps or exempt a
+  network when a group reports 429 `network_signup_limit` or `network_limit`.
+- **Member domains.** An account whose verified primary email is at a `MEMBER_EMAIL_DOMAINS` domain (or a subdomain;
+  `ethz.ch.evil.com` and `notethz.ch` are not) is created a member and is not counted against the network. A free,
+  active account of such an address becomes a member at its next sign-in (its access request is cleared, and the change
+  is in `admin_log` as `system:member-email-domain`). A member is never lowered, and a blocked account stays as it is.
+  An account whose plan an administrator (or this rule) ever set is never raised again: setting an ETH account to free
+  on `/admin` sticks.
 
 ### Preparation, in this order
 
@@ -269,13 +334,12 @@ models. The table that decides it is `backend/config/access_policy.py`.
    `session.removed`. Any other event is acknowledged with 204 and ignored. Copy the signing secret into
    `CLERK_WEBHOOK_SECRET`. The endpoint answers 404 until clerk mode is on, and Access must let it through (next step).
 5. **Cloudflare Access.** See the next subsection.
-6. **Terms and privacy.** `/terms` and `/privacy` are drafts. Search `frontend/src/app/terms/page.tsx` and
-   `frontend/src/app/privacy/page.tsx` for `placeholder`, fill in the operator's name, a contact address, the minimum age,
-   the backup retention (a deleted account stays in backups for up to 12 months) and the fact that Clerk stores login
-   data in the US, then remove the "Draft" notice.
+6. **Terms and privacy.** `/terms` and `/privacy` name the operator, the contact address and the minimum age from
+   `LEGAL` in `frontend/src/utils/constants.ts`; they state the backup retention (up to 12 months), that Clerk stores
+   login data in the US, and that Stable Audio is used under the Stability AI Community License for non-commercial
+   research. Once someone responsible for the operator has read both, remove their "Draft" notice.
 7. **Offsite backup.** Accounts live in `app.db`. Set `BackupOffsiteDir` as described in [Data backups](#data-backups).
-8. **Licences.** Confirm that the BBC library licence allows public use (it stays members-only until then) and whether
-   your use of Stability AI models needs registration.
+8. **Licences.** Confirm whether your use of Stability AI models needs registration.
 
 ### Cloudflare Access around the switch
 
@@ -291,8 +355,9 @@ share links) and, for accounts, for:
 | `terms`, `privacy` | Legal pages |
 | `api/webhooks/clerk` | Clerk's events (404 until clerk mode; then checked by signature) |
 
-The landing page is `/` itself. Check in a private window that `/app` still asks for an Access login after you add any
-rule that covers `/`. Set `CF_ACCESS_REQUIRE=true` in `.env.local` before adding bypass rules, so that a request to
+**`/` is the app itself, not a public page: no Bypass application may cover `/`** (a path of `/` or a wildcard that matches it
+would open the app, and the API behind it, without an Access login). Check in a private window that `/` still asks for an
+Access login after you add any rule. Set `CF_ACCESS_REQUIRE=true` in `.env.local` before adding bypass rules, so that a request to
 `/api/*` without an Access login gets 401 instead of an anonymous member account. The API log line `[auth] …
 CF_ACCESS_REQUIRE=True` confirms it.
 
@@ -361,12 +426,23 @@ next restart; put it in `.env.local` to keep it.
 
 With a Clerk account that is not an administrator, in a private window unless stated:
 
-- [ ] **Sign up** with Google, then with an email code. The terms dialog appears once; after it the app opens at `/app`.
+- [ ] **Sign up** with Google, then with an email code. The app opens at `/` at once, with a small notice at the bottom ("By using Sound is blue you accept the Terms of use and the Privacy notice", with OK); it does not come back on the next load.
+- [ ] **Signed-out visitor.** In a private window (no Clerk session) open `https://soundisblue.com/`: Home shows with the room
+  rotating and the composer, with no redirect to `/login` and no 401 in the browser's network tab (only
+  `/api/public/*`, `/api/auth/logout` and the Clerk calls). Type a prompt and press send: the "Create a free account"
+  prompt opens and nothing starts. Choose Sign up, create the account: back on `/`, the prompt text is still in the
+  composer. `/?project=<id>` and `/account` still go to the login.
 - [ ] **Three generations, then refusal.** Make three scenes. The fourth is refused with the text "You have used all the
   scene generations of your free account" (`no_credits`), and earlier work still plays and saves. The composer shows
   how many are left.
-- [ ] **Locked import.** Import and simulations show a lock with a line of explanation. A direct
-  `POST /api/uploads` answers 403 `members_only`.
+- [ ] **Locked import.** Model import and the simulation engines show a lock with a line of explanation; in the
+  Acoustics "add" menu, Resonance and "Import impulse responses" are usable and ray tracing, wave and hybrid are greyed
+  out with a lock. A direct `POST /api/uploads` or `POST /api/pyroomacoustics/run-simulation` answers 403
+  `members_only`; importing a `.wav` impulse response (`POST /api/impulse-responses/upload`) works.
+- [ ] **Request a full account.** As a free account with generations left, press "Request a full account" on `/account`
+  and on a locked control (for example a greyed simulation type in the Acoustics "add" menu): the dialog opens, sending
+  it makes the administrator get the email, and the button then reads "Request sent: we will reply by email" (also after
+  a reload, from `access_requested` in `GET /api/me`).
 - [ ] **Share link.** Share a project and open `https://soundisblue.com/share/<id>` in a window that is not signed in:
   the scene plays, and "Make your own" and "Report" show.
 - [ ] **Second person on the same browser.** Sign out, sign in as another account. It sees none of the first account's
@@ -405,7 +481,7 @@ What happens to accounts and data:
 
 ### Daily operation
 
-- **Give a person a full account.** `/admin`, Users, change the plan to `member`. People who pressed "Request access" are
+- **Give a person a full account.** `/admin`, Users, change the plan to `member`. People who pressed "Request a full account" are
   listed first, with their message. The change applies from their next request.
 - **Give a person more generations.** Same screen, "extra generations" (0 to 1000), added to `FREE_GENERATIONS`.
 - **Block or unblock.** Same screen, status `blocked` or `active`. A blocked account is refused with 403 `blocked`, its
@@ -450,7 +526,7 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `signed_out` (401) | No valid session: expired after 12 hours, signed out, revoked at Clerk, or the exchange failed | The page signs in again by itself. A loop usually means `CLERK_ISSUER` or `CLERK_AUTHORIZED_PARTIES` is wrong |
 | `bad_origin` (403) | A request that changes something came from an origin not in `CLERK_AUTHORIZED_PARTIES` | Add the exact origin the person used |
 | `blocked`, `deleting` (403) | An administrator blocked the account, or its deletion is under way | `/admin`, or wait for the deletion |
-| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 6 open project tabs for a user (2000 in all, 1000 for free accounts); more than 3 bug reports a minute or 10 a day, or 5 open anonymous ones from one address; too many share reports; a second scene save of a user that waited 5 s for the first (the app retries by itself); more than 4 sounds of a user waiting to be decoded | Wait a minute (an hour for share reports, a day for bug reports) |
+| `rate_limited` (429) | More than 300 changes in 60 s for a user; sign-ins past 300 a minute for one address, 20 for one Clerk user, or 60 failed ones for one address; more than 3 bug reports a minute or 10 a day, or 5 open anonymous ones from one address; too many share reports; a second scene save of a user that waited 5 s for the first (the app retries by itself); more than 4 sounds of a user waiting to be decoded | Wait a minute (an hour for share reports, a day for bug reports) |
 | `too_large` (413) | A request body above its route's limit (`backend/config/body_limits.py`), a JSON body with too many items or nested too deeply, or a sound or IR above the decode limits | The text says the limit; use a shorter file |
 | `storage_limit` (403) | The space holds all the media its plan allows | Delete projects, or change the plan |
 | `not_local` (403) | `AUTH_MODE` is unset without Access: the API answers this computer only | Set `AUTH_MODE` (`clerk` in production) |
@@ -463,6 +539,8 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
 | `no_credits` (403), `generation_limit` (403) | All generations used, or one generation used all its runs, clips or lines | Grant extra generations |
 | `generation_running` (409) | A free account starts a second scene while one runs | Wait |
 | `daily_limit` (429) | A daily cap was reached, by the person or by all free accounts | Wait for the next UTC day, or raise the limit |
+| `network_signup_limit` (429), `network_limit` (429) | One network made `FREE_SIGNUPS_PER_NETWORK_PER_DAY` new accounts, or its free accounts started `FREE_GENERATIONS_PER_NETWORK_PER_DAY` scenes, today | Wait for the next UTC day, give the person a full account, or exempt the network |
+| `email_not_allowed` (403) | A new account's email is at a throwaway domain | The person signs up with a permanent address; the list is in Sign-up rules |
 | `project_limit` (403) | `FREE_PROJECTS_MAX` reached | Raise it or delete projects |
 | `bad_signature` (400, webhook) | Wrong `CLERK_WEBHOOK_SECRET`, or a clock more than 5 minutes off | Copy the secret again; check the host's time |
 
@@ -482,9 +560,12 @@ Refusals a person can meet (JSON `{"detail": text, "code": …}`):
   JSON 413 the app can show (`backend/config/body_limits.py`). Set nginx's `client_max_body_size` to the tunnel's own
   cap, `100m`, for the whole API: lower, people get nginx's HTML 413 instead of the text (audio uploads take 90 MB,
   agent requests with images 76 MB, model parts 16 MiB); higher changes nothing, the tunnel refuses first. Every open
-  project tab holds an event stream through nginx (two nginx connections each): `worker_connections` must hold
-  `PROJECT_EVENTS_STREAMS_TOTAL` streams plus the other requests, and nginx for Windows serves at most 1024 connections
-  per worker, so check the config and lower `PROJECT_EVENTS_STREAMS_TOTAL` (and the free share) to what it carries.
+  project tab holds an event stream through nginx (two nginx connections each, browser side and upstream), and nginx
+  for Windows serves at most 1024 connections per worker (`worker_processes 1; worker_connections 1024;`; only one
+  worker works, so more of either changes nothing). The defaults fit it: `PROJECT_EVENTS_STREAMS_TOTAL` 400 (800
+  connections, about 200 left for ordinary requests) and `PROJECT_EVENTS_STREAMS_FREE_TOTAL` 200. Do not raise them
+  without raising what nginx carries. A refused stream is not an error: the API answers it with 200 and one `busy`
+  event, so the browser can read why and ask again later.
   The API must run without `--reload`/`--workers` (uvicorn then uses the Proactor event loop, which has no 512-socket
   `select()` limit). nginx must not buffer
   `GET /api/projects/<id>/events` (server-sent events; the API sends `X-Accel-Buffering: no`), and must route the

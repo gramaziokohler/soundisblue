@@ -135,7 +135,7 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
     assert "space_id" in tables["users"][0]
     assert tables["generations"][0] == [
         "id", "user_hash", "status", "created_at", "settled_at", "foley_runs", "speech_runs", "orchestrate_runs",
-        "clips", "speech_lines", "job_id",
+        "clips", "speech_lines", "job_id", "network",
     ]
     assert tables["account_tombstones"][0] == [
         "email_hash", "blocked", "generations_used", "extra_generations", "deleted_at"]
@@ -143,7 +143,7 @@ def test_new_tables_have_the_planned_columns(store, tmp_path):
     assert tables["daily_usage"][0] == ["day", "scope", "key", "count"]
     assert tables["share_reports"][0] == [
         "id", "share_id", "project_id", "reason", "details", "created_at", "status", "closed_at"]
-    assert tables["access_requests"][0] == ["user_hash", "message", "created_at"]
+    assert tables["access_requests"][0] == ["user_hash", "message", "created_at", "notified_at"]
     assert tables["admin_log"][0] == ["id", "created_at", "admin_hash", "action", "target", "old_value", "new_value"]
 
 
@@ -488,3 +488,12 @@ def test_a_user_inserted_without_a_plan_is_a_member(tmp_path):
             plans = dict(con.execute("SELECT email, plan FROM users").fetchall())
         con.close()
         assert set(plans.values()) == {"member"}, (path, plans)
+
+
+def test_an_account_has_an_access_request_until_it_is_deleted(store):
+    assert store.has_access_request("h1") is False
+    store.upsert_access_request("h1", "please")
+    assert store.has_access_request("h1") is True
+    assert store.has_access_request("h2") is False  # another account's request is not this one's
+    store.delete_access_request("h1")
+    assert store.has_access_request("h1") is False

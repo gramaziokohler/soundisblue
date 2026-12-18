@@ -6,7 +6,7 @@ same time:
 
 1. **Page load:** `GET /`, then the `/_next/static/*` JS/CSS chunks, then the bootstrap burst
    (`/api/me`, `/api/projects`, `/api/me/preferences`, `/api/versions`, `/api/tokens`, `/api/jobs`).
-2. **Browsing:** materials, IRs, TTS dialects and library search, with a 2–5 s pause between requests.
+2. **Browsing:** materials, IRs, TTS dialects and the queue status, with a 2–5 s pause between requests.
 3. **Scene persistence:** a save/load round-trip on a project of the user's own every ~15 s, each save based on
    the last revision. The project is deleted at the end of the run.
 4. **Jobs**, started at random times in the first half of the run:

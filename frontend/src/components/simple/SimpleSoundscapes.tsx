@@ -29,6 +29,7 @@ import { useSceneBubbleMenu, type SceneRenameProps } from '@/hooks/useSceneBubbl
 import { useCanReorderScenes } from '@/hooks/useCanReorderScenes';
 import { createMoveIndexMapper } from '@/utils/cardIndexRemap';
 import { createSourceScene } from '@/utils/createSourceScene';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import {
   useAnalysisStore,
   useCardFlowStore,
@@ -314,6 +315,8 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
   }, [canEdit]);
 
   const handleSubmit = useCallback((prompt: string, options: Parameters<typeof startScene>[1]) => {
+    // Before `startScene` makes its local cards: a signed-out visitor's send creates nothing.
+    if (!requireAccount()) return;
     const usageIndex = startScene(prompt, options);
     setComposerMounted(false);
     setPanel({ kind: 'workflow', usageIndex });
@@ -321,6 +324,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
 
   // Single source mode: the recordings become sources of a new scene, shown in its scene panel.
   const handleSubmitSources = useCallback(async (choices: SourceSoundChoice[]) => {
+    if (!requireAccount()) return;
     const usageIndex = await createSourceScene(choices);
     if (usageIndex === null) return;
     setComposerMounted(false);

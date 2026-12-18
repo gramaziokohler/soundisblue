@@ -161,9 +161,6 @@ export interface SoundGenerationConfig {
   uploadedAudioBuffer?: AudioBuffer; // Audio buffer for playback
   uploadedAudioInfo?: SEDAudioInfo; // Audio metadata for display
   uploadedAudioUrl?: string; // Object URL for fetching audio data
-  // Library search fields
-  librarySearchState?: LibrarySearchState; // State for library search results
-  selectedLibrarySound?: LibrarySearchResult; // Selected sound from library
   // Catalog (Google Sound Library) fields
   selectedCatalogSound?: CatalogSoundSelection; // Selected sound from catalog
   catalogSelectedCategory?: { id: string; name: string }; // Persisted category selection for undo
@@ -273,22 +270,6 @@ export type { UserPreferences };
 
 export type LoadTab = 'sample' | 'upload';
 
-// Library search types
-export interface LibrarySearchResult {
-  location: string;
-  description: string;
-  category: string;
-  duration: string;
-  score: number;
-}
-
-interface LibrarySearchState {
-  isSearching: boolean;
-  results: LibrarySearchResult[];
-  selectedSound: LibrarySearchResult | null;
-  error: string | null;
-}
-
 // Simulation geometry preflight types
 
 // In-app bug reports
@@ -338,6 +319,7 @@ export type {
   ModelImportJob,
   ModelImportNeedsSpace,
   ModelImportResult,
+  ProjectBusyReason,
   ProjectExportResult,
   ProjectExportStart,
   ProjectInfo,

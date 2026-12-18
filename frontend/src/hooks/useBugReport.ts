@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { captureAppScreenshot } from '@/lib/diagnostics/captureScreenshot';
 import { installDiagnosticsCapture } from '@/lib/diagnostics/diagnosticsBuffer';
 import { collectBugReportContext } from '@/lib/diagnostics/collectBugReportContext';
@@ -94,6 +95,8 @@ export function useBugReport(): UseBugReportResult {
   }, []);
 
   const setOpen = useCallback((next: boolean) => {
+    // Reports go to the server: a signed-out visitor gets the sign-up prompt instead of the popover.
+    if (next && !requireAccount()) return;
     if (closeTimerRef.current) {
       clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;

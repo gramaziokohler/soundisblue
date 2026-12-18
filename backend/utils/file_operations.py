@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 from config.constants import (
-    TEMP_UPLOADS_DIR, TEMP_PARENT_DIR, TEMP_LIBRARY_DIR, TEMP_SIMULATIONS_DIR,
+    TEMP_UPLOADS_DIR, TEMP_PARENT_DIR, TEMP_SIMULATIONS_DIR,
     TEMP_STATIC_DIR, IMPULSE_RESPONSE_DIR, PYROOMACOUSTICS_RIR_DIR,
     PROJECTS_DATA_DIR, GENERATED_SOUNDS_DIR,
     DIRECTIVITY_DATA_DIR, DIRECTIVITY_PRESET_DIR, DIRECTIVITY_UPLOAD_DIR,
@@ -74,7 +74,7 @@ def ensure_directory(directory_path: str | Path) -> Path:
 def ensure_all_temp_directories() -> None:
     """Create all application directories if they don't exist."""
     dirs = [
-        TEMP_UPLOADS_DIR, TEMP_LIBRARY_DIR, TEMP_SIMULATIONS_DIR,
+        TEMP_UPLOADS_DIR, TEMP_SIMULATIONS_DIR,
         TEMP_STATIC_DIR, GENERATED_SOUNDS_DIR, IMPULSE_RESPONSE_DIR,
         PYROOMACOUSTICS_RIR_DIR,
         PFFDTD_RIR_DIR, PFFDTD_TEMP_DIR,

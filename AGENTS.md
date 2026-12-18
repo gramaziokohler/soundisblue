@@ -5,7 +5,7 @@
 Acoustic soundscape design tool for architectural spaces. The user uploads a model file (.3dm, .obj, .stl, .glb,
 .ply); a worker converts it to the app's own mesh store and the browser shows it with the `@speckle/viewer` library
 (rendering only). The model viewer connects AI audio generation (TangoFlux / AudioLDM2), spatial room acoustics
-simulation (pyroomacoustics, PFFDTD), sound library search (Freesound / BBC), LLM-driven workflow orchestration
+simulation (pyroomacoustics, PFFDTD), LLM-driven workflow orchestration
 (Gemini), and ambisonic / binaural spatial audio rendering. Each user has one private space of projects.
 
 ## Machines: which computer is this?
@@ -86,6 +86,9 @@ Pitfalls seen in past runs (each cost a failed command):
   it with the env's `python.exe`.
 - `scripts/gen_code_map.py` lists files from `git ls-files`: a new, untracked file is invisible to `--check`, which
   then passes locally and fails in CI. `git add` new files before running it (verified 2026-12-05, PR #42).
+- On the production host the `soundisblue` env has no `fakeredis` or `vulture`, and the `soundisblue` user cannot
+  load `rhino3dm` (the services, as LocalSystem, can): tests needing them and the vulture gate run in CI or on the
+  dev PC only (verified 2026-12-17).
 - `corepack pnpm` fails on the dev PC: run `pnpm` itself, or `node_modules/.bin/*` (verified 2026-12-15).
 - Keep read-only commands simple so they match the permission allow rules: one command per call, no loops or
   shell variables, and `cd` on its own rather than chained to `git`/`gh`. (user's rule, 2026-12-08)
@@ -137,20 +140,19 @@ session (`.claude/settings.json` `model`), and a subagent's report is checked ag
 
 **Git** — branch + PR + squash: "commit" commits on a branch (`feat/ fix/ ui/ chore/ docs/ perf/`, never on
 `master` except a hotfix); "push" pushes the branch and opens/updates a draft PR,
-assigned to `bouiz` (`gh pr create --assignee bouiz`; GitHub refuses `--reviewer` for the PR's own author); "publish" squash-merges the PR
-into `master`, which **deploys to production**; "hotfix" is the only direct commit to `master`. Titles
+assigned to `bouiz` (`gh pr create --assignee bouiz`; GitHub refuses `--reviewer` for the PR's own author); "publish" is the squash-merge of the PR
+into `master` (the user's **Mark as ready**, below), which **deploys to production**; "hotfix" is the only direct commit to `master`. Titles
 `Area: statement`. Pull with rebase. The devflow hook asks before any push/commit/merge on `master` and denies
 force-pushes and `--no-verify`. After pushing a fix, the agent turns on Auto-fix for its PR, fixes red checks
-itself and never polls CI; `.github/workflows/ready-to-merge.yml` comments once every check is green.
-Every PR merges by auto-merge: the user pressing **Ready for review** is the merge decision, and
-`.github/workflows/auto-merge-on-ready.yml` then turns on squash auto-merge, so the PR merges once the required
-checks pass (at once if they already have). Agents therefore always open PRs as drafts and never mark one ready
-(`gh pr ready`) nor open one as non-draft, which would merge it. (user's rules, 2026-12-04 and 2026-12-17)
-Every feature or fix the user asks
+itself and never polls CI; `.github/workflows/ready-to-merge.yml` comments once every check is green, which is
+the user's cue to merge. (user's rule, 2026-12-04) Every feature or fix the user asks
 for goes on a new branch of its own, in its own worktree when other sessions share the checkout (they switch its
 branch: seen 2026-12-16). On it the agent works without asking: commits, pushes, opens a draft PR, turns on
-Auto-fix, fixes red checks, merges into its own branches. The merge into `master` is the user's: they press Ready.
-(user's rules, 2026-12-05 and 2026-12-16) That wait is for `master` only: an agent may merge into any other
+Auto-fix, fixes red checks, merges into its own branches. For Strict-tier work it runs `/code-review` right after the
+first push, while CI runs. The user merges into `master` by pressing **Mark as ready** on the draft PR:
+`.github/workflows/merge-on-ready.yml` then squash-merges it once every required check is green. Agents keep
+their PRs as drafts, never mark them ready and never merge into `master` themselves; at the end they tell the
+user the PR is ready to be marked. (user's rules, 2026-12-05, 2026-12-16 and 2026-12-18) That wait is for `master` only: an agent may merge into any other
 branch (`git merge`, or `gh pr merge` on a PR whose base is not `master`/`main`) without asking; check the base
 with `gh pr view <n> --json baseRefName` first. (user's rule, 2026-12-14)
 
@@ -188,8 +190,8 @@ propose the edit and wait for the user's OK.
 
 - Single sources of truth: `backend/config/constants.py` (all backend constants), `backend/models/schemas.py`
   (all Pydantic schemas), `frontend/src/utils/constants.ts`, `frontend/src/app/globals.css` (all CSS tokens).
-- `frontend/src/app/app/page.tsx` (the app, at `/app`) is intentionally one large `"use client"` orchestration page;
-  `frontend/src/app/page.tsx` is the public landing page. Page addresses live in `frontend/src/utils/routes.ts`.
+- `frontend/src/app/(app)/page.tsx` (the app, at `/`) is intentionally one large `"use client"` orchestration page;
+  there is no landing page, and `/app` redirects to `/`. Page addresses live in `frontend/src/utils/routes.ts`.
 - Import stores from the `@/store` barrel and types from `types/index.ts`. All backend calls go through
   `fetchWithErrorHandling()` in `services/api.ts`; jobs are polled via the unified `/api/jobs`.
 - Routers only validate, dispatch to a service, and return; `backend/utils/` holds stateless helpers.

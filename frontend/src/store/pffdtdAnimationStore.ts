@@ -11,6 +11,7 @@
 
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { currentPlanAccess } from '@/lib/plan/currentPlan';
 import { planLockText } from '@/lib/plan/planAccess';
 import { apiService } from '@/services/api';
@@ -71,6 +72,8 @@ export const usePffdtdAnimationStore = create<PffdtdAnimationStoreState>()(
         jobs: {},
 
         generateAnimation: async (simulationId, z, animationMs) => {
+          // A signed-out visitor gets the sign-up prompt, and no "Submitting..." state.
+          if (!requireAccount()) return;
           stopPoller(simulationId);
           // A free account: the animation is a simulation job, which the backend refuses. Say so where it was asked.
           if (!currentPlanAccess().canSimulate) {

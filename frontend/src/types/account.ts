@@ -30,6 +30,8 @@ export interface Me {
   terms_accepted: boolean;
   /** Null for members, who are never counted. Absent from a backend that does not count yet. */
   generations?: GenerationAllowance | null;
+  /** A free account has an open request for a full account. Absent from a backend that does not tell yet. */
+  access_requested?: boolean;
   /** ISO date of the account's creation, when the backend sends it. */
   created_at?: string | null;
 }

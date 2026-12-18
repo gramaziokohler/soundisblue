@@ -7,6 +7,7 @@ import { ScenePromptComposer, type ScenePromptComposerProps } from './ScenePromp
 import { SourceComposer, type SourceComposerProps } from './SourceComposer';
 import { useSourceSelection } from '@/hooks/useSourceSelection';
 import { isAudioFile } from '@/lib/audio/utils/audio-upload';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import type { ComposerMode } from '@/types/sceneWorkflow';
 import { SIMPLE_MODE } from '@/utils/constants';
 
@@ -36,7 +37,14 @@ export function SceneComposer({ onSubmit, onSubmitSources, onClose }: SceneCompo
   const [dragOver, setDragOver] = useState(false);
   const sources = useSourceSelection(mode === 'source');
 
+  // The recordings of "Single source" come from the server: a signed-out visitor gets the sign-up prompt instead.
+  const chooseMode = (next: ComposerMode) => {
+    if (next === 'source' && !requireAccount()) return;
+    setMode(next);
+  };
+
   const importFiles = (files: File[]) => {
+    if (!requireAccount()) return;
     sources.addFiles(files);
     setMode('source');
   };
@@ -78,7 +86,7 @@ export function SceneComposer({ onSubmit, onSubmitSources, onClose }: SceneCompo
             role="tab"
             aria-selected={mode === m}
             className={`bubble-segment__option ${mode === m ? 'bubble-segment__option--on' : ''}`}
-            onClick={() => setMode(m)}
+            onClick={() => chooseMode(m)}
           >
             {SIMPLE_MODE.COMPOSER_MODE_LABELS[m]}
           </button>

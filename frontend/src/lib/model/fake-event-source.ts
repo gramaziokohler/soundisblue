@@ -22,6 +22,11 @@ export class FakeEventSource implements ProjectEventSource {
     this.emit('model.head', JSON.stringify({ revision, source_kind: revision === null ? null : 'upload' }));
   }
 
+  /** The only event of a refused stream; the server ends the response after it, which the browser reports as an error. */
+  busy(reason: string, retryMs: number) {
+    this.emit('busy', JSON.stringify({ reason, retry_ms: retryMs }));
+  }
+
   revision(revision: number) {
     this.emit(
       'model.revision',

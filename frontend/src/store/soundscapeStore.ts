@@ -2,7 +2,7 @@
  * Soundscape Store
  *
  * Replaces useSoundGeneration. Manages sound configuration cards, sound
- * generation (backend/ElevenLabs/library/upload), and the resulting
+ * generation (backend/ElevenLabs/catalog/upload), and the resulting
  * soundscape event data.
  *
  * The room's bounds (`geometryBounds` below) are those of the open model: `openModelBounds()`.
@@ -18,7 +18,6 @@ import { devtools } from 'zustand/middleware';
 import type {
   SoundGenerationConfig,
   CardType,
-  LibrarySearchResult,
   CatalogSoundSelection,
   SoundEvent,
   SoundDirectivity,
@@ -45,7 +44,6 @@ import {
   normalizeLlmModel,
   normalizeTtsModel,
   AUDIO_MODEL_ELEVENLABS,
-  LIBRARY_MAX_SEARCH_RESULTS,
   DUPLICATE_POSITION_OFFSET,
   DEFAULT_DBFS,
   DBFS_MIN,
@@ -59,6 +57,7 @@ import {
   normalizeSoundCategory,
   type SoundCategoryKey,
   SOUND_GEN_CONCURRENCY,
+  AUTH,
 } from '@/utils/constants';
 import { mapWithConcurrency } from '@/utils/concurrency';
 import { reprocessBatches } from '@/utils/reprocessBatches';
@@ -77,8 +76,8 @@ import {
 } from '@/utils/generationSignature';
 import { generateSoundEffect } from '@/services/elevenlabs';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { currentPlanAccess, planModel } from '@/lib/plan/currentPlan';
-import { planLockText } from '@/lib/plan/planAccess';
 import { groupByScenario, scenarioIdOfBatch } from '@/utils/generationScenario';
 import { usageCards } from './usageCardsLookup';
 import { notifySectionError } from './errorsStore';
@@ -229,8 +228,6 @@ export function configValidationError(config: SoundGenerationConfig): string {
     case 'upload':
     case 'sample-audio':
       return 'Upload an audio file.';
-    case 'library':
-      return 'Select a library sound.';
     case 'catalog':
       return 'Select a catalog sound.';
     case 'text-to-speech':
@@ -939,13 +936,12 @@ function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
 //
 // History holds the cards, the generated events and the global generation
 // settings. Snapshots keep REFERENCES to everything (uploaded AudioBuffers /
-// blob URLs included) so an undo never strips a card's audio. A card's library
-// search results and its error message are runtime: they never create a step
-// and stay live across undo. Generation results are steps (a finished
+// blob URLs included) so an undo never strips a card's audio. A card's error
+// message is runtime: it never creates a step and stays live across undo. Generation results are steps (a finished
 // generation can be undone / redone); streamed results collapse into one step.
 
 /** Per-card fields that are runtime, not edits. */
-const SOUND_CONFIG_RUNTIME_KEYS = ['librarySearchState', 'error'] as const;
+const SOUND_CONFIG_RUNTIME_KEYS = ['error'] as const;
 
 function soundConfigProjection(config: SoundGenerationConfig): Record<string, unknown> {
   const out: Record<string, unknown> = { ...config };
@@ -989,11 +985,9 @@ export const soundscapeUndo: RegisterTemporalStoreOptions<SoundscapeStoreState, 
     const soundConfigs = snapshot.soundConfigs.map((config) => {
       const liveConfig = config.config_id ? liveById.get(config.config_id) : undefined;
       if (liveConfig) {
-        return { ...config, librarySearchState: liveConfig.librarySearchState, error: liveConfig.error };
+        return { ...config, error: liveConfig.error };
       }
-      return config.librarySearchState?.isSearching
-        ? { ...config, librarySearchState: { ...config.librarySearchState, isSearching: false } }
-        : config;
+      return config;
     });
     useSoundscapeStore.setState({
       ...snapshot,
@@ -1124,8 +1118,6 @@ export interface SoundscapeStoreState {
   setOrchestrateSoundsEnabled: (val: boolean) => void;
   handleUploadAudio: (index: number, file: File) => Promise<void>;
   handleClearUploadedAudio: (index: number) => void;
-  handleLibrarySearch: (index: number) => Promise<void>;
-  handleLibrarySoundSelect: (index: number, sound: LibrarySearchResult) => void;
   handleCatalogSoundSelect: (index: number, sound: CatalogSoundSelection) => void;
   handleResetToDefaults: () => void;
   clearOrchestrateTrigger: (configIndex: number, iterationIndex: number) => void;
@@ -1241,8 +1233,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             uploadedAudioBuffer: undefined,
             uploadedAudioInfo: undefined,
             uploadedAudioUrl: undefined,
-            selectedLibrarySound: undefined,
-            librarySearchState: undefined,
             selectedCatalogSound: undefined,
             display_name: undefined,
             entities: undefined,
@@ -1521,6 +1511,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleTypeChange: async (index, type) => {
+          // The bundled sample comes from the server: a signed-out visitor gets the sign-up prompt, the card keeps its type.
+          if (type === 'sample-audio' && !requireAccount()) return;
           const { soundConfigs } = get();
           const config = soundConfigs[index];
           let updated: SoundGenerationConfig;
@@ -1638,6 +1630,9 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleGenerateInternal: async (targetIndices, options) => {
+          // Every generation is the account's (the server answers 401): a signed-out visitor gets the sign-up prompt
+          // and no pending state, before any card is marked as generating.
+          if (!requireAccount()) return { error: AUTH.SIGN_UP_BUTTON_TITLE };
           const {
             soundConfigs,
             soundscapeData,
@@ -1687,29 +1682,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               config.uploadedAudioUrl,
           );
 
-          const libraryCandidates = withIndices.filter(
-            ({ config, originalIndex }) =>
-              !alreadyGenerated.has(originalIndex) &&
-              config.type === 'library' &&
-              config.selectedLibrarySound,
-          );
-          // A free account: the library is part of full accounts and the backend refuses its downloads. Those cards
-          // are not sent; each says why on the card.
-          const canUseLibrary = currentPlanAccess().canUseMemberTools;
-          const libraryConfigs = canUseLibrary ? libraryCandidates : [];
-          const lockedLibraryIndices = new Set(canUseLibrary ? [] : libraryCandidates.map(({ originalIndex }) => originalIndex));
-          if (lockedLibraryIndices.size > 0) {
-            set(
-              (s) => ({
-                soundConfigs: s.soundConfigs.map((c, i) =>
-                  lockedLibraryIndices.has(i) ? { ...c, error: planLockText('library') } : c,
-                ),
-              }),
-              false,
-              'soundscape/libraryLocked',
-            );
-          }
-
           const catalogConfigs = withIndices.filter(
             ({ config, originalIndex }) =>
               !alreadyGenerated.has(originalIndex) &&
@@ -1748,7 +1720,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const total =
             generationConfigs.length +
             uploadedConfigs.length +
-            libraryConfigs.length +
             catalogConfigs.length +
             elevenLabsConfigs.length +
             ttsConfigs.length;
@@ -1774,7 +1745,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               lines && lines.length > 0 ? lines.length : (config.seed_copies ?? 1),
             );
           });
-          [...uploadedConfigs, ...libraryConfigs, ...catalogConfigs]
+          [...uploadedConfigs, ...catalogConfigs]
             .forEach(({ originalIndex }) => registerExpected(originalIndex, 1));
           elevenLabsConfigs.forEach(({ config, originalIndex }) =>
             registerExpected(originalIndex, config.seed_copies ?? 1),
@@ -1887,7 +1858,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             // (same pattern as "Assign materials first" on simulation cards).
             const invalidIndices = new Set(
               withIndices
-                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex) && !lockedLibraryIndices.has(originalIndex))
+                .filter(({ originalIndex }) => !alreadyGenerated.has(originalIndex))
                 .map(({ originalIndex }) => originalIndex),
             );
             set(
@@ -1908,7 +1879,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             [
               ...generationConfigs,
               ...uploadedConfigs,
-              ...libraryConfigs,
               ...catalogConfigs,
               ...elevenLabsConfigs,
               ...ttsConfigs,
@@ -1988,7 +1958,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           try {
             let generatedEvents: any[] = [];
             let uploadedEvents: any[] = [];
-            let libraryEvents: any[] = [];
             let catalogEvents: any[] = [];
             let ttsEvents: any[] = [];
             let elevenLabsEvents: any[] = [];
@@ -2153,56 +2122,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 uploadedEvents = results.filter(Boolean) as any[];
                 errors.forEach(({ error }) => console.error('[soundscapeStore] Upload calibration error:', error));
               })().catch((err) => recordLaneError('uploaded audio', err)));
-            }
-
-            // ── Library ───────────────────────────────────────────────────────
-            if (libraryConfigs.length > 0) {
-              lanePromises.push((async () => {
-                const { results, errors } = await mapWithConcurrency(
-                  libraryConfigs,
-                  async ({ config, originalIndex }) => {
-                    setCardStatus(originalIndex, 'Generating…');
-                    if (!config.selectedLibrarySound) {
-                      bumpSamples(originalIndex, 1);
-                      return null;
-                    }
-                    const dlRes = await backendFetch(`${API_BASE_URL}/api/library/download`, {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        location: config.selectedLibrarySound.location,
-                        description: config.selectedLibrarySound.description,
-                      }),
-                      signal: controller.signal,
-                    });
-                    if (!dlRes.ok) throw new Error('Failed to download sound');
-                    const resolvedDbfs = config.dbfs ?? globalBaseDbfs;
-                    const { url: audioUrl, noise_trim } = await calibrateBlobUrl(
-                      await dlRes.blob(),
-                      globalBaseDbfs,
-                      applyDenoising,
-                      trimSilence,
-                    );
-                    const libraryEvent = createSoundEventFromUpload(
-                      { ...config, dbfs: resolvedDbfs },
-                      audioUrl,
-                      originalIndex,
-                      total,
-                      'library',
-                    );
-                    if (noise_trim) {
-                      useAudioControlsStore.getState().setSoundTrim(libraryEvent.id, { start: noise_trim[0], end: noise_trim[1] });
-                    }
-                    mergePartialEvents([libraryEvent]);
-                    bumpSamples(originalIndex, 1);
-                    return libraryEvent;
-                  },
-                  SOUND_GEN_CONCURRENCY.LIBRARY,
-                  controller.signal,
-                );
-                libraryEvents = results.filter(Boolean) as any[];
-                errors.forEach(({ error }) => console.error('[soundscapeStore] Library download error:', error));
-              })().catch((err) => recordLaneError('library sounds', err)));
             }
 
             // ── Catalog ───────────────────────────────────────────────────────
@@ -2535,7 +2454,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             const newEvents = relocate([
               ...generatedEvents,
               ...uploadedEvents,
-              ...libraryEvents,
               ...catalogEvents,
               ...ttsEvents,
               ...elevenLabsEvents,
@@ -2589,7 +2507,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
 
             console.log('[handleGenerateInternal] merge: generated:', generatedEvents.length,
               'uploaded:', uploadedEvents.length,
-              'library:', libraryEvents.length,
               'catalog:', catalogEvents.length,
               'tts:', ttsEvents.length,
               'elevenLabs:', elevenLabsEvents.length,
@@ -2712,7 +2629,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             }
 
             // ── Final orchestrator finalize — now that ALL generated sounds (ML +
-            // TTS + upload/library/catalog/ElevenLabs) are merged. Stamp the
+            // TTS + upload/catalog/ElevenLabs) are merged. Stamp the
             // variant/entity links from orchestrateMeta and re-bake the parametric
             // schedule so after()/alignEnd() use real durations. Driven by the
             // pipeline (not a React effect) so it always runs with fresh state. ──
@@ -2783,6 +2700,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         handleRegenerateSingle: async (targetIndex) => {
+          if (!requireAccount()) return;
           const state = get();
           const config = state.soundConfigs[targetIndex];
           if (!config) return;
@@ -3020,6 +2938,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
         },
 
         regenerateVariantInPlace: async (targetIndex, variantIdx, newPrompt) => {
+          if (!requireAccount()) return;
           const state = get();
           const config = state.soundConfigs[targetIndex];
           if (!config) return;
@@ -3376,8 +3295,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const isSingleEmpty =
             soundConfigs.length === 1 &&
             !soundConfigs[0].prompt &&
-            !soundConfigs[0].uploadedAudioUrl &&
-            !soundConfigs[0].selectedLibrarySound;
+            !soundConfigs[0].uploadedAudioUrl;
 
           if (isSingleEmpty) {
             set(
@@ -3714,103 +3632,6 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               );
             }
           }
-        },
-
-        handleLibrarySearch: async (index) => {
-          const { soundConfigs } = get();
-          const config = soundConfigs[index];
-          const prompt = config?.prompt.trim();
-          if (!prompt) return;
-
-          set(
-            (s) => ({
-              soundConfigs: s.soundConfigs.map((c, i) =>
-                i === index
-                  ? {
-                      ...c,
-                      librarySearchState: {
-                        isSearching: true,
-                        results: [],
-                        selectedSound: null,
-                        error: null,
-                      },
-                    }
-                  : c,
-              ),
-            }),
-            false,
-            'soundscape/librarySearchStart',
-          );
-
-          try {
-            const response = await backendFetch(`${API_BASE_URL}/api/library/search`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ prompt, max_results: LIBRARY_MAX_SEARCH_RESULTS }),
-            });
-            if (!response.ok) throw new Error('Search failed');
-            const data = await response.json();
-            set(
-              (s) => ({
-                soundConfigs: s.soundConfigs.map((c, i) =>
-                  i === index
-                    ? {
-                        ...c,
-                        librarySearchState: {
-                          isSearching: false,
-                          results: data.results || [],
-                          selectedSound: null,
-                          error: null,
-                        },
-                      }
-                    : c,
-                ),
-              }),
-              false,
-              'soundscape/librarySearchDone',
-            );
-          } catch {
-            set(
-              (s) => ({
-                soundConfigs: s.soundConfigs.map((c, i) =>
-                  i === index
-                    ? {
-                        ...c,
-                        librarySearchState: {
-                          isSearching: false,
-                          results: [],
-                          selectedSound: null,
-                          error: 'Search failed. Please try again.',
-                        },
-                      }
-                    : c,
-                ),
-              }),
-              false,
-              'soundscape/librarySearchError',
-            );
-          }
-        },
-
-        handleLibrarySoundSelect: (index, sound) => {
-          set(
-            (s) => ({
-              soundConfigs: s.soundConfigs.map((c, i) =>
-                i === index
-                  ? {
-                      ...c,
-                      selectedLibrarySound: sound,
-                      display_name: c.display_name || sound.description,
-                      librarySearchState: c.librarySearchState
-                        ? { ...c.librarySearchState, selectedSound: sound }
-                        : undefined,
-                    }
-                  : c,
-              ),
-            }),
-            false,
-            'soundscape/librarySelect',
-          );
         },
 
         handleCatalogSoundSelect: (index, sound) => {
@@ -4430,8 +4251,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
           const isSingleEmpty =
             soundConfigs.length === 1 &&
             !soundConfigs[0].prompt &&
-            !soundConfigs[0].uploadedAudioUrl &&
-            !soundConfigs[0].selectedLibrarySound;
+            !soundConfigs[0].uploadedAudioUrl;
 
           let updatedConfigs = isSingleEmpty ? [] : [...soundConfigs];
           const existingEvents = soundscapeData ? [...soundscapeData] : [...generatedSounds];

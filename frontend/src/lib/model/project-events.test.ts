@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource } from '@/lib/model/fake-event-source';
 import { connectProjectEvents, type ProjectEventsStatus } from '@/lib/model/project-events';
+import type { ProjectBusyReason } from '@/types';
 import { PROJECT_EVENTS } from '@/utils/constants';
 
 function connect() {
   const sources: FakeEventSource[] = [];
   const heads: number[] = [];
   const statuses: ProjectEventsStatus[] = [];
+  const busyReasons: (ProjectBusyReason | undefined)[] = [];
   const connection = connectProjectEvents({
     open: () => {
       const source = new FakeEventSource();
@@ -14,9 +16,12 @@ function connect() {
       return source;
     },
     onHead: (revision) => heads.push(revision),
-    onStatus: (status) => statuses.push(status),
+    onStatus: (status, busyReason) => {
+      statuses.push(status);
+      if (status === 'busy') busyReasons.push(busyReason);
+    },
   });
-  return { connection, sources, heads, statuses, latest: () => sources[sources.length - 1] };
+  return { connection, sources, heads, statuses, busyReasons, latest: () => sources[sources.length - 1] };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -107,6 +112,85 @@ describe('connectProjectEvents', () => {
     expect(sources[0].closed).toBe(true);
     expect(sources).toHaveLength(1);
     expect(heads).toEqual([]);
+  });
+
+  describe('when the server refuses the stream', () => {
+    const RETRY_MS = 30_000;
+
+    it('says busy with the reason, and lets go of the source', () => {
+      const { latest, statuses, busyReasons } = connect();
+      latest().busy('too_many_tabs', RETRY_MS);
+      expect(statuses).toEqual(['connecting', 'busy']);
+      expect(busyReasons).toEqual(['too_many_tabs']);
+      expect(latest().closed).toBe(true);
+    });
+
+    it('asks again after retry_ms plus a random share of it, at most half', () => {
+      const random = vi.spyOn(Math, 'random');
+      for (const [draw, wait] of [[0, RETRY_MS], [0.5, 1.25 * RETRY_MS], [0.999, 1.4995 * RETRY_MS]] as const) {
+        random.mockReturnValue(draw);
+        const { sources, latest } = connect();
+        latest().busy('server_busy', RETRY_MS);
+        vi.advanceTimersByTime(Math.round(wait) - 1);
+        expect(sources).toHaveLength(1);
+        vi.advanceTimersByTime(1);
+        expect(sources).toHaveLength(2);
+      }
+      random.mockRestore();
+    });
+
+    it('does not let refusals grow the delay of errors', () => {
+      const { sources, latest } = connect();
+      latest().emit('error'); // one failure: the next error would wait twice as long
+      vi.advanceTimersByTime(PROJECT_EVENTS.BASE_DELAY_MS);
+      for (let n = 0; n < 4; n++) {
+        latest().busy('server_busy', RETRY_MS);
+        latest().emit('error'); // the response ended: the browser reports it, the busy retry stands
+        vi.advanceTimersByTime(RETRY_MS * (1 + PROJECT_EVENTS.BUSY_JITTER));
+      }
+      expect(sources).toHaveLength(6);
+      latest().emit('error');
+      vi.advanceTimersByTime(2 * PROJECT_EVENTS.BASE_DELAY_MS);
+      expect(sources).toHaveLength(7); // as after the one failure before, not after the refusals
+    });
+
+    it('opens again when room is free, and the notice ends with the head', () => {
+      const { latest, statuses, heads } = connect();
+      latest().busy('server_busy', RETRY_MS);
+      vi.advanceTimersByTime(RETRY_MS * (1 + PROJECT_EVENTS.BUSY_JITTER));
+      latest().head(3);
+      expect(statuses).toEqual(['connecting', 'busy', 'open']);
+      expect(heads).toEqual([3]);
+    });
+
+    it('waits the fallback when the refusal cannot be read, and treats an unknown reason as a full server', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+      const { sources, latest, busyReasons } = connect();
+      latest().emit('busy', '{broken');
+      expect(busyReasons).toEqual(['server_busy']);
+      vi.advanceTimersByTime(PROJECT_EVENTS.BUSY_RETRY_FALLBACK_MS);
+      expect(sources).toHaveLength(2);
+      latest().busy('something_new', -5);
+      expect(busyReasons).toEqual(['server_busy', 'server_busy']);
+      vi.advanceTimersByTime(PROJECT_EVENTS.BUSY_RETRY_FALLBACK_MS);
+      expect(sources).toHaveLength(3);
+      random.mockRestore();
+      warn.mockRestore();
+    });
+
+    it('stops asking when closed or when asked to connect now', () => {
+      const { connection, sources, latest } = connect();
+      latest().busy('server_busy', RETRY_MS);
+      connection.reconnect();
+      expect(sources).toHaveLength(2);
+      vi.advanceTimersByTime(2 * RETRY_MS);
+      expect(sources).toHaveLength(2); // the timer of the refusal is gone
+      latest().busy('server_busy', RETRY_MS);
+      connection.close();
+      vi.advanceTimersByTime(2 * RETRY_MS);
+      expect(sources).toHaveLength(2);
+    });
   });
 
   it('skips an event it cannot read', () => {

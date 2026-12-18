@@ -12,7 +12,6 @@ import type {
   SEDAudioInfo,
   SEDAnalysisOptions,
   DetectedSound,
-  LibrarySearchResult,
   CatalogSoundSelection,
   ReceiverData,
   AnalysisConfig,
@@ -83,8 +82,6 @@ export interface SidebarProps {
   onReprocessSounds?: (applyDenoising: boolean, trimSilence?: boolean) => Promise<void>;
   onUploadAudio: (index: number, file: File) => Promise<void>;
   onClearUploadedAudio: (index: number) => void;
-  onLibrarySearch: (index: number) => Promise<void>;
-  onLibrarySoundSelect: (index: number, sound: LibrarySearchResult) => void;
   onCatalogSoundSelect?: (index: number, sound: CatalogSoundSelection) => void;
   // Entity linking props
   onStartLinkingEntity?: (configIndex: number) => void;
@@ -163,8 +160,6 @@ export interface SoundGenerationSectionProps {
   onReprocessSounds?: (applyDenoising: boolean, trimSilence?: boolean) => Promise<void>;
   onUploadAudio: (index: number, file: File) => Promise<void>;
   onClearUploadedAudio: (index: number) => void;
-  onLibrarySearch: (index: number) => Promise<void>;
-  onLibrarySoundSelect: (index: number, sound: LibrarySearchResult) => void;
   onCatalogSoundSelect?: (index: number, sound: CatalogSoundSelection) => void;
   // Entity linking props
   onStartLinkingEntity?: (configIndex: number) => void;

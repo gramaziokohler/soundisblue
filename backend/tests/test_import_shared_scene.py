@@ -433,7 +433,7 @@ def test_the_old_link_opens_the_new_project(env, world, alice, bob):
     report = world.run()
     assert report.status == "imported", report.message
     project_id = report.project_id
-    assert report.urls == (f"/share/{SHARE}", f"/app?project={project_id}")
+    assert report.urls == (f"/share/{SHARE}", f"/?project={project_id}")
     assert (report.n_objects, report.n_without_guid) == (4, 1)
     assert report.files_copied == 8 and report.files_skipped == ["notes.txt"] and report.bytes_copied > 0
     assert report.ids_left_in_files == {

@@ -26,6 +26,9 @@ import { useElevenLabsAvailable } from '@/hooks/useElevenLabsAvailable';
 import { modelForPlan, sceneStartBlock, sceneStartBlockText } from '@/lib/plan/planAccess';
 import { defaultSceneOptions, useAnalysisStore, useAudioControlsStore, useSoundscapeStore, useHasOpenModel } from '@/store';
 import { chooseModel } from '@/lib/user-preferences-sync';
+import { applyDraftOptions, draftOf, saveGuestDraft, takeGuestDraft } from '@/lib/auth/guestDraft';
+import { requireAccount } from '@/lib/auth/requireAccount';
+import { useGuestStore } from '@/store/guestStore';
 import type { SceneWorkflowOptions } from '@/types/sceneWorkflow';
 import {
   AUDIO_MODEL_ELEVENLABS,
@@ -105,6 +108,8 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   // Space typology = title of the analysis new scenes reuse (the newest one).
   const analyzedTitle = useAnalysisStore((s) => analyzedSpaceTitle(s.analysisConfigs[latestAnalyzedContextIndex(s.analysisConfigs)]));
 
+  // After sign-up the prompt typed as a guest is still here; only the send needs the account.
+  const isGuest = useGuestStore((s) => s.isGuest);
   const [prompt, setPrompt] = useState('');
   const [options, setOptions] = useState<SceneWorkflowOptions>(() => defaultSceneOptions());
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -115,6 +120,19 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+  // What the visitor typed before signing up comes back once per page load: the first composer to mount takes it (in
+  // an effect, so strict mode's second pass and a second composer of the same commit find it gone). Declared before the
+  // save below, which would otherwise overwrite it with the empty box.
+  useEffect(() => {
+    const draft = takeGuestDraft();
+    if (!draft) return;
+    setPrompt(draft.prompt);
+    setOptions((current) => applyDraftOptions(current, draft));
+  }, []);
+  // A guest's text survives the trip through sign-up.
+  useEffect(() => {
+    if (isGuest) saveGuestDraft(window.sessionStorage, draftOf(prompt, options));
+  }, [isGuest, prompt, options]);
 
   const patch = (p: Partial<SceneWorkflowOptions>) => setOptions((o) => ({ ...o, ...p }));
   // With a model loaded or an image attached, the scenario can be built without text.
@@ -134,6 +152,8 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
 
   const submit = () => {
     if (!canSend) return;
+    // The prompt stays in the box: a signed-out visitor is asked to sign up, and nothing is sent or cleared.
+    if (!requireAccount()) return;
     onSubmit(prompt.trim(), {
       ...options,
       audioModel,

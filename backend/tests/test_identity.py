@@ -300,6 +300,6 @@ def test_me_does_not_tell_the_space_id(env):
     assert me.json() == {
         "email": "anon+token-1@local", "user_id": user_hash_for_email("anon+token-1@local"),
         "display_name": "Anonymous", "plan": "member", "status": "active", "is_admin": False, "auth_mode": "dev",
-        "terms_accepted": False, "generations": None,
+        "terms_accepted": False, "generations": None, "access_requested": False,
     }
     assert browser.get("/who").json()["session_id"] not in me.text

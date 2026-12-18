@@ -16,6 +16,7 @@ import { hasOpenModel, selectHasProject, selectIsUploading } from '@/store';
 import { useAudioControlsStore } from '@/store';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { isShareViewActive } from '@/store/shareViewStore';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { FpsControlsHint } from '@/components/scene/FpsControlsHint';
 import { ShareSceneInfo } from '@/components/share/ShareSceneInfo';
 import { Viewer, CameraController, SelectionExtension, FilteringExtension } from '@speckle/viewer';
@@ -1142,7 +1143,7 @@ export function SpeckleScene({
         showObjectExplorer={showObjectExplorer}
         onToggleExplorer={handleToggleExplorer}
         showLoadModelPanel={showLoadModelPanel}
-        onToggleLoadModel={() => setShowLoadModelPanel((open) => !open)}
+        onToggleLoadModel={() => { if (requireAccount()) setShowLoadModelPanel((open) => !open); }}
         onUploadNewVersion={onUploadNewVersion}
         onSendScenes={onSendScenes}
         showAdvancedSettings={showAdvancedSettings}

@@ -11,7 +11,7 @@ everything in plain terminals on one machine.
 
 > TL;DR — terminals: **Redis** → **backend (uvicorn)** → **workers**
 > (gpu/cpu/pffdtd, plus **sa3** for the default Stable Audio 3 model — see §0.1)
-> → **frontend (pnpm dev)**. Then open `http://localhost:3000/app` (`/` is the public landing page).
+> → **frontend (pnpm dev)**. Then open `http://localhost:3000/` (the app; there is no landing page).
 
 ---
 
@@ -203,7 +203,6 @@ repo root. Both are gitignored: on a new machine copy the tracked template
 | `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET` | Clerk login of `AUTH_MODE=clerk`; all five are required in that mode and the API names a missing one at start. What each is and where to find it: `PRODUCTION.md` § Accounts (Clerk). Values in `.env.local`. | only in clerk mode |
 | `ELEVENLABS_API_KEY` | ElevenLabs key used by the server for sound effects (members only). Replaces `NEXT_PUBLIC_ELEVENLABS_API_KEY`, which is no longer read. An administrator can also type it in Settings (kept until the API restarts). | optional |
 | `FREE_GENERATIONS` (3) and the other `FREE_*` limits | Caps of the free plan, in clerk mode only; the list is in `PRODUCTION.md` § Accounts (Clerk) | optional |
-| `NEXT_PUBLIC_DEMO_SHARE_ID` | Share id the landing page shows as a demo; read when the frontend starts or builds | optional |
 | `LOADTEST_SERVICE_TOKEN_IDS` | Comma-separated Cloudflare service-token client ids allowed to act as synthetic load-test users (`X-Loadtest-User` header). Unset = disabled. See `scripts/loadtest/README.md`. | only while load testing |
 | `AUTH_DEV_BYPASS`, `DEV_USER_EMAIL` | Local dev identity without Cloudflare | optional |
 | `COOKIE_SECURE` (default `true`) | Secure session cookie; set `false` only for plain-HTTP LAN tests | optional |
@@ -328,11 +327,11 @@ cd frontend
 pnpm dev
 ```
 
-Open **`http://localhost:3000/app`** (the landing page is at `/`). First time:
+Open **`http://localhost:3000/`**. First time:
 1. Put your **Google API key** in `.env` if it isn't there already.
 2. On Home, upload a model file (.3dm, .obj, .stl, .glb or .ply). A `cpu` worker converts it
    (`python -m workers.worker_main --role cpu`), so start one first; the project opens at
-   `/app?project=<id>` and the scene loads.
+   `/?project=<id>` and the scene loads.
 3. Add Context / Usage / Sounds cards and hit **Generate** — you should see the
    job stream progress (partial sounds appear card-by-card as each clip finishes).
 
@@ -352,7 +351,7 @@ Local networking note: on `localhost` the frontend calls the API at
 | Workers | worker terminals | `ready, leasing from queue:*` |
 | GPU worker warm-up | gpu terminal | `warm-up generation done in …s` |
 | SA3 worker ready | sa3 terminal | `[sa3:sa3-1] model ready … ready, leasing from queue:sa3` |
-| Frontend | `http://localhost:3000/app` | app loads |
+| Frontend | `http://localhost:3000/` | app loads |
 | Types (strict gate) | `cd frontend; pnpm exec tsc --noEmit` | no output |
 | Unit tests | `cd backend; python -m pytest tests` | all pass |
 

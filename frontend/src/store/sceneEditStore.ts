@@ -13,6 +13,7 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { apiService } from '@/services/api';
+import { requireAccount } from '@/lib/auth/requireAccount';
 import { startPolling, type PollController } from '@/lib/poll-until-done';
 import { recordInflightJob, removeInflightJob } from '@/lib/job-tracker';
 import type {
@@ -272,6 +273,8 @@ export const useSceneEditStore = create<SceneEditStoreState>()(
           const sceneId = sc?.type === 'scenario' ? sc.scene_id : undefined;
           if (!text || !sceneId || get().turns[sceneId]) return;
           if (useSceneWorkflowStore.getState().runs[usageIndex]?.status === 'running') return;
+          // Editing by prompt runs on the server: a signed-out visitor gets the sign-up prompt, no chat entry.
+          if (!requireAccount()) return;
 
           const now = Date.now();
           const replyId = newConfigId();

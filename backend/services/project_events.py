@@ -7,7 +7,7 @@ client that missed an event converges when it reconnects.
 
 Streams are counted (``lease``): PROJECT_EVENTS_STREAMS_PER_USER per user, PROJECT_EVENTS_STREAMS_TOTAL for the
 process, of which free accounts together hold at most PROJECT_EVENTS_STREAMS_FREE_TOTAL (they cost nothing to make, so
-members keep the rest); StreamLimitError beyond. Every stream of an event loop shares one Redis pub/sub connection
+members keep the rest); StreamLimitError beyond, which the route answers with one ``busy`` event (``busy_frame``). Every stream of an event loop shares one Redis pub/sub connection
 (``_Subscriber``): thousands of streams cost one Redis client and one socket each, not two. A stream checks that its caller may still be served (``still_allowed``) at every
 heartbeat, and at once when ``changes()`` moves (logout, blocking, deletion: services/auth_session_service.py clears its
 caches), so such a change ends it within PROJECT_EVENTS_POLL_S; between changes the check reads the caches only.
@@ -25,19 +25,23 @@ import redis
 import redis.asyncio as redis_async
 
 from config.constants import (
+    PROJECT_EVENT_BUSY,
     PROJECT_EVENT_HEAD,
     PROJECT_EVENT_REVISION,
+    PROJECT_EVENTS_BUSY_SERVER,
+    PROJECT_EVENTS_BUSY_TABS,
     PROJECT_EVENTS_CHANNEL_PREFIX,
     PROJECT_EVENTS_CONNECT_TIMEOUT_S,
     PROJECT_EVENTS_HEARTBEAT_S,
     PROJECT_EVENTS_POLL_S,
     PROJECT_EVENTS_QUEUE_MAX,
+    PROJECT_EVENTS_RETRY_MS,
     PROJECT_EVENTS_STREAMS_FREE_TOTAL,
     PROJECT_EVENTS_STREAMS_PER_USER,
     PROJECT_EVENTS_STREAMS_TOTAL,
     REDIS_URL,
 )
-from models.schemas import ModelHeadEvent, ModelRevisionEvent
+from models.schemas import ModelHeadEvent, ModelRevisionEvent, ProjectBusyEvent
 from services.model_store import ModelStore
 from services.model_versions import ModelStoreError, RevisionNotFoundError, diff_manifests
 
@@ -55,7 +59,17 @@ def _frame(event: str, data: dict) -> str:
 
 
 class StreamLimitError(Exception):
-    """Too many open streams, of this user or of everyone; the message is for the user."""
+    """Too many open streams, of this user or of everyone; ``reason`` is PROJECT_EVENTS_BUSY_SERVER or _TABS."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def busy_frame(reason: str) -> str:
+    """The one event of a refused stream: why, and when the browser may ask again (it adds its own jitter)."""
+    event = ProjectBusyEvent(reason=reason, retry_ms=PROJECT_EVENTS_RETRY_MS[reason])
+    return _frame(PROJECT_EVENT_BUSY, event.model_dump())
 
 
 class StreamLease:
@@ -192,14 +206,14 @@ class ProjectEvents:
     def lease(self, owner: str, free: bool = False) -> StreamLease:
         """Count one more open stream of ``owner`` (a user; ``free``: a free account); StreamLimitError when it would
         pass a limit."""
-        busy = StreamLimitError("The server has too many open connections. Try again in a moment.")
+        busy = StreamLimitError(PROJECT_EVENTS_BUSY_SERVER)
         with self._lock:
             if self._total >= PROJECT_EVENTS_STREAMS_TOTAL:
                 raise busy
             if free and self._free_total >= PROJECT_EVENTS_STREAMS_FREE_TOTAL:
                 raise busy
             if self._open.get(owner, 0) >= PROJECT_EVENTS_STREAMS_PER_USER:
-                raise StreamLimitError("Too many tabs follow projects at once. Close some, then try again.")
+                raise StreamLimitError(PROJECT_EVENTS_BUSY_TABS)
             self._open[owner] = self._open.get(owner, 0) + 1
             self._total += 1
             self._free_total += int(free)

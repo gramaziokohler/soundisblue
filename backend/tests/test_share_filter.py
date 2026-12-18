@@ -169,6 +169,16 @@ def test_results_name_only_shared_listeners():
         "results": [{"receiver_id": "g-pub-3"}], "grid_heatmaps": [{"grid_id": "g-pub"}]}
 
 
+def test_results_keep_the_speech_transfer_for_the_live_listener_metrics():
+    """The share view's "At the listeners" block (live STI and SPL) reads each shared pair's speech
+    transfer from the public results JSON: it must survive the filter."""
+    transfer = {"bands": [125, 250, 500, 1000, 2000, 4000, 8000], "mtf": [[0.9] * 14] * 7, "gain_db": [0.0] * 7}
+    data = {"results": [{"receiver_id": "r-pub", "source_id": "s0", "speech_transfer": transfer},
+                        {"receiver_id": "r-priv", "source_id": "s0", "speech_transfer": transfer}]}
+    out = filter_results(data, {"r-pub"}, set())
+    assert out["results"] == [{"receiver_id": "r-pub", "source_id": "s0", "speech_transfer": transfer}]
+
+
 def test_owner_edit_chat_is_not_shared():
     data = source_data()
     data["analysis_state"]["configs"][1]["editChat"] = [{"role": "user", "content": "owner chat line"}]

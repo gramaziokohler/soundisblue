@@ -6,19 +6,18 @@
  * The selected grid point is the one last clicked in 3D (`uiStore.listenerFocus`) or activated in
  * first-person mode (`forcedActiveGroupId`), when it belongs to one of the run's grids; leaving
  * first-person mode on it goes back to the heatmap alone. It owns the point's on-demand IRs (useGridPointIR), the
- * run's heatmap documents, the sources' live levels, and the pairs the card lists: the selected
- * point's, or with none selected the run's other listeners' (never every grid point).
+ * run's heatmap documents with each grid's speech transfer (speech.bin, useGridHeatmapDocs: the live STI map),
+ * and the pairs the card lists: the selected point's, or with none selected the run's other listeners' (never
+ * every grid point). The live SPL and STI come from the card's listener scene (useListenerScene).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUIStore } from '@/store/uiStore';
 import { useGridHeatmapDocs } from '@/hooks/useGridHeatmapDocs';
 import { useGridPointIR, type GridPointIR } from '@/hooks/useGridPointIR';
-import { useSceneSounds, useSourceLevels } from '@/hooks/useSourceLevels';
-import { soundsAtSources } from '@/lib/acoustics/grid-heatmap';
 import { gridPointOf } from '@/utils/gridListenerPoints';
 import type { SourceReceiverIRMapping } from '@/types/audio';
-import type { GridHeatmapDocument, GridHeatmapEntry } from '@/types/gridHeatmap';
+import type { GridHeatmapEntry, GridHeatmapWithSpeech } from '@/types/gridHeatmap';
 
 interface GridRunArgs {
   gridRun: boolean;
@@ -29,10 +28,6 @@ interface GridRunArgs {
   forcedActiveGroupId?: string | null;
   sourceReceiverIRMapping: SourceReceiverIRMapping | undefined;
   pairDefinitions?: Array<{ sourceId: string; receiverId: string }>;
-  /** Sound id → the simulated source (position key) it played as. */
-  soundToPosKey?: Record<string, string>;
-  /** Simulated source position key → its coordinates (the run's `simulationPositions.sources`). */
-  sourcePositions?: Record<string, [number, number, number]>;
   sourceDisplayNames?: Record<string, string>;
   receiverDisplayNames?: Record<string, string>;
 }
@@ -41,8 +36,7 @@ export interface GridRunState {
   selectedPointId: string | null;
   setSelectedPointId: (id: string | null) => void;
   pointIR: GridPointIR;
-  gridDocs: GridHeatmapDocument[] | undefined;
-  sourceLevels: Record<string, number | null> | null;
+  gridDocs: GridHeatmapWithSpeech[] | undefined;
   listedMapping: SourceReceiverIRMapping | undefined;
   listedPairs: Array<{ sourceId: string; receiverId: string }> | undefined;
   /** The library ids of the listed IRs, so the IR list shows no other imported IR (not "unmapped" either). */
@@ -58,8 +52,6 @@ export function useGridRunState({
   forcedActiveGroupId,
   sourceReceiverIRMapping,
   pairDefinitions,
-  soundToPosKey,
-  sourcePositions,
   sourceDisplayNames,
   receiverDisplayNames,
 }: GridRunArgs): GridRunState {
@@ -102,17 +94,6 @@ export function useGridRunState({
   );
   const gridDocs = useGridHeatmapDocs(gridRun ? simulationId : null, gridEntries);
 
-  // The active scene's sounds at each simulated source's position (any scene: the card is tied to positions,
-  // not to the sounds it ran with): their volume / mute / solo set its level live. With no sound at any
-  // simulated position, the map shows the run's own levels (every source at its simulated level).
-  const sceneSounds = useSceneSounds();
-  const sourceSounds = useMemo(() => {
-    if (!sourcePositions) return null;
-    const out = soundsAtSources(sourcePositions, sceneSounds, soundToPosKey);
-    return Object.keys(out).length > 0 ? out : null;
-  }, [sourcePositions, sceneSounds, soundToPosKey]);
-  const sourceLevels = useSourceLevels(gridRun ? sourceSounds : null);
-
   const listed = useCallback(
     (receiverId: string) => (selectedPointId ? receiverId === selectedPointId : !gridPointOf(receiverId)),
     [selectedPointId],
@@ -137,5 +118,5 @@ export function useGridRunState({
     return Array.from(ids);
   }, [listedMapping]);
 
-  return { selectedPointId, setSelectedPointId, pointIR, gridDocs, sourceLevels, listedMapping, listedPairs, listedIRIds };
+  return { selectedPointId, setSelectedPointId, pointIR, gridDocs, listedMapping, listedPairs, listedIRIds };
 }

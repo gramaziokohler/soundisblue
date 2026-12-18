@@ -17,9 +17,10 @@ import { isLowEnergyIR } from '@/utils/irEnergy';
 
 const BAND_METRIC_FREQUENCIES = [125, 250, 500, 1000, 2000, 4000, 8000] as const;
 
-export type BandMetricKey = 'T30' | 'EDT' | 'C50' | 'STI';
+/** The per-band rows (an older run's per-band `STI` is not read: the STI is live, speech-metrics.ts). */
+export type BandMetricKey = 'T30' | 'EDT' | 'C50';
 
-const BAND_METRIC_KEYS: readonly BandMetricKey[] = ['T30', 'EDT', 'C50', 'STI'];
+const BAND_METRIC_KEYS: readonly BandMetricKey[] = ['T30', 'EDT', 'C50'];
 
 export interface BandMetrics {
   frequencies: number[];
@@ -139,8 +140,7 @@ const HEADLINE_FROM_BANDS: Array<{ key: 't30' | 'edt' | 'c50'; band: BandMetricK
  * `params` with T30, EDT and C50 read off `bands`: the mean of its 500 Hz and 1 kHz
  * columns, as the Analyser's `*_overall` is per IR. Over several pairs this is the band-wise mean
  * the table shows, so the single numbers and the band rows cannot disagree. A metric missing either
- * column keeps its measured value. STI is IEC-weighted over all bands, not a mean of its band
- * values, so it is kept as measured.
+ * column keeps its measured value.
  *
  * A band-limited response (a wave run below 1.4 kHz: no value at all in the 500 Hz or 1 kHz band)
  * cannot form that mean: each metric missing it is then the mean of the bands that were calculated,
@@ -158,7 +158,7 @@ export function withBandHeadline(
   if ((lo < 0 || hi < 0) && !bandLimited) return params;
   const out: AcousticParameters = params
     ? { ...params }
-    : { t30: null, edt: null, c50: null, sti: null };
+    : { t30: null, edt: null, c50: null };
   const headlineBands: NonNullable<AcousticParameters['headlineBands']> = {};
   for (const { key, band } of HEADLINE_FROM_BANDS) {
     // a T30 the backend took from T20 is not the mean of the T30 bands: keep it as measured
@@ -193,7 +193,7 @@ export function metricWarning(
   bands?: BandMetrics | null,
 ): string | undefined {
   const warnings: string[] = [];
-  const bandMean = key === 'sti' ? undefined : params.headlineBands?.[key];
+  const bandMean = params.headlineBands?.[key];
   if (key === 't30' && params.t30 !== null) {
     if (params.t30IsEstimate) {
       warnings.push('T30 is an estimate: ISM-only simulation, no ray-traced diffuse tail');

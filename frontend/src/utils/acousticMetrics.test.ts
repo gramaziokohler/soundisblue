@@ -10,7 +10,7 @@ describe('aggregateMappedPairMetrics', () => {
       a: { acoustic_parameters: nullParams },
       b: { acoustic_parameters: nullParams },
     } as never);
-    expect(out).toMatchObject({ t30: null, edt: null, c50: null, sti: null });
+    expect(out).toMatchObject({ t30: null, edt: null, c50: null });
   });
 
   it('averages only the pairs that measured a value', () => {
@@ -23,13 +23,14 @@ describe('aggregateMappedPairMetrics', () => {
     expect(out?.edt).toBeNull();
   });
 
-  it('loads results of an older run that still carry C80 and D50 without reading them', () => {
+  it('loads results of an older run that still carry C80, D50 and the per-pair STI without reading them', () => {
     const out = aggregateMappedPairMetrics(undefined, {
-      a: { acoustic_parameters: { ...nullParams, t30: 1.2, c50: 3, c80: 5, d50: 0.6 } },
+      a: { acoustic_parameters: { ...nullParams, t30: 1.2, c50: 3, c80: 5, d50: 0.6, sti: 0.6 } },
     } as never);
     expect(out).toMatchObject({ t30: 1.2, c50: 3 });
     expect(out).not.toHaveProperty('c80');
     expect(out).not.toHaveProperty('d50');
+    expect(out).not.toHaveProperty('sti');
   });
 
   it('flags a T30 the backend took from T20', () => {

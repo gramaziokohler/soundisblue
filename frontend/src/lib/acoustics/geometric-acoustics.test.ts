@@ -272,7 +272,7 @@ describe('per-band metrics', () => {
     expect(out?.frequencies).toEqual([500, 1000]);
     expect(out?.values.T30).toEqual([1.5, 2.0]);   // a pair without a value does not vote
     expect(out?.values.C50).toEqual([5, 6]);
-    expect(out?.values.STI).toEqual([null, null]);
+    expect(out?.values).not.toHaveProperty('STI');
     expect(out?.unreliableT30).toEqual([false, true]);
     expect(out?.pairs).toBe(2);
     expect(aggregateBandMetrics([{}, { acoustic_parameters_bands: null }])).toBeNull();
@@ -281,18 +281,17 @@ describe('per-band metrics', () => {
     expect(formatBandFrequency(2000)).toBe('2k');
   });
 
-  it('reads the single numbers off the 500 Hz and 1 kHz bands, keeping STI as measured', async () => {
+  it('reads the single numbers off the 500 Hz and 1 kHz bands', async () => {
     const { averageBandMetrics, withBandHeadline } = await import('./band-metrics');
     const bands = averageBandMetrics([
       { frequency_bands: [250, 500, 1000], T30: [3, 1.0, 2.0], C50: [10, 4, 6], EDT: [1, null, 1.5] },
       { frequency_bands: [250, 500, 1000], T30: [3, 2.0, 3.0], C50: [10, 5, 7], EDT: [1, null, 1.5] },
     ]);
-    const measured = { t30: 9, edt: 0.7, c50: 1, sti: 0.6, t30Reliable: false };
+    const measured = { t30: 9, edt: 0.7, c50: 1, t30Reliable: false };
     const out = withBandHeadline(measured, bands);
     expect(out?.t30).toBe(2.0);              // mean of the pairs' 500 Hz and 1 kHz columns
     expect(out?.edt).toBe(0.7);              // 500 Hz missing: kept as measured
     expect(out?.c50).toBeCloseTo(5.5);       // mean of the pairs' 500 Hz and 1 kHz columns
-    expect(out?.sti).toBe(0.6);
     expect(out?.t30Reliable).toBe(false);
     expect(withBandHeadline(measured, null)).toBe(measured);
   });

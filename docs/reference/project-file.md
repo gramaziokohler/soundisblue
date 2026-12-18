@@ -16,7 +16,7 @@ A ZIP (entries stored or deflated) with these paths and nothing else:
 | `ir_files/<file>.wav` | impulse responses |
 | `analysis/<file>.json` | analyses and scenarios |
 | `directivities/<file>.npz` | library directivities the scene uses |
-| `grid_heatmaps/<simulation id>/<file>` | grid results (`.npz`, `.json`) |
+| `grid_heatmaps/<simulation id>/<file>` | grid results (`.npz`, `.json`, `.bin`) |
 | `simulation_*_results.json`, `pffdtd_*_results.json` | simulation results |
 | `model/revisions/<n>.json` | manifest of the newest model revision (`docs/reference/model-format.md`); missing without a model |
 | `model/meshes/<hh>/<hash>.bin` | exactly the meshes that manifest names |
@@ -50,6 +50,34 @@ the importer's (`project_archive_reader._new_run_ids`). Ids of another form are 
 `format: 1` and import unchanged, because the scene schema reads `model_id` as `project_id`
 (`SoundscapeData._project_id_from_model_id` in `backend/models/schemas.py`). The scene is written with `project_id`
 at its next save.
+
+## Scene fields for levels (`soundscape.json`, version 1.1)
+
+The frontend writes `"version": "1.1"` (`SCENE_DOCUMENT_VERSION.CURRENT`); the backend schema `SoundscapeData` still
+defaults to `"1.0"` and accepts both. A `1.0` scene has levels in dBFS only. All new fields are optional, so a file
+written before them loads, and the format of the `.sibproj` (`format: 1`) does not change. Formulas and meaning:
+`docs/reference/levels-and-speech-metrics.md`.
+
+| Field | Where | Meaning |
+| --- | --- | --- |
+| `level_dba` | each sound config (`sound_configs[]`) | level of the card, dB(A) at 1 m (a global room tone: dB(A) in the room) |
+| `level_dba`, `current_level_dba` | each sound event (`sound_events[]`) | level of the sound and the user's fader, dB(A) at 1 m |
+| `level_profile` | each sound event | `{ "a_correction_db": number, "octave_db": [7 numbers or null] }` measured on the file |
+| `global_settings.listening_gain_db` | scene | listening gain on the master bus, dB; absent = 0 dB (a scene saved before it) |
+| `speech_transfer` | each IR in `source_receiver_ir_mapping`, and in the simulation results | `{ "bands": [125..8000], "mtf": [7][14], "gain_db": [7] }`; a band outside a band limit is `null`; no `gain_db` for an uploaded IR |
+| `grid_heatmaps/<simulation id>/grid_<grid id>_speech.bin` | saved grid folders | each grid point's noise-free MTF per source, uint8 (`GRID_SPEECH_FORMAT` `sib-grid-speech-1`) |
+
+Legacy fields stay in the schema and are still written, so an older build plays a new scene: `dbfs` (config),
+`volume_dbfs` and `current_volume_dbfs` (event), each `level_dba - 98`. Load rule: `level_dba`, else
+`volume_dbfs + 98` (`savedLevelDbA` in `frontend/src/utils/soundscape-serializer.ts`).
+
+Migration of a `1.0` scene on load: a background sound config with `global_playback` unset gets `true`, so an old global
+bed stays global now that the default is positioned. A sound whose level was converted from dBFS and has no level
+profile yet is saved as dBFS only (`level_dba` omitted) until its profile arrives: the profile's A correction then
+moves the level once, so the playback gain does not change.
+
+The export keeps all of these as they are: they are numbers and paths inside the existing folders. `speech_transfer`
+and `speech.bin` of a run are tied to the run's id, which the import replaces (see Ids and secrets).
 
 ## Import
 

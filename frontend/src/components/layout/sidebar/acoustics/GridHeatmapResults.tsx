@@ -11,7 +11,8 @@
  * On top, the run's metrics averaged over its grid points (`gridAverageMetrics`): the on-demand IRs are not
  * analysed.
  *
- * Level and G follow the sound cards' volume, mute and solo live (`sourceLevels`).
+ * SPL (dB(A)) and STI follow the sound cards' levels, mute, solo, categories and timeline live (`scene`,
+ * lib/acoustics/speech-metrics.ts); the STI needs the grid's speech transfer, which older runs lack.
  */
 
 'use client';
@@ -35,12 +36,13 @@ import {
   valueRange,
   type GridHeatmapBand,
 } from '@/lib/acoustics/grid-heatmap';
-import type { GridHeatmapDocument, GridHeatmapParameter, GridPointIRState } from '@/types/gridHeatmap';
+import type { ListenerScene } from '@/lib/acoustics/speech-metrics';
+import type { GridHeatmapParameter, GridHeatmapWithSpeech, GridPointIRState } from '@/types/gridHeatmap';
 
 type Box = { min: [number, number, number]; max: [number, number, number] };
 
 interface GridHeatmapResultsProps {
-  docs: GridHeatmapDocument[] | undefined;
+  docs: GridHeatmapWithSpeech[] | undefined;
   /**
    * Owner of the drawn map (uiStore.activeGradientMap.ownerId): only this card clears it. Every result card's
    * listener gradient clears the owner-less map whenever the grid listeners change.
@@ -48,8 +50,8 @@ interface GridHeatmapResultsProps {
   ownerId: string;
   /** Draw the map only while the card is expanded. */
   isExpanded: boolean;
-  /** Live level (dB re 1 m) per simulated source; null = every source at 0 dB. */
-  sourceLevels: Record<string, number | null> | null;
+  /** The active scene at the run's simulated sources (useListenerScene): the live SPL and STI. */
+  scene: ListenerScene | null;
   /** The selected or activated grid point (`${gridId}-${index}`), or null. */
   selectedPointId: string | null;
   irState: GridPointIRState;
@@ -67,7 +69,7 @@ export function GridHeatmapResults({
   docs,
   ownerId,
   isExpanded,
-  sourceLevels,
+  scene,
   selectedPointId,
   irState,
   irError,
@@ -83,14 +85,19 @@ export function GridHeatmapResults({
   const clearGradientMap = useUIStore((s) => s.clearGradientMap);
 
   const first = docs?.[0];
+  // the STI needs every grid's speech transfer (a run from before it existed has none)
+  const hasSpeech = !!docs && docs.length > 0 && docs.every((d) => d.speech !== null);
+  const shownParameter: GridHeatmapParameter = parameter === 'sti' && !hasSpeech ? GRID_HEATMAP.DEFAULT_PARAMETER : parameter;
+  // the STI is one number per point: no band choice
+  const shownBand: GridHeatmapBand = shownParameter === 'sti' ? GRID_HEATMAP.BROADBAND : band;
   const values = useMemo(
-    () => (docs ?? []).map((doc) => gridHeatmapValues(doc, parameter, band, source, sourceLevels)),
-    [docs, parameter, band, source, sourceLevels],
+    () => (docs ?? []).map((doc) => gridHeatmapValues(doc, shownParameter, shownBand, source, scene)),
+    [docs, shownParameter, shownBand, source, scene],
   );
   const range = useMemo(() => valueRange(values.flat()), [values]);
 
   // the bounds follow the data until edited; a new parameter, band or source resets them
-  useEffect(() => { setBounds(null); }, [parameter, band, source]);
+  useEffect(() => { setBounds(null); }, [shownParameter, shownBand, source]);
   const shownBounds = bounds ?? range;
 
   useEffect(() => {
@@ -106,8 +113,8 @@ export function GridHeatmapResults({
       });
     });
     if (!box || pointValues.length === 0) { clearGradientMap(ownerId); return; }
-    setActiveGradientMap({ metric: parameter, ownerId, pointValues, boundingBox: box, range: shownBounds });
-  }, [isExpanded, shown, docs, values, shownBounds, parameter, gridListeners, ownerId, setActiveGradientMap, clearGradientMap]);
+    setActiveGradientMap({ metric: shownParameter, ownerId, pointValues, boundingBox: box, range: shownBounds });
+  }, [isExpanded, shown, docs, values, shownBounds, shownParameter, gridListeners, ownerId, setActiveGradientMap, clearGradientMap]);
   useEffect(() => () => clearGradientMap(ownerId), [clearGradientMap, ownerId]);
 
   // the selected point's row in its grid's document
@@ -125,8 +132,10 @@ export function GridHeatmapResults({
   }
   if (!first) return <Notice type="warning" message="The grid listeners' heatmap is no longer available (the run expired)." />;
 
-  const meta = gridParameterMeta(parameter);
-  const levelParameter = parameter === 'spl';
+  const meta = gridParameterMeta(shownParameter);
+  const levelParameter = shownParameter === 'spl';
+  const liveParameter = levelParameter || shownParameter === 'sti';
+  const silentScene = liveParameter && range === null;
   return (
     <div className="card-stack--md">
       {average && <AcousticMetricsTable params={average.params} bands={average.bands} />}
@@ -134,26 +143,34 @@ export function GridHeatmapResults({
       <div className="flex items-center gap-2">
         <span className="text-[10px] shrink-0" style={MUTED}>Parameter</span>
         <CardSelect
-          value={parameter}
+          value={shownParameter}
           onChange={(v) => setParameter(v as GridHeatmapParameter)}
           compact
           className="flex-1"
-          options={GRID_HEATMAP.PARAMETERS.map((p) => ({ value: p.key, label: `${p.label} (${p.unit})` }))}
+          options={GRID_HEATMAP.PARAMETERS.map((p) => ({
+            value: p.key,
+            label: p.unit ? `${p.label} (${p.unit})` : p.label,
+            ...(p.key === 'sti' && !hasSpeech
+              ? { disabled: true, title: 'Re-run the simulation to map the STI (this run has no speech transfer)' }
+              : {}),
+          }))}
         />
       </div>
-      <div className="flex items-center gap-2">
-        <span className="text-[10px] shrink-0" style={MUTED}>Band</span>
-        <CardSelect
-          value={String(band)}
-          onChange={(v) => setBand(v === GRID_HEATMAP.BROADBAND ? GRID_HEATMAP.BROADBAND : Number(v))}
-          compact
-          className="flex-1"
-          options={[
-            { value: GRID_HEATMAP.BROADBAND, label: GRID_HEATMAP.SINGLE_NUMBER_LABELS[levelParameter ? 'level' : 'other'] },
-            ...first.bands.map((f, i) => ({ value: String(i), label: bandLabel(f) })),
-          ]}
-        />
-      </div>
+      {shownParameter !== 'sti' && (
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] shrink-0" style={MUTED}>Band</span>
+          <CardSelect
+            value={String(band)}
+            onChange={(v) => setBand(v === GRID_HEATMAP.BROADBAND ? GRID_HEATMAP.BROADBAND : Number(v))}
+            compact
+            className="flex-1"
+            options={[
+              { value: GRID_HEATMAP.BROADBAND, label: GRID_HEATMAP.SINGLE_NUMBER_LABELS[levelParameter ? 'level' : 'other'] },
+              ...first.bands.map((f, i) => ({ value: String(i), label: bandLabel(f) })),
+            ]}
+          />
+        </div>
+      )}
       {first.sources.length > 1 && (
         <div className="flex items-center gap-2">
           <span className="text-[10px] shrink-0" style={MUTED}>Source</span>
@@ -174,9 +191,10 @@ export function GridHeatmapResults({
         <ColorScale
           label={meta.label}
           unit={meta.unit}
-          band={band === GRID_HEATMAP.BROADBAND
+          decimals={meta.digits}
+          band={shownParameter === 'sti' ? undefined : shownBand === GRID_HEATMAP.BROADBAND
             ? GRID_HEATMAP.SINGLE_NUMBER_LABELS[levelParameter ? 'level' : 'other']
-            : bandLabel(first.bands[band])}
+            : bandLabel(first.bands[shownBand])}
           scale={heatmapColorScale}
           onBlueBackground
           min={shownBounds.min}
@@ -185,8 +203,15 @@ export function GridHeatmapResults({
           onMaxChange={(v) => setBounds({ min: shownBounds.min, max: v })}
         />
       )}
-      {!levelParameter && source === GRID_HEATMAP.ALL_SOURCES && first.sources.length > 1 && (
-        <p className="text-[10px]" style={MUTED}>All sources at equal level; the level follows the sound cards.</p>
+      {!liveParameter && source === GRID_HEATMAP.ALL_SOURCES && first.sources.length > 1 && (
+        <p className="text-[10px]" style={MUTED}>All sources at equal level; SPL and STI follow the sound cards.</p>
+      )}
+      {silentScene && (
+        <p className="text-[10px]" style={MUTED}>
+          {shownParameter === 'sti'
+            ? 'No talker (speech sound) of the scene plays at a simulated source.'
+            : 'No audible sound of the scene plays at a simulated source.'}
+        </p>
       )}
 
       {selected && selectedPointId && (

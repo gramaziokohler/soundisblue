@@ -788,7 +788,8 @@ export class AmbisonicIRMode implements IAudioMode {
 
   /**
    * Route a chain through the convolver bank for `filter`. Global chains get its
-   * omni version (W only, level-matched); the original is kept in `filterBuffer`
+   * omni version (W only at unit energy times the omni gain: room tone plays at its
+   * level in the room for every listener); the original is kept in `filterBuffer`
    * so a later global toggle can reload it either way. Peak/L2 are
    * always measured on the original IR, so every gain stage matches the spatial render.
    *
@@ -1306,8 +1307,9 @@ export class AmbisonicIRMode implements IAudioMode {
     if (!chain) return null;
     if (chain.irSilenced) return { state: 'silenced', gainDb: -Infinity };
     if (!(chain.sourceIRL2 > 0)) return { state: 'dry', gainDb: 0 };
-    const omniGain = this.globalSourceIds.has(sourceId) ? omniLevelGain(this.ambisonicOrder) : 1;
-    const linear = chain.sourceIRL2 * omniGain * chain.irGainNode.gain.value;
+    // A global source's omni filter has unit W energy times the omni gain (toOmniFilter).
+    const filterL2 = this.globalSourceIds.has(sourceId) ? omniLevelGain(this.ambisonicOrder) : chain.sourceIRL2;
+    const linear = filterL2 * chain.irGainNode.gain.value;
     return { state: 'convolved', gainDb: linearToDbfs(linear) };
   }
 

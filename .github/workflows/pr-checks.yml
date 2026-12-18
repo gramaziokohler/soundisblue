@@ -39,7 +39,8 @@ jobs:
           echo "$files"
           has() { if grep -q -E "$1" <<<"$files"; then echo true; else echo false; fi; }
           ci='^\.github/workflows/pr-checks\.yml$'
-          echo "frontend=$(has "^frontend/|$ci")" >> "$GITHUB_OUTPUT"
+          # speech-metrics.test.ts reads the STI vectors sti.py shares.
+          echo "frontend=$(has "^frontend/|^backend/tests/fixtures/room_acoustics/sti_vectors\.json$|$ci")" >> "$GITHUB_OUTPUT"
           echo "backend=$(has "^backend/|$ci")" >> "$GITHUB_OUTPUT"
           echo "backend_deps=$(has "^backend/|^requirements[^/]*\.txt$|$ci")" >> "$GITHUB_OUTPUT"
           # The API-surface check reads both sides, so a frontend change runs the backend lint job too.

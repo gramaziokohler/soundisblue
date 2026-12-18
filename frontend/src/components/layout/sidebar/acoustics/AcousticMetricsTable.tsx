@@ -2,7 +2,7 @@
  * AcousticMetricsTable — the acoustic metrics of a simulation card (averaged over its pairs) or of
  * one IR (the IR preview panel), as one expandable table: a row of single numbers (T30, EDT, C50
  * = mean of the 500 Hz and 1 kHz bands, or of the calculated bands for a band-limited
- * response that has neither; STI over all bands) that the chevron next to the title expands into one
+ * response that has neither) that the chevron next to the title expands into one
  * row per octave band (125 Hz - 8 kHz) under it, column by column.
  *
  * A doubtful value is marked with `*` (single number: estimate / unreliable decay; band: T30 decay
@@ -51,7 +51,7 @@ const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
 
 /** How a single number was formed: the ISO mean, or (band-limited response) the bands it averages. */
 function overallText(meta: AcousticMetricMeta, params: AcousticParameters | null): string {
-  const range = meta.key === 'sti' ? undefined : params?.headlineBands?.[meta.key];
+  const range = params?.headlineBands?.[meta.key];
   if (!range) return meta.overall;
   return range[0] === range[1]
     ? `the calculated band, ${bandHz(range[0])}`
@@ -62,7 +62,6 @@ export const ACOUSTIC_METRICS: AcousticMetricMeta[] = [
   { key: 't30', band: 'T30', label: 'T30', unit: 's', digits: 2, title: 'Reverberation time (−5 to −35 dB decay)', overall: ISO_MEAN },
   { key: 'edt', band: 'EDT', label: 'EDT', unit: 's', digits: 2, title: 'Early decay time (first 10 dB)', overall: ISO_MEAN },
   { key: 'c50', band: 'C50', label: 'C50', unit: 'dB', digits: 1, title: 'Clarity for speech: early (50 ms) to late energy', overall: ISO_MEAN },
-  { key: 'sti', band: 'STI', label: 'STI', unit: '', digits: 2, title: 'Speech transmission index', overall: 'weighted over all bands' },
 ];
 
 export function acousticMetricMeta(key: string | null | undefined): AcousticMetricMeta | null {
@@ -144,6 +143,8 @@ function ViewSwitch({ value, onChange, muted, ink }: {
 }
 
 export interface AcousticMetricsTableProps {
+  /** Heading of the table (a simulation card: "Room"). */
+  title?: string;
   /** The single numbers; null when none was measured. */
   params: AcousticParameters | null;
   /** The per-band table; undefined while loading and null without one (no expand button either way). */
@@ -163,6 +164,7 @@ export interface AcousticMetricsTableProps {
 }
 
 export function AcousticMetricsTable({
+  title = 'Acoustic Metrics',
   params,
   bands,
   tone = 'blue',
@@ -225,7 +227,7 @@ export function AcousticMetricsTable({
     <div className="card-stack--md">
       <div className="flex items-center gap-1">
         <h3 className="text-xs font-semibold" style={{ color: text }}>
-          Acoustic Metrics
+          {title}
         </h3>
         {bands && (
           <HoverTip label={expanded ? 'Hide the per-band values' : 'Show the per-band values (125 Hz – 8 kHz)'}>

@@ -6,8 +6,14 @@
 
 import type { AcousticPathsPayload } from './acousticPaths';
 
-/** Keys of the heatmap's parameters (GRID_HEATMAP.PARAMETERS). */
-export type GridHeatmapParameter = 'spl' | 't30' | 'edt' | 'c50';
+/** Parameters a heatmap document stores per point (backend GRID_HEATMAP_PARAMETERS); `spl` is the band gain re 1 m. */
+type GridDocumentParameter = 'spl' | 't30' | 'edt' | 'c50';
+
+/**
+ * Keys of the parameters the heatmap shows (GRID_HEATMAP.PARAMETERS): `spl` is the live SPL in dB(A) of
+ * the scene's sounds and `sti` the live STI (lib/acoustics/speech-metrics.ts), the rest the document's.
+ */
+export type GridHeatmapParameter = GridDocumentParameter | 'sti';
 
 /** One grid of a run, as its results JSON lists it under `grid_heatmaps`. */
 export interface GridHeatmapEntry {
@@ -21,15 +27,15 @@ export interface GridHeatmapEntry {
 
 /** A point's parameters: per band (`bands` of the document) and as single numbers. */
 export interface GridPointParameters {
-  bands: Record<GridHeatmapParameter, Array<number | null>>;
-  single: Record<GridHeatmapParameter, number | null>;
+  bands: Record<GridDocumentParameter, Array<number | null>>;
+  single: Record<GridDocumentParameter, number | null>;
 }
 
 /** A grid's heatmap: every source at 0 dB at 1 m; null for a point outside the room. */
 export interface GridHeatmapDocument {
   grid_id: string;
   bands: number[];
-  parameters: GridHeatmapParameter[];
+  parameters: GridDocumentParameter[];
   point_index: number[];
   points: Array<[number, number, number]>;
   inside: boolean[];

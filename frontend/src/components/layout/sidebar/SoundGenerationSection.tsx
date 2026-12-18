@@ -1099,15 +1099,15 @@ export function SoundGenerationSection({
     // Category + trigger badges share a single wrapping row. As direct children
     // of the card body's flex-column `.card-stack`, each chip would stretch to
     // a full line; grouping keeps them side by side in one compact row.
-    // Background cards: per-card "Global" switch beside the badge. On = the bed
-    // plays without direction/distance (still convolved) and its sphere hides.
+    // Background cards: per-card "Room tone (no origin)" switch beside the badge. On = the
+    // bed plays without direction/distance (still convolved) and its sphere hides.
     const globalToggle = categoryKey === 'background' ? (
-      <HoverTip label="Global: plays everywhere in the mix without direction or distance attenuation, still convolved by the room. Its sound sphere is hidden; turn off to hear it from the sphere again.">
+      <HoverTip label="Room tone with no origin: plays at its level in the room for every listener, without direction, still convolved by the room. Its sound sphere is hidden. Leave off for a sound that comes from somewhere (grille, window, machine).">
         <div>
           <ToggleField
             checked={isConfigGlobal(config)}
             onChange={(v) => onUpdateConfig(originalIndex, 'global_playback', v)}
-            label="Global"
+            label="Room tone (no origin)"
           />
         </div>
       </HoverTip>

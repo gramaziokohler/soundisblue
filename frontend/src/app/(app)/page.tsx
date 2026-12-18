@@ -1152,9 +1152,9 @@ function HomeContent() {
           ...(p.position && !resolvedEntities?.length ? { position: p.position } : {}),
           ...(!isBackground && p.metadata?.timestamps?.length ? { timestamps: p.metadata.timestamps } : {}),
           ...(p.metadata?.category ? { category: p.metadata.category } : {}),
-          // A background bed from a scenario plays positioned at its source: its Global
-          // toggle starts off (the user can turn it on).
-          ...(isBackground ? { global_playback: false } : {}),
+          // A bed the agent gave no origin (`spatial: false`: room tone) plays as the global
+          // room tone, at its level in the room; every other bed is positioned (the default).
+          ...(isBackground && p.metadata?.spatial === false ? { global_playback: true } : {}),
           // Short one-shot (impact, knock): generated at auto length + trimmed.
           ...(!isBackground && p.metadata?.one_shot ? { one_shot: true } : {}),
           ...(parentUsageIndex !== undefined ? { parentUsageOriginalIndex: parentUsageIndex } : {}),

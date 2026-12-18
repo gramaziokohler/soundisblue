@@ -14,7 +14,7 @@ function metrics(frequencies: number[], t30: Array<number | null>, unreliableT30
   const empty = frequencies.map(() => null);
   return {
     frequencies,
-    values: { T30: t30, EDT: empty, C50: empty, STI: empty },
+    values: { T30: t30, EDT: empty, C50: empty },
     unreliableT30: unreliableT30 ?? frequencies.map(() => false),
     pairs: 1,
   };

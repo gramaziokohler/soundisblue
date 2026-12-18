@@ -680,7 +680,8 @@ async function buildAmbisonicIRGraph(
     gainNode.gain.value = soundGains.get(sound.id) ?? 1.0;
 
     const convolver = new AmbisonicConvolver(offlineCtx, irOrder);
-    // Global bed: the IR's omni (W) response only — room reverb, no direction
+    // Global room tone: the IR's omni (W) response only at unit energy — room reverb, no
+    // direction, its level in the room whatever the listener (as live, AmbisonicIRMode)
     convolver.updateFilters(isGlobalSound(sound, config) ? toOmniFilter(offlineCtx, sourceIR) : sourceIR);
 
     gainNode.connect(convolver.in);

@@ -3,7 +3,8 @@
 /** Panel a Simple-mode bubble expands into, with an editable title, power toggle, reduce and confirmed remove. */
 
 import { useEffect, type CSSProperties, type ReactNode } from "react";
-import { Minus, Power } from "lucide-react";
+import { Minus } from "lucide-react";
+import { PowerGlyph, type PowerIconKind } from "@/components/ui/PowerGlyph";
 import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
 import { OptionalHoverTip } from "@/components/ui/HoverTip";
 import { IconButton } from "@/components/ui/IconButton";
@@ -37,6 +38,8 @@ export interface BubblePanelProps {
   onTogglePower?: () => void;
   powered?: boolean;
   powerTitle?: string;
+  /** Power button icon: the power symbol (default) or an eye (scenes: show / hide). */
+  powerIcon?: PowerIconKind;
   /** Disable the remove button (e.g. while a workflow runs). */
   removeDisabledReason?: string;
   /** Extra footer buttons, rendered left of the trash button. */
@@ -93,6 +96,7 @@ export function BubblePanel({
   onTogglePower,
   powered = false,
   powerTitle,
+  powerIcon = "power",
   style,
   id,
   width = SIMPLE_MODE.PANEL_WIDTH,
@@ -136,7 +140,7 @@ export function BubblePanel({
                 aria-label={powerTitle ?? "Power"}
                 aria-pressed={powered}
               >
-                <Power size={SIMPLE_MODE.POWER_ICON_SIZE} strokeWidth={2.4} aria-hidden="true" />
+                <PowerGlyph kind={powerIcon} on={powered} />
               </button>
             </OptionalHoverTip>
           )}
@@ -164,7 +168,7 @@ export function BubblePanel({
           </div>
           {actions}
           {onReduce && (
-            <IconButton icon={<Minus />} label="Reduce" onClick={onReduce} />
+            <IconButton icon={<Minus />} label="Collapse" onClick={onReduce} />
           )}
         </header>
       )}

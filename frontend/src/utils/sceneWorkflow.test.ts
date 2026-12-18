@@ -7,10 +7,12 @@ import {
   composerReanalysis,
   deriveObservedSceneStep,
   getSceneSettingsRows,
+  getSceneTitle,
   latestAnalyzedContextIndex,
   reanalysisContext,
   shouldAskZones,
 } from './sceneWorkflow';
+import { CARD_TYPE_LABELS } from '@/types/card';
 import { SIMPLE_MODE } from './constants';
 
 // Test fixtures: only the fields the helpers read.
@@ -155,6 +157,41 @@ describe('shouldAskZones', () => {
   it('does not pause a scene that already has a scenario or sound cards (made before zones existed, or by hand)', () => {
     expect(shouldAskZones({ ...base, hasScenario: true })).toBe(false);
     expect(shouldAskZones({ ...base, hasSounds: true })).toBe(false);
+  });
+});
+
+describe('getSceneTitle: a scene split into zones', () => {
+  const withTitle = (title: string) => ({ scenarios: [{ title }] });
+  const zoneRun = (groupId: string, title?: string) => ({
+    groupId, zoneId: groupId, scenarioResult: title ? withTitle(title) : null, scenarioId: null, foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null,
+  });
+  const zoned = (extra: Record<string, unknown> = {}, runs = [zoneRun('a'), zoneRun('b')]) =>
+    ({ type: 'scenario', zoneRuns: runs, scenarioResult: null, ...extra }) as unknown as AnalysisConfig;
+
+  it('uses the name the user gave', () => {
+    expect(getSceneTitle(zoned({ display_name: 'Lunch rush' }), 'Scene 1', 'Cafe')).toBe('Lunch rush');
+  });
+
+  it('then the analysed space title', () => {
+    expect(getSceneTitle(zoned(), 'Scene 1', ' Open-plan office ')).toBe('Open-plan office');
+  });
+
+  it('then the first zone scenario title', () => {
+    const config = zoned({}, [zoneRun('a'), zoneRun('b', 'Quiet corner'), zoneRun('c', 'Bar')]);
+    expect(getSceneTitle(config, 'Scene 1')).toBe('Quiet corner');
+  });
+
+  it('then the first words of the prompt, never the generic type label', () => {
+    expect(getSceneTitle(zoned({ userContext: 'A busy  lunch hour' }), 'Scene 1')).toBe('A busy lunch hour');
+  });
+
+  it('keeps a single scene on its scenario title before the space title', () => {
+    const single = { type: 'scenario', scenarioResult: withTitle('Rush hour') } as unknown as AnalysisConfig;
+    expect(getSceneTitle(single, 'Scene 1', 'Cafe')).toBe('Rush hour');
+  });
+
+  it('falls back to the type label only when nothing else exists', () => {
+    expect(getSceneTitle(zoned(), 'Scene 1')).toBe(CARD_TYPE_LABELS.scenario);
   });
 });
 

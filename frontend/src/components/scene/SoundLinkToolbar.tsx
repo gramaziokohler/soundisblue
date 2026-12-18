@@ -50,7 +50,8 @@ const buttonClass =
  * "Simulated +N cm off the surface" with a Reset (the simulation then runs on the surface again). A free sound offers
  * Link to object, which starts the page's object-picking mode; while picking,
  * the toolbar holds Link (with the selected count) and Cancel, like Enter / Esc.
- * Follows the sound on screen every frame; hidden in the share view, for global
+ * Follows the sound on screen every frame, beside its label chip (after its end, or under it when there is no room;
+ * never over the name); hidden in the share view, for global
  * beds, when sounds are hidden, or when the sound is off screen.
  *
  * Usage:
@@ -99,13 +100,39 @@ export function SoundLinkToolbar({
       const { coordinator, viewer } = useSpeckleEngineStore.getState();
       const renderer = viewer?.getRenderer();
       const camera = renderer?.renderingCamera;
-      const pos = getLiveSoundPosition(coordinator?.getSoundSphereManager(), index, dataRef.current);
+      const manager = coordinator?.getSoundSphereManager();
+      const pos = getLiveSoundPosition(manager, index, dataRef.current);
       if (!el || !renderer || !camera || !pos) {
         if (el) el.style.visibility = 'hidden';
         return;
       }
-      const ndc = pos.clone().project(camera as THREE.Camera);
       const rect = renderer.renderer.domElement.getBoundingClientRect();
+
+      // Beside the sound's label chip (after its end, or under it when the right is out of room), never over it.
+      const viewport = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      // The viewer's rendering camera is a perspective camera (the label sizing reads its fov).
+      const chips = manager?.getLabelChipScreenRects(index, camera as THREE.PerspectiveCamera, viewport) ?? [];
+      if (chips.length > 0) {
+        const chip = {
+          left: Math.min(...chips.map((c) => c.left)),
+          top: Math.min(...chips.map((c) => c.top)),
+          right: Math.max(...chips.map((c) => c.right)),
+          bottom: Math.max(...chips.map((c) => c.bottom)),
+        };
+        const chipInView =
+          chip.right > viewport.left && chip.left < viewport.right && chip.bottom > viewport.top && chip.top < viewport.bottom;
+        el.style.visibility = chipInView ? 'visible' : 'hidden';
+        const afterEnd = chip.right + SOUND_TOOLBAR.CHIP_GAP_PX;
+        if (afterEnd + el.offsetWidth <= viewport.right) {
+          el.style.transform = `translate(${Math.round(afterEnd)}px, ${Math.round((chip.top + chip.bottom) / 2)}px) translateY(-50%)`;
+        } else {
+          el.style.transform = `translate(${Math.round(chip.left)}px, ${Math.round(chip.bottom + SOUND_TOOLBAR.CHIP_GAP_PX)}px)`;
+        }
+        return;
+      }
+
+      // No label drawn (labels off, or the chip is under the interface): follow the sound itself.
+      const ndc = pos.clone().project(camera as THREE.Camera);
       const x = rect.left + ((ndc.x + 1) / 2) * rect.width;
       const y = rect.top + ((1 - ndc.y) / 2) * rect.height;
       const onScreen = ndc.z < 1 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;

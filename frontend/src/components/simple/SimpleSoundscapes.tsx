@@ -76,7 +76,7 @@ function isPlayable(scene: SoundScene): boolean {
 }
 
 function powerTitle(on: boolean): string {
-  return on ? 'Hide this scene' : 'Show and play this scene';
+  return on ? 'Hide this scene' : 'Show this scene in 3D and the timeline';
 }
 
 // ─── One scene bubble (owns its progress + waveform subscriptions) ───────────
@@ -85,8 +85,6 @@ interface SceneBubbleProps {
   scene: SoundScene;
   /** Powered: the scene shown in 3D + DAW. */
   selected: boolean;
-  /** Its panel is open. */
-  open: boolean;
   onClick: (scene: SoundScene, progress: SceneProgress) => void;
   /** Hover-label click: open the panel. */
   onOpen: (scene: SoundScene, progress: SceneProgress) => void;
@@ -95,10 +93,9 @@ interface SceneBubbleProps {
   onContextMenu?: (scene: SoundScene, progress: SceneProgress, e: MouseEvent<HTMLElement>) => void;
 }
 
-function SceneBubble({ scene, selected, open, onClick, onOpen, onTogglePower, onContextMenu }: SceneBubbleProps) {
+function SceneBubble({ scene, selected, onClick, onOpen, onTogglePower, onContextMenu }: SceneBubbleProps) {
   const progress = useSceneProgress(scene);
   const envelope = useSceneWaveform(scene);
-  const canEdit = useCanEdit();
   // Awaiting = paused on the zones step until the user answers in the workflow view ("needs you" dot).
   const status =
     progress.status === 'running' ? 'running'
@@ -106,13 +103,12 @@ function SceneBubble({ scene, selected, open, onClick, onOpen, onTogglePower, on
         : progress.status === 'error' ? 'error'
           : 'idle';
   const ready = progress.status === 'done';
-  const action = !canEdit && !selected && isPlayable(scene) ? 'turn on' : open ? 'reduce' : 'open';
-  const detail = `${progress.statusText} · click to ${action}`;
   return (
     <Bubble
       id={bubbleAnchorId(LINK_COLUMN, scene.usageIndex)}
       label={scene.fullTitle}
-      detail={detail}
+      detail={progress.statusText}
+      powerIcon="eye"
       icon={<WaveformRing values={envelope} size={SIMPLE_MODE.BUBBLE_SIZE} />}
       ready={ready}
       selected={selected}
@@ -154,6 +150,7 @@ function WorkflowPanel({ scene, powered, onTogglePower, onReduce, onShowSounds, 
       onTogglePower={isPlayable(scene) ? onTogglePower : undefined}
       powered={powered}
       powerTitle={powerTitle(powered)}
+      powerIcon="eye"
       footerActions={
         <SceneWorkflowActions
           scene={scene}
@@ -389,7 +386,6 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
             key={scene.sceneId || scene.usageIndex}
             scene={scene}
             selected={isPowered(scene.usageIndex)}
-            open={panel !== null && panel.kind !== 'composer' && panel.usageIndex === scene.usageIndex}
             onClick={handleSceneClick}
             onOpen={handleSceneOpen}
             onTogglePower={toggleScenePower}
@@ -474,6 +470,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
           onTogglePower={isPlayable(panelScene) ? () => toggleScenePower(panelScene) : undefined}
           powered={isPowered(panelScene.usageIndex)}
           powerTitle={powerTitle(isPowered(panelScene.usageIndex))}
+          powerIcon="eye"
           footerNote={canEdit || panelFootnote
             ? <SceneFootnote usageIndex={panelScene.usageIndex} footnote={panelFootnote} />
             : undefined}
@@ -513,6 +510,7 @@ export function SimpleSoundscapes({ sidebarProps }: SimpleSoundscapesProps) {
           onTogglePower={isPlayable(panelScene) ? () => toggleScenePower(panelScene) : undefined}
           powered={isPowered(panelScene.usageIndex)}
           powerTitle={powerTitle(isPowered(panelScene.usageIndex))}
+          powerIcon="eye"
           footerActions={
             <button
               type="button"

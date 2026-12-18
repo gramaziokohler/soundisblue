@@ -170,12 +170,22 @@ export function deriveSceneTitle(prompt: string): string {
   return `${clean.slice(0, SIMPLE_MODE.TITLE_MAX_CHARS - 1).trimEnd()}…`;
 }
 
-/** Display title of a scene (usage) card. */
-export function getSceneTitle(config: AnalysisConfig | undefined, fallback: string): string {
+/**
+ * Display title of a scene (usage) card: the user's name, then (scenario cards) what the scene has: a split scene's
+ * analysed space title then its first zone scenario's title, a single scene's scenario title then the space title,
+ * then the prompt's first words; the generic card-type label only when none exists.
+ * `spaceTitle` is the analysed space title of the scene's context card ('' when unknown).
+ */
+export function getSceneTitle(config: AnalysisConfig | undefined, fallback: string, spaceTitle = ''): string {
   if (!config) return fallback;
   if (config.display_name) return config.display_name;
   if (config.type === 'scenario') {
-    const title = config.scenarioResult?.scenarios?.[0]?.title;
+    const own = config.scenarioResult?.scenarios?.[0]?.title;
+    const firstZone = config.zoneRuns?.find((r) => r.scenarioResult?.scenarios?.[0]?.title)?.scenarioResult?.scenarios?.[0]?.title;
+    const space = spaceTitle.trim();
+    const prompt = deriveSceneTitle(config.userContext ?? '');
+    const candidates = isZonedScenario(config) ? [space, firstZone, own, prompt] : [own, space, prompt];
+    const title = candidates.find((t) => !!t);
     if (title) return title;
   }
   return CARD_TYPE_LABELS[config.type] || fallback;
@@ -185,8 +195,8 @@ export function getSceneTitle(config: AnalysisConfig | undefined, fallback: stri
  * Untrimmed scene title: the full prompt while the card still carries the
  * provisional title derived from it, otherwise the regular display title.
  */
-export function getSceneFullTitle(config: AnalysisConfig | undefined, fallback: string): string {
-  const title = getSceneTitle(config, fallback);
+export function getSceneFullTitle(config: AnalysisConfig | undefined, fallback: string, spaceTitle = ''): string {
+  const title = getSceneTitle(config, fallback, spaceTitle);
   if (config?.type !== 'scenario' || !config.userContext) return title;
   const prompt = config.userContext.trim().replace(/\s+/g, ' ');
   return config.display_name === deriveSceneTitle(prompt) ? prompt : title;

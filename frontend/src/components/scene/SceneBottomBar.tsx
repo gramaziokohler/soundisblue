@@ -4,7 +4,9 @@
 
 import { AccountButton } from '@/components/auth/AccountButton';
 import { ShareActions } from '@/components/share/ShareActions';
+import { useState } from 'react';
 import { BarButton } from '@/components/ui/BarButton';
+import { NumberField } from '@/components/ui/NumberField';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { Icon, RefreshIcon } from '@/components/ui/Icon';
 import { Spinner } from '@/components/ui/Spinner';
@@ -19,7 +21,7 @@ import { SceneRenderStyleButton } from '@/components/scene/SceneRenderStyleButto
 import { BugReportButton } from '@/components/scene/BugReportButton';
 import { ModelPill } from '@/components/scene/model-version/ModelPill';
 import { BetaBadge } from '@/components/scene/BetaBadge';
-import { useSceneWorkflowStore, useUIStore, useTransportTimeStore, useShareViewStore, selectTransportWholeSeconds, useModelStore, selectHasProject } from '@/store';
+import { useAudioControlsStore, useSceneWorkflowStore, useUIStore, useTransportTimeStore, useShareViewStore, selectTransportWholeSeconds, useModelStore, selectHasProject } from '@/store';
 import { useHomeStageHasWork } from '@/hooks/useHomeStageHasWork';
 import { CircleHelp, Headphones } from 'lucide-react';
 import { APP_BRAND, SCENE_BOTTOM_BAR, SHARE_VIEW } from '@/utils/constants';
@@ -41,11 +43,35 @@ const ICON = SCENE_BOTTOM_BAR.ICON_SIZE;
  * `m:ss / m:ss` readout. Subscribes to the playhead store in whole seconds, so
  * it re-renders once per second during playback instead of every frame.
  */
-function TransportTimeLabel({ durationMs }: { durationMs: number }) {
+function TransportTimeLabel({ durationMs, editable }: { durationMs: number; /** The length can be typed (not in the share view). */ editable: boolean }) {
   const wholeSeconds = useTransportTimeStore(selectTransportWholeSeconds);
+  const [isEditing, setIsEditing] = useState(false);
+  const current = formatTime(wholeSeconds * 1000);
+  if (!editable) {
+    return <span className="bar-time" aria-live="polite">{current} / {formatTime(durationMs)}</span>;
+  }
   return (
-    <span className="bar-time" aria-live="polite">
-      {formatTime(wholeSeconds * 1000)} / {formatTime(durationMs)}
+    <span className="bar-time">
+      <span aria-live="polite">{current}</span> /{' '}
+      {isEditing ? (
+        <NumberField
+          value={Math.round(durationMs / 1000)}
+          precision={0}
+          autoFocus
+          title="Timeline length (seconds)"
+          onCommit={(seconds) => {
+            if (seconds && seconds > 0) useAudioControlsStore.getState().setTimelineDurationMs(seconds * 1000);
+            setIsEditing(false);
+          }}
+          onKeyDown={(e) => { if (e.key === 'Escape') setIsEditing(false); }}
+        />
+      ) : (
+        <HoverTip label="Timeline length" note="Click to change it (seconds)">
+          <button type="button" className="bar-time__edit" onClick={() => setIsEditing(true)} aria-label="Change the timeline length">
+            {formatTime(durationMs)}
+          </button>
+        </HoverTip>
+      )}
     </span>
   );
 }
@@ -278,7 +304,7 @@ export function SceneBottomBar(props: SceneBottomBarProps) {
                 </svg>
               }
             />
-            <TransportTimeLabel durationMs={durationMs} />
+            <TransportTimeLabel durationMs={durationMs} editable={canEdit} />
             <BarButton
               onClick={onToggleTimeline}
               active={showTimeline}

@@ -24,11 +24,10 @@ import { useClipTrimGesture } from './useClipTrimGesture';
 import { useDawTrackFocus } from './useDawTrackFocus';
 import { computeTimelineOverrun } from './daw-overrun';
 import type { ClipTrimCopy } from '@/store/audioControlsStore';
-import { buildTriggerGraph } from './daw-trigger-graph';
+import { buildTriggerGraph, triggerLinePoints, type TriggerClipBox } from './daw-trigger-graph';
 import { DAWGroupHeader } from './DAWGroupHeader';
-import { DAWGroupSummaryLane } from './DAWGroupSummaryLane';
 import { dawGroupDropId, useDawTrackGroupDrag } from './useDawTrackGroupDrag';
-import { sceneGroupChoices } from '@/lib/audio/utils/scene-groups';
+import { sceneGroupChoices, sceneGroupColorVar } from '@/lib/audio/utils/scene-groups';
 import { buildDawDisplayRows } from '@/lib/audio/utils/scene-group-layout';
 import { createSceneGroupFromSounds, moveSoundsToSceneGroup } from '@/utils/sceneGroupActions';
 import { useAnalysisStore } from '@/store';
@@ -43,7 +42,7 @@ import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSceneWorkflowStore } from '@/store/sceneWorkflowStore';
 import { clearPreferredPlaybackTarget, setPreferredPlaybackTarget } from '@/lib/shortcuts/shortcut-targets';
-import { DAW, DAW_FPS_ZOOM_HINT, SCENE_BOTTOM_BAR, UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE } from '@/utils/constants';
+import { DAW, DAW_FPS_ZOOM_HINT, SCENE_BOTTOM_BAR, UI_SIDEBAR_RESIZE, UI_SIDEBAR_TOGGLE, soundCategoryColor } from '@/utils/constants';
 import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import type { TimelineSound, IterationLink } from '@/types/audio';
 import type { SoundGenerationConfig } from '@/types';
@@ -149,7 +148,8 @@ export function DAWDock({
   const isFirstPersonMode = useSpeckleEngineStore((s) => s.isFirstPersonMode);
 
   const {
-    pxPerSecond, setPxPerSecond, snapMode, setSnapMode, dockHeight, setDockHeight, dockAutoFit, setDockAutoFit,
+    pxPerSecond, setPxPerSecond, isHorizontalFit, fitHorizontal, snapMode, setSnapMode,
+    dockHeight, setDockHeight, dockAutoFit, setDockAutoFit,
     maxDockHeight, autoFitMaxDockHeight, trackHeight, setTrackHeight,
   } = useDawView({
     durationMs: timelineDurationMs, leftOffset, rightOffset,
@@ -221,7 +221,7 @@ export function DAWDock({
         return {
           clipKey, iterationIndex: originalIdx, startMs, durationMs, audioUrl, trim, sourceDurationMs,
           label: displayName, iterationLink: iterationLinks[clipKey], reanchorReason: reanchorReasons[clipKey],
-          variationLabel: formatClipVariation(variation),
+          variationLabel: formatClipVariation(variation), variationOverridden: !!iterationVariations[clipKey],
         };
       });
 
@@ -238,22 +238,36 @@ export function DAWDock({
 
       const clips: DAWLaneClip[] = [...scheduledClips, ...ghostClips];
 
-      return { sound, displayName, configIdx, clips };
+      return {
+        sound, displayName, configIdx, clips,
+        // A clip names its variant / linked object only when the track has a choice of them.
+        hasVariants: trackVariants(sound.promptIndex, generatedSounds).length > 1,
+        hasEntities: (configIdx !== undefined ? soundConfigs[configIdx]?.entities?.length ?? 0 : 0) > 1,
+        // The clips of a track are drawn in the colour of its sound category.
+        clipColor: soundCategoryColor(sound.soundGroup),
+      };
     });
     return { rows, registry };
-  }, [sounds, soundConfigs, iterationLinks, reanchorReasons, iterationVariations, soundVariationModes]);
+  }, [sounds, soundConfigs, generatedSounds, iterationLinks, reanchorReasons, iterationVariations, soundVariationModes]);
 
-  /* ---- Display rows: group headers, tracks, collapsed-group summary lanes (shared order with the scene panel) ---- */
+  /* ---- Display rows: group headers and tracks (shared order with the scene panel) ---- */
   const { rows: displayRows, totalHeight: rowsHeight } = useMemo(() => buildDawDisplayRows(
     rows,
     (row) => ({ category: row.sound.soundGroup, cardIndex: row.configIdx }),
     analysisConfigs,
     soundConfigs,
-    {
-      trackHeight, headerHeight: DAW.GROUP_HEADER_HEIGHT, summaryHeight: DAW.GROUP_SUMMARY_HEIGHT,
-      collapsed: collapsedSceneGroups,
-    },
+    { trackHeight, headerHeight: DAW.GROUP_HEADER_HEIGHT, collapsed: collapsedSceneGroups },
   ), [rows, analysisConfigs, soundConfigs, trackHeight, collapsedSceneGroups]);
+
+  /** Colour of each sound group shown with a header: washed over its header, track heads and lanes. */
+  const zoneColorByGroupKey = useMemo(() => {
+    const colors = new Map<string, string>();
+    displayRows.forEach((displayRow) => {
+      if (displayRow.kind !== 'header') return;
+      colors.set(displayRow.key, `var(${sceneGroupColorVar(displayRow.groups, displayRow.group.id)})`);
+    });
+    return colors;
+  }, [displayRows]);
 
   /** Card indices a track's group actions move: the selected tracks when this one has a selected clip. */
   const groupTargetCards = useCallback((soundId: string, configIdx: number): number[] => {
@@ -553,9 +567,6 @@ export function DAWDock({
   const loopRegion = useUIStore((s) => s.timelineLoop);
   const setLoopRegion = useUIStore((s) => s.setTimelineLoop);
 
-  /* ---- Duration edit (ruler pencil) ---- */
-  const [isEditingDuration, setIsEditingDuration] = useState(false);
-
   /* ---- Bottom-bar slot (right of "Timeline") that receives the snap / zoom /
        export controls while the dock is expanded. Looked up after mount: the
        bar renders after the dock in SpeckleScene. ---- */
@@ -758,16 +769,15 @@ export function DAWDock({
 
   /* ---- Connection-line overlay data ---- */
   const iterationPixelPositions = useMemo(() => {
-    const positions = new Map<string, { x: number; y: number; w: number }>();
+    const positions = new Map<string, TriggerClipBox>();
     displayRows.forEach((displayRow) => {
-      if (displayRow.kind === 'header') return;
-      // A clip of a collapsed group points at its group's summary lane.
-      const centerY = displayRow.rowTop + displayRow.height / 2;
-      const tracks = displayRow.kind === 'track' ? [displayRow.row] : displayRow.rows;
+      // A clip of a collapsed group points at its group's header lane.
+      const centerY = DAW.RULER_HEIGHT + displayRow.rowTop + displayRow.height / 2;
+      const tracks = displayRow.kind === 'track' ? [displayRow.row] : displayRow.collapsedRows;
       tracks.forEach((row) => row.clips.forEach((clip) => {
-        const x = DAW.HEAD_WIDTH + (clip.startMs / 1000) * pxPerSecond;
-        const w = Math.max((clip.durationMs / 1000) * pxPerSecond, 4);
-        positions.set(clip.clipKey, { x: x + w / 2, y: centerY, w });
+        const left = DAW.HEAD_WIDTH + (clip.startMs / 1000) * pxPerSecond;
+        const width = Math.max((clip.durationMs / 1000) * pxPerSecond, 4);
+        positions.set(clip.clipKey, { left, right: left + width, y: centerY, halfHeight: displayRow.height / 2 });
       }));
     });
     return positions;
@@ -939,7 +949,9 @@ export function DAWDock({
         setPreferredPlaybackTarget('timeline');
       }}
       onKeyDown={handleKeyDown}
-      className="transition-all duration-300 ease-in-out"
+      // The dock follows the sidebars' open / close animation, but never animates its own height:
+      // a resize drag (and the auto-fit) must track the pointer exactly.
+      className="transition-[left,right] duration-300 ease-in-out"
       style={{
         position: 'fixed', bottom: `${bottomOffset}px`, left: `${leftOffset}px`, right: `${rightOffset}px`, height: `${renderedDockHeight}px`,
         display: 'flex', flexDirection: 'column',
@@ -961,8 +973,9 @@ export function DAWDock({
             resize grip are overlays, so they reserve no space. */}
         {barControlsSlot && createPortal(
           <DAWBarControls
-            pxPerSecond={pxPerSecond}
             onZoomChange={setPxPerSecond}
+            isFitted={isHorizontalFit}
+            onFit={fitHorizontal}
             snapMode={snapMode}
             onSnapModeChange={setSnapMode}
             onDownload={onDownload}
@@ -981,10 +994,6 @@ export function DAWDock({
               onSeek={onSeek}
               loopRegion={loopRegion}
               onLoopRegionChange={setLoopRegion}
-              isEditingDuration={isEditingDuration}
-              onStartEditDuration={() => setIsEditingDuration(true)}
-              onStopEditDuration={() => setIsEditingDuration(false)}
-              onDurationChange={setTimelineDurationMs}
               overrun={timelineOverrun}
               onExtendTimeline={handleExtendTimelineToFit}
               isBakingSchedule={isBakingSchedule}
@@ -1001,29 +1010,24 @@ export function DAWDock({
                     groupKey={displayRow.key}
                     soundCount={displayRow.soundCount}
                     collapsed={displayRow.collapsed}
+                    zoneColor={zoneColorByGroupKey.get(displayRow.key) ?? 'transparent'}
+                    collapsedTracks={displayRow.collapsedRows.map((r) => ({ id: r.sound.id, color: r.clipColor, clips: r.clips }))}
+                    isSilenced={displayRow.collapsedRows.length > 0
+                      && displayRow.collapsedRows.every((r) => muteSolo.isSilenced(r.sound.id))}
+                    pxPerSecond={pxPerSecond}
                     contentWidth={contentWidth}
                     isDropTarget={dropTargetId === dawGroupDropId(displayRow.usageIndex, displayRow.group.id)}
                   />
                 );
               }
-              if (displayRow.kind === 'summary') {
-                return (
-                  <DAWGroupSummaryLane
-                    key={`summary:${displayRow.key}`}
-                    tracks={displayRow.rows.map((r) => ({ id: r.sound.id, color: r.sound.color, clips: r.clips }))}
-                    pxPerSecond={pxPerSecond}
-                    contentWidth={contentWidth}
-                    isSilenced={displayRow.rows.every((r) => muteSolo.isSilenced(r.sound.id))}
-                  />
-                );
-              }
-              const { sound, displayName, configIdx, clips } = displayRow.row;
+              const { sound, displayName, configIdx, clips, hasVariants, hasEntities, clipColor } = displayRow.row;
+              const zoneColor = displayRow.groupKey !== null ? zoneColorByGroupKey.get(displayRow.groupKey) : undefined;
               return (
               <Fragment key={sound.id}>
               <div ref={registerRow(configIdx)} style={{ display: 'flex' }}>
                 <DAWTrackHead
-                  sound={sound}
                   displayName={displayName}
+                  zoneColor={zoneColor}
                   groupLabel={GROUP_LABELS[sound.soundGroup ?? 'sounds'] ?? 'Sounds'}
                   clipCount={clips.filter((c) => !c.excluded).length}
                   excludedCount={sound.excludedIterations?.length ?? 0}
@@ -1046,7 +1050,10 @@ export function DAWDock({
                 />
                 <DAWLane
                   soundId={sound.id}
-                  color={sound.color}
+                  color={clipColor}
+                  zoneColor={zoneColor}
+                  showVariantBadge={hasVariants}
+                  showEntityBadge={hasEntities}
                   clips={clips}
                   pxPerSecond={pxPerSecond}
                   trackHeight={trackHeight}
@@ -1077,7 +1084,6 @@ export function DAWDock({
                       sourceDurationMs: clip.sourceDurationMs,
                     }, edge);
                   }}
-                  onDeleteClip={(iterationIndex) => { if (!canEdit) return; ensureTrackMaterialized(soundsRef, sound.id); handleRemoveTimestamp(sound.id, iterationIndex); }}
                   onClipContextMenu={(iterationIndex, x, y) => { if (canEdit) setMenu({ kind: 'clip', soundId: sound.id, iterationIndex, x, y }); }}
                   onLaneContextMenu={canEdit ? (x, y) => setMenu({
                     kind: 'track', soundId: sound.id, x, y, panelAnchor: { x, y }, hintAnchor: { left: x, centerY: y },
@@ -1093,32 +1099,23 @@ export function DAWDock({
 
             {/* Connection lines between trigger-linked clips */}
             {hoveredIteration && connectedPairs.length > 0 && (() => {
-              const segments: Array<{ points: string }> = [];
+              const lines: string[] = [];
               connectedPairs.forEach(({ source, dependent }) => {
-                const srcKey = `${source.soundId}-${source.iterationIndex}`;
-                const depKey = `${dependent.soundId}-${dependent.iterationIndex}`;
-                const srcPos = iterationPixelPositions.get(srcKey);
-                const depPos = iterationPixelPositions.get(depKey);
-                if (!srcPos || !depPos) return;
-                const srcY = srcPos.y + DAW.RULER_HEIGHT;
-                const depY = depPos.y + DAW.RULER_HEIGHT;
-                if (source.soundId === dependent.soundId) {
-                  const [leftPos, rightPos] = srcPos.x <= depPos.x ? [srcPos, depPos] : [depPos, srcPos];
-                  segments.push({ points: `${leftPos.x + leftPos.w / 2},${srcY} ${rightPos.x - rightPos.w / 2},${srcY}` });
-                } else {
-                  segments.push({ points: `${srcPos.x},${srcY} ${srcPos.x},${depY} ${depPos.x},${depY}` });
-                }
+                const srcBox = iterationPixelPositions.get(`${source.soundId}-${source.iterationIndex}`);
+                const depBox = iterationPixelPositions.get(`${dependent.soundId}-${dependent.iterationIndex}`);
+                if (srcBox && depBox) lines.push(triggerLinePoints(srcBox, depBox, DAW.TRIGGER_LINE_GAP_PX));
               });
-              if (segments.length === 0) return null;
+              if (lines.length === 0) return null;
+              // Below the clips (z 10), above the lanes: a line never draws over a waveform.
               return (
-                <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 15, overflow: 'visible' }}>
+                <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 5, overflow: 'visible' }}>
                   <defs>
-                    <marker id="arrow-orange-daw" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-                      <path d="M0,0 L6,3 L0,6 Z" fill="#f97316" />
+                    <marker id="daw-trigger-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                      <path d="M0,0 L6,3 L0,6 Z" style={{ fill: 'var(--color-primary)' }} />
                     </marker>
                   </defs>
-                  {segments.map((seg, i) => (
-                    <polyline key={i} points={seg.points} fill="none" stroke="#f97316" strokeWidth="1.5" strokeDasharray="4 3" opacity={0.7} markerEnd="url(#arrow-orange-daw)" />
+                  {lines.map((points, i) => (
+                    <polyline key={i} points={points} fill="none" strokeWidth="1.5" strokeDasharray="4 3" markerEnd="url(#daw-trigger-arrow)" style={{ stroke: 'var(--color-primary)' }} />
                   ))}
                 </svg>
               );

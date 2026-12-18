@@ -1,5 +1,5 @@
 /**
- * Display order of a scene's sound groups: the DAW rows (headers, tracks, summary lanes) and the scene panel's card
+ * Display order of a scene's sound groups: the DAW rows (headers, tracks) and the scene panel's card
  * order with its headers. Pure; both UIs read `sceneGroupRows`, so they always agree.
  */
 
@@ -39,23 +39,23 @@ export type DawDisplayRow<T> =
       /** Sound cards of the group (the same count the scene panel shows). */
       soundCount: number;
       collapsed: boolean;
+      /** Tracks hidden by the collapsed group: the header's lane draws their clips as thin bars. Empty when expanded. */
+      collapsedRows: T[];
       rowTop: number;
       height: number;
     }
-  | { kind: 'track'; row: T; groupKey: string | null; rowTop: number; height: number }
-  | { kind: 'summary'; key: string; rows: T[]; rowTop: number; height: number };
+  | { kind: 'track'; row: T; groupKey: string | null; rowTop: number; height: number };
 
 export interface DawDisplayLayout {
   trackHeight: number;
   headerHeight: number;
-  summaryHeight: number;
   /** Collapsed group keys (`uiStore.collapsedSceneGroups`). */
   collapsed: Readonly<Record<string, true>>;
 }
 
 /**
  * The DAW's rows: per scene (ascending card index) its groups in `sceneGroupRows` order, each a header then its
- * tracks in `compareDawTracks` order, or a header and one summary lane when collapsed. A scene with only the
+ * tracks in `compareDawTracks` order, or the header alone (carrying its hidden tracks) when collapsed. A scene with only the
  * Shared group gets no header (the flat list of before groups). Tracks outside any scene come last.
  */
 export function buildDawDisplayRows<T>(
@@ -95,13 +95,11 @@ export function buildDawDisplayRows<T>(
       const collapsed = !!layout.collapsed[groupRow.key];
       rows.push({
         kind: 'header', key: groupRow.key, group: groupRow.group, groups, usageIndex,
-        soundCount: groupRow.cardIndices.length, collapsed, rowTop: top, height: layout.headerHeight,
+        soundCount: groupRow.cardIndices.length, collapsed, collapsedRows: collapsed ? groupTracks : [],
+        rowTop: top, height: layout.headerHeight,
       });
       top += layout.headerHeight;
-      if (!collapsed) { pushTracks(groupTracks, groupRow.key); continue; }
-      if (groupTracks.length === 0) continue;
-      rows.push({ kind: 'summary', key: groupRow.key, rows: groupTracks, rowTop: top, height: layout.summaryHeight });
-      top += layout.summaryHeight;
+      if (!collapsed) pushTracks(groupTracks, groupRow.key);
     }
   }
   pushTracks(loose, null);

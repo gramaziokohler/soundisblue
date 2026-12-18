@@ -4,6 +4,7 @@
 
 import { memo, useMemo } from 'react';
 import { DAWClip } from './DAWClip';
+import { DAW } from '@/utils/constants';
 import type { IterationLink, TrimRange } from '@/types/audio';
 import type { TrimEdge } from './daw-trim';
 import type { TrimPreview } from './useClipTrimGesture';
@@ -28,11 +29,19 @@ export interface DAWLaneClip {
   reanchorReason?: string;
   /** Pitch / level offset label of this occurrence ("" when none). */
   variationLabel?: string;
+  /** The offset was set by hand in the clip menu. */
+  variationOverridden?: boolean;
 }
 
 interface DAWLaneProps {
   soundId: string;
+  /** CSS colour of the track's clips: its sound category. */
   color: string;
+  /** CSS colour of the track's sound group (zone), washed over the lane; none outside a grouped scene. */
+  zoneColor?: string;
+  /** The track has several variants / plays from several objects: its clips say which one. */
+  showVariantBadge: boolean;
+  showEntityBadge: boolean;
   clips: DAWLaneClip[];
   pxPerSecond: number;
   trackHeight: number;
@@ -50,7 +59,6 @@ interface DAWLaneProps {
   /** Live edge-trim preview (one clip at most); overrides that clip's start/length/trim. */
   trimPreview?: TrimPreview | null;
   onClipTrimPointerDown?: (e: React.PointerEvent<HTMLDivElement>, clip: DAWLaneClip, edge: TrimEdge) => void;
-  onDeleteClip: (iterationIndex: number) => void;
   onClipContextMenu: (iterationIndex: number, x: number, y: number) => void;
   /** Right-click on the empty lane (not on a clip): the track menu at the cursor. */
   onLaneContextMenu?: (x: number, y: number) => void;
@@ -66,6 +74,9 @@ function overlaps(a: DAWLaneClip, b: DAWLaneClip): boolean {
 function DAWLaneImpl({
   soundId,
   color,
+  zoneColor,
+  showVariantBadge,
+  showEntityBadge,
   clips,
   pxPerSecond,
   trackHeight,
@@ -80,7 +91,6 @@ function DAWLaneImpl({
   onClipPointerDown,
   trimPreview,
   onClipTrimPointerDown,
-  onDeleteClip,
   onClipContextMenu,
   onLaneContextMenu,
   onClipDoubleClick,
@@ -119,7 +129,9 @@ function DAWLaneImpl({
         minWidth: `${contentWidth}px`,
         height: `${trackHeight}px`,
         borderBottom: '1px solid var(--color-border)',
-        backgroundColor: isSilenced ? 'var(--color-daw-silenced-lane)' : 'transparent',
+        backgroundColor: isSilenced
+          ? 'var(--color-daw-silenced-lane)'
+          : zoneColor ? `color-mix(in srgb, ${zoneColor} ${DAW.GROUP_TINT_PERCENT}%, transparent)` : 'transparent',
         backgroundImage: `repeating-linear-gradient(90deg, var(--color-border) 0, var(--color-border) 1px, transparent 1px, transparent ${tickStepPx}px)`,
         backgroundPosition: '0 0',
       }}
@@ -145,6 +157,9 @@ function DAWLaneImpl({
           previewOffsetMs={dragPreview?.[clip.clipKey] ?? 0}
           timelineDurationMs={timelineDurationMs}
           iterationLink={clip.iterationLink}
+          showVariantBadge={showVariantBadge}
+          showEntityBadge={showEntityBadge}
+          isVariationOverridden={clip.variationOverridden}
           isExcluded={clip.excluded}
           excludedReason={clip.reason}
           reanchorReason={clip.excluded ? undefined : clip.reanchorReason}
@@ -153,7 +168,6 @@ function DAWLaneImpl({
           canTrim={!!clip.sourceDurationMs && !!onClipTrimPointerDown}
           isTrimming={trimPreview?.clipKey === clip.clipKey}
           onPointerDownTrimEdge={(e, edge) => onClipTrimPointerDown?.(e, clip, edge)}
-          onDelete={() => onDeleteClip(clip.iterationIndex)}
           onDoubleClick={clip.excluded ? undefined : onClipDoubleClick}
           onContextMenu={clip.excluded ? () => {} : (x, y) => onClipContextMenu(clip.iterationIndex, x, y)}
           onHover={() => onClipHover?.(clip.iterationIndex)}

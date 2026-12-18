@@ -1142,6 +1142,11 @@ canvas {
 .bubble-chip--icon {
   padding: 2px 5px;
 }
+/* Tinted band behind a sound group's header and cards in the scene panel (the colour is set inline, a token mix). */
+.scene-group-band {
+  padding: var(--card-space-xs);
+  border-radius: var(--radius-lg);
+}
 /* Expandable result list under a scene workflow step (analysis groups, scenario events). */
 .bubble-step__list {
   display: flex;
@@ -4271,6 +4276,104 @@ button.run-btn__label { align-self: stretch; border: none; background: none; fon
 /* Sound category dot: the category hue (SOUND_CATEGORIES in utils/constants.ts) on the sound card's category
    Badge and on the DAW track head; the colour is set inline from soundCategoryColor(). */
 .category-dot { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; }
+
+/* The timeline length inside the bottom bar's time readout: click to type a new one. */
+.bar-time__edit {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+  text-decoration: underline dotted var(--color-border-strong);
+  text-underline-offset: 3px;
+}
+.bar-time__edit:hover { color: var(--color-blue-text); }
+
+/* DAW mixer buttons (track heads, sound-group headers): neutral at rest, filled only when on. */
+.daw-ms-btn {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  color: var(--color-secondary-hover);
+  background: var(--color-secondary-light);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.daw-ms-btn:hover { color: var(--foreground); }
+.daw-ms-btn--mute[aria-pressed="true"] { color: var(--color-on-blue); background: var(--color-error); }
+/* Same yellow as a selected sound sphere (useSpeckleSoundHighlight). */
+.daw-ms-btn--solo[aria-pressed="true"] { color: var(--color-on-warning); background: var(--color-warning); }
+
+/* Small tag on a DAW clip (variant letter, linked-object number, pitch / level offset). */
+.daw-clip-badge {
+  flex-shrink: 0;
+  padding: 1px 3px;
+  border-radius: var(--radius-xs);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--background);
+  background: color-mix(in srgb, var(--foreground) 72%, transparent);
+}
+.daw-clip-badge--error { color: var(--color-error); }
+
+/* One-line sound-group header (components/audio/SceneGroupHeaderControls.tsx): DAW head column and scene panel.
+   The inline `color` is the group's colour; the mix controls show on hover / focus or when one is not at its default. */
+.scene-group-header {
+  display: flex;
+  align-items: center;
+  gap: var(--card-space-xs);
+  min-width: 0;
+  min-height: var(--chip-height);
+  padding: 0 var(--card-space-sm);
+}
+.scene-group-header__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.scene-group-header__mix {
+  display: flex;
+  align-items: center;
+  gap: var(--card-space-xs);
+  flex-shrink: 0;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.scene-group-header:hover .scene-group-header__mix,
+.scene-group-header:focus-within .scene-group-header__mix,
+.scene-group-header__mix[data-active] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .scene-group-header__mix { opacity: 1; }
+}
+.scene-group-header__level {
+  flex-shrink: 0;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: text;
+  color: var(--color-secondary-hover);
+}
+.scene-group-header__level:hover { color: var(--foreground); }
 
 /* Notice bar (components/ui/Notice.tsx, variant="bar") — tinted severity panel.
    `--notice-color` is set inline per severity. The surface mix stays readable on

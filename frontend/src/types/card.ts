@@ -306,6 +306,8 @@ export interface CardProps<TConfig extends CardBaseConfig = CardBaseConfig, TRes
   // Header Configuration
   /** Default name to show when display_name is not set */
   defaultName?: string;
+  /** Text drawn after the shown title only (tells repeated titles apart); never stored or edited with the name. */
+  titleSuffix?: string;
   /** Info text shown in collapsed state (e.g., "3 selected prompts") */
   collapsedInfo?: string;
   /** When true (and collapsed), shows a small italic "playing" label in the header. */

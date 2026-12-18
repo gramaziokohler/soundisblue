@@ -32,8 +32,11 @@ const EXPORT_FORMATS = [
 ] as const satisfies ReadonlyArray<{ fmt: ExportFormat; label: string; desc: string; minOrder: number; divided?: boolean }>;
 
 interface DAWBarControlsProps {
-  pxPerSecond: number;
   onZoomChange: (updater: (prev: number) => number) => void;
+  /** The whole timeline fills the dock width (no manual zoom). */
+  isFitted: boolean;
+  /** Drop the manual zoom: fit the whole timeline to the dock width. */
+  onFit: () => void;
   snapMode: SnapMode;
   onSnapModeChange: (m: SnapMode) => void;
   onDownload?: (format: ExportFormat) => Promise<void>;
@@ -47,8 +50,9 @@ interface DAWBarControlsProps {
  * portals this into the bar's DAW slot, so the state stays owned by the dock.
  */
 export function DAWBarControls({
-  pxPerSecond,
   onZoomChange,
+  isFitted,
+  onFit,
   snapMode,
   onSnapModeChange,
   onDownload,
@@ -89,7 +93,6 @@ export function DAWBarControls({
 
   // Share view: zoom only — no snap (edits clips) and no export.
   const canEdit = useCanEdit();
-  const zoomPercent = Math.round((pxPerSecond / DAW.FALLBACK_PX_PER_SECOND) * 100);
 
   return (
     <>
@@ -113,9 +116,13 @@ export function DAWBarControls({
         title="Zoom out (horizontal)"
         icon={<Icon><line x1="5" y1="12" x2="19" y2="12" /></Icon>}
       />
-      <HoverTip label="Horizontal zoom">
-        <span className="bar-time">{zoomPercent}%</span>
-      </HoverTip>
+      <BarButton
+        onClick={onFit}
+        active={isFitted}
+        title={isFitted ? 'The whole timeline fits the width' : 'Fit the whole timeline to the width'}
+        label="Fit"
+        icon={null}
+      />
       <BarButton
         onClick={() => onZoomChange((p) => p * DAW.WHEEL_ZOOM_IN)}
         title="Zoom in (horizontal)"

@@ -4,9 +4,12 @@ import * as THREE from "three";
 import { triangulate } from "@/utils/utils";
 import { API_BASE_URL, SOUND_SPHERE, DARK_MODE, OBJECT_LABEL, OCCLUSION_GHOST } from "@/utils/constants";
 import { attachOcclusionGhost } from "@/lib/three/occlusion-ghost";
-import { getCssColorHex, trimDisplayName } from '@/utils/utils';
-import { disposeLabelSprite, computeLabelWorldHeight } from "@/lib/three/label-sprite-factory";
+import { getCssColorHex } from '@/utils/utils';
+import { disposeLabelSprite } from "@/lib/three/label-sprite-factory";
 import { createSoundLabelSprite, setSoundLabelScale, updateSoundLabelSprite } from "@/lib/three/sound-label-sprite";
+import { formatSoundLabelText } from "@/lib/three/sound-label-text";
+import { soundLabelChipScreenRect, soundLabelWorldHeight, type ScreenRect } from "@/lib/three/sound-label-layout";
+import { LabelUiOcclusion } from "@/lib/three/label-ui-occlusion";
 import { updateDraggableMeshes, disposeMeshes } from "@/lib/three/draggable-mesh-manager";
 import { calculateCameraFrontSpiralPositions } from "@/lib/three/spiral-placement";
 import { SPIRAL_PLACEMENT } from "@/utils/constants";
@@ -154,6 +157,8 @@ export class SoundSphereManager {
 
   // Label sprites for entity-linked sounds (no mesh), keyed by sound ID
   private entityLabelSprites: Map<string, THREE.Sprite> = new Map();
+  /** Boxes of the interface elements a label must not be drawn under. */
+  private labelOcclusion = new LabelUiOcclusion();
   /** Applied to objects created after a hide, so they never pop back in. */
   private spheresVisible = true;
   private labelsVisible = true;
@@ -1104,7 +1109,7 @@ export class SoundSphereManager {
       const id = mesh.userData.soundEvent?.id as string;
       if (!id) continue;
 
-      const text = trimDisplayName((mesh.userData.soundEvent?.display_name as string) || id);
+      const text = formatSoundLabelText((mesh.userData.soundEvent?.display_name as string) || id);
       const existing = this.labelSprites.get(id);
       if (existing) this.wireSphereLabel(existing, mesh);
       // Pending placeholders (pre-generation) have a frozen label: while the
@@ -1217,8 +1222,10 @@ export class SoundSphereManager {
       const groupSize = sounds.length;
       sounds.forEach((soundEvent, slotIdx) => {
         if (iterBaseIds.has(soundEvent.id)) return;
-        const baseText = trimDisplayName((soundEvent.display_name ?? '') || soundEvent.id);
-        const text = groupSize > 1 ? `${baseText}.pos${slotIdx + 1}` : baseText;
+        const text = formatSoundLabelText(
+          (soundEvent.display_name ?? '') || soundEvent.id,
+          groupSize > 1 ? slotIdx + 1 : undefined,
+        );
         this.upsertEntityLabel(soundEvent, slotIdx, groupSize, text);
       });
     }
@@ -1229,10 +1236,9 @@ export class SoundSphereManager {
     for (const sounds of iterationGroups.values()) {
       const groupSize = sounds.length;
       sounds.forEach((soundEvent, slotIdx) => {
-        const baseText = trimDisplayName((soundEvent.display_name ?? '') || soundEvent.id);
         const entityIdx = soundEvent.entity_index ?? -1;
         const posNum = entityIdx >= 0 ? entityIdx + 1 : slotIdx + 1;
-        const text = `${baseText}.pos${posNum}`;
+        const text = formatSoundLabelText((soundEvent.display_name ?? '') || soundEvent.id, posNum);
         this.upsertEntityLabel(soundEvent, slotIdx, groupSize, text);
       });
     }
@@ -1484,6 +1490,7 @@ export class SoundSphereManager {
     const cameraUp = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
     const cameraRight = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
     const edgeDir = cameraUp.clone().add(cameraRight).normalize();
+    this.labelOcclusion.refresh(performance.now());
 
     this.soundMeshes.forEach(mesh => {
       const distance = camera.position.distanceTo(mesh.position);
@@ -1505,14 +1512,14 @@ export class SoundSphereManager {
       }
       mesh.scale.setScalar(scale * pulse);
 
-      // Position and scale the corresponding label sprite (use same clamped ratio)
+      // Position and size the corresponding label sprite (a constant on-screen size,
+      // independent of the sphere's own clamped scale).
       const label = soundId ? this.labelSprites.get(soundId) : null;
       if (label) {
         // The chip's leader starts on the sphere's rim, so the label sits on the sound.
         const meshRadius = (mesh.userData.baseRadius as number | undefined) ?? baseRadius;
         label.position.copy(mesh.position).addScaledVector(edgeDir, meshRadius * mesh.scale.x);
-        const h = computeLabelWorldHeight(camera, distance, scale / rawScale);
-        setSoundLabelScale(label, h);
+        this.sizeAndCullLabel(label, camera, distance, this.isLabelShown(soundId));
       }
     });
 
@@ -1546,13 +1553,8 @@ export class SoundSphereManager {
       const distance = camera.position.distanceTo(tmpAnchor);
       if (distance < 0.01) continue;
 
-      // Mirror the same MIN/MAX clamp used for sphere meshes so entity labels
-      // maintain the same minimum apparent size when zoomed in close.
-      const rawScale = (distance * SOUND_SPHERE.SCREEN_SPACE_SIZE) / baseRadius;
-      const clampedScale = Math.max(SOUND_SPHERE.MIN_SCALE, Math.min(SOUND_SPHERE.MAX_SCALE, rawScale));
-
       label.position.copy(tmpAnchor).addScaledVector(cameraUp, anchorLift);
-      setSoundLabelScale(label, computeLabelWorldHeight(camera, distance, clampedScale / rawScale));
+      this.sizeAndCullLabel(label, camera, distance, this.labelsVisible);
     }
 
     // Bound the number of rendered sound lights. Three compiles every visible
@@ -2118,6 +2120,45 @@ export class SoundSphereManager {
 
   private isLabelShown(soundId: string): boolean {
     return this.labelsVisible && !this.hiddenSoundIds.has(soundId);
+  }
+
+  /**
+   * Size a label chip to the constant on-screen height (larger for the selected / focused sound) and hide
+   * it for this frame when it would land under the interface (the canvas lies below every UI layer).
+   * @param shown - Whether the label is meant to be visible at all (labels on, sound not a global bed)
+   */
+  private sizeAndCullLabel(label: THREE.Sprite, camera: THREE.PerspectiveCamera, distance: number, shown: boolean): void {
+    const emphasized = (label.userData.soundLabel as { highlighted?: boolean } | undefined)?.highlighted === true;
+    setSoundLabelScale(label, soundLabelWorldHeight(camera.fov, distance, emphasized));
+    let underUi = false;
+    const viewport = shown ? this.labelOcclusion.getViewport() : null;
+    if (viewport) {
+      const chip = soundLabelChipScreenRect(label, camera, viewport);
+      underUi = chip !== null && this.labelOcclusion.isOccluded(chip);
+    }
+    label.visible = shown && !underUi;
+  }
+
+  /**
+   * Where the label chips of a sound card are on screen (CSS pixels): the sphere's label or its linked-object
+   * labels, only those currently drawn. Used to place the sound's action toolbar beside them, never over them.
+   * @param promptIdx - The sound card's prompt index
+   * @param camera - The viewer's rendering camera
+   * @param viewport - The viewer canvas's box in CSS pixels
+   */
+  public getLabelChipScreenRects(promptIdx: number, camera: THREE.PerspectiveCamera, viewport: ScreenRect): ScreenRect[] {
+    const rects: ScreenRect[] = [];
+    const collect = (sprites: Map<string, THREE.Sprite>) => {
+      sprites.forEach((sprite, soundId) => {
+        const owner = this.lightPromptIndex.get(soundId) ?? this.soundPromptIndex.get(soundId);
+        if (owner !== promptIdx || !sprite.visible) return;
+        const rect = soundLabelChipScreenRect(sprite, camera, viewport);
+        if (rect) rects.push(rect);
+      });
+    };
+    collect(this.labelSprites);
+    collect(this.entityLabelSprites);
+    return rects;
   }
 
   private applySphereVisibility(): void {

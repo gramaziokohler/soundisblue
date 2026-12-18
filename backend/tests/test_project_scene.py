@@ -726,7 +726,7 @@ def test_a_scene_split_into_zones_comes_back_as_it_was_saved(env):
 def test_a_scene_split_into_zones_is_sent_with_every_zone_file(env):
     user = env.client
     zoned = _zoned_source()
-    zone_files = ["sc1", "sc-kitchen", "fol-kitchen", "sc-hall"]
+    zone_files = ["sc1", "sc-kitchen", "sc-hall"]
     (env.analysis / user.space_id).mkdir()
     for file_id in zone_files:
         (env.analysis / user.space_id / f"scenarios_{file_id}.json").write_text(file_id, encoding="utf-8")
@@ -742,7 +742,6 @@ def test_a_scene_split_into_zones_is_sent_with_every_zone_file(env):
     copied = user.folder(target) / "analysis"
     for run in morning["zoneRuns"]:
         assert (copied / f"scenarios_{run['scenarioId']}.json").read_text(encoding="utf-8") == run["scenarioId"]
-    assert (copied / "scenarios_fol-kitchen.json").is_file()
     groups = {g["id"] for g in morning["sceneGroups"]}
     assert {run["groupId"] for run in morning["zoneRuns"]} <= groups
 

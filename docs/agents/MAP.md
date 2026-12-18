@@ -646,11 +646,11 @@ header comment or docstring. Grep this file to find where something lives before
 
 ## frontend/src/components/simple/composer
 
-- `ContextChip.tsx` — Composer chip with a main click area and a trailing button (×, undo) that shows only on hover and keyboard focus.
+- `ContextChip.tsx` — Composer chip with a main click area and a trailing × that shows only on hover and keyboard focus.
 - `ImageContextChip.tsx` — Composer chip for the attached picture: its menu enlarges it, links it to a listener as point of view, replaces or removes it.
-- `TypologyChip.tsx` — Composer chip for the analyzed space typology: double-click to write another one, × to have it analyzed again.
+- `TypologyChip.tsx` — Composer chip for the analyzed space typology: click to write another one, × to have it analyzed again.
 - `WhereChip.tsx` — Composer chip that says where in the model the scene happens and opens the menu to pick objects or draw an area.
-- `composerMenuItems.ts` — Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere and adding a picture.
+- `composerMenuItems.ts` — Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere, space typology and adding a picture.
 - `useComposerImage.ts` — Hook that takes the composer's reference image from a file picker, a drop or a paste (and routes dropped recordings elsewhere).
 - `useComposerScope.ts` — Hook that runs the composer's "where" phases in the viewer: picking objects or drawing an area, and keeps the scope in step.
 

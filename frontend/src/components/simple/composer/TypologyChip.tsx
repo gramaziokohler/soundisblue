@@ -1,6 +1,6 @@
 'use client';
 
-/** Composer chip for the analyzed space typology: double-click to write another one, × to have it analyzed again. */
+/** Composer chip for the analyzed space typology: click to write another one, × to have it analyzed again. */
 
 import { useState, type KeyboardEvent } from 'react';
 import { HoverTip } from '@/components/ui/HoverTip';
@@ -10,29 +10,25 @@ import { ContextChip } from './ContextChip';
 export interface TypologyChipProps {
   /** Typology shown: the one the user wrote, else the analyzed space title. */
   value: string;
-  /** The typology was removed: the analysis is redone on send and the LLM names the space again. */
-  reanalyzeOnSend: boolean;
   /** Commit a typology the user wrote. */
   onRename: (typology: string) => void;
-  /** × : drop the typology and re-analyze on send. */
+  /** × : drop the typology; the model is analyzed again on send and the LLM names the space. */
   onRemove: () => void;
-  /** ↺ : keep the analysis after all. */
-  onUndo: () => void;
 }
 
 /**
  * TypologyChip Component
  *
- * Shows the typology of the space the scene is built on. Writing another one (double-click, or Enter on the
- * focused chip) re-runs the model analysis on send with it as the title. The × turns the chip into a dashed
- * "Re-analyze on send" chip (no typology sent: the LLM infers it) with a ↺ button to undo.
+ * Shows the typology of the space the scene is built on. A click (or Enter on the focused chip) turns it into a
+ * text box: writing another one re-runs the model analysis on send with it as the title. The × removes it (the
+ * chip goes away; the "+" menu's Space typology row stays, to write one again).
  *
  * Usage:
  * ```tsx
- * <TypologyChip value="Open-plan office" reanalyzeOnSend={false} onRename={set} onRemove={drop} onUndo={keep} />
+ * <TypologyChip value="Open-plan office" onRename={set} onRemove={drop} />
  * ```
  */
-export function TypologyChip({ value, reanalyzeOnSend, onRename, onRemove, onUndo }: TypologyChipProps) {
+export function TypologyChip({ value, onRename, onRemove }: TypologyChipProps) {
   const [draft, setDraft] = useState<string | null>(null);
 
   const commit = () => {
@@ -75,28 +71,10 @@ export function TypologyChip({ value, reanalyzeOnSend, onRename, onRemove, onUnd
     );
   }
 
-  if (reanalyzeOnSend) {
-    return (
-      <ContextChip
-        title="The model is analyzed again when the scene is sent, and the space typology inferred"
-        onClick={() => undefined}
-        dashed
-        on={false}
-        trailingLabel="Keep the analysis"
-        trailingIcon="↺"
-        onTrailing={onUndo}
-      >
-        {SIMPLE_MODE.REANALYZE_LABEL}
-      </ContextChip>
-    );
-  }
-
   return (
     <ContextChip
-      title={`${SIMPLE_MODE.SPACE_TYPOLOGY_LABEL}: double-click to write another one (the model is analyzed again)`}
-      // A keyboard activation (detail 0) has no double click: it edits at once.
-      onClick={(e) => { if (e.detail === 0) setDraft(value); }}
-      onDoubleClick={() => setDraft(value)}
+      title={`${SIMPLE_MODE.SPACE_TYPOLOGY_LABEL}: click to write another one (the model is analyzed again)`}
+      onClick={() => setDraft(value)}
       trailingLabel="Remove the typology and analyze the model again on send"
       onTrailing={onRemove}
     >

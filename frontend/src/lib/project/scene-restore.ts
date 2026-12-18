@@ -20,6 +20,7 @@ import {
   useUIStore,
 } from '@/store';
 import { reapplyUserPreferences } from '@/lib/user-preferences-sync';
+import { LISTENING_GAIN } from '@/utils/constants';
 import type { SoundscapeData } from '@/types/soundscape';
 import { restoreAnalysisState, restoreSoundscapeState } from '@/utils/soundscape-serializer';
 
@@ -52,6 +53,8 @@ export function clearScene(): void {
   const audio = useAudioControlsStore.getState();
   audio.stopAll();
   audio.restoreVolumes({});
+  // A new scene starts with the listening gain calibrated levels need; a loaded one sets its own.
+  audio.setListeningGainDb(LISTENING_GAIN.NEW_SCENE_DB);
   audio.restoreSoundTimestamps({});
   audio.restoreIterationLinks({});
   audio.restoreIterationTrims({});
@@ -92,6 +95,7 @@ export function restoreScene(
   });
   void soundGen.rehydrateSampleAudioConfigs();
   useAudioControlsStore.getState().restoreVolumes(restored.soundVolumes);
+  useAudioControlsStore.getState().setListeningGainDb(restored.globalSettings.listeningGainDb);
   useAudioControlsStore.getState().restoreSoundTimestamps(restored.soundTimestamps);
 
   let maxEndSec = 0;

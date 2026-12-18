@@ -38,7 +38,7 @@ import { computeMuteSolo, type MuteSoloGroups } from './utils/mute-solo';
 import { applyOmniToEncoder, toOmniFilter } from './utils/global-source';
 import { groupDryStems, resolveClipEntityPosition, type StemEntityRef } from './utils/stem-groups';
 import { zipFiles } from './utils/zip-files';
-import { mixExportOrder, MIX_EXPORT_ORDER_LABEL } from './utils/mix-export-order';
+import { mixExportListeningGainDb, mixExportOrder, MIX_EXPORT_ORDER_LABEL, type MixExportFormat } from './utils/mix-export-order';
 import { AUDIO_CONTROL, DRY_STEM_EXPORT, GLOBAL_SOURCE } from '@/utils/constants';
 import { dbfsToLinear } from '@/utils/utils';
 import { assignSourceRooms, isolateResonanceDirectPath } from './utils/resonance-rooms';
@@ -47,8 +47,6 @@ import type { ResonanceExportRoom } from '@/types/audio';
 // ============================================================================
 // Public Types
 // ============================================================================
-
-type MixExportFormat = 'mono' | 'binaural' | 'ambisonic';
 
 /** `stems` is the dry per-track zip, not a render of the spatial mix. */
 export type ExportFormat = MixExportFormat | 'stems';
@@ -90,11 +88,17 @@ export interface SoundscapeExportConfig {
   /** Active simulation card display name (included in exported filename when set) */
   simulationName?: string | null;
 
-  /** Linear gain per sound (0–10). Defaults to 1.0 if not present. The dry-stem manifest publishes this as `volume`. */
+  /** Linear playback gain per sound (calibrated-level.ts playbackGain). Defaults to 1.0 if not present. The dry-stem manifest publishes this as `volume`. */
   soundGains: Map<string, number>;
 
   /** Scene master slider, linear 0–1. The dry-stem manifest publishes it as `master_volume`. */
   masterVolume?: number;
+
+  /**
+   * Scene listening gain (dB), applied to the mix before the limiter like live playback
+   * (AudioOrchestrator). The dry-stem manifest publishes it as `listening_gain`. Default 0.
+   */
+  listeningGainDb?: number;
 
   /** Muted sound IDs */
   mutedSounds: Set<string>;
@@ -370,8 +374,9 @@ async function exportDryStems(
     duration_s: durationMs / 1000,
     duration_samples: totalSamples,
     master_volume: Math.round((config.masterVolume ?? 1) * 1e6) / 1e6,
+    listening_gain: Math.round(dbfsToLinear(config.listeningGainDb ?? 0) * 1e6) / 1e6,
     distance: { model: 'inverse', ref_distance: 1, rolloff_factor: 1 },
-    notes: `Dry mono stems of one timeline, ${DRY_STEM_EXPORT.BIT_DEPTH}-bit FLAC at compression level ${DRY_STEM_EXPORT.FLAC_COMPRESSION_LEVEL}. Decoding a file yields duration_samples samples at sample_rate. Sample 0 is the start and there is no encoder delay. Silence is the schedule. Trims, fades and per-clip pitch and level are in the file. volume is the track slider as a linear gain for Three.js Audio.setVolume (1 = slider at the calibration anchor, 2 = +6 dB). master_volume is the scene slider, a GainNode after the listener. Distance is not in the file. For global false, use PositionalAudio with the distance block (gain = ref_distance / max(ref_distance, distance)). For global true, play at volume with no distance; position is where it sits when Global is turned off, and then the same distance block applies.`,
+    notes: `Dry mono stems of one timeline, ${DRY_STEM_EXPORT.BIT_DEPTH}-bit FLAC at compression level ${DRY_STEM_EXPORT.FLAC_COMPRESSION_LEVEL}. Decoding a file yields duration_samples samples at sample_rate. Sample 0 is the start and there is no encoder delay. Silence is the schedule. Trims, fades and per-clip pitch and level are in the file. volume is the track slider as a linear gain for Three.js Audio.setVolume (1 = slider at the calibration anchor, 2 = +6 dB). master_volume is the scene slider, a GainNode after the listener. listening_gain is the scene listening gain, a linear gain on the whole mix (apply it with master_volume). Distance is not in the file. For global false, use PositionalAudio with the distance block (gain = ref_distance / max(ref_distance, distance)). For global true, play at volume with no distance; position is where it sits when Global is turned off, and then the same distance block applies.`,
     sources,
   };
 
@@ -444,6 +449,10 @@ export async function exportSoundscapeToWav(
   const renderedBuffer = await offlineCtx.startRendering();
 
   onProgress?.(0.85);
+
+  // Scene listening gain on the whole mix, before the limiter (as the live master bus); none
+  // on a raw ambisonic export, which has no limiter and would clip (mixExportListeningGainDb).
+  scaleBufferInPlace(renderedBuffer, dbfsToLinear(mixExportListeningGainDb(config.exportFormat, config.listeningGainDb)));
 
   // Post-render linked limiter for mono / binaural
   let finalBuffer = renderedBuffer;
@@ -911,6 +920,15 @@ const DEFAULT_LIMITER: LimiterEnvelope = {
   releaseTime: AUDIO_CONTROL.LIMITER.EXPORT_RELEASE_SEC,
   threshold: dbfsToLinear(AUDIO_CONTROL.LIMITER.THRESHOLD_DB),
 };
+
+/** Multiply every sample of `buffer` by `gain` (no-op at unity). */
+function scaleBufferInPlace(buffer: AudioBuffer, gain: number): void {
+  if (gain === 1) return;
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < data.length; i++) data[i] *= gain;
+  }
+}
 
 /**
  * Apply a linked-stereo brick-wall limiter to an AudioBuffer.

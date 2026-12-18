@@ -110,6 +110,7 @@ ROUTE_ACCESS: dict[tuple[str, str], Rule] = {
     ("POST", "/api/storage/free"): _SIGNED_IN,
     ("POST", "/api/cleanup-generated-sounds"): _SIGNED_IN,
     ("POST", "/api/delete-generated-sounds"): _SIGNED_IN,
+    ("POST", "/api/sounds/level-profiles"): _SIGNED_IN,  # the caller's own files; asked by every scene load
     ("POST", "/api/calibrate-audio"): _METERED,
     ("POST", "/api/audio/post-process"): _METERED,
     ("POST", "/api/reprocess-sounds"): _METERED,

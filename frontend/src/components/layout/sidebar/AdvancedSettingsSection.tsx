@@ -64,15 +64,14 @@ import {
   DEFAULT_SPEED_OF_SOUND,
   SPEED_OF_SOUND_MIN,
   SPEED_OF_SOUND_MAX,
-  DEFAULT_DBFS,
-  DBFS_MIN,
-  DBFS_MAX,
+  LISTENING_GAIN,
   DEFAULT_DIFFUSION_STEPS,
   SHARE_SETTINGS,
   COLOR_SCALES,
   COLOR_SCALE_IDS,
 } from "@/utils/constants";
 import type { ColorScaleId } from "@/types/colorScale";
+import { useCanEdit } from "@/hooks/useCanEdit";
 
 function isProviderInstalled(modelKey: string, llmProviders: LLMProviders | null): boolean {
   if (!llmProviders) return true;
@@ -87,7 +86,6 @@ export interface AdvancedSettingsSectionProps {
   applyDenoising: boolean;
   trimSilence: boolean;
   applyNoiseReduction: boolean;
-  normalizeImpulseResponses: boolean;
   audioModel: string;
   llmModel: string;
   onGlobalStepsChange: (value: number) => void;
@@ -95,7 +93,6 @@ export interface AdvancedSettingsSectionProps {
   onApplyDenoisingChange: (value: boolean) => void;
   onTrimSilenceChange: (value: boolean) => void;
   onApplyNoiseReductionChange: (value: boolean) => void;
-  onNormalizeImpulseResponsesChange: (value: boolean) => void;
   onAudioModelChange: (value: string) => void;
   onLlmModelChange: (value: string) => void;
   onResetToDefaults: () => void;
@@ -152,7 +149,7 @@ type SettingKey =
   | 'llm-model' | 'tts-model' | 'tts-language' | 'audio-model'
   | 'diffusion-steps' | 'negative-prompt' | 'noise-reduction' | 'trim-silence'
   | 'listener-orientation' | 'spectrograms'
-  | 'base-spl' | 'output-device' | 'ambisonic-send' | 'ir-cache'
+  | 'listening-gain' | 'output-device' | 'ambisonic-send' | 'ir-cache'
   | 'share-link'
   | 'auto-save' | 'delete-history';
 
@@ -195,7 +192,7 @@ const SETTINGS: SettingEntry[] = [
   { section: 'rendering', key: 'ambisonic-send', terms: ['ambisonic send', 'ambisonics', 'ambix', 'multichannel', 'dante', 'holophonix', 'reaper', 'daw', 'b-format', 'stream', 'loudspeaker', 'dome'] },
   { section: 'rendering', key: 'spectrograms', terms: ['spectrograms', 'spectrogram'] },
   { section: 'rendering', key: 'ir-cache', terms: ['ir memory', 'impulse response', 'cache', 'memory', 'ram', 'performance'] },
-  { section: 'rendering', key: 'base-spl', terms: ['base level', 'base spl', 'spl', 'volume', 'db', 'decibel'] },
+  { section: 'rendering', key: 'listening-gain', terms: ['listening gain', 'gain', 'loudness', 'volume', 'level', 'spl', 'db', 'decibel', 'headroom'] },
 
   { section: 'share', key: 'share-link', terms: ['share', 'public link', 'embed', 'iframe', 'publish', 'read-only', 'link', 'viewer'] },
 
@@ -638,8 +635,10 @@ export function AdvancedSettingsSection({
     ttsLanguageRef.current?.focus();
   }, [activeSection, highlightTarget]);
 
-  const globalBaseDbfs = useAudioControlsStore((s) => s.globalBaseDbfs);
-  const setGlobalBaseDbfs = useAudioControlsStore((s) => s.setGlobalBaseDbfs);
+  // Scene listening gain: saved with the scene, so an edit (hidden in the share view).
+  const canEditScene = useCanEdit();
+  const listeningGainDb = useAudioControlsStore((s) => s.listeningGainDb);
+  const setListeningGainDb = useAudioControlsStore((s) => s.setListeningGainDb);
 
   const ttsLanguage = useAudioControlsStore((s) => s.ttsLanguage);
   const setTtsLanguage = useAudioControlsStore((s) => s.setTtsLanguage);
@@ -1041,17 +1040,17 @@ export function AdvancedSettingsSection({
                   </div>
                 </HoverTip>
               )}
-              {isVisible('base-spl') && (
+              {isVisible('listening-gain') && canEditScene && (
                 <RangeSlider
-                  label="Base Level"
-                  value={globalBaseDbfs}
-                  min={DBFS_MIN}
-                  max={DBFS_MAX}
+                  label="Listening gain"
+                  value={listeningGainDb}
+                  min={LISTENING_GAIN.MIN}
+                  max={LISTENING_GAIN.MAX}
                   step={1}
-                  unit="dBFS"
-                  onChange={setGlobalBaseDbfs}
-                  defaultValue={DEFAULT_DBFS}
-                  hoverText="Reference level in dBFS used in audio calibration for all generated sounds. Double-click to reset to -18 dBFS."
+                  unit="dB"
+                  onChange={setListeningGainDb}
+                  defaultValue={LISTENING_GAIN.NEW_SCENE_DB}
+                  hoverText={`Gain of the whole scene before the output limiter, saved with the scene. Sound levels are dB(A) at 1 m, so this sets how loud the calibrated scene plays. Double-click to reset to ${LISTENING_GAIN.NEW_SCENE_DB} dB.`}
                 />
               )}
               {isVisible('spectrograms') && (

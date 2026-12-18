@@ -10,13 +10,13 @@ import type { SoundGenerationConfig } from '@/types';
 import type { ScenarioSource } from '@/types/analysis';
 import {
   DEFAULT_BACKGROUND_DURATION_SECONDS,
-  DEFAULT_DBFS,
   SCENE_EDIT,
   SIMPLE_MODE,
   TTS_VOICES,
   resolveVoiceForCharacter,
 } from '@/utils/constants';
 import { newConfigId } from '@/utils/config-id';
+import { clampLevelDbA, defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { scenarioIdForGroup } from '@/utils/sceneZones';
 import { cleanStyle } from '@/utils/ttsStyle';
 import { applyMixOp } from './applyMix';
@@ -113,7 +113,7 @@ function addSound(ctx: SceneEditApplyContext, op: SceneEditOp): boolean {
     negative_prompt: '',
     seed_copies: copies,
     steps: SIMPLE_MODE.DIFFUSION_STEPS,
-    dbfs: DEFAULT_DBFS,
+    level_dba: defaultLevelDbA(op.category),
     interval_seconds: background ? 0 : SCENE_EDIT.DEFAULT_SOUND_DURATION_S,
     display_name: op.name,
     category: op.category,
@@ -152,8 +152,8 @@ function addSpeaker(ctx: SceneEditApplyContext, op: SceneEditOp): boolean {
     negative_prompt: '',
     seed_copies: op.lines.length,
     steps: SIMPLE_MODE.DIFFUSION_STEPS,
-    // The backend proposes a level for a styled speaker (a whisper plays quieter).
-    dbfs: op.db ?? DEFAULT_DBFS,
+    // The backend proposes a level (dB(A) at 1 m) for a styled speaker (a whisper plays quieter).
+    level_dba: op.db !== null ? clampLevelDbA(op.db, SPEECH_CATEGORY) : defaultLevelDbA(SPEECH_CATEGORY),
     interval_seconds: SCENE_EDIT.DEFAULT_SOUND_DURATION_S,
     display_name: op.character,
     category: SPEECH_CATEGORY,

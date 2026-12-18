@@ -18,9 +18,8 @@ import type { SoundEvent } from '@/types';
 
 interface SoundCardWaveSurferProps {
   audioUrl: string;
-  volumeDbfs: number;
-  /** Calibrated level of the audio file itself (preview gain is relative to this base). */
-  baseVolumeDbfs?: number;
+  /** Preview gain (dB) on the calibrated file: the sound's playback gain plus the listening gain. */
+  gainDb: number;
   isPlaying: boolean;
   isMuted?: boolean;
   silent?: boolean;
@@ -45,8 +44,7 @@ type DragPhase =
 
 export function SoundCardWaveSurfer({
   audioUrl,
-  volumeDbfs,
-  baseVolumeDbfs,
+  gainDb,
   isPlaying,
   isMuted = false,
   silent = false,
@@ -421,8 +419,7 @@ export function SoundCardWaveSurfer({
       onPlayPause={handlePlayPause}
       showShortcuts
       onStop={handleStop}
-      volumeDbfs={volumeDbfs}
-      baseVolumeDbfs={baseVolumeDbfs}
+      gainDb={gainDb}
       isMuted={isMuted}
       silent={silent}
       color={color}

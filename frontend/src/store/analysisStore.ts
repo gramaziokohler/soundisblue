@@ -60,7 +60,6 @@ import type { CardType } from '@/types/card';
 import { withSceneIds } from '@/utils/scene-id';
 import {
   API_BASE_URL,
-  DEFAULT_DBFS,
   DEFAULT_FOLEY_SOUND_DETAIL,
   DEFAULT_SCENE_LIVELINESS,
   DBFS_MIN,
@@ -100,6 +99,7 @@ import { captureGenerationSignature } from '@/utils/generationSignature';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
 import { withCrowdBed } from '@/utils/crowdBed';
 import { urlToDataUrl } from '@/utils/dataUrl';
+import { backendSoundLevelDbA, clampLevelDbA, defaultLevelDbA, legacyDbfsToDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { collectUnsharedSceneAudioUrls } from '@/utils/sceneAudioUrls';
 import {
   UNDO_HISTORY_LIMIT,
@@ -1779,14 +1779,14 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     s.name.trim().toLowerCase() !== 'silence',
                 )
                 .map((sound: any, i: number) => {
-                  let volumeDbfs = DEFAULT_DBFS;
+                  let levelDbA = defaultLevelDbA();
                   if (
                     audioConfig.analysisOptions.analyze_amplitudes &&
                     sound.max_amplitude_db !== null &&
                     isFinite(sound.max_amplitude_db)
                   ) {
-                    // max_amplitude_db is already measured in dBFS by SED analysis — use it directly.
-                    volumeDbfs = Math.max(DBFS_MIN, Math.min(-3, sound.max_amplitude_db));
+                    // max_amplitude_db is measured in dBFS by SED analysis: the legacy dBFS scale (+98).
+                    levelDbA = clampLevelDbA(legacyDbfsToDbA(Math.max(DBFS_MIN, Math.min(-3, sound.max_amplitude_db))));
                   }
                   let playbackInterval = LLM_SUGGESTED_INTERVAL_SECONDS;
                   if (
@@ -1810,7 +1810,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                     selected: true,
                     metadata: {
                       confidence: sound.confidence,
-                      dbfs: volumeDbfs,
+                      level_dba: levelDbA,
                       interval_seconds: playbackInterval,
                       duration_seconds: estimatedDuration,
                       detection_segments: sound.detection_segments ?? [],
@@ -1862,7 +1862,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                   entities: p.entities || (p.entity ? [p.entity] : undefined),
                   entity: p.entities?.[0] || p.entity || null, // backward compat
                   metadata: {
-                    dbfs: p.dbfs ?? DEFAULT_DBFS,
+                    level_dba: backendSoundLevelDbA({ level_dba: p.level_dba, volume_dbfs: p.dbfs }) ?? defaultLevelDbA(),
                     interval_seconds: p.interval_seconds || LLM_SUGGESTED_INTERVAL_SECONDS,
                     duration_seconds: p.duration_seconds || 10,
                   },
@@ -2048,8 +2048,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                 const normalizedCategory = (entry.category || '').toLowerCase().replace(/[\s-]+/g, '_');
                 const isSpeech = normalizedCategory === 'speech';
 
-                const splMatch = entry.spl?.match(/(-?\d+(?:\.\d+)?)/);
-                const dbfsVal = splMatch ? parseFloat(splMatch[1]) : DEFAULT_DBFS;
+                const levelDbA = parseLevelDbA(entry.spl, entry.category) ?? defaultLevelDbA(entry.category);
 
                 const durationSec = (() => {
                   const d = entry.duration ?? '';
@@ -2120,7 +2119,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                       }
                     : undefined,
                   metadata: {
-                    dbfs: dbfsVal,
+                    level_dba: levelDbA,
                     duration_seconds: durationSec,
                     interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
                     timestamps: entry.trigger?.type === 'absolute'

@@ -108,8 +108,8 @@ export function AnalysisResultContent({
             />
             {prompt.metadata && (
               <div className="card-title-info flex gap-3 pl-0 text-[10px]" style={{ color: 'var(--color-on-blue-muted)' }}>
-                {prompt.metadata.dbfs !== undefined && (
-                  <span>Level: {prompt.metadata.dbfs}dBFS</span>
+                {prompt.metadata.level_dba !== undefined && (
+                  <span>Level: {Math.round(prompt.metadata.level_dba)} dB(A)</span>
                 )}
                 {prompt.metadata.interval_seconds !== undefined && (
                   <span>Interval: {prompt.metadata.interval_seconds}s</span>

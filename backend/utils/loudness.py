@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.ndimage import minimum_filter1d, uniform_filter1d
-from scipy.signal import lfilter, resample_poly
+from scipy.signal import lfilter, resample_poly, sosfilt
 
 from config.constants import (
     DEFAULT_DBFS,
@@ -31,6 +31,9 @@ from config.constants import (
     K_WEIGHT_SHELF_HZ,
     K_WEIGHT_SHELF_Q,
     K_WEIGHT_SHELF_VB_EXPONENT,
+    LEVEL_PROFILE_DECIMALS,
+    LEVEL_PROFILE_DITHER_RMS,
+    LEVEL_PROFILE_DITHER_SEED,
     LIMITER_WINDOW_MS,
     LOUDNESS_ABSOLUTE_GATE_LUFS,
     LOUDNESS_BLOCK_OVERLAP,
@@ -43,6 +46,7 @@ from config.constants import (
     TRUE_PEAK_CHUNK_SAMPLES,
     TRUE_PEAK_OVERSAMPLE,
 )
+from utils.room_acoustics.filters import OCTAVE_BANDS_HZ, a_weighting_sos, octave_bank_sos
 
 _LUFS_OFFSET = -0.691  # BS.1770: loudness = -0.691 + 10 log10(mean square of the K-weighted signal)
 
@@ -104,6 +108,34 @@ def _power_to_lufs(power: np.ndarray | float) -> np.ndarray | float:
     return _LUFS_OFFSET + 10.0 * np.log10(np.maximum(power, 1e-20))
 
 
+def _blocks(size: int, sample_rate: int) -> tuple[np.ndarray, int]:
+    """(start of each gating block, block length) of a signal of ``size`` samples.
+
+    A clip shorter than one gating block is a single block of its own length.
+    """
+    block = max(1, int(round(LOUDNESS_BLOCK_S * sample_rate)))
+    if size <= block:
+        return np.array([0]), size
+    hop = max(1, int(round(block * (1.0 - LOUDNESS_BLOCK_OVERLAP))))
+    return np.arange(0, size - block + 1, hop), block
+
+
+def _block_power(squared: np.ndarray, starts: np.ndarray, block: int) -> np.ndarray:
+    """Mean of ``squared`` over each block (one cumulative sum, no per-block loop)."""
+    cumulative = np.concatenate(([0.0], np.cumsum(squared)))
+    return (cumulative[starts + block] - cumulative[starts]) / block
+
+
+def _gated(block_power: np.ndarray) -> np.ndarray | None:
+    """Mask of the blocks that pass both BS.1770 gates, or None when none passes the absolute gate."""
+    block_lufs = _power_to_lufs(block_power)
+    above_absolute = block_lufs > LOUDNESS_ABSOLUTE_GATE_LUFS
+    if not above_absolute.any():
+        return None
+    relative_gate = _power_to_lufs(block_power[above_absolute].mean()) + LOUDNESS_RELATIVE_GATE_LU
+    return above_absolute & (block_lufs > relative_gate)
+
+
 def measure_loudness_lufs(audio: np.ndarray, sample_rate: int) -> float | None:
     """Gated integrated loudness (ITU-R BS.1770) of a mono signal.
 
@@ -114,24 +146,57 @@ def measure_loudness_lufs(audio: np.ndarray, sample_rate: int) -> float | None:
     if x.size == 0:
         return None
 
-    weighted_sq = _k_weight(x, sample_rate) ** 2
-    block = max(1, int(round(LOUDNESS_BLOCK_S * sample_rate)))
-    if x.size <= block:
-        block_power = np.array([weighted_sq.mean()])
-    else:
-        hop = max(1, int(round(block * (1.0 - LOUDNESS_BLOCK_OVERLAP))))
-        starts = np.arange(0, x.size - block + 1, hop)
-        cumulative = np.concatenate(([0.0], np.cumsum(weighted_sq)))
-        block_power = (cumulative[starts + block] - cumulative[starts]) / block
+    starts, block = _blocks(x.size, sample_rate)
+    block_power = _block_power(_k_weight(x, sample_rate) ** 2, starts, block)
+    gated = _gated(block_power)
+    if gated is None:
+        return None
+    return float(_power_to_lufs(block_power[gated].mean()))
 
-    block_lufs = _power_to_lufs(block_power)
-    above_absolute = block_power[block_lufs > LOUDNESS_ABSOLUTE_GATE_LUFS]
-    if above_absolute.size == 0:
+
+def _power_db(power: float) -> float:
+    return float(10.0 * np.log10(max(power, 1e-20)))
+
+
+def measure_level_profile(audio: np.ndarray, sample_rate: int) -> dict | None:
+    """Level profile of a mono signal: ``{a_correction_db, octave_db}``, or None for silence.
+
+    Both are measured over the blocks the gated loudness keeps (``measure_loudness_lufs``), so the
+    silences of a sparse sound count as little as they do in its calibration:
+
+    * ``a_correction_db``: A-weighted level (IEC 61672-1) minus the gated loudness (LUFS). Playback
+      removes it from a sound's gain, so a file plays at its dB(A) and not at its loudness. 0 for
+      a 1 kHz tone, where both weightings are 0 dB (BS.1770's -0.691 offset cancels K's +0.691).
+    * ``octave_db``: unweighted level of each octave band 125 Hz - 8 kHz (room_acoustics' bank,
+      filtered causally) minus the A-weighted level; ``None`` for every band when the rate cannot
+      hold the bank.
+    """
+    x = np.asarray(audio, dtype=np.float64).reshape(-1)
+    if x.size == 0:
+        return None
+    dither = np.random.default_rng(LEVEL_PROFILE_DITHER_SEED).standard_normal(x.size)
+    x = x + LEVEL_PROFILE_DITHER_RMS * dither
+
+    starts, block = _blocks(x.size, sample_rate)
+    loudness_power = _block_power(_k_weight(x, sample_rate) ** 2, starts, block)
+    gated = _gated(loudness_power)
+    if gated is None:
         return None
 
-    relative_gate = _power_to_lufs(above_absolute.mean()) + LOUDNESS_RELATIVE_GATE_LU
-    gated = above_absolute[_power_to_lufs(above_absolute) > relative_gate]
-    return float(_power_to_lufs(gated.mean()))
+    def level(filtered: np.ndarray) -> float:
+        return _power_db(float(_block_power(filtered ** 2, starts, block)[gated].mean()))
+
+    a_level = level(sosfilt(a_weighting_sos(sample_rate), x))
+    try:
+        bank = octave_bank_sos(sample_rate)
+    except ValueError:  # below about 11.3 kHz the 8 kHz band does not fit
+        bank = None
+    octave_db = [
+        round(level(sosfilt(bank[band][0], x)) - a_level, LEVEL_PROFILE_DECIMALS) if bank else None
+        for band in OCTAVE_BANDS_HZ
+    ]
+    lufs = float(_power_to_lufs(loudness_power[gated].mean()))
+    return {"a_correction_db": round(a_level - lufs, LEVEL_PROFILE_DECIMALS), "octave_db": octave_db}
 
 
 def true_peak_envelope(audio: np.ndarray) -> np.ndarray:

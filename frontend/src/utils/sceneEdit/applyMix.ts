@@ -6,11 +6,12 @@
 
 import { useAudioControlsStore } from '@/store';
 import type { SceneEditOp } from '@/types/sceneEdit';
-import { DBFS_MAX, DBFS_MIN } from '@/utils/constants';
-import { clamp, configAt, patchConfig, resolveTargets, type SceneEditApplyContext } from './applyContext';
+import { clampLevelDbA } from '@/lib/audio/utils/calibrated-level';
+import { configAt, patchConfig, resolveTargets, type SceneEditApplyContext } from './applyContext';
 import { cardEvents } from './sceneCards';
 import { cardLevelDb } from './snapshot';
 
+/** `db` / `delta_db` are dB(A) at 1 m; the result is clamped to the card's category band. */
 function setLevel(ctx: SceneEditApplyContext, op: SceneEditOp): boolean {
   const indices = resolveTargets(ctx, op);
   const audio = useAudioControlsStore.getState();
@@ -18,10 +19,10 @@ function setLevel(ctx: SceneEditApplyContext, op: SceneEditOp): boolean {
     const config = configAt(index);
     if (!config) return;
     const events = cardEvents(index);
-    const current = cardLevelDb(config, events[0]?.id ?? null, events[0]?.volume_dbfs);
-    const next = clamp(op.db ?? current + (op.delta_db ?? 0), DBFS_MIN, DBFS_MAX);
+    const current = cardLevelDb(config, events[0]?.id ?? null, events[0]?.level_dba);
+    const next = clampLevelDbA(op.db ?? current + (op.delta_db ?? 0), config.category);
     if (events.length === 0) {
-      patchConfig(index, { dbfs: next });
+      patchConfig(index, { level_dba: next });
       return;
     }
     // Every variant: the timeline may play any copy of the track.

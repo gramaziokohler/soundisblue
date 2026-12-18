@@ -34,6 +34,7 @@ from config.constants import (
     DEFAULT_DBFS,
     DEFAULT_GUIDANCE_SCALE,
     JOB_TYPE_SOUND,
+    SPL_AT_0_DBFS,
     TANGOFLUX_IDLE_UNLOAD_S,
     TANGOFLUX_RESIDENT,
     TANGOFLUX_WARMUP_DURATION_SECONDS,
@@ -216,6 +217,8 @@ class GpuRunner:
                 "total_copies": clip["total_copies"],
                 "position": clip.get("position", [0, 0, 0]),
                 "volume_dbfs": clip["dbfs"],
+                # dB(A) at 1 m; a clip queued before levels were dB(A) has only its dBFS.
+                "level_dba": clip.get("level_dba", clip["dbfs"] + SPL_AT_0_DBFS),
                 "interval_seconds": clip.get("interval_seconds", 0),
             }
             if clip.get("entity_index") is not None:

@@ -2,7 +2,7 @@
 
 /** Pre-generation sound card content wrapping the mode configuration UI with the shared body, volume and position controls. */
 
-import { DEFAULT_DBFS } from '@/utils/constants';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 import { SoundConfigContent, type SoundConfigContentProps } from './SoundConfigContent';
 import { SoundCardBody } from './SoundCardBody';
 import { SearchBar } from '@/components/ui/SearchBar';
@@ -40,7 +40,8 @@ export function SoundPreContent(props: SoundPreContentProps) {
   const { config, index, onUpdateConfig, settingsOnly = false, ...configProps } = props;
 
   // ── Derive shared-control values from config ──────────────────────────────
-  const volumeDbfs = config.dbfs ?? DEFAULT_DBFS;
+  const categoryDefaultDbA = defaultLevelDbA(config.category);
+  const levelDbA = config.level_dba ?? categoryDefaultDbA;
 
   // Entity is linked when config.entity exists
   const entityIndex: number | undefined = config.entity
@@ -112,7 +113,8 @@ export function SoundPreContent(props: SoundPreContentProps) {
           {...configProps}
         />
       }
-      volumeDbfs={volumeDbfs}
+      levelDbA={levelDbA}
+      defaultLevelDbA={categoryDefaultDbA}
       position={displayedPosition}
       entityIndex={entityIndex}
       directivity={config.directivity}

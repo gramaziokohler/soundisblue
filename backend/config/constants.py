@@ -91,22 +91,48 @@ EVENT_DBFS_DEFAULT = -22.0   # an event the LLM gave no level
 SPEECH_DBFS_MIN = -24.0
 SPEECH_DBFS_MAX = -14.0
 SPEECH_DBFS_DEFAULT = -19.0  # a speech entry the LLM gave no level
-# A speech entry's delivery style (TTS `speech_metadata.style`) moves its level band:
-# every TTS file is calibrated to the same loudness anchor, so a whisper would
-# otherwise play as loud as normal talk. First matching row wins (keywords are
-# matched as substrings of the lower-cased style). Used by utils/speech_style.py
-# for the orchestrator clamp/prompt and the scene-edit level proposal; mirrored
-# by TTS_STYLE_PRESETS in frontend/src/utils/constants.ts.
-SPEECH_STYLE_LEVELS = (
+
+# Calibrated levels: every sound's level is dB(A) at 1 m from its source (a global room
+# tone: dB(A) in the room). Mirrors SOURCE_LEVEL and LEVEL_DBA in
+# frontend/src/utils/constants.ts. A legacy dBFS level is dB(A) - SPL_AT_0_DBFS.
+SPL_AT_0_DBFS = 98.0  # dB(A) at 1 m of a sound played at 0 dBFS: the fixed anchor of the scale
+LEVEL_DBA_MIN = 20.0
+LEVEL_DBA_MAX = 110.0
+# Speech effort levels, dB(A) at 1 m (ISO 9921:2003 Table A.1: relaxed 54, normal 60,
+# raised 66, loud 72, shouted (very loud) 78). A speech entry's delivery style (TTS
+# `speech_metadata.style`) picks its row; no keyword = normal. First matching row wins
+# (keywords are substrings of the lower-cased style). Used by utils/speech_style.py for
+# the orchestrator clamp / prompt and the scene-edit level proposal; the style presets
+# the user picks are TTS_STYLE in frontend/src/utils/constants.ts.
+SPEECH_EFFORT_NORMAL_DBA = 60.0
+SPEECH_EFFORT_LEVELS_DBA = (
+    # ISO 9921 has no whisper level: 45 dB(A) at 1 m is a placeholder (plan R7), 15 dB under normal talk.
     {"key": "whisper", "keywords": ("whisper", "under their breath", "under his breath", "under her breath", "hushed"),
-     "min": -34.0, "max": -26.0, "default": -30.0},
-    {"key": "shout", "keywords": ("shout", "yell", "scream", "call out", "calling out", "bellow", "cheer"),
-     "min": -16.0, "max": -9.0, "default": -12.0},
-    {"key": "loud", "keywords": ("loud", "angry", "furious", "projecting", "announc"),
-     "min": -20.0, "max": -12.0, "default": -15.0},
-    {"key": "soft", "keywords": ("soft", "quiet", "gentle", "murmur", "mumbl", "tired", "sleepy", "sad", "shy"),
-     "min": -27.0, "max": -19.0, "default": -23.0},
+     "level": 45.0},
+    {"key": "shouted", "keywords": ("shout", "yell", "scream", "call out", "calling out", "bellow", "cheer"),
+     "level": 78.0},
+    {"key": "loud", "keywords": ("loud", "angry", "furious"),
+     "level": 72.0},
+    {"key": "raised", "keywords": ("raised", "projecting", "announc", "lectur", "presenting", "addressing"),
+     "level": 66.0},
+    {"key": "relaxed", "keywords": ("soft", "quiet", "gentle", "murmur", "mumbl", "tired", "sleepy", "sad", "shy"),
+     "level": 54.0},
 )
+# Half width of the band an orchestrator level may take around a style's effort level, dB
+# (utils/speech_style.speech_level_band): normal talk 55-65 dB(A).
+SPEECH_EFFORT_BAND_DB = 5.0
+# Level bands and defaults per sound category, dB(A) at 1 m (= LEVEL_DBA.CLAMP / DEFAULTS in the frontend).
+LEVEL_DBA_CLAMP = {"speech": (35.0, 85.0), "sound_event": (30.0, 105.0), "background": (20.0, 80.0)}
+LEVEL_DBA_DEFAULTS = {"speech": SPEECH_EFFORT_NORMAL_DBA, "sound_event": 65.0, "background": 40.0}
+# Level profile of a sound file (utils/loudness.measure_level_profile, POST /api/sounds/level-profiles)
+LEVEL_PROFILE_DECIMALS = 2
+# White noise this far under full scale (RMS) is added before the filters: a file with digital
+# silence otherwise drives the filter states into subnormal numbers, 60 times slower to compute
+# (a 30 s file with 25 s of silence: 12.7 s instead of 0.2 s). It is 1e-40 in power, far under
+# the BS.1770 absolute gate.
+LEVEL_PROFILE_DITHER_RMS = 1e-20
+LEVEL_PROFILE_DITHER_SEED = 0
+LEVEL_PROFILES_MAX_FILES = 200  # files of one POST /api/sounds/level-profiles
 TTS_STYLE_MAX_CHARS = 200  # delivery-style instruction sent with a TTS request
 
 # Speed of sound (shared by all simulation methods)

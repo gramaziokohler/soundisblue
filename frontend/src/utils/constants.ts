@@ -670,9 +670,43 @@ export const DEFAULT_DIFFUSION_STEPS = 50;
 export const DEFAULT_SEED_COPIES = 1;
 /** Maximum number of audio variants generated per sound card (matches the Variants slider). */
 export const MAX_SEED_COPIES = 5;
+/** Calibration level of a sound file (dBFS): the files' base (`globalBaseDbfs`), not a sound's level. */
 export const DEFAULT_DBFS = -18;
 export const DBFS_MIN = -60;
-export const DBFS_MAX = 0;
+
+/**
+ * Level of a sound: dB(A) at 1 m from the source (a global room tone: dB(A) in the room).
+ * Playback gain follows from it (lib/audio/utils/calibrated-level.ts); per-category
+ * defaults and clamps apply where a level is created (LLM, scene edit, new cards).
+ */
+export const LEVEL_DBA = {
+  MIN: 20,
+  MAX: 110,
+  DEFAULTS: { speech: 60, sound_event: 65, background: 40 },
+  CLAMP: { speech: [35, 85], sound_event: [30, 105], background: [20, 80] },
+  /** Highest playback gain of a sound over its file's calibration base (dB). */
+  MAX_GAIN_OVER_BASE_DB: 30,
+} as const;
+
+/**
+ * Scene listening gain (dB) on the master bus, before the limiter: calibrated levels
+ * play quieter than the old dBFS faders (speech at 60 dB(A) is 20 dB under a default
+ * sound), so a new scene starts at +20 dB; a scene saved before it has none (0 dB).
+ */
+export const LISTENING_GAIN = { NEW_SCENE_DB: 20, MIN: -20, MAX: 40 } as const;
+
+/**
+ * Level profiles of sound files (POST /api/sounds/level-profiles, hooks/useLevelProfiles.ts):
+ * files per request (at most backend LEVEL_PROFILES_MAX_FILES), small so profiles arrive as
+ * they are measured.
+ */
+export const LEVEL_PROFILE = { BATCH_FILES: 20 } as const;
+
+/**
+ * `version` of a saved scene (soundscape.json). 1.1 stores levels as dB(A) at 1 m
+ * (`level_dba`) next to the legacy dBFS fields; 1.0 (or no version) stored dBFS only.
+ */
+export const SCENE_DOCUMENT_VERSION = { CURRENT: '1.1', DBFS_LEVELS: '1.0' } as const;
 
 // Scenario / Foley Artist — "Sound detail" level sent as `sound_detail` to
 // /api/foley-artist. Mirrors FOLEY_SOUND_DETAIL_LEVELS in backend/config/constants.py.
@@ -906,7 +940,7 @@ export const TTS_DEFAULT_LANGUAGE = "English";
  * TTS delivery style (card field `voice_style`, Gemini `speech_metadata.style`).
  * Helpers are one-click English directions the card toggles in/out of the
  * comma-separated style text. Their level effect lives in the backend
- * (SPEECH_STYLE_LEVELS in backend/config/constants.py): whisper/soft play quieter,
+ * (SPEECH_EFFORT_LEVELS_DBA in backend/config/constants.py): whisper/soft play quieter,
  * shout/angry louder when the scene is orchestrated.
  */
 export const TTS_STYLE = {
@@ -1073,7 +1107,6 @@ export const DEFAULT_SOUND_CONFIG = {
   negative_prompt: "",
   seed_copies: DEFAULT_SEED_COPIES,
   interval_seconds: 0,
-  dbfs: DEFAULT_DBFS
 };
 
 // Audio Playback Configuration
@@ -1263,14 +1296,15 @@ export const SED_MIN_CONFIDENCE = 0.05;
 // UI Slider Configuration (Sound Overlays)
 // ============================================================================
 
-// Volume Slider Settings
+// Level slider of a sound (sound card, DAW track): dB(A) at 1 m from the source
 export const UI_VOLUME_SLIDER = {
-  MIN: DBFS_MIN,      // Minimum volume in dBFS (quiet)
-  MAX: DBFS_MAX,      // Maximum volume in dBFS (0 = digital full scale / clipping)
-  STEP: 1,            // Step size for volume adjustments
-  LABEL: 'Volume (dBFS)',
-  MIN_LABEL: `${DBFS_MIN}`,
-  MAX_LABEL: `${DBFS_MAX}`
+  MIN: LEVEL_DBA.MIN,   // At the minimum the sound is muted
+  MAX: LEVEL_DBA.MAX,
+  STEP: 1,
+  UNIT: 'dB(A)',
+  /** Label of a positioned sound's level, and of a global room tone (no origin, same level everywhere). */
+  LABEL: 'Level at 1 m',
+  ROOM_TONE_LABEL: 'Level in the room',
 } as const;
 
 // Variability (per-track jitter) Slider Settings
@@ -1344,12 +1378,6 @@ export const IR_LOW_ENERGY_THRESHOLD = 0.01;
 
 // Impulse Response Processing Constants
 export const IMPULSE_RESPONSE = {
-  // Normalization scale factor (0.5 = -6dB headroom for convolution)
-  NORMALIZATION_SCALE: 1,
-
-  // Minimum amplitude threshold for normalization (avoid amplifying silence)
-  MIN_AMPLITUDE_THRESHOLD: 0.001,
-
   // Fade-in length in samples to prevent clicks
   FADE_IN_SAMPLES: 64,
 
@@ -1503,7 +1531,8 @@ export const AUDIO_CONTROL = {
   // Volume limits (linear gain values)
   SOURCE_VOLUME: {
     MIN: 0.0,
-    MAX: 5.0,  // Allows +20dB boost above baseline
+    // A sound may play up to LEVEL_DBA.MAX_GAIN_OVER_BASE_DB over its file (calibrated-level.ts).
+    MAX: 10 ** (LEVEL_DBA.MAX_GAIN_OVER_BASE_DB / 20),
   },
   
   // Master volume limits (linear gain values)
@@ -1512,6 +1541,9 @@ export const AUDIO_CONTROL = {
     MAX: 1.0,   // Unity gain maximum
     RESET: 0.8, // Value restored by "unmute" / slider double-click
   },
+
+  // Time constant of the scene listening-gain ramp (AudioOrchestrator.setListeningGainDb)
+  LISTENING_GAIN_RAMP_SEC: 0.02,
   
   // Master-bus safety limiter (DynamicsCompressorNode, live playback) — also the
   // ceiling of the export's post-render limiter. Every file is loudness-calibrated
@@ -2274,8 +2306,9 @@ export const GRID_HEATMAP = {
 /** Live source levels of a simulated map (lib/acoustics/source-levels.ts). */
 export const SOURCE_LEVEL = {
   /**
-   * Source level at 1 m (dB SPL) of a sound whose fader is at 0 dBFS: a sound at the
-   * default -18 dBFS radiates 80 dB at 1 m. A grid heatmap's absolute level follows this.
+   * Anchor of the level scale: a sound at L dB(A) at 1 m plays with gain L − 98 dBFS before the
+   * file's calibration base (lib/audio/utils/calibrated-level.ts); a legacy level in dBFS reads
+   * as dBFS + 98 dB(A) (the old default -18 dBFS = 80 dB(A)).
    */
   SPL_AT_0_DBFS: 98,
 } as const;

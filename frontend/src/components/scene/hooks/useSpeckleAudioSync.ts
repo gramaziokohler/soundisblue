@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import { useAudioControlsStore } from '@/store/audioControlsStore';
 import { useSoundscapeStore } from '@/store/soundscapeStore';
-import { DEFAULT_DBFS } from '@/utils/constants';
+import { legacyDbfsToDbA, levelResolver, playbackGain } from '@/lib/audio/utils/calibrated-level';
 import { computeMuteSolo } from '@/lib/audio/utils/mute-solo';
 import { groupVolumeOffsetDb } from '@/lib/audio/utils/scene-groups';
 import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
@@ -28,10 +28,11 @@ export function useSpeckleAudioSync({
   globalSoundSpeed: number;
 }) {
   // Calibration anchor: every generated/processed WAV is normalized to this
-  // level, so playback gain = target − globalBaseDbfs. This is what makes the
-  // orchestrator's per-sound SPL (stored in event.volume_dbfs) audible instead
-  // of every source playing at the uniform anchor.
+  // level, so the playback gain follows from each sound's dB(A) at 1 m
+  // (event.level_dba / its fader) relative to it (lib/audio/utils/calibrated-level.ts).
   const globalBaseDbfs = useAudioControlsStore((s) => s.globalBaseDbfs);
+  // Scene listening gain on the master bus (before the limiter).
+  const listeningGainDb = useAudioControlsStore((s) => s.listeningGainDb);
   // Each background card's own "Global" toggle lives on its config.
   const soundConfigs = useSoundscapeStore((s) => s.soundConfigs);
   // Re-run the global sync once the sphere manager exists (it may come up after the data).
@@ -42,35 +43,29 @@ export function useSpeckleAudioSync({
   const groupVolumesDb = useAudioControlsStore((s) => s.groupVolumesDb);
 
   // ============================================================================
-  // Effect - Apply Volume Changes (dBFS-based)
+  // Effect - Apply Levels (dB(A) at 1 m → playback gain)
   // ============================================================================
   useEffect(() => {
     if (audioOrchestrator && soundscapeData) {
       // A track's fader writes soundVolumes keyed by the PRIMARY (lowest copy_index)
-      // sound id. A clip overridden to a different variant plays a sibling event with
-      // its own id, so it wouldn't otherwise see the fader move — resolve one override
-      // per prompt_index group and apply it to every sibling that doesn't have its own.
-      const promptVolumeOverride = new Map<number, number>();
-      soundscapeData.forEach((se) => {
-        const pi = (se as any).prompt_index ?? 0;
-        if (soundVolumes[se.id] !== undefined && !promptVolumeOverride.has(pi)) {
-          promptVolumeOverride.set(pi, soundVolumes[se.id]);
-        }
-      });
-
+      // sound id; an overridden clip plays a sibling, which follows that fader
+      // (levelResolver). A sound without a level plays at its file level (unity gain).
+      // The group fader is a relative dB offset added to the dB(A) level.
+      const levelOf = levelResolver(
+        soundscapeData, soundVolumes, legacyDbfsToDbA(globalBaseDbfs),
+        (pi) => groupVolumeOffsetDb(groupOfPrompt, pi, groupVolumesDb),
+      );
       soundscapeData.forEach((soundEvent) => {
-        const pi = (soundEvent as any).prompt_index ?? 0;
-        const trackVolumeDbfs = soundVolumes[soundEvent.id] ?? promptVolumeOverride.get(pi) ?? soundEvent.volume_dbfs ?? DEFAULT_DBFS;
-        const targetVolumeDbfs = trackVolumeDbfs + groupVolumeOffsetDb(groupOfPrompt, pi, groupVolumesDb);
-
-        const dbDiff = targetVolumeDbfs - globalBaseDbfs;
-        const gainFactor = Math.pow(10, dbDiff / 20);
-        const clampedGain = Math.max(0.0, Math.min(10.0, gainFactor));
-
-        audioOrchestrator.setSourceVolume(soundEvent.id, clampedGain);
+        const level = levelOf(soundEvent.id) ?? legacyDbfsToDbA(globalBaseDbfs);
+        const gain = playbackGain(level, globalBaseDbfs, soundEvent.level_profile?.a_correction_db ?? 0);
+        audioOrchestrator.setSourceVolume(soundEvent.id, gain);
       });
     }
   }, [soundVolumes, soundscapeData, audioOrchestrator, globalBaseDbfs, groupOfPrompt, groupVolumesDb]);
+
+  useEffect(() => {
+    audioOrchestrator?.setListeningGainDb(listeningGainDb);
+  }, [audioOrchestrator, listeningGainDb]);
 
   // ============================================================================
   // Effect - Push Mute/Solo State (audio engine + spheres)

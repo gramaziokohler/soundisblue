@@ -11,9 +11,8 @@ from __future__ import annotations
 import json
 
 from config.constants import (
-    DBFS_MAX,
-    DBFS_MIN,
     DEFAULT_LLM_MODEL,
+    LEVEL_DBA_CLAMP,
     SCENE_EDIT_HISTORY_MAX_MESSAGES,
     SCENE_EDIT_HISTORY_MESSAGE_MAX_CHARS,
     SCENE_EDIT_INSTRUCTION_MAX_CHARS,
@@ -27,7 +26,7 @@ from config.constants import (
     SCENE_EDIT_SOUND_DURATION_RANGE_S,
     SCENE_EDIT_TEMPERATURE,
     SOUND_POSITION_WALL_MARGIN_M,
-    SPEECH_DBFS_DEFAULT,
+    SPEECH_EFFORT_NORMAL_DBA,
     TTS_CHARACTER_NAMES,
     TTS_INLINE_VOCAL_TAGS,
 )
@@ -41,7 +40,7 @@ from models.schemas import (
 from services.llm_service import LLMService
 from utils.spatial import clamp_position, room_extents_text
 from utils.speech_characters import canonical_character, characters_by_gender
-from utils.speech_style import clean_style, proposed_speech_dbfs
+from utils.speech_style import clean_style, proposed_speech_level
 
 # Ops that act on existing sound cards (need at least one valid target).
 _TARGET_OPS = {
@@ -57,10 +56,22 @@ _NEW_SOUND_OPS = {"add_sound", "add_speaker"}
 _BACKGROUND_CATEGORY = "background sound"
 _EVENT_CATEGORY = "sound event"
 _OMNI_PRESET = "omni"
+# LEVEL_DBA_CLAMP keys of the snapshot's card kinds / categories
+_SPEECH_LEVEL_KEY, _EVENT_LEVEL_KEY, _BACKGROUND_LEVEL_KEY = "speech", "sound_event", "background"
 
-_OP_REFERENCE = """\
-MIX (instant, no regeneration)
-- set_level {targets, db | delta_db}: absolute level in dBFS (-60..0) or a relative change in dB.
+
+def _level_range(key: str) -> str:
+    lo, hi = LEVEL_DBA_CLAMP[key]
+    return f"{lo:g}-{hi:g}"
+
+
+_OP_REFERENCE = (
+    "MIX (instant, no regeneration)\n"
+    "- set_level {targets, db | delta_db}: absolute level in dB(A) at 1 m from the source "
+    f"(speech {_level_range(_SPEECH_LEVEL_KEY)}, normal talk {SPEECH_EFFORT_NORMAL_DBA:g}; "
+    f"sound events {_level_range(_EVENT_LEVEL_KEY)}; background sounds {_level_range(_BACKGROUND_LEVEL_KEY)}; "
+    "a background without an origin: in the room) or a relative change in dB.\n"
+) + """\
   "Too loud" = delta_db about -6; "a bit" = -3; "much" = -10. Prefer delta_db.
 - mute / unmute / solo / unsolo {targets}
 - set_loopable {targets, on}: make a sound loop seamlessly (beds, machinery).
@@ -219,6 +230,19 @@ def _lines(lines: list[str]) -> list[str]:
     return [line.strip() for line in lines if line and line.strip()][:SCENE_EDIT_MAX_LINES]
 
 
+def _level_key(kind: str, category: str) -> str:
+    """LEVEL_DBA_CLAMP key of a card: speech, background or (anything else) sound event."""
+    if kind == "speech":
+        return _SPEECH_LEVEL_KEY
+    return _BACKGROUND_LEVEL_KEY if _BACKGROUND_LEVEL_KEY in (category or "").lower() else _EVENT_LEVEL_KEY
+
+
+def _level_band(keys) -> tuple[float, float]:
+    """The dB(A) band that holds every one of these categories (the frontend clamps each card to its own)."""
+    bands = [LEVEL_DBA_CLAMP[key] for key in keys]
+    return min(lo for lo, _ in bands), max(hi for _, hi in bands)
+
+
 def _placement(op: SceneEditOp, room: dict | None) -> bool:
     """Clamp the agent's ``position`` inside the room (in place). True when it is usable.
 
@@ -236,6 +260,7 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
     duration = snapshot.duration_s
     cards = {c.ref: c for c in snapshot.cards}
     speech_refs = {ref for ref, c in cards.items() if c.kind == "speech"}
+    level_keys = {ref: _level_key(c.kind, c.category) for ref, c in cards.items()}
     used_characters = {c.character for c in snapshot.cards if c.character}
     new_refs: set[str] = set()
     new_speech_refs: set[str] = set()
@@ -265,7 +290,7 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
 
         if op.op == "set_level":
             if op.db is not None:
-                op.db = _clamp(op.db, DBFS_MIN, DBFS_MAX)
+                op.db = _clamp(op.db, *_level_band(level_keys[t] for t in op.targets))
                 op.delta_db = None
             elif op.delta_db is not None:
                 op.delta_db = _clamp(op.delta_db, -SCENE_EDIT_LEVEL_DELTA_MAX_DB, SCENE_EDIT_LEVEL_DELTA_MAX_DB)
@@ -343,8 +368,8 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
             # Propose the style's level (a neutral style goes back to normal talk)
             # unless the agent set one itself.
             if op.db is None:
-                op.db = proposed_speech_dbfs(op.style) or SPEECH_DBFS_DEFAULT
-            op.db = _clamp(op.db, DBFS_MIN, DBFS_MAX)
+                op.db = proposed_speech_level(op.style) or SPEECH_EFFORT_NORMAL_DBA
+            op.db = _clamp(op.db, *LEVEL_DBA_CLAMP[_SPEECH_LEVEL_KEY])
         elif op.op == "rename_scene":
             op.title = op.title.strip()
             if not op.title:
@@ -390,12 +415,13 @@ def normalise_plan(plan: SceneEditPlan, snapshot: SceneEditSnapshot) -> tuple[li
                 op.character = character
                 op.style = clean_style(op.style)
                 if op.db is None:
-                    op.db = proposed_speech_dbfs(op.style)
+                    op.db = proposed_speech_level(op.style)
                 if op.db is not None:
-                    op.db = _clamp(op.db, DBFS_MIN, DBFS_MAX)
+                    op.db = _clamp(op.db, *LEVEL_DBA_CLAMP[_SPEECH_LEVEL_KEY])
                 used_characters.add(character)
                 new_speech_refs.add(ref)
             new_refs.add(ref)
+            level_keys[ref] = _level_key("speech" if op.op == "add_speaker" else "foley", op.category)
 
         ops.append(op)
     return ops, warnings

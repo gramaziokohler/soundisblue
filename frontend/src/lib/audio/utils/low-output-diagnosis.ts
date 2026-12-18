@@ -11,7 +11,7 @@
  *
  * Usage:
  * ```ts
- * const hint = diagnoseLowOutput(diag, { normalizeEnabled, timelineOpen });
+ * const hint = diagnoseLowOutput(diag, { timelineOpen });
  * ```
  */
 
@@ -23,8 +23,6 @@ import type {
 } from '@/types/audio';
 
 export interface LowOutputContext {
-  /** IR peak normalization is already on (global audio setting). */
-  normalizeEnabled: boolean;
   /** The DAW timeline panel is open (no need to offer opening it). */
   timelineOpen: boolean;
 }
@@ -111,10 +109,8 @@ export function diagnoseLowOutput(
       if (loudestIRDb < LOW_OUTPUT_HINT.LOW_IR_GAIN_DB) {
         return {
           id: 'low-ir',
-          message: ctx.normalizeEnabled
-            ? `The active simulation's impulse responses are very quiet (${Math.round(loudestIRDb)} dB). Raise the IR gain in the simulation card.`
-            : `The active simulation's impulse responses are very quiet (${Math.round(loudestIRDb)} dB).`,
-          action: ctx.normalizeEnabled ? null : { kind: 'normalize-irs', label: 'Normalize IRs' },
+          message: `The active simulation's impulse responses are very quiet (${Math.round(loudestIRDb)} dB). Raise the IR gain in the simulation card.`,
+          action: null,
         };
       }
     }

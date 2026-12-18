@@ -1323,6 +1323,7 @@ export function SoundGenerationSection({
               isPreviewPlaying={previewingSoundId === generatedSound.id}
               isMuted={isMuted}
               soundVolumes={soundVolumes}
+              isRoomTone={isConfigGlobal(config)}
               onPreviewPlayPause={onPreviewPlayPause}
               onPreviewStop={onPreviewStop}
               onVolumeChange={onVolumeChange}

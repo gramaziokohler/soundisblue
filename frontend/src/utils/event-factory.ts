@@ -8,6 +8,7 @@
 import type { SoundEvent, SoundGenerationConfig, MeshGeometry } from "@/types";
 // import { calculateSoundPositionWithSpacing, type GeometryBounds } from "@/utils/positioning"; // Bounding-box positioning removed — camera-front placement used instead
 import { DEFAULT_SOUND_CONFIG } from "@/utils/constants";
+import { defaultLevelDbA } from "@/lib/audio/utils/calibrated-level";
 import { cardEventId } from "@/utils/config-id";
 
 /**
@@ -80,7 +81,7 @@ export function createSoundEventFromUpload(
     prompt_index: originalIndex,
     config_id: config.config_id,
     total_copies: 1,
-    volume_dbfs: config.dbfs ?? DEFAULT_SOUND_CONFIG.dbfs, // Default to -18 dBFS
+    level_dba: config.level_dba ?? defaultLevelDbA(config.category), // dB(A) at 1 m
     interval_seconds: config.interval_seconds ?? DEFAULT_SOUND_CONFIG.interval_seconds, // 0 = back-to-back auto loop
     isUploaded: true, // Mark as uploaded sound
     // Include entity_index (primary) and entity_indices (all) if entities are present.

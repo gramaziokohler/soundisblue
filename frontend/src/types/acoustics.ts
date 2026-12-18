@@ -408,7 +408,6 @@ export interface ImportIRsSimulationConfig extends BaseSimulationConfig {
    * 0 = unchanged, positive raises peaks toward clipping, negative lowers toward mute.
    */
   irGain?: number;
-  irNormalizeEnabled?: boolean;
 }
 
 /**

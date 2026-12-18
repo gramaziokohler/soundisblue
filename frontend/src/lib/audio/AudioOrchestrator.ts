@@ -69,6 +69,7 @@ import { AUDIO_CONTROL, AUDIO_SAMPLE_RATE, DEFAULT_SPEED_OF_SOUND, API_BASE_URL,
 import { registerOutputDeviceTarget } from './output-device';
 import type { AudioContextHealth, AudioMemoryStats } from '@/types';
 import { OutputLevelMeter } from './utils/output-level-meter';
+import { dbfsToLinear } from '@/utils/utils';
 import { AmbisonicSendController } from './output/AmbisonicSendController';
 
 export class AudioOrchestrator implements IAudioOrchestrator {
@@ -184,9 +185,8 @@ export class AudioOrchestrator implements IAudioOrchestrator {
   private irMappingToken = 0;
   private irSwapState: IRSwapState = { phase: 'idle', loaded: 0, total: 0 };
   private irSwapListeners = new Set<(state: IRSwapState) => void>();
-  /** Card IR gain / normalize, applied with the IRs they belong to (deferred while a swap prepares). */
+  /** Card IR gain, applied with the IRs it belongs to (deferred while a swap prepares). */
   private irGainOffset = 0;
-  private irNormalize = false;
 
   // Per-source IR resolve sequence. Bumped every time a source's position asks for
   // a new simulation IR. Async downloads only apply when their sequence is still the
@@ -271,6 +271,11 @@ export class AudioOrchestrator implements IAudioOrchestrator {
   // Limiter node to prevent harsh clipping
   private limiter: DynamicsCompressorNode | null = null;
 
+  // Scene listening gain on the master bus, right before the limiter: every mode
+  // output and the binaural decoder feed it (calibrated dB(A) levels need headroom).
+  private listeningGain: GainNode | null = null;
+  private listeningGainDb = 0;
+
   // Final-output probe (limiter → meter → destination): what the user actually hears.
   private outputMeter: OutputLevelMeter | null = null;
 
@@ -298,6 +303,9 @@ export class AudioOrchestrator implements IAudioOrchestrator {
     this.outputMeter = new OutputLevelMeter(audioContext);
     this.limiter.connect(this.outputMeter.node);
     this.outputMeter.node.connect(audioContext.destination);
+    this.listeningGain = audioContext.createGain();
+    this.listeningGain.gain.value = dbfsToLinear(this.listeningGainDb);
+    this.listeningGain.connect(this.limiter);
 
     // Multichannel ambisonic send: follows the active mode's pre-decoder bus
     // across every graph rebuild (mode switch, order change, IR order change).
@@ -397,20 +405,20 @@ export class AudioOrchestrator implements IAudioOrchestrator {
    * so both its input and its output need reconnecting.
    */
   private wireAnechoicToDecoder(mode: AnechoicMode): void {
-    if (!this.binauralDecoder?.isReady() || !this.limiter) return;
+    if (!this.binauralDecoder?.isReady() || !this.listeningGain) return;
     safeConnect(mode.getOutputNode(), this.binauralDecoder.getInputNode());
-    safeConnect(this.binauralDecoder.getOutputNode(), this.limiter);
+    safeConnect(this.binauralDecoder.getOutputNode(), this.listeningGain);
     // Anechoic encodes world-space; delegate head rotation to the decoder
     this.binauralDecoder.setRotationEnabled(true);
     this.binauralDecoder.updateOrientation(this.lastListenerOrientation);
   }
 
   /**
-   * Connect a mode's output through the limiter to destination
+   * Connect a mode's output through the listening gain and the limiter to destination
    * @param mode - Mode instance to connect
    */
   private connectModeToOutput(mode: IAudioMode): void {
-    if (!this.audioContext || !this.limiter) return;
+    if (!this.audioContext || !this.listeningGain) return;
     
     const outputNode = mode.getOutputNode();
     
@@ -421,8 +429,8 @@ export class AudioOrchestrator implements IAudioOrchestrator {
       // Node not connected, ignore
     }
     
-    // Connect through limiter
-    outputNode.connect(this.limiter);
+    // Connect through the listening gain and the limiter
+    outputNode.connect(this.listeningGain);
   }
 
   /**
@@ -951,7 +959,6 @@ export class AudioOrchestrator implements IAudioOrchestrator {
         await this.swapIRModeInstance(order, entries);
       } else {
         mode.setIRGain(this.irGainOffset, false);
-        mode.setNormalize(this.irNormalize, false);
         if (orderChanges) await mode.prepareOrder(order);
         mode.commitSourceIRs(entries, fade ? IR_SWAP.CROSSFADE_S : 0);
         // A rebuilt pipeline recreated the chains and stopped their voices.
@@ -983,7 +990,6 @@ export class AudioOrchestrator implements IAudioOrchestrator {
     await next.initialize(ctx);
     await next.prepareOrder(order);
     next.setIRGain(this.irGainOffset, false);
-    next.setNormalize(this.irNormalize, false);
     this.connectModeToOutput(next);
 
     this.ambisonicIRMode = next;
@@ -1406,15 +1412,17 @@ export class AudioOrchestrator implements IAudioOrchestrator {
 
 
   /**
-   * Set normalization for IR convolution
-   * Affects Mono IR, Stereo IR, and Ambisonic IR modes
+   * Scene listening gain (dB) on the master bus, before the limiter. Ramped so a
+   * slider move does not click.
    */
-  setNormalize(normalize: boolean): void {
-    this.irNormalize = normalize;
-    // While a swap prepares, the new card's setting waits for its own IRs (applied
-    // at commit) — applied to the outgoing IRs it could mute them.
-    if (this.pendingIRSwap) return;
-    this.ambisonicIRMode?.setNormalize(normalize);
+  setListeningGainDb(db: number): void {
+    this.listeningGainDb = db;
+    if (!this.audioContext || !this.listeningGain) return;
+    this.listeningGain.gain.setTargetAtTime(
+      dbfsToLinear(db),
+      this.audioContext.currentTime,
+      AUDIO_CONTROL.LISTENING_GAIN_RAMP_SEC,
+    );
   }
 
   /**
@@ -1423,7 +1431,8 @@ export class AudioOrchestrator implements IAudioOrchestrator {
    */
   setIRGain(offset: number): void {
     this.irGainOffset = offset;
-    // Deferred to the commit while a swap prepares (see setNormalize).
+    // While a swap prepares, the new card's gain waits for its own IRs (applied at
+    // commit) — applied to the outgoing IRs it could mute them.
     if (this.pendingIRSwap) return;
     this.ambisonicIRMode?.setIRGain(offset);
   }
@@ -2101,9 +2110,8 @@ export class AudioOrchestrator implements IAudioOrchestrator {
     this.irSwapAbort?.abort();
     this.irSwapEpoch++;
     this.publishIRSwapState({ phase: 'idle', loaded: 0, total: 0 });
-    // The card gain / normalize deferred for that swap would otherwise never land.
+    // The card gain deferred for that swap would otherwise never land.
     this.ambisonicIRMode?.setIRGain(this.irGainOffset);
-    this.ambisonicIRMode?.setNormalize(this.irNormalize);
   }
 
   /** Drop every cached IR that is not playing or being prepared (emergency memory release). */
@@ -2160,6 +2168,8 @@ export class AudioOrchestrator implements IAudioOrchestrator {
 
     this.outputMeter?.dispose();
     this.outputMeter = null;
+    this.listeningGain?.disconnect();
+    this.listeningGain = null;
 
     // Dispose all mode instances
     if (this.anechoicMode) {

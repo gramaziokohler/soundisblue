@@ -8,14 +8,15 @@
  *   - explicit timestamps (MM:SS) when authored by the scenario,
  *   - otherwise every (duration + interval) seconds,
  *   - background sounds (interval 0) loop across the whole scene.
- * Levels are weighted by dBFS, summed, and normalized to 0..1.
+ * Levels are weighted by their dB(A) at 1 m, summed, and normalized to 0..1.
  * This approximates the DAW score without needing the active scene's
  * orchestrator state, so it works for every scene, not only the playing one.
  */
 
 import { getAudioPeaks, type AudioPeaks } from '@/lib/audio/peaks-cache';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
-import { API_BASE_URL, DEFAULT_DBFS } from '@/utils/constants';
+import { API_BASE_URL } from '@/utils/constants';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 export interface SceneWaveformSource {
   url: string;
@@ -23,7 +24,8 @@ export interface SceneWaveformSource {
   timestamps?: string[];
   /** Silence between repetitions (s); 0 = continuous background loop. */
   intervalSeconds?: number;
-  dbfs?: number;
+  /** Level in dB(A) at 1 m (only differences between sources matter: the envelope is normalized). */
+  levelDbA?: number;
 }
 
 const DB_TO_AMP = 20;
@@ -75,7 +77,7 @@ export async function computeSceneEnvelope(
   for (const { src, peaks } of results) {
     if (!peaks || peaks.duration <= 0) continue;
     decoded++;
-    const gain = Math.pow(10, (src.dbfs ?? DEFAULT_DBFS) / DB_TO_AMP);
+    const gain = Math.pow(10, (src.levelDbA ?? defaultLevelDbA()) / DB_TO_AMP);
     for (const start of playTimes(src, peaks.duration, sceneSec)) {
       const b0 = Math.floor(start / binSec);
       const b1 = Math.min(bins, Math.ceil((start + peaks.duration) / binSec));

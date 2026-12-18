@@ -69,6 +69,7 @@ export function buildScenePayload(uploadedFilenames: Record<string, string> = {}
       audioModel: sound.audioModel,
       ttsModel: sound.ttsModel,
       orchestrateSoundsEnabled: sound.orchestrateSoundsEnabled,
+      listeningGainDb: audio.listeningGainDb,
     },
     audio.soundVolumes,
     uploadedFilenames,

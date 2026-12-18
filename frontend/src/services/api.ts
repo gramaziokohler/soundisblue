@@ -8,6 +8,7 @@ import type { GridHeatmapDocument, GridPointIRResponse } from '@/types/gridHeatm
 import type { AcousticPathsPayload } from '@/types/acousticPaths';
 import { API_BASE_URL, JOB_NOT_FOUND_ERROR, PLAN, SCENE_EDIT, SHARE_VIEW } from '@/utils/constants';
 import { currentPlanAccess } from '@/lib/plan/currentPlan';
+import { dbAToLegacyDbfs } from '@/lib/audio/utils/calibrated-level';
 import { isShareViewActive, useShareViewStore } from '@/store/shareViewStore';
 import type { AnechoicSound } from '@/types/sceneWorkflow';
 import type { SoundGenerationConfig, JobType, JobRecord, FinishedSimulation, UserPreferences, BugReportPayload, BugReportCreated, ClientDiagnosticEvent, SceneEditRequestBody, ShareReportReason } from '@/types';
@@ -36,7 +37,7 @@ import { ApiError, isSceneConflict, SceneConflictError } from '@/utils/api-error
 import { backendFetch } from '@/services/backendFetch';
 import { recordFailedRequest } from '@/lib/diagnostics/diagnosticsBuffer';
 import type { TtsCustomVoice, TtsCustomVoiceCreateRequest, TtsDialectsResponse, TtsLanguageMatch } from '@/types/ttsLanguage';
-import type { ImpulseResponseMetadata, IRMetricBlocks } from '@/types/audio';
+import type { ImpulseResponseMetadata, IRMetricBlocks, SoundLevelProfile } from '@/types/audio';
 import type { CustomMaterialInput, CustomMaterialRecord, MaterialApiItem } from '@/types/materials';
 import type { AnalyticalDirectivityPreview,
   DirectivityImportStatus,
@@ -381,7 +382,6 @@ const PREF_WIRE_KEYS: Record<keyof UserPreferences, string> = {
   applyDenoising: 'apply_denoising',
   trimSilence: 'trim_silence',
   applyNoiseReduction: 'apply_noise_reduction',
-  normalizeImpulseResponses: 'normalize_impulse_responses',
   listenerOrientation: 'listener_orientation',
   outputDeviceId: 'output_device_id',
   globalBaseDbfs: 'global_base_dbfs',
@@ -545,7 +545,12 @@ export const apiService = {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(withPlanModels(data)),
+          body: JSON.stringify(withPlanModels({
+            ...data,
+            // Each sound's level is dB(A) at 1 m; the legacy `dbfs` rides along for a backend
+            // that reads only it (it echoes the level back as volume_dbfs).
+            sounds: data.sounds.map((s) => (s.level_dba === undefined ? s : { ...s, dbfs: dbAToLegacyDbfs(s.level_dba) })),
+          })),
         },
         'Generate sounds'
       );
@@ -904,6 +909,19 @@ export const apiService = {
       // Silently fail - cleanup is not critical
       console.warn('Failed to cleanup generated sounds:', error);
     }
+  },
+
+  /**
+   * Level profile (A-weighted correction, octave spectrum) of each sound file, by the URL it
+   * plays from; null for a file the backend cannot measure (not the caller's, missing, silent).
+   */
+  async getLevelProfiles(files: string[]): Promise<Record<string, SoundLevelProfile | null>> {
+    const body = await requestJson<{ profiles: Record<string, SoundLevelProfile | null> }>(
+      `${API_BASE_URL}/api/sounds/level-profiles`,
+      jsonBody('POST', { files }),
+      'Level profiles'
+    );
+    return body.profiles;
   },
 
   /**

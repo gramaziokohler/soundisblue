@@ -11,13 +11,13 @@
 
 import type { ScenarioConfig, SharedBed, TextPromptResult } from '@/types/analysis';
 import {
-  DEFAULT_DBFS,
   LLM_SUGGESTED_INTERVAL_SECONDS,
   MAX_SEED_COPIES,
   SCENE_ZONES,
   TTS_VOICES,
   resolveVoiceForCharacter,
 } from '@/utils/constants';
+import { defaultLevelDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 /** The results one pipeline run produced (a scene card, or one zone slot of it). */
 type ScenarioResults = Pick<ScenarioConfig, 'scenarioId' | 'foleyResult' | 'speechResult' | 'selectedFoleyKeys'>;
@@ -39,12 +39,6 @@ function parseDurationSec(d: string | undefined, fallback: number): number {
   }
   const n = parseFloat(text);
   return isNaN(n) ? fallback : n;
-}
-
-/** "-42 dBFS" → -42; the default level when absent. */
-function parseSplDbfs(spl: string | undefined): number {
-  const match = spl?.match(/(-?\d+(?:\.\d+)?)/);
-  return match ? parseFloat(match[1]) : DEFAULT_DBFS;
 }
 
 function position3(pos: number[] | undefined): [number, number, number] | undefined {
@@ -92,7 +86,7 @@ export function scenarioSourcePrompts(results: ScenarioResults, sceneGroupId?: s
         entities: linkedEntity ? [{ ...linkedEntity }] : undefined,
         entity: linkedEntity ? { ...linkedEntity } : undefined,
         metadata: {
-          dbfs: DEFAULT_DBFS,
+          level_dba: defaultLevelDbA(sound.category),
           duration_seconds: isBgFoley ? FALLBACK_FOLEY_DURATION_S : durationSec,
           interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
           timestamps: isBgFoley ? undefined : (sound.timestamps?.length ? sound.timestamps : undefined),
@@ -141,7 +135,7 @@ export function scenarioSourcePrompts(results: ScenarioResults, sceneGroupId?: s
       selected: true,
       position: position3(pos),
       metadata: {
-        dbfs: DEFAULT_DBFS,
+        level_dba: defaultLevelDbA('speech'),
         duration_seconds: SPEECH_PLACEHOLDER_S,
         interval_seconds: SPEECH_PLACEHOLDER_S,
         timestamps: speech.timestamps?.length ? speech.timestamps : undefined,
@@ -186,7 +180,8 @@ export function sharedBedPrompts(beds: SharedBed[]): TextPromptResult[] {
     selected: true,
     position: position3(bed.position),
     metadata: {
-      dbfs: parseSplDbfs(bed.spl),
+      // The agent writes "-42 dBFS" (legacy scale): dB(A) at 1 m, clamped to the background band.
+      level_dba: parseLevelDbA(bed.spl, bed.category) ?? defaultLevelDbA(bed.category),
       duration_seconds: parseDurationSec(bed.duration, FALLBACK_FOLEY_DURATION_S),
       interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
       category: bed.category,

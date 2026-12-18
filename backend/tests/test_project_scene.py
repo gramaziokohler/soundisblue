@@ -178,6 +178,44 @@ def test_a_scene_saved_before_project_id_loads_and_is_saved_back_with_project_id
     assert on_disk["project_id"] == pid and "model_id" not in on_disk
 
 
+def test_levels_in_dba_and_the_level_profile_come_back_as_saved(env):
+    user = env.client
+    pid = user.project("Hall")
+    profile = {"a_correction_db": -1.25, "octave_db": [-12.5, -9.0, -7.5, -6.0, -8.0, -11.0, None]}
+    scene = scene_of(
+        version="1.1",
+        global_settings={"listening_gain_db": 20.0},
+        sound_configs=[{"index": 0, "prompt": "Hum", "level_dba": 45.0, "dbfs": -53.0}],
+        sound_events=[event(audio_filename="hum.wav", level_dba=45.0, current_level_dba=48.5, volume_dbfs=-53.0,
+                            current_volume_dbfs=-49.5, level_profile=profile)],
+    )
+    assert user.save(pid, scene).status_code == 200
+
+    data = user.load(pid).json()["soundscape_data"]
+    assert data["version"] == "1.1" and data["global_settings"]["listening_gain_db"] == 20.0
+    assert data["sound_configs"][0]["level_dba"] == 45.0 and data["sound_configs"][0]["dbfs"] == -53.0
+    saved = data["sound_events"][0]
+    assert (saved["level_dba"], saved["current_level_dba"]) == (45.0, 48.5)
+    assert (saved["volume_dbfs"], saved["current_volume_dbfs"]) == (-53.0, -49.5)
+    assert saved["level_profile"] == profile
+
+
+def test_a_scene_with_dbfs_levels_only_loads_with_its_legacy_levels(env):
+    """A '1.0' scene has no dB(A) fields: they load as null and the client converts (dB(A) = dBFS + 98)."""
+    user = env.client
+    pid = user.project("Hall")
+    fixture = (Path(__file__).parent / "fixtures" / "soundscape_dbfs_levels.json").read_text(encoding="utf-8")
+    user.folder(pid).mkdir(parents=True)
+    (user.folder(pid) / "soundscape.json").write_text(fixture.replace("@@project@@", pid), encoding="utf-8")
+
+    data = user.load(pid).json()["soundscape_data"]
+    assert data["version"] == "1.0" and data["global_settings"]["listening_gain_db"] is None
+    assert data["sound_configs"][0]["dbfs"] == -42.0 and data["sound_configs"][0]["level_dba"] is None
+    saved = data["sound_events"][0]
+    assert (saved["volume_dbfs"], saved["current_volume_dbfs"]) == (-42.0, -40.0)
+    assert saved["level_dba"] is None and saved["current_level_dba"] is None and saved["level_profile"] is None
+
+
 def test_a_project_without_a_model_saves_and_loads(env):
     pid = env.client.project()
     assert env.client.load(pid).json() == {

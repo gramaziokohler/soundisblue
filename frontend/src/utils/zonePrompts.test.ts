@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FoleySoundEvent, SceneZoneRun, ScenarioConfig } from '@/types/analysis';
 import { missingZonedPromptScope, scenarioSourcePrompts, sharedBedPrompts, zonedScenePrompts } from './zonePrompts';
+import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 const foleyEvent = (id: string, soundName: string, extra: Partial<FoleySoundEvent> = {}): FoleySoundEvent => ({
   id,
@@ -74,6 +75,10 @@ describe('zonedScenePrompts', () => {
     expect(cups.map((p) => p.metadata?.scenarioSource?.scenarioId)).toEqual(['scn-a', 'scn-b']);
     const speech = prompts.filter((p) => p.metadata?.scenarioSource?.isSpeech);
     expect(speech.map((p) => p.metadata?.sceneGroupId)).toEqual(['zone_1', 'zone_2']);
+    // Levels are dB(A) at 1 m: each card starts at its category default.
+    expect(cups.map((p) => p.metadata?.level_dba)).toEqual(cups.map((p) => defaultLevelDbA(p.metadata?.category)));
+    expect(speech.map((p) => p.metadata?.level_dba)).toEqual([defaultLevelDbA('speech'), defaultLevelDbA('speech')]);
+    expect(prompts.every((p) => !('dbfs' in (p.metadata ?? {})))).toBe(true);
   });
 
   it('adds the shared beds once, in the Shared group (no group id, no scenario source)', () => {
@@ -81,7 +86,9 @@ describe('zonedScenePrompts', () => {
     expect(beds).toHaveLength(1);
     expect(beds[0].metadata?.sceneGroupId).toBeUndefined();
     expect(beds[0].metadata?.category).toBe('background sound');
-    expect(beds[0].metadata?.dbfs).toBe(-44);
+    // The agent's '-44 dBFS' is the legacy scale: dB(A) = dBFS + 98.
+    expect(beds[0].metadata?.level_dba).toBe(54);
+    expect(beds[0].metadata).not.toHaveProperty('dbfs');
   });
 
   it('skips a zone whose agents produced nothing', () => {
@@ -95,7 +102,7 @@ describe('sharedBedPrompts', () => {
   it('makes one global background card per bed at its level', () => {
     const [p] = sharedBedPrompts([bed]);
     expect(p).toMatchObject({ text: 'Room tone sound', displayName: 'Room tone', selected: true, position: [5, 5, 1.5] });
-    expect(p.metadata).toMatchObject({ dbfs: -44, category: 'background sound', spatial: false, duration_seconds: 30 });
+    expect(p.metadata).toMatchObject({ level_dba: 54, category: 'background sound', spatial: false, duration_seconds: 30 });
   });
 });
 

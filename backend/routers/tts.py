@@ -58,6 +58,7 @@ from config.constants import (
     DEFAULT_DBFS,
     TTS_DEFAULT_VOICE,
     JOB_TYPE_TTS,
+    SPL_AT_0_DBFS,
 )
 
 router = APIRouter()
@@ -230,6 +231,7 @@ async def generate_tts(request: TTSGenerationRequest, req: Request):
                 "duration": round(real_duration_seconds, 3),
                 "position": item.get("position", [0, 0, 0]),
                 "volume_dbfs": dbfs,
+                "level_dba": dbfs + SPL_AT_0_DBFS,  # dB(A) at 1 m
                 "voice_name": voice_name,
                 "voice_style": style,
             })

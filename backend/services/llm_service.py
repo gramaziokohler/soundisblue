@@ -79,6 +79,8 @@ from config.constants import (
     SCENE_LIVELINESS_LEVELS,
     DEFAULT_SCENE_LIVELINESS,
     SCENARIO_DEFAULT_DURATION_S,
+    SPEECH_DBFS_DEFAULT,
+    SPEECH_EFFORT_NORMAL_DBA,
     SCENE_SCOPE_RING_M,
     SCENE_SHARED_BED_DURATION,
     SCENE_SHARED_BEDS_MAX,
@@ -88,7 +90,7 @@ from utils.spatial import clamp_position, room_extents_text
 from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
 from utils.scene_zones import build_zones, parse_zone_lines, strip_zone_lines
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
-from utils.speech_style import clean_style, speech_dbfs_band, style_level_guidance
+from utils.speech_style import clean_style, speech_level_band, style_level_guidance
 from utils.recurrence import (
     expand_recurrence,
     parse_mmss,
@@ -201,6 +203,11 @@ def _clamped_spl(spl: str, lo: float, hi: float, default: float) -> str:
     return f"{max(lo, min(hi, value)):g} dBFS"
 
 
+# Interim until these levels are dB(A): the orchestrator writes dBFS with normal talk at
+# SPEECH_DBFS_DEFAULT, and a style's dB(A) band (utils/speech_style.py) moves by its step from normal talk.
+_SPEECH_DBFS_OFFSET = SPEECH_DBFS_DEFAULT - SPEECH_EFFORT_NORMAL_DBA
+
+
 def _entry_spl(spl: str, category: str, style: str = "") -> str:
     """Level of a non-bed orchestrate entry, clamped to its category band.
 
@@ -209,7 +216,7 @@ def _entry_spl(spl: str, category: str, style: str = "") -> str:
     band's default, so a styled line always gets a fitting proposal.
     """
     if _normalized_category(category) == "speech":
-        return _clamped_spl(spl, *speech_dbfs_band(style))
+        return _clamped_spl(spl, *(level + _SPEECH_DBFS_OFFSET for level in speech_level_band(style)))
     return _clamped_spl(spl, EVENT_DBFS_MIN, EVENT_DBFS_MAX, EVENT_DBFS_DEFAULT)
 
 
@@ -3307,7 +3314,7 @@ For the duration estimation (in seconds with 0.1 precision):
                 "   - speech / dialogue: -22 to -16 dBFS. Speech is a foreground element but MUST NOT be the "
                 "loudest thing in the scene: keep it at most a couple of dB above the loudest discrete event and "
                 "never in the -10..0 range. Quiet or distant lines belong nearer -22. A speech entry with a "
-                f"'style' follows it — {style_level_guidance()}; other styles stay in the normal speech band.\n"
+                f"'style' follows it — {style_level_guidance(_SPEECH_DBFS_OFFSET, 'dBFS')}; other styles stay in the normal speech band.\n"
                 "   - close discrete impacts (door, chair, dropped object): -18 to -12 dBFS.\n"
                 "   - subtle events (typing, paper, cup, cloth, taps): -26 to -18 dBFS — default to the middle "
                 "(about -22). Only the loudest nearby impact may come close to the speech level.\n"

@@ -41,7 +41,7 @@ export function useSceneWaveform(scene: SoundScene): number[] | null {
         url: event.url,
         timestamps: event.timestamps ?? cfg.timestamps,
         intervalSeconds: event.current_interval_seconds ?? event.interval_seconds ?? cfg.interval_seconds,
-        dbfs: event.current_volume_dbfs ?? event.volume_dbfs ?? cfg.dbfs,
+        levelDbA: event.current_level_dba ?? event.level_dba ?? cfg.level_dba,
       });
     }
     return { sources: out, key: `${durationMs}|${out.map((s) => s.url).join('|')}` };

@@ -353,6 +353,7 @@ UPLOAD_ROUTES = [
 def services_ready(monkeypatch):
     """The routes check that main.py injected their service before anything else."""
     monkeypatch.setattr(sounds, "audio_service", SimpleNamespace())
+    monkeypatch.setattr(sounds, "_level_profiles", SimpleNamespace())
     monkeypatch.setattr(sed_extract, "_audio_service", SimpleNamespace())
     monkeypatch.setattr(impulse_responses, "ir_service", SimpleNamespace())
 
@@ -381,6 +382,7 @@ NEEDS_SPACE = [
     (sounds, "POST", "/api/generate-sounds", {"json": {"sounds": [{"prompt": "rain"}]}}),
     (sounds, "POST", "/api/cleanup-generated-sounds", {}),
     (sounds, "POST", "/api/delete-generated-sounds", {"json": {"urls": []}}),
+    (sounds, "POST", "/api/sounds/level-profiles", {"json": {"files": []}}),
     (sounds, "POST", "/api/calibrate-audio", {"files": {"audio": ("a.wav", b"RIFF")}}),
     (sounds, "POST", "/api/audio/post-process", {"files": {"audio": ("a.wav", b"RIFF")}}),
     (sed_extract, "POST", "/api/extract-sed-segments", {"files": {"file": ("a.wav", b"RIFF")}, "data": {"segments_json": "[]"}}),

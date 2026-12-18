@@ -35,12 +35,10 @@ export function useLowOutputHints({
   onOpenTimeline,
 }: UseLowOutputHintsOptions) {
   const [hint, setHint] = useState<LowOutputHint | null>(null);
-  const normalizeEnabled = useAudioControlsStore((s) => s.normalizeImpulseResponses);
-
   const dismissedRef = useRef<Set<LowOutputHintId>>(new Set());
   const lowSinceRef = useRef<number | null>(null);
-  const contextRef = useRef({ normalizeEnabled, timelineOpen });
-  contextRef.current = { normalizeEnabled, timelineOpen };
+  const contextRef = useRef({ timelineOpen });
+  contextRef.current = { timelineOpen };
 
   useEffect(() => {
     if (!isPlaying || !audioOrchestrator) {
@@ -123,9 +121,6 @@ export function useLowOutputHints({
         break;
       case 'open-timeline':
         onOpenTimeline();
-        break;
-      case 'normalize-irs':
-        audio.setNormalizeImpulseResponses(true);
         break;
       case 'move-closer': {
         const coordinator = useSpeckleEngineStore.getState().coordinator;

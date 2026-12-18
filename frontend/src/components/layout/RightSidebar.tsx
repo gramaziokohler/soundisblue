@@ -63,7 +63,6 @@ interface RightSidebarProps {
   isFPSModeActive?: boolean;
   forcedActiveGroupId?: string | null;
   onIRGainChange?: (index: number, gainDb: number) => void;
-  onIRNormalizeChange?: (index: number, enabled: boolean) => void;
 
   // === ListenersSection props ===
   receivers: ReceiverData[];
@@ -111,7 +110,6 @@ export function RightSidebar({
   isFPSModeActive,
   forcedActiveGroupId,
   onIRGainChange,
-  onIRNormalizeChange,
   // Listeners
   receivers,
   gridListeners,
@@ -346,7 +344,6 @@ export function RightSidebar({
             isFPSModeActive={isFPSModeActive}
             forcedActiveGroupId={forcedActiveGroupId}
             onIRGainChange={onIRGainChange}
-            onIRNormalizeChange={onIRNormalizeChange}
           />
         </div>
 

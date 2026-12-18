@@ -6,7 +6,7 @@ import { useState, useEffect, type ReactNode } from 'react';
 import { VerticalVolumeSlider } from '@/components/ui/VerticalVolumeSlider';
 import { PositionWidget } from '@/components/ui/PositionWidget';
 import { SoundDirectivityRow } from './SoundDirectivityRow';
-import { UI_VOLUME_SLIDER, DEFAULT_DBFS } from '@/utils/constants';
+import { UI_VOLUME_SLIDER } from '@/utils/constants';
 import { useBatchedSlider } from '@/hooks/useBatchedSlider';
 import type { SoundDirectivity } from '@/types/directivity';
 import { useCanEdit } from '@/hooks/useCanEdit';
@@ -19,7 +19,7 @@ import { useCanEdit } from '@/hooks/useCanEdit';
  *   - Left column:
  *       1. Mode-specific main content (textarea, upload area, waveform, ...)
  *       2. Position (x/y/z) widget — always visible
- *   - Right column: volume slider
+ *   - Right column: level slider (dB(A) at 1 m)
  *
  * The vertical "Int." slider and the per-track "Interval mode" group were
  * removed — track interval settings now live in the DAW timeline's per-track
@@ -36,7 +36,12 @@ export interface SoundCardBodyProps {
   fullWidthHeader?: ReactNode;
 
   // ── Shared data ──────────────────────────────────────────────────────────
-  volumeDbfs: number;
+  /** Level in dB(A) at 1 m from the source (a global room tone: in the room). */
+  levelDbA: number;
+  /** Level a double-click resets to (the category default). */
+  defaultLevelDbA: number;
+  /** The card plays as a global room tone (no origin): the slider is the level in the room. */
+  isRoomTone?: boolean;
   position?: [number, number, number];
   /** When defined the sound is entity-linked; position inputs are disabled. */
   entityIndex?: number;
@@ -51,7 +56,7 @@ export interface SoundCardBodyProps {
   onUpdateDirectivity?: (next: SoundDirectivity | undefined) => void;
 
   // ── Callbacks ─────────────────────────────────────────────────────────────
-  onVolumeChange?: (dbfs: number) => void;
+  onVolumeChange?: (levelDbA: number) => void;
   onUpdatePosition?: (pos: [number, number, number]) => void;
   onUnlinkEntity?: () => void;
 
@@ -66,7 +71,9 @@ export interface SoundCardBodyProps {
 export function SoundCardBody({
   mainContent,
   fullWidthHeader,
-  volumeDbfs,
+  levelDbA,
+  defaultLevelDbA,
+  isRoomTone = false,
   position,
   entityIndex,
   directivity,
@@ -82,14 +89,14 @@ export function SoundCardBody({
   // Share view: position / directivity / volume are edits — hidden.
   const canEdit = useCanEdit();
   // Local slider state for smooth visual feedback while dragging
-  const [tempVolumeDbfs, setTempVolumeDbfs] = useState(volumeDbfs);
+  const [tempLevelDbA, setTempLevelDbA] = useState(levelDbA);
 
   // Sync with external state (e.g. undo/redo)
-  useEffect(() => { setTempVolumeDbfs(volumeDbfs); }, [volumeDbfs]);
+  useEffect(() => { setTempLevelDbA(levelDbA); }, [levelDbA]);
 
   const volumeSlider = useBatchedSlider<number>(
     storeContext,
-    (v) => setTempVolumeDbfs(v),
+    (v) => setTempLevelDbA(v),
     (v) => {
       onVolumeChange?.(v);
       if (v <= UI_VOLUME_SLIDER.MIN) {
@@ -144,19 +151,21 @@ export function SoundCardBody({
         {canEdit && extraContent}
       </div>
 
-      {/* ── Right column: volume slider ── */}
+      {/* ── Right column: level slider ── */}
       {canEdit && onVolumeChange && (
         <div className="flex gap-2 items-stretch">
           <VerticalVolumeSlider
-            value={tempVolumeDbfs}
+            value={tempLevelDbA}
             min={UI_VOLUME_SLIDER.MIN}
             max={UI_VOLUME_SLIDER.MAX}
-            step={1}
-            unit="dBFS"
+            step={UI_VOLUME_SLIDER.STEP}
+            unit={UI_VOLUME_SLIDER.UNIT}
             precision={0}
-            defaultValue={DEFAULT_DBFS}
-            label="Vol."
-            hoverText="Volume level: Controls the level in dBFS for spatial audio playback (0 = full scale). Double-click to reset."
+            defaultValue={defaultLevelDbA}
+            label={isRoomTone ? UI_VOLUME_SLIDER.ROOM_TONE_LABEL : UI_VOLUME_SLIDER.LABEL}
+            hoverText={isRoomTone
+              ? 'Level of this room tone in the room, in dB(A): it plays at the same level everywhere. Double-click to reset.'
+              : 'Level of this sound at 1 m from its source, in dB(A). Distance and the room set what each listener hears. Double-click to reset.'}
             onDragStart={volumeSlider.onDragStart}
             onChange={volumeSlider.onChange}
             onChangeCommitted={volumeSlider.onCommit}

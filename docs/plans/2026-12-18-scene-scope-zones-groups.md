@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 created: 2026-12-18
 branch: feat/scene-scope-zones
 tier: strict
@@ -138,15 +138,15 @@ peopleShare } }`, `SoundGenerationConfig.sceneGroupId` (unset = Shared), group s
 SceneScopeRequest { focus_ids; area; viewpoint { listener_name; position; forward; focal_length_mm }; zone }`. The
 scope is saved in the scenario file, so foley and speech read it from there (no new request field).
 
-- [ ] 2.1 `backend/utils/scene_scope.py` (pre-check per member id, frustum, clamp) · 2.2 compaction keeps focus ids
-- [ ] 2.3 scenarist / foley / speech prompts, `_clamp_entry_positions` area clamp, router passes `scope`
-- [ ] 2.4 frontend `areaToOutline`, `listenerForward` (camera convention: x = −sin yaw) · 2.5 scope on the scene card,
+- [x] 2.1 `backend/utils/scene_scope.py` (pre-check per member id, frustum, clamp) · 2.2 compaction keeps focus ids
+- [x] 2.3 scenarist / foley / speech prompts, `_clamp_entry_positions` area clamp, router passes `scope`
+- [x] 2.4 frontend `areaToOutline`, `listenerForward` (camera convention: x = −sin yaw) · 2.5 scope on the scene card,
       in the scenarist body, serializer, transfer strip, regenerate signature
-- [ ] 3.1 types + `scene-groups.ts` selector/mutations · 3.2 serializer · 3.3 schemas, transfer, share filter
-- [ ] 3.4 `computeMuteSolo` 4th argument (groups) + one group-volume helper at the 4 volume sites · 3.5 uiStore
-- [ ] 3.6 DAW display rows (headers, summary lane, `rowTop`), `entryIdMap` keyed by orchestrate id · 3.7 headers in
+- [x] 3.1 types + `scene-groups.ts` selector/mutations · 3.2 serializer · 3.3 schemas, transfer, share filter
+- [x] 3.4 `computeMuteSolo` 4th argument (groups) + one group-volume helper at the 4 volume sites · 3.5 uiStore
+- [x] 3.6 DAW display rows (headers, summary lane, `rowTop`), `entryIdMap` keyed by orchestrate id · 3.7 headers in
       `SoundGenerationSection`/`CardSection` (one list for Simple and expert) · 3.8 menus, drag-to-move · 3.9 3D hover
-- [ ] 4.1 `backend/utils/scene_zones.py` (parse `ZONE:` lines, seed + nearest assignment outlines) · 4.2 prompt, stream
+- [x] 4.1 `backend/utils/scene_zones.py` (parse `ZONE:` lines, seed + nearest assignment outlines) · 4.2 prompt, stream
       event, result, serializer · 4.3 per-zone slots `zoneRuns` on the scenario card · 4.4 zone context, foley without
       global beds, `POST /api/shared-beds` · 4.5 `zones` step (`awaiting`), parallel slots, parallel orchestrations ·
       4.6 recovery, member start counted once · 4.7 Zones step UI
@@ -162,6 +162,15 @@ Decisions on the Fable risks (main session, user delegated them: "do everything 
 ## Open questions
 - None blocking (credits, storeys and single-zone beds are decided above). Revisit R8 if located beds feel wrong live.
 
-## Validation
-To fill per phase: gates from `AGENTS.md` § Gates and tests (tsc, vitest on touched files, knip, ruff, pytest on
-touched files, vulture + API surface when routes/functions change), and `/code-review` before publishing phases 3 and 4.
+## Validation (2026-12-18, PR gramaziokohler/soundisblue#133)
+- Frontend: tsc 0 errors; vitest full suite 165 files / 1354 tests passed; knip exit 0; check_css_tokens 0;
+  gen_code_map --check up to date.
+- Backend: ruff clean on every touched file; pytest on the touched files (scene scope, zones, spatial prompts,
+  entity grouping, space scoping, transfer, share filter, project scene, access policy) all passed; vulture exit 0;
+  check_api_surface OK (133 routes).
+- Fable pre-publish review of the whole branch: 8 findings (all in the zone / group paths), all fixed with tests
+  that failed first (commits f00558e4, e4bcbfaa). Single-scene path, persistence, share filter, path safety and
+  access policy reviewed clean.
+- Not checked: live behaviour in the running app (drawn-area axes, listener forward, 3D labels, DAW drag).
+- Follow-up outside this plan: foley results are saved as `foley_<id>.json` but the project save and scene
+  transfer copy `scenarios_<id>.json` (pre-existing), and speech files are never copied.

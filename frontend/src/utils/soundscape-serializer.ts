@@ -424,8 +424,10 @@ export function buildSoundscapeSavePayload(
         prompt: event.prompt,
         prompt_index: event.prompt_index,
         config_id: event.config_id || undefined,
-        level_dba: event.level_dba,
-        current_level_dba: adjustedLevel,
+        // A level still read from a legacy dBFS field (its A correction not applied yet) is saved as that
+        // dBFS only, so the next load converts and marks it again instead of losing the one-time shift.
+        level_dba: event.level_from_dbfs ? undefined : event.level_dba,
+        current_level_dba: event.level_from_dbfs ? undefined : adjustedLevel,
         volume_dbfs: legacyDbfs(event.level_dba),
         current_volume_dbfs: legacyDbfs(adjustedLevel),
         level_profile: event.level_profile

@@ -210,6 +210,11 @@ def _renew_scene_groups(
                 group["kind"] = "custom"
         elif strip_entities and isinstance(zone, dict) and "objectIds" in zone:
             zone["objectIds"] = []
+    # A zone slot (``zoneRuns``) follows its group. Its results are text and its file ids stay, as the card's own
+    # scenarioId does; when its group became ``custom`` the slot's ``zoneId`` names an analysis zone that is gone.
+    for run in config.get("zoneRuns") or []:
+        if isinstance(run, dict) and run.get("groupId") in id_map:
+            run["groupId"] = id_map[run["groupId"]]
     return id_map
 
 
@@ -354,11 +359,14 @@ def package_analysis_files(package: dict) -> list[str]:
     """``analysis/`` JSON filenames the copied cards reference."""
     names: list[str] = []
     for _, cfg in package["analysis_configs"]:
-        if cfg.get("scenarioId"):
-            names.append(f"scenarios_{cfg['scenarioId']}.json")
-        foley = cfg.get("foleyResult")
-        if isinstance(foley, dict) and foley.get("foleyId"):
-            names.append(f"scenarios_{foley['foleyId']}.json")
+        # The card's own run, then one per zone slot of a scene split into zones (frontend sceneZones.zoneFileIds).
+        runs = [cfg, *(run for run in cfg.get("zoneRuns") or [] if isinstance(run, dict))]
+        for run in runs:
+            if run.get("scenarioId"):
+                names.append(f"scenarios_{run['scenarioId']}.json")
+            foley = run.get("foleyResult")
+            if isinstance(foley, dict) and foley.get("foleyId"):
+                names.append(f"scenarios_{foley['foleyId']}.json")
         result = cfg.get("analysisResult")
         if isinstance(result, dict) and result.get("analysisId"):
             names.append(f"analysis_{result['analysisId']}.json")

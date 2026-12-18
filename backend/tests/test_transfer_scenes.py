@@ -255,6 +255,77 @@ def test_reset_positions_turn_zone_groups_into_custom_groups():
     SoundscapeData(**merged)
 
 
+def _zone_run(group_id: str, zone_id: str, scenario_id: str, foley_id: str | None) -> dict:
+    return {
+        "groupId": group_id, "zoneId": zone_id,
+        "scenarioResult": {"scenarios": [{"title": f"{zone_id} story"}]}, "scenarioId": scenario_id,
+        "foleyResult": {"foleyId": foley_id, "sounds": [{"soundName": "Kettle"}]} if foley_id else None,
+        "selectedFoleyKeys": ["Kettle"] if foley_id else [],
+        "speechResult": {"speeches": [{"text": f"hello from {zone_id}"}]}, "speechId": f"sp-{zone_id}",
+    }
+
+
+def _zoned_source() -> dict:
+    """``_grouped_source`` whose "Morning" scene is split into two zones (kitchen, hall), each with its own run."""
+    source = _grouped_source()
+    morning = source["analysis_state"]["configs"][1]
+    morning["sceneGroups"].append(
+        {"id": "g-hall", "name": "Hall", "kind": "zone",
+         "zone": {"area": {"polygon": [[4, 0], [8, 0], [8, 3]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-c"], "peopleShare": 0.6}})
+    morning["zoneRuns"] = [
+        _zone_run("g-kitchen", "zone_1", "sc-kitchen", "fol-kitchen"),
+        _zone_run("g-hall", "zone_2", "sc-hall", None),
+    ]
+    morning["zonesDecision"] = "zones"
+    morning["sharedBeds"] = {"beds": [{"soundName": "Crowd", "spl": 55}]}
+    return source
+
+
+def _morning(merged: dict) -> dict:
+    return next(c for c in merged["analysis_state"]["configs"] if c.get("scene_id") == "scene-morning")
+
+
+def test_every_zone_file_of_a_sent_scene_is_listed():
+    package = extract_package(_zoned_source(), scene_numbers=[0])
+    assert package_analysis_files(package) == [
+        "analysis_an1.json",
+        "scenarios_sc1.json", "scenarios_sc-kitchen.json", "scenarios_fol-kitchen.json", "scenarios_sc-hall.json",
+    ]
+
+
+def test_zone_runs_follow_their_renamed_groups():
+    source = _zoned_source()
+    package = extract_package(source, scene_numbers=[0], strip_entities=True, reset_positions=False, new_id=_ids())
+    morning = _morning(merge_package(target_data(), package))
+    groups = {g["name"]: g["id"] for g in morning["sceneGroups"]}
+    runs = morning["zoneRuns"]
+    assert [r["groupId"] for r in runs] == [groups["Kitchen"], groups["Hall"]]
+    # the files keep their ids, as the single-scene scenarioId does: the card and the copied files agree
+    assert [r["scenarioId"] for r in runs] == ["sc-kitchen", "sc-hall"]
+    assert runs[0]["foleyResult"]["foleyId"] == "fol-kitchen" and runs[1]["foleyResult"] is None
+    listed = package_analysis_files(package)
+    assert all(f"scenarios_{r['scenarioId']}.json" in listed for r in runs)
+    # the results are text: they travel with the card, as do the zones decision and the Shared beds
+    assert runs[0]["speechResult"] == {"speeches": [{"text": "hello from zone_1"}]}
+    assert runs[0]["selectedFoleyKeys"] == ["Kettle"] and runs[1]["zoneId"] == "zone_2"
+    assert morning["zonesDecision"] == "zones"
+    assert morning["sharedBeds"] == {"beds": [{"soundName": "Crowd", "spl": 55}]}
+    # the source is untouched
+    assert [r["groupId"] for r in source["analysis_state"]["configs"][1]["zoneRuns"]] == ["g-kitchen", "g-hall"]
+
+
+def test_reset_positions_keep_the_zone_runs_on_their_custom_groups():
+    merged = merge_package(target_data(), extract_package(_zoned_source(), scene_numbers=[0], new_id=_ids()))
+    morning = _morning(merged)
+    custom = [g["id"] for g in morning["sceneGroups"] if g["kind"] == "custom"]
+    assert len(custom) == 2
+    assert [r["groupId"] for r in morning["zoneRuns"]] == custom
+    assert [r["scenarioId"] for r in morning["zoneRuns"]] == ["sc-kitchen", "sc-hall"]
+    assert morning["zoneRuns"][0]["scenarioResult"] == {"scenarios": [{"title": "zone_1 story"}]}
+    SoundscapeData(**merged)
+
+
 def test_group_mute_solo_and_volume_of_sent_scenes_are_dropped():
     target = target_data()
     target["muted_scene_groups"] = ["scene-b::g-b"]

@@ -22,7 +22,7 @@ from services import directivity_service
 from services.metadata_store import MetadataStore, user_hash_for_email
 from services.project_scene_service import ProjectSceneService
 from services.scene_transfer_service import SceneTransferService
-from tests.test_transfer_scenes import source_data, target_data
+from tests.test_transfer_scenes import _zoned_source, source_data, target_data
 
 WAV = b"RIFF-sound"
 
@@ -672,6 +672,41 @@ def test_sent_scenes_are_added_to_the_target(env):
     assert (user.folder(target) / "audio" / renamed).read_bytes() == b"a0.wav"
     assert (user.folder(target) / "audio" / "a0.wav").read_bytes() == b"its own a0"
     assert user.load(source).json()["save_revision"] == 1
+
+
+def test_a_scene_split_into_zones_comes_back_as_it_was_saved(env):
+    user = env.client
+    pid = user.project()
+    scene = _zoned_source()
+    assert user.save(pid, scene).status_code == 200
+    saved = scene["analysis_state"]["configs"][1]
+    loaded = user.load(pid).json()["soundscape_data"]["analysis_state"]["configs"][1]
+    for key in ("zoneRuns", "zonesDecision", "sharedBeds", "sceneGroups"):
+        assert loaded[key] == saved[key]
+
+
+def test_a_scene_split_into_zones_is_sent_with_every_zone_file(env):
+    user = env.client
+    zoned = _zoned_source()
+    zone_files = ["sc1", "sc-kitchen", "fol-kitchen", "sc-hall"]
+    (env.analysis / user.space_id).mkdir()
+    for file_id in zone_files:
+        (env.analysis / user.space_id / f"scenarios_{file_id}.json").write_text(file_id, encoding="utf-8")
+    source = user.project("Office")
+    urls = [user.generated(e["audio_filename"], e["audio_filename"].encode()) for e in zoned["sound_events"]]
+    assert user.save(source, zoned, audio_urls=urls, scenario_ids=zone_files).status_code == 200
+    target = user.project("Lobby")
+
+    assert send(user, source, target).status_code == 200
+
+    morning = next(c for c in user.load(target).json()["soundscape_data"]["analysis_state"]["configs"]
+                   if c.get("scene_id") == "scene-morning")
+    copied = user.folder(target) / "analysis"
+    for run in morning["zoneRuns"]:
+        assert (copied / f"scenarios_{run['scenarioId']}.json").read_text(encoding="utf-8") == run["scenarioId"]
+    assert (copied / "scenarios_fol-kitchen.json").is_file()
+    groups = {g["id"] for g in morning["sceneGroups"]}
+    assert {run["groupId"] for run in morning["zoneRuns"]} <= groups
 
 
 def test_scenes_can_be_sent_to_a_project_that_was_never_saved(env):

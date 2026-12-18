@@ -9,12 +9,13 @@ globs: frontend/src/components/audio/daw/**,frontend/src/components/audio/WaveSu
 
 ```
 DAWDock.tsx                  ← bottom-docked shell: state, gestures, context menu, connection lines
-  ├─ DAWRuler.tsx            ← adaptive tick ladder, click-to-seek, drag = loop region, double-click loop = remove
-  ├─ DAWTrackHead.tsx        ← per-track: color badge, name, sub-label, M/S, fader, kebab menu
+  ├─ DAWRuler.tsx            ← adaptive tick ladder, click-to-seek, drag = loop region, loop × button / double-click = remove
+  ├─ DAWGroupHeader.tsx      ← per sound group (zone): one line (SceneGroupHeaderControls) + lane; collapsed = its clips as thin bars in that line
+  ├─ DAWTrackHead.tsx        ← per-track: name, sub-label, M/S, fader, kebab menu (no colour dot)
   ├─ DAWLane.tsx             ← per-track clip lane (grid background, overlap detection)
-  │    └─ DAWClip.tsx        ← one clip block (cached-peaks canvas, name label, badges, edge trim handles)
+  │    └─ DAWClip.tsx        ← one clip block (cached-peaks canvas, badges, edge trim handles; no delete button)
   ├─ daw-menus.ts            ← track + clip right-click menus (items for ui/NestedMenu; see Right-Click Menus)
-  └─ DAWBarControls.tsx      ← snap / zoom % / export, portaled by DAWDock into SceneBottomBar (right of "Timeline") while expanded; dock height auto-fits up to 1/3 of the window, manual drag up to 1/2
+  └─ DAWBarControls.tsx      ← snap / zoom − Fit + / export, portaled by DAWDock into SceneBottomBar (right of "Timeline") while expanded; dock height auto-fits up to 1/3 of the window, manual drag up to 1/2
                                 (no transport — play/stop live in the scene bottom bar)
 ```
 
@@ -48,9 +49,9 @@ A scenario timeline is a hard bound (the bake never auto-extends past it), so an
 be longer than the timeline: clips starting past the end are dropped, clips crossing it are cut.
 `computeTimelineOverrun` scans the explicit schedules (never the visible clips — they are already
 filtered), skipping auto/background tracks, excluded iterations and the `UNRESOLVED_TIMESTAMP_SEC`
-sentinel. `DAWRuler` then tints the duration pencil warning-colored (tooltip says how far the scene runs),
-shows "needs m:ss" next to the inline duration field while editing, and puts an "Extend" button in the
-sticky ruler head cell — never past the timeline end, which auto-fit zoom pushes off-screen.
+sentinel. `DAWRuler` then puts an "Extend" button in the sticky ruler head cell (its tooltip says how far the
+scene runs) — never past the timeline end, which zooming pushes off-screen. The timeline length itself is
+edited from the bottom bar's time readout (`TransportTimeLabel` in `SceneBottomBar.tsx`), not in the ruler.
 
 Kept unchanged: `frontend/src/lib/audio/peaks-cache.ts`.
 
@@ -64,11 +65,32 @@ construct/compare it.
 
 - **Horizontal fit** = `(viewport − left/right insets − HEAD_WIDTH − FIT_SCROLLBAR_ALLOWANCE) / duration`, so the
   whole timeline fills the dock width. Derived from `window.innerWidth` + the dock insets — never from a DOM
-  measurement (the dock's `transition-all` animates its width, which would make a measured fit lag/jitter).
+  measurement (the dock animates `left` / `right` with the sidebars, which would make a measured fit lag/jitter).
+  The dock never animates its own height: a resize drag must follow the pointer.
 - **Vertical fit** = `TRACK_HEIGHT` lowered by `FIT_TRACK_HEIGHT_NOTCHES` (2) wheel-out notches (`WHEEL_ZOOM_OUT`).
 - Any manual change (Ctrl/Alt+wheel, status-bar ±) writes `timelineView` (per axis), which then wins over the
-  fit — collapsing and re-expanding restores the user's zoom. `null` on an axis = auto-fit again.
+  fit — collapsing and re-expanding restores the user's zoom. `null` on an axis = auto-fit again; the bar's
+  **Fit** button sets `pxPerSecond` back to `null` (there is no zoom percentage and no vertical-zoom button).
 - `timelineView` is session-local (excluded from `partialize`); dock height/`autoFit` are persisted separately.
+
+## Colour and Density (user's choices, 2026-12-18)
+
+- **Category = clip colour.** A track's clips are drawn in `soundCategoryColor(sound.soundGroup)`: fill, outline
+  and waveform are shades of it (`DAW.CLIP_FILL_PERCENT`, `CLIP_BORDER_PERCENT`, `CLIP_WAVEFORM_PERCENT`). Hover
+  deepens the fill; selection deepens it more and switches the outline to `--color-primary`.
+- **Zone = background wash.** A sound group's colour (`sceneGroupColorVar`) is mixed at `DAW.GROUP_TINT_PERCENT`
+  over its header, track heads and lanes, and over its rows in the scene panel (`useSoundSectionGroups`): one
+  constant for both. No dots or swatches anywhere in the dock.
+- **Group header = one thin line** (`DAW.GROUP_HEADER_HEIGHT`): chevron, name in the group colour, sound count.
+  M / S and the level offset ("+0 dB", click to type) show on hover / focus or when not at their default
+  (`.scene-group-header__mix`). Never a second row and never a separate summary row for a collapsed group.
+- **Badges only when they say something:** variant letter when the track has several variants, object number when
+  it has several linked objects, pitch / level tag on hover, selection, or when set by hand.
+- **M / S** use `.daw-ms-btn`: neutral at rest, filled only when on. Text in the dock is 9–10 px.
+- **Tokens only:** build tints with `color-mix(in srgb, <token> N%, transparent)`, never hex-alpha suffixes or
+  `rgba()`. A canvas cannot read a token: resolve the expression with `resolveCssColor()` (`utils/resolveCssColor.ts`).
+- **Trigger lines** are routed by `triggerLinePoints` (`daw-trigger-graph.ts`): end of one clip to the start of
+  the next, in `--color-primary`, below the clips (z-index under 10).
 
 ## No Lock Toggle — Every Track Is Draggable
 

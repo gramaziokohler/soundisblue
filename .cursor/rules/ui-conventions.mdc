@@ -273,6 +273,30 @@ Sizing rules:
 3. Font/padding/radius constants come from `OBJECT_LABEL` in `utils/constants.ts`.
 4. Call `updateLabelSprite` (not a new sprite) when only the text changes — recreating
    flashes the label at the default (huge) sprite scale for a frame.
+5. Sound labels: text through `formatSoundLabelText` (`lib/three/sound-label-text.ts`: no internal `pos<N>`
+   suffix, one "…"), size through `soundLabelWorldHeight` (`lib/three/sound-label-layout.ts`: one on-screen
+   size, larger only when selected). Sprites live inside the WebGL canvas, which lies under every HTML layer: a
+   label cannot be stacked above or below the interface, so `LabelUiOcclusion` hides one that would show under
+   the elements of `SOUND_LABEL.AVOID_UI_SELECTOR`.
+
+---
+
+## Density and Colour Coding (user's choices, 2026-12-18)
+
+This is a dense professional tool. When designing or proposing UI, default to the compact option:
+
+- **One line first.** A group, zone or section header is one collapsible line of text (like the "Scene settings"
+  disclosure), not a block with its own rows. Secondary controls (mute / solo, offsets, menus) appear on hover or
+  focus, and stay visible when they are not at their default.
+- **Small text is accepted** in dense surfaces (timeline, panel rows): 9–10 px. Do not raise type sizes or hit
+  targets there unless the user asks.
+- **Colour carries meaning as a surface, not a marker.** Encode a category in the colour of the thing itself
+  (a clip) and a grouping as a light wash behind its rows, or as coloured text; no dots or swatches. One meaning
+  per colour across views: the same group has the same wash in the timeline and in the scene panel.
+- **Repeat nothing.** A count, badge or sub-line shows only when it differs from the obvious ("(1 sound)" is
+  hidden; a variant letter shows only when there are several variants).
+- **Name things for the user.** A scene is titled from its content, never from a card-type label; repeated names
+  get what tells them apart (the linked object or zone); action labels are verbs ("Collapse", "Add sound").
 
 ---
 

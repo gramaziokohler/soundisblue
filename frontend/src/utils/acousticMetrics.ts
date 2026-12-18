@@ -365,6 +365,7 @@ async function fetchPairMetricBlocks(
       out[pairMetricsKey(String(r.source_id), String(r.receiver_id))] = {
         acoustic_parameters: r.acoustic_parameters,
         acoustic_parameters_bands: r.acoustic_parameters_bands ?? null,
+        speech_transfer: r.speech_transfer ?? null,
       };
     }
     return out;

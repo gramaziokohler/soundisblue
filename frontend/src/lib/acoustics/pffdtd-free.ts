@@ -88,6 +88,7 @@ function freeIRMetadata(
     fileSize: 0,
     ...(metrics?.acoustic_parameters ? { acoustic_parameters: metrics.acoustic_parameters } : {}),
     ...(metrics?.acoustic_parameters_bands ? { acoustic_parameters_bands: metrics.acoustic_parameters_bands } : {}),
+    ...(metrics?.speech_transfer ? { speech_transfer: metrics.speech_transfer } : {}),
     ...(foa ? { normalizationConvention: 'SN3D' as const, channelOrdering: 'AmbiX' as const } : {}),
   };
 }

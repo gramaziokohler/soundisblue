@@ -124,6 +124,9 @@ OPENING_REDUCTION_DB = (("closed window", 30), ("tilted window", 15), ("open win
 FOLEY_WIDE_OPENING_M = 3.0
 FOLEY_POINTS_MAX = 4
 FOLEY_POINT_LEVEL_DECIMALS = 1
+# Added to the prompt of every part after the first ({k}: part number, {n}: parts): generated files are
+# named by a hash of the prompt, so identical prompts in one request would give one identical clip per part.
+FOLEY_POINT_PROMPT_DETAIL = "another stretch of the same opening, part {k} of {n}"
 # Level profile of a sound file (utils/loudness.measure_level_profile, POST /api/sounds/level-profiles)
 LEVEL_PROFILE_DECIMALS = 2
 # White noise this far under full scale (RMS) is added before the filters: a file with digital

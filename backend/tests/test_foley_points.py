@@ -36,9 +36,11 @@ def test_a_bed_with_three_points_becomes_three_positioned_entries():
         # Equal energy shares: N sources at L - 10·log10(N) sum to L.
         assert math.isclose(part["levelDbA"], 45.0 - 10 * math.log10(3), abs_tol=0.05)
         assert part["soundName"] == f"street traffic (part {k})"
-        assert part["description"] == "distant city traffic"  # same prompt: separate generations differ
+        assert part["description"].startswith("distant city traffic")
         assert part["spatial"] is True and part["category"] == "background sound"
         assert "points" not in part
+    # Distinct prompts: identical ones would be one identical (correlated) clip per part.
+    assert len({p["description"] for p in parts}) == len(parts)
     total = 10 * math.log10(sum(10 ** (p["levelDbA"] / 10) for p in parts))
     assert math.isclose(total, 45.0, abs_tol=0.1)
 

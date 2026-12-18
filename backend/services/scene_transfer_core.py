@@ -183,6 +183,8 @@ def _strip_analysis_config(config: dict) -> None:
     result = config.get("analysisResult")
     if isinstance(result, dict) and "architecturalObjects" in result:
         result["architecturalObjects"] = []
+    if isinstance(result, dict):
+        result.pop("zones", None)  # object ids and outlines of the source model
 
 
 def _renew_scene_groups(

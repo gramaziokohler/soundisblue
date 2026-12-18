@@ -52,7 +52,8 @@ def source_data() -> dict:
         "analysis_state": {
             "active_tab": 0,
             "configs": [
-                {"type": "model-analysis", "analysisResult": {"analysisId": "an1", "architecturalObjects": [{"name": "x"}]}},
+                {"type": "model-analysis", "analysisResult": {"analysisId": "an1", "architecturalObjects": [{"name": "x"}],
+                                                     "zones": [{"id": "zone_1", "object_ids": ["obj-a"]}]}},
                 {"type": "scenario", "parentContextOriginalIndex": 0, "display_name": "Morning", "scenarioId": "sc1",
                  "sceneScope": {"objectIds": ["obj-a"], "area": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3}},
                  "viewpointListenerId": "rcv-1", "sound_config_indices": [0, 1]},
@@ -172,6 +173,8 @@ def test_strip_spatial_for_other_model():
     assert "drawnArea" not in rain
     assert rain["prompts"][0]["entities"] == [] and "position" not in rain["prompts"][0]
     assert merged["analysis_state"]["configs"][1]["analysisResult"]["architecturalObjects"] == []
+    # zones hold object ids and outlines of the source model
+    assert "zones" not in merged["analysis_state"]["configs"][1]["analysisResult"]
     # the scene scope and the photo viewpoint hold object ids and positions of the source model
     morning = merged["analysis_state"]["configs"][2]
     assert "sceneScope" not in morning and "viewpointListenerId" not in morning

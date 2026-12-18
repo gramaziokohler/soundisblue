@@ -1151,6 +1151,32 @@ class FoleyOutput(BaseModel):
     crowd: FoleyCrowdChoice
 
 
+# ── Shared beds (the Shared group of a scene split into zones) ─────────────────
+
+class SharedBedProposal(BaseModel):
+    """One global background bed as the shared-beds agent proposes it (structured LLM output)."""
+    id: str
+    soundName: str
+    description: str             # Text-to-Audio prompt of a seamless looping texture
+    duration: str = ""           # MM:SS of one loop
+    spl: str                     # "-42 dBFS"; clamped to the bed band by code
+
+
+class SharedBedsOutput(BaseModel):
+    beds: list[SharedBedProposal]
+
+
+class SharedBed(FoleySoundEvent):
+    """A shared bed shaped like a foley background entry, plus its level (no orchestration runs on it)."""
+    spl: str
+
+
+class SharedBedsResult(BaseModel):
+    """Job result of POST /api/shared-beds (``kind`` = "shared_beds")."""
+    kind: Literal["shared_beds"] = "shared_beds"
+    beds: list[SharedBed] = []
+
+
 # ── Speech Agent Schemas ───────────────────────────────────────────────────────
 
 class SpeechEntry(BaseModel):
@@ -1452,6 +1478,23 @@ class FoleyArtistRequest(BaseModel):
         if v not in FOLEY_SOUND_DETAIL_LEVELS:
             raise ValueError(f"sound_detail must be one of {list(FOLEY_SOUND_DETAIL_LEVELS)}")
         return v
+
+    @field_validator("liveliness")
+    @classmethod
+    def _check_liveliness(cls, v: str) -> str:
+        return validate_liveliness(v)
+
+
+class SharedBedsRequest(BaseModel):
+    """POST /api/shared-beds: the global beds of a space split into zones (its Shared group)."""
+    user_context: str = ""
+    space_typology: str = ""
+    liveliness: str = DEFAULT_SCENE_LIVELINESS
+    # None = the agent infers the people from the prompt.
+    people_count: int | None = Field(default=None, ge=0)
+    llm_model: str = DEFAULT_LLM_MODEL
+    # The model analysis: its extents place the beds at the centre of the space.
+    analysis_id: str | None = None
 
     @field_validator("liveliness")
     @classmethod

@@ -273,6 +273,24 @@ SCENE_VIEW_FILM_GAUGE_MM = 35.0       # THREE.PerspectiveCamera default film gau
 SCENE_VIEW_DEFAULT_FOCAL_MM = 18.9
 SCENE_VIEW_ASPECT = 16 / 9
 SCENE_VIEW_MAX_IDS = 40               # visible object ids named in the scenarist prompt
+# Zones of a space split into several scenes (utils/scene_zones.py): the model
+# analysis names them, code builds their outlines from the object bounds.
+SCENE_ZONES_MAX = 6
+# A group whose XY extent covers more than this share of the model footprint
+# (area) spans rooms: it cannot seed a zone, its members go to the nearest seed.
+SCENE_ZONE_SEED_MAX_FOOTPRINT_SHARE = 0.25
+# A zone with fewer objects (seeds + assigned) is dropped, its objects reassigned.
+SCENE_ZONE_MIN_OBJECTS = 2
+# A member spanning more than this share of the model's width or depth is
+# structure (floor, ceiling, slab, long wall): in no zone.
+SCENE_ZONE_STRUCTURE_FOOTPRINT_SHARE = 0.5
+# Storey of a zone: from its lowest seed's z minus this tolerance…
+SCENE_ZONE_STOREY_BELOW_M = 0.3
+# …up to this height above it (a member whose bottom is higher is on another storey).
+SCENE_ZONE_STOREY_HEIGHT_M = 3.0
+# Shared group of a zoned scene: the global beds of the whole space (async_shared_beds).
+SCENE_SHARED_BEDS_MAX = 3
+SCENE_SHARED_BED_DURATION = "00:20"   # one loop of a bed when the agent gives no duration
 
 # ============================================================================
 # Audio Processing Configuration

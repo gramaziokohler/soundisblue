@@ -80,9 +80,13 @@ from config.constants import (
     DEFAULT_SCENE_LIVELINESS,
     SCENARIO_DEFAULT_DURATION_S,
     SCENE_SCOPE_RING_M,
+    SCENE_SHARED_BED_DURATION,
+    SCENE_SHARED_BEDS_MAX,
+    SCENE_ZONES_MAX,
 )
 from utils.spatial import clamp_position, room_extents_text
 from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
+from utils.scene_zones import build_zones, parse_zone_lines, strip_zone_lines
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
 from utils.speech_style import clean_style, speech_dbfs_band, style_level_guidance
 from utils.recurrence import (
@@ -1781,7 +1785,12 @@ For the duration estimation (in seconds with 0.1 precision):
             f"First, output at the beginning of the response:\n"
             f"TITLE: [short 1 to 3 word title for the analyzed space, e.g. Open Plan Lounge]\n"
             f"SPACE: [description of the architectural typology and general layout of the space "
-            f"(10 to 20 words)]\n\n"
+            f"(10 to 20 words)]\n"
+            f"Then, only when the space clearly has 2 or more distinct functional areas (rooms, or parts of an "
+            f"open plan used differently), one line per area (at most {SCENE_ZONES_MAX}), NOT numbered; "
+            f"otherwise output none:\n"
+            f"ZONE: [short area title, 1 to 3 words] | [area typology, 2 to 5 words] | [group keys of the "
+            f"objects in that area, comma-separated] | [share of the space's people in that area, 0 to 1]\n\n"
             f"Then, for EACH identified group, output ONE numbered entry using EXACTLY this format:\n\n"
             f"1. NAME: [standardized object name]\n"
             f"DESCRIPTION: [brief functional description]\n"
@@ -1797,7 +1806,10 @@ For the duration estimation (in seconds with 0.1 precision):
             f"- Never copy the placeholder text of the format above (e.g. '[standardized object name]') — every entry must "
             f"describe a real object from the input.\n"
             f"- Do NOT put any section headers, labels, or comments inside a GROUPS field.\n"
-            f"- Output ONLY the TITLE: line, the SPACE: line, followed by the numbered list.\n\n"
+            f"- ZONE lines always come before entry 1. A ZONE lists the groups that stand in that area; a group "
+            f"spread over several areas may be listed in each of them.\n"
+            f"- Output ONLY the TITLE: line, the SPACE: line, the optional ZONE: lines, followed by the numbered "
+            f"list.\n\n"
             f"Model contains {len(entities)} objects in these groups:\n{entities_text}"
         )
         return system_prompt, user_prompt
@@ -2325,6 +2337,7 @@ For the duration estimation (in seconds with 0.1 precision):
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
         audio_model: str | None = None,
         area_extents: str | None = None,
+        include_background: bool = True,
     ) -> tuple[str, str]:
         """Build system and user prompts for the foley artist agent.
 
@@ -2334,8 +2347,25 @@ For the duration estimation (in seconds with 0.1 precision):
         ``sound_detail`` (a FOLEY_SOUND_DETAIL_LEVELS key) sets how finely actions
         are split into separate sound types. ``audio_model`` sets the description
         style (layered ElevenLabs prompts when it is AUDIO_MODEL_ELEVENLABS).
+        ``include_background`` False (a zone of a split space): no global beds, the
+        scene's Shared group has them (``async_shared_beds``); located beds stay.
         """
         description_rule, description_hint = self._foley_description_rules(audio_model)
+        background_rule = (
+            "8. Always add at least one background sound that matches the space. A background is built from "
+            "SPECIFIC, nameable noise sources, never a generic mood: NOT \"cafe room tone\", \"office "
+            "ambience\" or \"quiet room atmosphere\", but e.g. \"low HVAC air handler hum\", \"fridge "
+            "compressor hum\", \"rain on a window pane\", \"distant city traffic through a closed window\", "
+            "\"a distant motorcycle accelerating through traffic\" (as a recurring event), \"fluorescent "
+            "light buzz\". Split a rich background into its separate sources (one entry each, placed at its "
+            "source) rather than one vague bed. People talking or murmuring are NEVER a foley entry (see "
+            "rule 15).\n"
+            if include_background
+            else "8. Do not add global background beds (room tone, HVAC, general ambience): the scene's Shared "
+            "group provides them. A LOCATED bed tied to an object of this zone (a fridge hum, a vent) is "
+            "allowed: link it to that object or mark it \"spatial\": true at its source. People talking or "
+            "murmuring are NEVER a foley entry (see rule 15).\n"
+        )
         system_prompt = (
             "You are an expert foley artist specializing in architectural soundscapes. "
             "Create comprehensive, realistic sound event lists for interior spaces, and "
@@ -2381,14 +2411,7 @@ For the duration estimation (in seconds with 0.1 precision):
             "using the room extents and nearby object bounds as reference. Diffuse background beds go at the "
             "room centroid; spatial background beds (rule 9) and discrete events go where their source is, "
             "NOT at the centre.\n"
-            "8. Always add at least one background sound that matches the space. A background is built from "
-            "SPECIFIC, nameable noise sources, never a generic mood: NOT \"cafe room tone\", \"office "
-            "ambience\" or \"quiet room atmosphere\", but e.g. \"low HVAC air handler hum\", \"fridge "
-            "compressor hum\", \"rain on a window pane\", \"distant city traffic through a closed window\", "
-            "\"a distant motorcycle accelerating through traffic\" (as a recurring event), \"fluorescent "
-            "light buzz\". Split a rich background into its separate sources (one entry each, placed at its "
-            "source) rather than one vague bed. People talking or murmuring are NEVER a foley entry (see "
-            "rule 15).\n"
+            f"{background_rule}"
             '9. Classify each entry with a "category": use "background" for continuous/ambient '
             'beds (HVAC, a fridge hum, distant traffic) and "sound event" for discrete, punctual actions '
             "(footsteps, door, object placement). Describe background beds as a single seamless looping "
@@ -2459,6 +2482,8 @@ For the duration estimation (in seconds with 0.1 precision):
             {"type": "space_title", "text": str}      — once, at the start (1-3 word space title)
             {"type": "space_description", "text": str}  — once, at the start
             {"type": "object", **ArchitecturalObject}    — one per identified group
+            {"type": "zones", "zones": [zone, ...]}      — once, at the end, only for 2+ zones
+                                                           (utils/scene_zones.py build_zones)
 
         Each object dict matches ArchitecturalObject shape:
             name, description, material, confidence, quantity, object_ids
@@ -2472,7 +2497,8 @@ For the duration estimation (in seconds with 0.1 precision):
         bbox_map = self._build_entity_bbox_map(entities)
 
         def _finish(entry_clean: str) -> dict | None:
-            parsed = self._parse_architecture_object(entry_clean)
+            # A ZONE line is never part of an entry (GROUPS: reads to the end of the text).
+            parsed = self._parse_architecture_object(strip_zone_lines(entry_clean))
             if not parsed:
                 return None
             parsed['object_ids'] = self._resolve_and_build_object_ids(
@@ -2488,6 +2514,7 @@ For the duration estimation (in seconds with 0.1 precision):
         _TITLE_LINE = re.compile(r'\bTITLE\s*:\s*(.+?)(?:\n|$)', re.IGNORECASE)
         _SPACE_LINE = re.compile(r'\bSPACE\s*:\s*(.+?)(?:\n|$)', re.IGNORECASE)
         buffer = ""
+        answer = ""
         title_yielded = False
         space_yielded = False
         async for chunk in self._stream_llm_chunks(
@@ -2500,6 +2527,7 @@ For the duration estimation (in seconds with 0.1 precision):
             if t_first is None:
                 t_first = time.monotonic() - t_start
             buffer += chunk
+            answer += chunk
             if not title_yielded:
                 title_match = _TITLE_LINE.search(buffer)
                 if title_match:
@@ -2534,8 +2562,11 @@ For the duration estimation (in seconds with 0.1 precision):
                 if parsed:
                     n_objects += 1
                     yield {"type": "object", **parsed}
+        zones = build_zones(parse_zone_lines(answer), group_map, bbox_map, None)
+        if zones:
+            yield {"type": "zones", "zones": zones}
         print(
-            f"[stream_analyze_3dmodel] done: objects={n_objects} "
+            f"[stream_analyze_3dmodel] done: objects={n_objects} zones={len(zones)} "
             f"first_chunk={t_first if t_first is None else round(t_first, 1)}s "
             f"total={time.monotonic() - t_start:.1f}s",
             flush=True,
@@ -2673,10 +2704,19 @@ For the duration estimation (in seconds with 0.1 precision):
         furniture_list: dict | None,
         liveliness: str | None,
         area: dict | None = None,
+        include_background: bool = True,
     ) -> dict:
         """Shared foley post-processing: positions inside the room (and the scene's drawn
         area), copy counts in range, recurring activities spread over their window (seeded
-        by the scenario text so a re-run of the same scenario gives the same rhythm)."""
+        by the scenario text so a re-run of the same scenario gives the same rhythm).
+        ``include_background`` False (a zone): a global bed the agent added anyway is dropped,
+        a located one (linked to an object, or ``spatial``) is kept."""
+        if not include_background:
+            result["sounds"] = [
+                s for s in result.get("sounds") or []
+                if not (isinstance(s, dict) and _is_background_entry(s))
+                or s.get("objectsInvolved") or s.get("spatial")
+            ]
         self._clamp_entry_positions(result.get("sounds"), furniture_list, area)
         result["sounds"] = _expand_foley_recurrences(result.get("sounds") or [], scenarios, seed_key, liveliness)
         return result
@@ -2704,7 +2744,10 @@ For the duration estimation (in seconds with 0.1 precision):
 
         scenarios_json = json.dumps({"scenarios": all_scenarios}, indent=2)
         # The scenario's drawn area bounds the foley too; its focus ids are the scenarist's only.
-        area = _scope_area(scenarist_agent_result.get("scope"))
+        scope = scenarist_agent_result.get("scope") or {}
+        area = _scope_area(scope)
+        # A zone of a split space leaves the global beds to the scene's Shared group (async_shared_beds).
+        include_background = not scope.get("zone")
         furniture_list = scope_furniture(furniture_list, area, [], SCENE_SCOPE_RING_M)
         furniture_json = _furniture_prompt_json(furniture_list)
         system_prompt, user_prompt = self._build_foley_prompts(
@@ -2713,6 +2756,7 @@ For the duration estimation (in seconds with 0.1 precision):
             liveliness=liveliness,
             audio_model=audio_model,
             area_extents=_area_extents(furniture_list),
+            include_background=include_background,
         )
 
         result = await self._call_llm(
@@ -2724,7 +2768,9 @@ For the duration estimation (in seconds with 0.1 precision):
         )
         if not isinstance(result, dict):
             result = result.model_dump() if hasattr(result, "model_dump") else dict(result)
-        return self._finalize_foley_result(result, all_scenarios, scenarios_json, furniture_list, liveliness, area)
+        return self._finalize_foley_result(
+            result, all_scenarios, scenarios_json, furniture_list, liveliness, area, include_background,
+        )
 
     async def stream_foley_artist(
         self,
@@ -2774,6 +2820,111 @@ For the duration estimation (in seconds with 0.1 precision):
             yield {"type": "sound", "sound": sound}
 
         yield {"type": "done", "result": result, "foley_id": foley_id}
+
+    # ── Shared beds (the Shared group of a scene split into zones) ────────────
+
+    @staticmethod
+    def _build_shared_beds_prompts(
+        user_context: str | None,
+        space_typology: str | None,
+        liveliness: str | None,
+        people_count: int | None,
+        room_extents: str | None,
+    ) -> tuple[str, str]:
+        """System and user prompts of the shared-beds agent: the continuous beds heard in the whole
+        space, while each zone's foley adds only the beds tied to its own objects."""
+        system_prompt = (
+            "You are an expert sound designer for architectural soundscapes. You choose the continuous "
+            "background beds heard everywhere in a space: its air handling, the outside world through its "
+            "openings, its general hum. You never write room acoustics (reverb, echo) into a sound."
+        )
+        people = (
+            f"{people_count} people" if people_count is not None
+            else "not given: infer the number of people from the brief"
+        )
+        user_prompt = (
+            f"Brief: \"{(user_context or '').strip() or 'none, infer it from the space typology'}\"\n"
+            f"Space typology: {(space_typology or '').strip() or 'not given'}\n"
+            f"Atmosphere: {_liveliness_level(liveliness)['activity']}\n"
+            f"People in the whole space: {people}\n"
+            f"Room extents: {room_extents or 'not given'}\n\n"
+            "The space is split into zones; each zone's own sounds, and the beds tied to one of its objects "
+            "(a fridge hum, a vent), come from another agent. List the global beds only:\n"
+            f"1. 1 to {SCENE_SHARED_BEDS_MAX} continuous background beds heard in the whole space.\n"
+            "2. Each bed is a SPECIFIC, nameable noise source, never a generic mood: NOT \"room tone\" or "
+            "\"office ambience\", but e.g. \"low HVAC air handler hum\", \"distant city traffic through closed "
+            "windows\", \"rain on the windows\".\n"
+            "3. Never people talking, chatter or murmur (crowd voices are added separately), never a discrete "
+            "event, never a sound tied to one place or object.\n"
+            '4. "description" is the Text-to-Audio prompt of ONE seamless looping texture, 2 to 12 words '
+            '(e.g. "low HVAC air handler hum, seamless loop").\n'
+            '5. "duration" is one loop as MM:SS (e.g. 00:20).\n'
+            f'6. "spl" is the level in dBFS (e.g. "-42 dBFS"): {_bed_level_guidance()}.\n\n'
+            'Output Format — respond ONLY with a JSON object {"beds": [...]}, each bed being:\n'
+            '{"id": "snake_case root plus a number, e.g. hvac_hum_1", "soundName": "2-3 word name", '
+            '"description": "Text-to-Audio prompt", "duration": "MM:SS", "spl": "-42 dBFS"}'
+        )
+        return system_prompt, user_prompt
+
+    async def async_shared_beds(
+        self,
+        user_context: str | None = None,
+        space_typology: str | None = None,
+        liveliness: str = DEFAULT_SCENE_LIVELINESS,
+        people_count: int | None = None,
+        furniture_list: dict | None = None,
+        llm_model: str = DEFAULT_LLM_MODEL,
+        on_progress=None,
+    ) -> dict:
+        """The Shared group's beds of a scene split into zones (a ``SharedBedsResult`` dict).
+
+        Each bed has the shape of a foley background entry (the frontend makes it a card the
+        same way) plus its ``spl``, clamped to the bed band: no orchestration runs on them, a
+        bed's timing is forced by code. Diffuse and global: centred in the room, never linked."""
+        from models.schemas import SharedBedsOutput as _SharedBedsOutput, SharedBedsResult as _SharedBedsResult
+
+        system_prompt, user_prompt = self._build_shared_beds_prompts(
+            user_context, space_typology, liveliness, people_count, self._room_extents(furniture_list),
+        )
+        result = await self._call_llm(
+            user_prompt, system_prompt,
+            response_schema=_SharedBedsOutput,
+            operation_name="Shared beds",
+            llm_model=llm_model,
+            on_progress=on_progress,
+        )
+        if not isinstance(result, dict):
+            result = result.model_dump() if hasattr(result, "model_dump") else dict(result)
+
+        bounds = ((furniture_list or {}).get("meta") or {}).get("total_bounds") or {}
+        lo, hi = bounds.get("min") or [], bounds.get("max") or []
+        centre = [round((a + b) / 2, 3) for a, b in zip(lo, hi)] if len(lo) >= 3 and len(hi) >= 3 else []
+        beds: list[dict] = []
+        seen: set[str] = set()
+        for proposal in (result.get("beds") or [])[:SCENE_SHARED_BEDS_MAX]:
+            if not isinstance(proposal, dict):
+                continue
+            bed_id = str(proposal.get("id") or "").strip() or f"shared_bed_{len(beds) + 1}"
+            while bed_id in seen:
+                bed_id = f"{bed_id}_{len(beds) + 1}"
+            seen.add(bed_id)
+            duration = str(proposal.get("duration") or "").strip()
+            beds.append({
+                "id": bed_id,
+                "soundName": str(proposal.get("soundName") or bed_id),
+                "description": str(proposal.get("description") or ""),
+                "category": "background sound",
+                "spatial": False,
+                "oneShot": False,
+                "duration": duration if parse_mmss(duration) else SCENE_SHARED_BED_DURATION,
+                "timestamps": ["00:00"],
+                "objectsInvolved": [],
+                "position": list(centre),
+                "copyCount": 1,
+                "recurrence": None,
+                "spl": _bed_spl(str(proposal.get("spl") or "")),
+            })
+        return _SharedBedsResult(beds=beds).model_dump()
 
     # ── Speech Agent ──────────────────────────────────────────────────────────
 

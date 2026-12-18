@@ -4,7 +4,6 @@
 
 import { memo, useMemo } from 'react';
 import { DAWClip } from './DAWClip';
-import { DAW } from '@/utils/constants';
 import type { IterationLink, TrimRange } from '@/types/audio';
 import type { TrimEdge } from './daw-trim';
 import type { TrimPreview } from './useClipTrimGesture';
@@ -37,8 +36,6 @@ interface DAWLaneProps {
   soundId: string;
   /** CSS colour of the track's clips: its sound category. */
   color: string;
-  /** CSS colour of the track's sound group (zone), washed over the lane; none outside a grouped scene. */
-  zoneColor?: string;
   /** The track has several variants / plays from several objects: its clips say which one. */
   showVariantBadge: boolean;
   showEntityBadge: boolean;
@@ -74,7 +71,6 @@ function overlaps(a: DAWLaneClip, b: DAWLaneClip): boolean {
 function DAWLaneImpl({
   soundId,
   color,
-  zoneColor,
   showVariantBadge,
   showEntityBadge,
   clips,
@@ -129,9 +125,7 @@ function DAWLaneImpl({
         minWidth: `${contentWidth}px`,
         height: `${trackHeight}px`,
         borderBottom: '1px solid var(--color-border)',
-        backgroundColor: isSilenced
-          ? 'var(--color-daw-silenced-lane)'
-          : zoneColor ? `color-mix(in srgb, ${zoneColor} ${DAW.GROUP_TINT_PERCENT}%, transparent)` : 'transparent',
+        backgroundColor: isSilenced ? 'var(--color-daw-silenced-lane)' : 'transparent',
         backgroundImage: `repeating-linear-gradient(90deg, var(--color-border) 0, var(--color-border) 1px, transparent 1px, transparent ${tickStepPx}px)`,
         backgroundPosition: '0 0',
       }}

@@ -5,11 +5,8 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { SceneGroupHeaderControls } from '@/components/audio/SceneGroupHeaderControls';
 import { useUIStore } from '@/store';
-import { DAW } from '@/utils/constants';
-import type { SceneGroup } from '@/types/sceneGroup';
 import {
   sceneGroupChoices,
-  sceneGroupColorVar,
   sceneGroupRows,
   type SceneGroupCard,
   type SceneGroupSoundCard,
@@ -17,11 +14,6 @@ import {
 import { groupIdAfterReorder, scenePanelGroupLayout } from '@/lib/audio/utils/scene-group-layout';
 import { createSceneGroupFromSounds, dropSoundsOnSceneGroupAt, moveSoundsToSceneGroup } from '@/utils/sceneGroupActions';
 import type { CustomMenuItem } from '@/types/card';
-
-/** The group's colour at a light share, over nothing: the same tint as the DAW lane of that group. */
-function groupTint(groups: ReadonlyArray<SceneGroup>, groupId: string): string {
-  return `color-mix(in srgb, var(${sceneGroupColorVar(groups, groupId)}) ${DAW.GROUP_TINT_PERCENT}%, transparent)`;
-}
 
 interface SoundSectionItem {
   originalIndex: number;
@@ -45,8 +37,6 @@ interface UseSoundSectionGroupsResult<T extends SoundSectionItem> {
   groupHeaderBefore?: (index: number) => ReactNode | null;
   isItemHidden?: (index: number) => boolean;
   onDropAt?: (fromIndex: number, clientX: number, clientY: number) => boolean;
-  /** Tint (a CSS colour) of the band behind the card at a display position: its group's colour, as on the timeline. */
-  rowTintAt?: (index: number) => string | undefined;
   /** Name of the group of the card at a display position; undefined when the scene shows no groups. */
   groupNameAt: (index: number) => string | undefined;
   /** Call before a reorder from `from` to `to` (display positions): a move across a boundary changes the group. */
@@ -87,24 +77,17 @@ export function useSoundSectionGroups<T extends SoundSectionItem>({
     const headers = layout?.headersAt.get(index);
     if (!layout || !headers || usageIndex === null) return null;
     return headers.map((row) => (
-      <div key={row.key} className="scene-group-band" style={{ background: groupTint(layout.groups, row.group.id) }}>
-        <SceneGroupHeaderControls
-          usageIndex={usageIndex}
-          group={row.group}
-          groups={layout.groups}
-          groupKey={row.key}
-          soundCount={row.cardIndices.length}
-          collapsed={!!collapsed[row.key]}
-          variant="panel"
-        />
-      </div>
+      <SceneGroupHeaderControls
+        key={row.key}
+        usageIndex={usageIndex}
+        group={row.group}
+        groupKey={row.key}
+        soundCount={row.cardIndices.length}
+        collapsed={!!collapsed[row.key]}
+        variant="panel"
+      />
     ));
   }, [layout, usageIndex, collapsed]);
-
-  const rowTintAt = useCallback(
-    (index: number) => (layout ? groupTint(layout.groups, layout.groupIdAt[index]) : undefined),
-    [layout],
-  );
 
   const groupNameAt = useCallback(
     (index: number) => layout?.groups.find((g) => g.id === layout.groupIdAt[index])?.name,
@@ -133,7 +116,6 @@ export function useSoundSectionGroups<T extends SoundSectionItem>({
     groupHeaderBefore: layout ? groupHeaderBefore : undefined,
     isItemHidden: layout ? isItemHidden : undefined,
     onDropAt: layout && canEdit ? onDropAt : undefined,
-    rowTintAt: layout ? rowTintAt : undefined,
     groupNameAt,
     applyReorderGroup,
   };

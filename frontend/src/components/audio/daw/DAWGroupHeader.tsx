@@ -1,6 +1,6 @@
 'use client';
 
-/** DAW row of a sound-group header: one line of group controls in the sticky head column and a lane washed in the group colour. */
+/** DAW row of a sound-group header: one line of group controls in the sticky head column and a lane (the group's clips as thin bars while collapsed). */
 
 import { memo } from 'react';
 import { SceneGroupHeaderControls } from '@/components/audio/SceneGroupHeaderControls';
@@ -19,12 +19,11 @@ interface DAWCollapsedTrack {
 interface DAWGroupHeaderProps {
   usageIndex: number;
   group: SceneGroup;
-  groups: SceneGroup[];
   groupKey: string;
   soundCount: number;
   collapsed: boolean;
-  /** CSS colour of the group (`sceneGroupColorVar`), washed over the row. */
-  zoneColor: string;
+  /** Width (px) of the sticky track-name column. */
+  headWidth: number;
   /** Tracks hidden while collapsed: their clips are drawn as thin bars in the header's lane. Empty when expanded. */
   collapsedTracks: DAWCollapsedTrack[];
   /** Every hidden track is silent (muted / soloed out). */
@@ -41,11 +40,10 @@ interface DAWGroupHeaderProps {
  * Excluded (ghost) clips are left out.
  */
 function DAWGroupHeaderImpl({
-  usageIndex, group, groups, groupKey, soundCount, collapsed, zoneColor, collapsedTracks, isSilenced,
+  usageIndex, group, groupKey, soundCount, collapsed, headWidth, collapsedTracks, isSilenced,
   pxPerSecond, contentWidth, isDropTarget,
 }: DAWGroupHeaderProps) {
   const height = DAW.GROUP_HEADER_HEIGHT;
-  const wash = `color-mix(in srgb, ${zoneColor} ${DAW.GROUP_TINT_PERCENT}%, transparent)`;
   const band = height / Math.max(collapsedTracks.length, 1);
   const barHeight = Math.max(1, Math.min(DAW.GROUP_SUMMARY_CLIP_HEIGHT, band));
   return (
@@ -54,10 +52,9 @@ function DAWGroupHeaderImpl({
         // Not a marquee start (same as a track head).
         onPointerDown={(e) => e.stopPropagation()}
         style={{
-          width: `${DAW.HEAD_WIDTH}px`, height: `${height}px`, flexShrink: 0,
+          width: `${headWidth}px`, height: `${height}px`, flexShrink: 0,
           position: 'sticky', left: 0, zIndex: 60, overflow: 'hidden',
           borderRight: '1px solid var(--color-border-strong)', borderBottom: '1px solid var(--color-border)',
-          backgroundColor: wash,
         }}
       >
         {/* Frosted backdrop, like the track heads: clips scrolling behind the sticky column stay hidden. */}
@@ -69,7 +66,6 @@ function DAWGroupHeaderImpl({
         <SceneGroupHeaderControls
           usageIndex={usageIndex}
           group={group}
-          groups={groups}
           groupKey={groupKey}
           soundCount={soundCount}
           collapsed={collapsed}
@@ -83,7 +79,6 @@ function DAWGroupHeaderImpl({
         style={{
           flex: 1, position: 'relative', minWidth: `${contentWidth}px`, height: `${height}px`,
           borderBottom: '1px solid var(--color-border)',
-          backgroundColor: wash,
           opacity: isSilenced ? 0.5 : 1,
         }}
       >

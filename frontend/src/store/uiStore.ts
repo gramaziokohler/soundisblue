@@ -314,8 +314,8 @@ export interface UIStoreState {
   /** Bottom-docked DAW height in px (survives refresh). `autoFit` = the dock
    * sizes itself to the number of tracks present; it flips to `false` the first
    * time the user drags the top edge, after which the height is fully manual. */
-  timelineDock: { height: number; autoFit: boolean };
-  setTimelineDock: (state: Partial<{ height: number; autoFit: boolean }>) => void;
+  timelineDock: { height: number; autoFit: boolean; /** Track-name column width (px); unset = default. */ headWidth?: number };
+  setTimelineDock: (state: Partial<{ height: number; autoFit: boolean; headWidth: number }>) => void;
   /** The user's manual DAW zoom (horizontal px/sec, vertical track height). `null` on an
    * axis = never touched → the dock auto-fits it each time it opens. Kept in the store
    * (not the dock) so it survives collapsing/expanding the timeline; NOT persisted

@@ -142,6 +142,7 @@ export function SoundGenerationSection({
   onDeleteVariant,
   audioModel = DEFAULT_AUDIO_MODEL,
   visibleParentUsageIndex,
+  renderListHeader,
 }: SoundGenerationSectionProps) {
   const serviceVersions = useServiceVersions();
 
@@ -411,6 +412,12 @@ export function SoundGenerationSection({
       durationMs: onTimeline ? timelineDurationMs : null,
     });
   }, [visibleParentUsageIndex, analysisConfigs, isInSoundsStep, activeSoundParentIndex, timelineDurationMs, filteredCardItems.length]);
+  // The same facts without the space type, for a caller that draws its own header line (`renderListHeader`).
+  const sceneFacts = useMemo(() => {
+    const onTimeline = visibleParentUsageIndex !== null && visibleParentUsageIndex !== undefined
+      && isInSoundsStep && activeSoundParentIndex === visibleParentUsageIndex;
+    return sceneSummaryLine({ spaceType: '', soundCount: filteredCardItems.length, durationMs: onTimeline ? timelineDurationMs : null });
+  }, [visibleParentUsageIndex, isInSoundsStep, activeSoundParentIndex, timelineDurationMs, filteredCardItems.length]);
 
   // Check if all visible pending configs have valid settings
   const allPendingConfigsValid = useMemo(() => {
@@ -1606,8 +1613,8 @@ export function SoundGenerationSection({
       groupHeaderBefore={sceneGroups.groupHeaderBefore}
       isItemHidden={sceneGroups.isItemHidden}
       onDropAt={sceneGroups.onDropAt}
-      rowTintAt={sceneGroups.rowTintAt}
       summary={sceneSummary}
+      renderHeader={renderListHeader ? (addControl) => renderListHeader(sceneFacts, addControl) : undefined}
       onDuplicate={(from, toInsertion) => {
         const fromOriginal = filteredCardItems[from]?.originalIndex;
         if (fromOriginal === undefined) return;

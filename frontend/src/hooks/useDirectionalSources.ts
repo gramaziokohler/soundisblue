@@ -19,6 +19,7 @@ import {
   useUIStore,
 } from '@/store';
 import { countDirectionalSimulationSources } from '@/utils/directionalSources';
+import { useMuteSoloGroups } from '@/hooks/useMuteSoloGroups';
 import { PYROOMACOUSTICS_SIMULATION_MODE_FOA } from '@/utils/constants';
 
 export function useDirectionalSources() {
@@ -28,6 +29,7 @@ export function useDirectionalSources() {
   const selectedVariants = useAudioControlsStore((s) => s.selectedVariants);
   const mutedSounds = useAudioControlsStore((s) => s.mutedSounds);
   const soloedSounds = useAudioControlsStore((s) => s.soloedSounds);
+  const muteSoloGroups = useMuteSoloGroups();
   const receivers = useReceiversStore((s) => s.receivers);
   const gridListeners = useGridListenersStore((s) => s.gridListeners);
 
@@ -38,9 +40,10 @@ export function useDirectionalSources() {
       activeSoundParentIndex,
       mutedSounds,
       soloedSounds,
+      muteSoloGroups,
       selectedVariants,
     }),
-    [soundscapeData, soundConfigs, activeSoundParentIndex, mutedSounds, soloedSounds, selectedVariants],
+    [soundscapeData, soundConfigs, activeSoundParentIndex, mutedSounds, soloedSounds, muteSoloGroups, selectedVariants],
   );
 
   const listenerCount = useMemo(

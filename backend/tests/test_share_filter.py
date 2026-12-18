@@ -15,7 +15,7 @@ import json  # noqa: E402
 
 import services.share_service as share_module  # noqa: E402
 from models.schemas import SoundscapeData  # noqa: E402
-from services.share_filter import filter_results, filter_soundscape  # noqa: E402
+from services.share_filter import filter_results, filter_soundscape, without_private_text  # noqa: E402
 from services.share_service import PublicShare, ShareService  # noqa: E402
 
 
@@ -167,6 +167,83 @@ def test_owner_edit_chat_is_not_shared():
     assert shared_scene["textInput"] == "public prompt"
     # The owner's data is not mutated.
     assert "editChat" in data["analysis_state"]["configs"][1]
+
+
+def test_sound_groups_reach_visitors_of_shared_scenes_only():
+    data = source_data()
+    groups = [
+        {"id": "shared", "name": "Shared", "kind": "shared"},
+        {"id": "g-zone", "name": "Kitchen", "kind": "zone",
+         "zone": {"area": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3},
+                  "objectIds": ["obj-a"], "peopleShare": None}},
+    ]
+    data["analysis_state"]["configs"][1]["sceneGroups"] = groups
+    data["analysis_state"]["configs"][2]["sceneGroups"] = [{"id": "g-secret", "name": "SECRET ROOM", "kind": "custom"}]
+    data["sound_configs"][0]["scene_group_id"] = "g-zone"
+    data["sound_configs"][1]["scene_group_id"] = "g-secret"
+    # "s-pub-2" starts like the shared scene's id but is another scene
+    data["muted_scene_groups"] = ["s-pub::g-zone", "s-priv::g-secret", "s-pub-2::g-x"]
+    data["soloed_scene_groups"] = ["s-priv::g-secret"]
+    data["scene_group_volumes_db"] = {"s-pub::shared": -3.0, "s-priv::g-secret": -9.0}
+
+    out, _, _ = filter_soundscape(data)
+    SoundscapeData(**out)
+
+    configs = out["analysis_state"]["configs"]
+    assert configs[1]["sceneGroups"] == groups
+    assert "sceneGroups" not in configs[2]
+    assert out["sound_configs"][0]["scene_group_id"] == "g-zone"
+    assert "scene_group_id" not in out["sound_configs"][1]
+    assert out["muted_scene_groups"] == ["s-pub::g-zone"]
+    assert out["soloed_scene_groups"] == []
+    assert out["scene_group_volumes_db"] == {"s-pub::shared": -3.0}
+    assert "g-secret" not in repr(out) and "SECRET ROOM" not in repr(out)
+    assert data["muted_scene_groups"] == ["s-pub::g-zone", "s-priv::g-secret", "s-pub-2::g-x"]  # not mutated
+
+
+def _zoned(data: dict, index: int, tag: str) -> None:
+    """Split scene card ``index`` into one zone run, with results that name ``tag``."""
+    data["analysis_state"]["configs"][index].update({
+        "zoneRuns": [{
+            "groupId": f"g-{tag}", "zoneId": "zone_1",
+            "scenarioResult": {"scenarios": [{"title": f"{tag} story"}]}, "scenarioId": f"sc-{tag}",
+            "foleyResult": {"foleyId": f"fol-{tag}", "sounds": [{"soundName": f"{tag} kettle"}]},
+            "selectedFoleyKeys": [f"{tag} kettle"],
+            "speechResult": {"speeches": [{"text": f"{tag} line"}]}, "speechId": f"sp-{tag}",
+        }],
+        "zonesDecision": "zones",
+        "sharedBeds": {"beds": [{"soundName": f"{tag} crowd", "spl": 55}]},
+    })
+
+
+def test_zone_runs_and_shared_beds_follow_the_scene_results():
+    """A shared scene keeps its zone runs and Shared beds like its single-scene results; a hidden one keeps none."""
+    data = source_data()
+    _zoned(data, 1, "PUBLIC")
+    _zoned(data, 2, "SECRET")
+    out, _, _ = filter_soundscape(data)
+    SoundscapeData(**out)
+
+    shared, hidden = out["analysis_state"]["configs"][1], out["analysis_state"]["configs"][2]
+    assert shared["zoneRuns"] == data["analysis_state"]["configs"][1]["zoneRuns"]
+    assert shared["zonesDecision"] == "zones"
+    assert shared["sharedBeds"] == {"beds": [{"soundName": "PUBLIC crowd", "spl": 55}]}
+    assert hidden["share_hidden"] is True
+    assert not {"zoneRuns", "zonesDecision", "sharedBeds"} & set(hidden)
+    assert "SECRET" not in repr(out)
+
+
+def test_a_zone_run_never_carries_a_private_address():
+    data = source_data()
+    _zoned(data, 1, "PUBLIC")
+    data["analysis_state"]["configs"][1]["zoneRuns"][0]["speechResult"]["audio"] = "/static/sounds/generated/space-9/x.wav"
+    shared = without_private_text(filter_soundscape(data)[0], "space-9")["analysis_state"]["configs"][1]
+    assert shared["zoneRuns"][0]["speechResult"] == {"speeches": [{"text": "PUBLIC line"}], "audio": ""}
+
+
+def test_a_scene_without_group_state_stays_without_it():
+    out, _, _ = filter_soundscape(source_data())
+    assert "muted_scene_groups" not in out and "scene_group_volumes_db" not in out
 
 
 def test_only_custom_materials_of_shared_simulations_survive():

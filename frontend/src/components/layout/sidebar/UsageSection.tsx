@@ -35,6 +35,7 @@ import { useAnalysisStore, useAreaDrawingStore, useCardFlowStore, useSoundscapeS
 import { useServiceVersions } from '@/hooks/useServiceVersions';
 import { LLM_MODEL_TO_PROVIDER } from '@/utils/constants';
 import { getGenerationRevertPatch, getGenerationSignature, getModifiedGenerationFields, isGenerationDirty } from '@/utils/generationSignature';
+import { isZonedScenario, sceneCardCollapsedInfo, sceneCardSteps } from '@/utils/sceneZones';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -306,14 +307,16 @@ export function UsageSection({
       const config = analysisConfigs[originalIndex];
       if (config?.type !== 'scenario') continue;
       const sc = config as ScenarioConfig;
-      if (!sc.foleyResult) continue;
+      // A split scene: foley done in every zone.
+      const steps = sceneCardSteps(sc);
+      if (!steps.foleyDone) continue;
       // Wait until foley streaming finishes — foleyResult is set incrementally during streaming
       if (analyzingConfigIndices.has(originalIndex)) {
         console.log('[UsageSection] Foley streaming in progress for config', originalIndex, '— deferring auto-send');
         continue;
       }
       pending.delete(originalIndex);
-      const soundCount = sc.foleyResult.scenarios.reduce((t, s) => t + s.sound_events.length, 0);
+      const soundCount = steps.foleyCount;
       console.log('[UsageSection] Auto-advancing to Sounds for config', originalIndex, 'with', soundCount, 'sounds, selectedKeys:', sc.selectedFoleyKeys?.length ?? 0);
       const scenarioTitle =
         sc.scenarioResult?.scenarios?.[0]?.title ||
@@ -358,8 +361,8 @@ export function UsageSection({
     (originalIndex: number): boolean => {
       const config = analysisConfigs[originalIndex];
       if (config?.type === 'scenario') {
-        // For scenario: "has result" means scenarioResult exists (either foley or scenario done)
-        return (config as ScenarioConfig).scenarioResult !== null;
+        // For scenario: "has result" means the scenario exists (a split scene: every zone has its scenario)
+        return sceneCardSteps(config as ScenarioConfig).scenarioDone;
       }
       return analysisResult.some((r) => r.configIndex === originalIndex);
     },
@@ -368,18 +371,7 @@ export function UsageSection({
 
   const getCollapsedInfo = useCallback(
     (config: AnalysisConfig, originalIndex: number): string => {
-      if (config.type === 'scenario') {
-        const sc = config as ScenarioConfig;
-        if (sc.foleyResult) {
-          const n = sc.foleyResult.scenarios.reduce(
-            (t, s) => t + s.sound_events.length,
-            0,
-          );
-          return `(${n} foley sound${n !== 1 ? 's' : ''})`;
-        }
-        if (sc.scenarioResult) return '(scenario generated)';
-        return '';
-      }
+      if (config.type === 'scenario') return sceneCardCollapsedInfo(config as ScenarioConfig);
       const result = analysisResult.find((r) => r.configIndex === originalIndex);
       if (result) {
         const selectedCount = result.prompts.filter((p) => p.selected).length;
@@ -511,16 +503,18 @@ export function UsageSection({
 
       if (config.type === 'scenario') {
         const sc = config as ScenarioConfig;
+        // A split scene reads its zones (handleAnalyze / "Send to sounds" take the zoned path for it).
+        const steps = sceneCardSteps(sc);
         const isFoleyLoading =
           analyzingConfigIndices.has(originalIndex) &&
-          sc.scenarioId !== null &&
-          !sc.foleyResult;
+          steps.scenarioDone &&
+          !steps.foleyDone;
         const sentToSounds = usageAdvanced.has(originalIndex);
         const childSoundCount = soundConfigs.filter(
           (s) => s.parentUsageOriginalIndex === originalIndex,
         ).length;
 
-        if (sc.foleyResult) {
+        if (steps.foleyDone) {
           // Foley complete → "Send to sounds" before the first send; once the
           // child sound scene exists, "Go to sounds (N)" jumps to it.
           doneActionLabel = sentToSounds
@@ -530,7 +524,7 @@ export function UsageSection({
             // onAdvanceToSounds → handleUsageSendToSounds → pushes only this card's sounds
             onAdvanceToSounds(originalIndex, title);
           };
-        } else if (sc.scenarioResult) {
+        } else if (steps.scenarioDone) {
           // Scenario generated, no foley yet → run foley (auto-chains to send)
           doneActionLabel = 'Send to sounds';
           onDoneAction = () => {
@@ -617,7 +611,9 @@ export function UsageSection({
           onRevertSettings={isRegenerable ? () => handleRevertSettings(config, originalIndex) : undefined}
           modifiedSettings={isRegenerable && configHasResult ? getModifiedGenerationFields(config) : undefined}
           onRegenerate={
-            config.type === 'scenario' && scenarioBlockText === null ? () => handleRegenerateScenario(originalIndex)
+            // A split scene's zones are re-run from the Simple-mode workflow, not by the single-scene scenarist.
+            config.type === 'scenario' && scenarioBlockText === null && !isZonedScenario(config as ScenarioConfig)
+              ? () => handleRegenerateScenario(originalIndex)
               : config.type === 'text' && canUseMemberTools ? () => handleRegenerateText(originalIndex)
               : undefined
           }

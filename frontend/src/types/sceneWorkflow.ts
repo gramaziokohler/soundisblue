@@ -5,19 +5,34 @@
  * Analyze model → Scenario → Foley + Speech → Generate all sounds.
  */
 
-import type { FoleySoundDetail, SceneLiveliness } from './analysis';
+import type { DrawnArea } from './area-drawing';
+import type { AnalysisZone, FoleySoundDetail, SceneLiveliness } from './analysis';
 
 /** Top-level UI presentation. `simple` = floating bubbles, `expert` = sidebars + cards. */
 export type UIMode = 'simple' | 'expert';
 
-/** Pipeline steps, in execution order. */
-export type SceneWorkflowStep = 'analyze' | 'scenario' | 'foley' | 'generate';
+/**
+ * Pipeline steps, in execution order. `zones` waits for the user's choice when the analysis found 2+ zones and the
+ * scene covers the whole model (utils/sceneWorkflow.ts `shouldAskZones`); otherwise it is skipped.
+ */
+export type SceneWorkflowStep = 'analyze' | 'zones' | 'scenario' | 'foley' | 'generate';
 
 /** A reference image attached in the composer (fed to model analysis as a screenshot). */
 interface SceneReferenceImage {
   name: string;
   /** base64 data URI — the format model analysis accepts for screenshots. */
   dataUrl: string;
+  /** Listener the picture was taken from (its position and view become the picture's point of view); null = none. */
+  viewpointListenerId: string | null;
+}
+
+/**
+ * Where in the model a scene happens. Empty = the whole model. Picked objects guide the scenario (activity
+ * around them); a drawn area is a boundary. Picking objects clears the area and drawing an area clears the objects.
+ */
+export interface SceneScope {
+  objectIds: string[];
+  area: DrawnArea | null;
 }
 
 /** Options chosen in the prompt composer for one scene. */
@@ -40,13 +55,16 @@ export interface SceneWorkflowOptions {
   speechLanguage: string;
   /** Optional reference image for the model analysis. */
   image: SceneReferenceImage | null;
-  /** Run a fresh model analysis for this scene: set only when `spaceTypology` differs from the analyzed title. */
+  /** Part of the model the scene is about (empty = whole model). */
+  scope: SceneScope;
+  /** Run a fresh model analysis for this scene: set when `spaceTypology` differs from the analyzed title, or when the user removed the typology. */
   reanalyze: boolean;
-  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one. */
+  /** Space typology the user wrote for the re-analysis (it becomes the analysis title); '' keeps the analyzed one, or lets the LLM infer it on a re-analysis. */
   spaceTypology: string;
 }
 
-type SceneRunStatus = 'running' | 'error' | 'stopped';
+/** `awaiting` = paused on the zones step until `confirmZones` (an active run, like `running`). */
+type SceneRunStatus = 'running' | 'awaiting' | 'error' | 'stopped';
 
 /**
  * Runtime state of one scene workflow, keyed by its scenario card index.
@@ -66,10 +84,12 @@ export interface SceneRun {
   /** Steps skipped because their result already existed (e.g. reused model analysis). */
   reusedSteps: SceneWorkflowStep[];
   error: string | null;
+  /** Zones the analysis proposed, set while the run is `awaiting` the zones decision. */
+  zoneProposals?: AnalysisZone[];
 }
 
 /** Derived per-scene display state for a bubble. */
-type SceneBubbleStatus = 'running' | 'error' | 'incomplete' | 'done';
+type SceneBubbleStatus = 'running' | 'awaiting' | 'error' | 'incomplete' | 'done';
 
 export interface SceneProgress {
   status: SceneBubbleStatus;

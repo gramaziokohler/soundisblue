@@ -220,6 +220,12 @@ export interface UIStoreState {
   /** Card whose sound sphere should highlight while hovered (e.g. a DAW track/clip). Not persisted. */
   hoveredSoundCardIndex: number | null;
   setHoveredSoundCardIndex: (index: number | null) => void;
+  /** Collapsed sound groups (DAW + scene panel), keyed `sceneGroupKey(sceneId, groupId)`. Persisted. */
+  collapsedSceneGroups: Record<string, true>;
+  toggleSceneGroupCollapsed: (key: string) => void;
+  /** Sound group under the pointer in the DAW or the scene panel (`sceneGroupKey`). Not persisted. */
+  hoveredSceneGroupKey: string | null;
+  setHoveredSceneGroupKey: (key: string | null) => void;
   /**
    * The focused sound (original card index), shared by the 3D sphere, the DAW track and the
    * sound card: each surface writes it on click and the others follow (highlight / expand /
@@ -557,6 +563,18 @@ export const useUIStore = create<UIStoreState>()(
         ),
       hoveredSoundCardIndex: null,
       setHoveredSoundCardIndex: (index) => set({ hoveredSoundCardIndex: index }, false, 'ui/setHoveredSoundCardIndex'),
+      collapsedSceneGroups: {},
+      toggleSceneGroupCollapsed: (key) =>
+        set(
+          (s) => {
+            const { [key]: wasCollapsed, ...rest } = s.collapsedSceneGroups;
+            return { collapsedSceneGroups: wasCollapsed ? rest : { ...rest, [key]: true } };
+          },
+          false,
+          'ui/toggleSceneGroupCollapsed',
+        ),
+      hoveredSceneGroupKey: null,
+      setHoveredSceneGroupKey: (key) => set({ hoveredSceneGroupKey: key }, false, 'ui/setHoveredSceneGroupKey'),
       soundFocus: null,
       focusSound: (index, source, reveal = false, entityNodeId) =>
         set(
@@ -720,7 +738,7 @@ export const useUIStore = create<UIStoreState>()(
       const { speckleBounds,
         hoveredIRSourceReceiver, activeGradientMap, onDemandGrids, selectedIRId, selectedIRMetadata,
         irRefreshTrigger, refreshBoundingBoxTrigger, roomScale,
-        isSavingSoundscape, zoomToSoundCardTrigger, hoveredSoundCardIndex, soundFocus, listenerFocus,
+        isSavingSoundscape, zoomToSoundCardTrigger, hoveredSoundCardIndex, hoveredSceneGroupKey, soundFocus, listenerFocus,
         soundHighlightDismissed,
         activeSoundParentIndex, isInSoundsStep, showBoundingBox,
         acousticLayerSelectionMode, soundsNavTrigger,

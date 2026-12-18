@@ -27,7 +27,8 @@ import type { ScenarioConfig } from '@/types/analysis';
 import { DEFAULT_LLM_MODEL, SCENE_EDIT } from '@/utils/constants';
 import { newConfigId } from '@/utils/config-id';
 import { captureGenerationSignature } from '@/utils/generationSignature';
-import { MS_PER_SECOND } from '@/utils/sceneWorkflow';
+import { MS_PER_SECOND, isSceneRunActive } from '@/utils/sceneWorkflow';
+import { sceneScenarioIds } from '@/utils/sceneZones';
 import { applySceneEditOps } from '@/utils/sceneEdit/apply';
 import type { SceneEditApplyContext } from '@/utils/sceneEdit/applyContext';
 import { cardEvents, cardIndexByConfigId, cardSpeechLines } from '@/utils/sceneEdit/sceneCards';
@@ -206,10 +207,12 @@ export const useSceneEditStore = create<SceneEditStoreState>()(
           setPhase(sceneId, 'generating', `Generating ${jobs} sound${jobs === 1 ? '' : 's'}…`);
           await runRegen(ctx);
         }
-        const scenarioId = sceneById(sceneId)?.scenarioId;
-        if (ctx.needsOrchestrate && scenarioId) {
+        // Every scenario of the scene: its own, or one per zone of a split scene (re-orchestrated in parallel).
+        const live = sceneById(sceneId);
+        const scenarioIds = live ? sceneScenarioIds(live) : [];
+        if (ctx.needsOrchestrate && scenarioIds.length > 0) {
           setPhase(sceneId, 'orchestrating');
-          await useSoundscapeStore.getState().reorchestrateTimeline(scenarioId, { instruction });
+          await useSoundscapeStore.getState().reorchestrateTimeline(scenarioIds, { instruction });
         }
         const failedOps = (result.ops?.length ?? 0) - ctx.labels.length;
         patchMessage(sceneId, replyId, {
@@ -272,7 +275,7 @@ export const useSceneEditStore = create<SceneEditStoreState>()(
           const sc = useAnalysisStore.getState().analysisConfigs[usageIndex];
           const sceneId = sc?.type === 'scenario' ? sc.scene_id : undefined;
           if (!text || !sceneId || get().turns[sceneId]) return;
-          if (useSceneWorkflowStore.getState().runs[usageIndex]?.status === 'running') return;
+          if (isSceneRunActive(useSceneWorkflowStore.getState().runs[usageIndex])) return;
           // Editing by prompt runs on the server: a signed-out visitor gets the sign-up prompt, no chat entry.
           if (!requireAccount()) return;
 

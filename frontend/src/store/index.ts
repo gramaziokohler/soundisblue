@@ -91,6 +91,8 @@ export {
   useSceneEditStore,
 } from './sceneEditStore';
 
+export { useZoneDraftStore } from './zoneDraftStore';
+
 
 export { useSpeckleStore };
 export { setAllModelGeometryIds, setRenderMaterialObjectIds } from './speckleStore';

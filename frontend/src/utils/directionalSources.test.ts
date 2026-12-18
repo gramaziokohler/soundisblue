@@ -18,6 +18,7 @@ const count = (over: Partial<Parameters<typeof countDirectionalSimulationSources
     activeSoundParentIndex: null,
     mutedSounds: new Set(),
     soloedSounds: new Set(),
+    muteSoloGroups: null,
     selectedVariants: {},
     ...over,
   });

@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { devtools } from 'zustand/middleware';
 import type { DrawnArea, AreaVisualState } from '@/types/area-drawing';
+import { AREA_DRAWING } from '@/utils/constants';
 import { UNDO_HISTORY_LIMIT, undoEquality, type RegisterTemporalStoreOptions } from './undoRedoRegistry';
 
 // ─── Partialize ───────────────────────────────────────────────────────────────
@@ -49,6 +50,13 @@ export interface AreaDrawingStoreState {
    * Its polygon is stored on the grid listener itself, not in drawnAreas.
    */
   drawingGridListenerId: string | null;
+  /**
+   * The scene composer is drawing its scope area (mutually exclusive with the two targets above). The closed polygon
+   * is kept in `drawnAreas` under `AREA_DRAWING.COMPOSER_DRAFT_INDEX`; the composer reads it from there.
+   */
+  drawingComposerDraft: boolean;
+  /** The scene composer is picking objects in the viewer: its panel must stay open while the user clicks the model. */
+  composerScopePicking: boolean;
   /** Increments on any state change — use as useEffect dependency. */
   version: number;
   /** Set to true when the sidebar "Validate" button or Enter key requests polygon close. */
@@ -59,6 +67,9 @@ export interface AreaDrawingStoreState {
   startDrawing: (cardIndex: number) => void;
   /** Start drawing a boundary polygon for a grid listener. */
   startGridDrawing: (gridListenerId: string) => void;
+  /** Start drawing the scene composer's scope area. */
+  startComposerDraftDrawing: () => void;
+  setComposerScopePicking: (picking: boolean) => void;
   /** Leave drawing mode (also used once a grid-listener polygon is committed). */
   cancelDrawing: () => void;
   finishDrawing: (cardIndex: number, area: DrawnArea) => void;
@@ -87,6 +98,8 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
         isDrawing: false,
         drawingCardIndex: null,
         drawingGridListenerId: null,
+        drawingComposerDraft: false,
+        composerScopePicking: false,
         version: 0,
         pendingConfirm: false,
         drawingPointCount: 0,
@@ -97,6 +110,7 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
               isDrawing: true,
               drawingCardIndex: cardIndex,
               drawingGridListenerId: null,
+              drawingComposerDraft: false,
               pendingConfirm: false,
               drawingPointCount: 0,
               version: s.version + 1,
@@ -111,6 +125,7 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
               isDrawing: true,
               drawingCardIndex: null,
               drawingGridListenerId: gridListenerId,
+              drawingComposerDraft: false,
               pendingConfirm: false,
               drawingPointCount: 0,
               version: s.version + 1,
@@ -119,12 +134,31 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
             'areaDrawing/startGridDrawing',
           ),
 
+        startComposerDraftDrawing: () =>
+          set(
+            (s) => ({
+              isDrawing: true,
+              drawingCardIndex: null,
+              drawingGridListenerId: null,
+              drawingComposerDraft: true,
+              pendingConfirm: false,
+              drawingPointCount: 0,
+              version: s.version + 1,
+            }),
+            false,
+            'areaDrawing/startComposerDraftDrawing',
+          ),
+
+        setComposerScopePicking: (picking) =>
+          set({ composerScopePicking: picking }, false, 'areaDrawing/setComposerScopePicking'),
+
         cancelDrawing: () =>
           set(
             (s) => ({
               isDrawing: false,
               drawingCardIndex: null,
               drawingGridListenerId: null,
+              drawingComposerDraft: false,
               pendingConfirm: false,
               drawingPointCount: 0,
               version: s.version + 1,
@@ -144,6 +178,7 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
                 isDrawing: false,
                 drawingCardIndex: null,
                 drawingGridListenerId: null,
+                drawingComposerDraft: false,
                 drawingPointCount: 0,
                 version: s.version + 1,
               };
@@ -190,6 +225,9 @@ export const useAreaDrawingStore = create<AreaDrawingStoreState>()(
 
         hydrateFromConfigs: (configs) => {
           const drawnAreas = new Map<number, DrawnArea>();
+          // The composer's area is not part of a saved scene: a restore keeps the one being prepared.
+          const draft = get().drawnAreas.get(AREA_DRAWING.COMPOSER_DRAFT_INDEX);
+          if (draft) drawnAreas.set(AREA_DRAWING.COMPOSER_DRAFT_INDEX, draft);
           configs.forEach((config, index) => {
             if (config.type === 'text' && config.drawnArea) {
               drawnAreas.set(index, config.drawnArea);

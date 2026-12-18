@@ -2407,6 +2407,14 @@ export const DAW = {
   FIT_SCROLLBAR_ALLOWANCE: 12,
   /** px/sec used until the viewport width is known (matches the 100% zoom reading). */
   FALLBACK_PX_PER_SECOND: 10,
+  /** Sound-group header row (two rows: chevron / swatch / name / count, then M / S / fader). */
+  GROUP_HEADER_HEIGHT: 40,
+  /** Summary lane of a collapsed sound group (every clip of the group drawn thin). */
+  GROUP_SUMMARY_HEIGHT: 20,
+  /** Height (px) of one clip bar in a summary lane. */
+  GROUP_SUMMARY_CLIP_HEIGHT: 4,
+  /** Pointer travel (px) before a press on a track head becomes a drag onto a group header. */
+  GROUP_DRAG_THRESHOLD_PX: 4,
 } as const;
 
 /** Per-clip trim: edge-drag handles on each DAW clip. */
@@ -2843,6 +2851,17 @@ export const AREA_DRAWING = {
   MIN_VERTICES: 3,
   RENDER_ORDER: 90,
   LABEL_FONT_SIZE: 14,
+  /** Sentinel DrawnArea.cardIndex (key in the area store) of the area drawn in the scene composer, before the scene card exists. */
+  COMPOSER_DRAFT_INDEX: -2,
+  /** Label of that area in the 3D view. */
+  COMPOSER_DRAFT_LABEL: 'Scene area',
+  /** Sentinel area index of the zone outline shown while a zone group header is hovered (never in the area store). */
+  ZONE_HOVER_INDEX: -3,
+  /**
+   * Sentinel area index of the first zone proposed on the zones step (the next ones count down from it); every index
+   * at or below it is a proposal outline, never in the area store.
+   */
+  ZONE_PROPOSAL_INDEX_BASE: -100,
 } as const;
 
 // ============================================================================
@@ -2995,6 +3014,10 @@ export const SIMPLE_MODE = {
   SPACE_TYPOLOGY_PLACEHOLDER: 'Open-plan office',
   /** Prefix of the typology in the re-analysis context sent to the LLM. */
   SPACE_TYPOLOGY_CONTEXT_PREFIX: 'Space typology: ',
+  /** Typology chip after its × : the analysis is redone on send and the LLM names the space again. */
+  REANALYZE_LABEL: 'Re-analyze on send',
+  /** Longest image / listener name shown on the composer's image chip (px, then ellipsis). */
+  IMAGE_CHIP_NAME_MAX_PX: 120,
   /** Composer single source mode: recordings placed as sound sources, no generation. */
   COMPOSER_MODE_LABELS: { scene: 'AI scene', source: 'Single source' },
   SOURCE_AUDIO_ACCEPT: ['audio/*', ...AUDIO_FILE_EXTENSIONS].join(','),
@@ -3057,6 +3080,29 @@ export const SCENARIO_SURPRISE = {
 export function likelinessToSurprise(value: number): number {
   return SIMPLE_MODE.SCENARIO_LIKELINESS_MAX + SIMPLE_MODE.SCENARIO_LIKELINESS_MIN - value;
 }
+
+// Scene scope sent to the scenarist (utils/sceneScope.ts areaToOutline): a drawn area becomes a world XY outline.
+export const SCENE_SCOPE = {
+  /** Height (m) of the zone above the area's lowest vertex. */
+  AREA_HEIGHT_M: 3,
+  /** XY footprint (m²) below which a drawn area counts as a wall (near-vertical plane). */
+  MIN_FOOTPRINT_M2: 0.5,
+  /** Margin (m) around a wall area's XY bounding rectangle, so the zone has depth in front of the wall. */
+  WALL_MARGIN_M: 1,
+} as const;
+
+// Sound groups of a scene (lib/audio/utils/scene-groups.ts). The Shared group is implicit: every card without
+// a known group id belongs to it, so scenes saved before groups load as one Shared group.
+export const SHARED_SCENE_GROUP_ID = 'shared';
+export const SHARED_SCENE_GROUP_NAME = 'Shared';
+/** Separator of a group key `<sceneId>::<groupId>` (mute / solo / volume / collapse are scoped by scene). */
+export const SCENE_GROUP_KEY_SEPARATOR = '::';
+/** Name prefix of a group made from a selection ("Group 1", "Group 2"…). */
+export const CUSTOM_SCENE_GROUP_NAME_PREFIX = 'Group';
+/** Group fader: an offset (dB) on top of every track level of the group. */
+export const SCENE_GROUP_FADER = { MIN_DB: -30, MAX_DB: 6, STEP_DB: 1, DEFAULT_DB: 0 } as const;
+/** DOM attributes of a group header that accepts a dropped track head or sound card. */
+export const SCENE_GROUP_DROP_ATTR = { GROUP: 'data-scene-group-drop', SCENE: 'data-scene-group-scene' } as const;
 
 // Scene edit chat (store/sceneEditStore.ts, components/sceneEdit/). Limits mirror
 // backend/config/constants.py SCENE_EDIT_*.
@@ -4012,4 +4058,30 @@ export const STABILITY_NOTICE = {
   TEXT: 'Powered by Stability AI',
   LICENSE_URL: '/assets/licenses/NOTICE.txt',
   LICENSE_LABEL: 'Licence',
+} as const;
+
+/**
+ * A space split into zones (plan 2026-12-18 § Design 5): the zones step of the scene pipeline, one pipeline slot per
+ * kept zone (`ScenarioConfig.zoneRuns`) and the Shared group's beds (`utils/sceneZones.ts`, `utils/zonePrompts.ts`).
+ */
+export const SCENE_ZONES = {
+  /** The zones step asks only from this many zones (the analysis sends 2-6). */
+  MIN_ZONES: 2,
+  /** Shared-beds agent (members only): an LLM io job polled like the other agents. */
+  SHARED_BEDS_PATH: '/api/shared-beds',
+  /** LLM job kind of the shared-beds agent (job meta, recovery). */
+  SHARED_BEDS_JOB_KIND: 'shared_beds',
+  /** Zones step: its label, and its weight in the progress ring (it only waits for the user's choice). */
+  STEP_LABEL: 'Zones',
+  STEP_WEIGHT: 0,
+  /** Bubble status while the run waits for the zones decision. */
+  AWAITING_STATUS: 'Choose the zones',
+  /** Card status while the zone scenarios are written. */
+  SCENARIOS_STATUS: 'Imagining a scenario per zone…',
+  /** Prompt id prefix of a Shared-group bed card. */
+  SHARED_BED_PROMPT_PREFIX: 'shared-bed-',
+  /** Run error when a split scene ends with a zone still missing its scenario or sounds (the bubble offers Resume). */
+  UNFINISHED_ZONES_ERROR: 'Some zones have no sounds yet: Resume to retry them',
+  /** Zone labels over the 3D view on the zones step: above the viewer, below the Simple-mode bubbles and panels (25). */
+  LABEL_Z_INDEX: 20,
 } as const;

@@ -424,8 +424,10 @@ export function buildSoundscapeSavePayload(
         prompt: event.prompt,
         prompt_index: event.prompt_index,
         config_id: event.config_id || undefined,
-        level_dba: event.level_dba,
-        current_level_dba: adjustedLevel,
+        // A level still read from a legacy dBFS field (its A correction not applied yet) is saved as that
+        // dBFS only, so the next load converts and marks it again instead of losing the one-time shift.
+        level_dba: event.level_from_dbfs ? undefined : event.level_dba,
+        current_level_dba: event.level_from_dbfs ? undefined : adjustedLevel,
         volume_dbfs: legacyDbfs(event.level_dba),
         current_volume_dbfs: legacyDbfs(adjustedLevel),
         level_profile: event.level_profile
@@ -950,6 +952,11 @@ export function restoreSoundscapeState(
     if (saved.fx) event.fx = saved.fx;
     if (saved.fx_enabled) event.fx_enabled = true;
     if (saved.level_profile) event.level_profile = saved.level_profile;
+    // A level read from a legacy dBFS field lacks the A correction of its file: the level
+    // profile adds it once measured (applyLevelProfile), so the sound keeps its balance.
+    const levelFromDbfs = (saved.level_dba == null && saved.volume_dbfs != null)
+      || (saved.current_level_dba == null && saved.current_volume_dbfs != null);
+    if (levelFromDbfs && !saved.level_profile) event.level_from_dbfs = true;
     if (saved.generated_signature) event.generated_signature = saved.generated_signature;
     const restoredDirectivity = serializeDirectivity(saved.directivity);
     if (restoredDirectivity) event.directivity = restoredDirectivity;

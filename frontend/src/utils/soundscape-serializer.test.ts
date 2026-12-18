@@ -193,6 +193,19 @@ describe('calibrated levels (dB(A) at 1 m)', () => {
     expect(soundVolumes.a0).toBe(74);
     // Every other event of the fixture is at -18 dBFS.
     expect(soundEvents.find((e) => e.id === 'b0')?.level_dba).toBe(80);
+    // Converted levels wait for their level profile to become true dB(A) (applyLevelProfile).
+    expect(soundEvents.every((e) => e.level_from_dbfs === true)).toBe(true);
+  });
+
+  it('marks only events whose level was converted from dBFS and that have no profile', () => {
+    const scene = legacyScene();
+    Object.assign(scene, { version: '1.1' });
+    Object.assign(scene.sound_events[0], { level_dba: 46, current_level_dba: 47 });
+    Object.assign(scene.sound_events[1], { level_profile: { a_correction_db: -1, octave_db: [] } });
+    const { soundEvents } = restoreSoundscapeState(scene, '/audio');
+    expect(soundEvents.find((e) => e.id === 'a0')?.level_from_dbfs).toBeUndefined();
+    expect(soundEvents.find((e) => e.id === 'b0')?.level_from_dbfs).toBeUndefined();
+    expect(soundEvents.find((e) => e.id === 'c1')?.level_from_dbfs).toBe(true);
   });
 
   it('prefers level_dba over the legacy fields', () => {
@@ -232,6 +245,22 @@ describe('calibrated levels (dB(A) at 1 m)', () => {
     expect(scene.version).toBe('1.1');
     expect(scene.sound_configs[0]).toMatchObject({ level_dba: 68, dbfs: -30 });
     const a0 = scene.sound_events.find((e) => e.id === 'a0');
+    // a0 still waits for its level profile: saved as legacy dBFS only, so the next load marks it again
+    expect(a0).toMatchObject({ volume_dbfs: -30, current_volume_dbfs: -24 });
+    expect(a0?.level_dba).toBeUndefined();
+    expect(a0?.current_level_dba).toBeUndefined();
+    expect(a0 && 'level_from_dbfs' in a0).toBe(false);
+    const again = restoreSoundscapeState(scene, '/audio').soundEvents.find((e) => e.id === 'a0');
+    expect(again).toMatchObject({ level_dba: 68, current_level_dba: 74, level_from_dbfs: true });
+  });
+
+  it('saves level_dba once the level no longer comes from dBFS', () => {
+    const restored = restoreSoundscapeState(legacyScene(), '/audio');
+    const events = restored.soundEvents.map((e) => ({ ...e, level_from_dbfs: undefined }));
+    const a0 = buildSoundscapeSavePayload(
+      'p1', 'Hall', restored.soundConfigs, events, settings,
+      restored.soundVolumes, {}, [], [], null, [], null,
+    ).soundscape_data.sound_events.find((e) => e.id === 'a0');
     expect(a0).toMatchObject({ level_dba: 68, volume_dbfs: -30, current_level_dba: 74, current_volume_dbfs: -24 });
   });
 

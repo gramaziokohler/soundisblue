@@ -38,7 +38,7 @@ import { computeMuteSolo, type MuteSoloGroups } from './utils/mute-solo';
 import { applyOmniToEncoder, toOmniFilter } from './utils/global-source';
 import { groupDryStems, resolveClipEntityPosition, type StemEntityRef } from './utils/stem-groups';
 import { zipFiles } from './utils/zip-files';
-import { mixExportOrder, MIX_EXPORT_ORDER_LABEL } from './utils/mix-export-order';
+import { mixExportListeningGainDb, mixExportOrder, MIX_EXPORT_ORDER_LABEL, type MixExportFormat } from './utils/mix-export-order';
 import { AUDIO_CONTROL, DRY_STEM_EXPORT, GLOBAL_SOURCE } from '@/utils/constants';
 import { dbfsToLinear } from '@/utils/utils';
 import { assignSourceRooms, isolateResonanceDirectPath } from './utils/resonance-rooms';
@@ -47,8 +47,6 @@ import type { ResonanceExportRoom } from '@/types/audio';
 // ============================================================================
 // Public Types
 // ============================================================================
-
-type MixExportFormat = 'mono' | 'binaural' | 'ambisonic';
 
 /** `stems` is the dry per-track zip, not a render of the spatial mix. */
 export type ExportFormat = MixExportFormat | 'stems';
@@ -452,8 +450,9 @@ export async function exportSoundscapeToWav(
 
   onProgress?.(0.85);
 
-  // Scene listening gain on the whole mix, before the limiter (as the live master bus).
-  scaleBufferInPlace(renderedBuffer, dbfsToLinear(config.listeningGainDb ?? 0));
+  // Scene listening gain on the whole mix, before the limiter (as the live master bus); none
+  // on a raw ambisonic export, which has no limiter and would clip (mixExportListeningGainDb).
+  scaleBufferInPlace(renderedBuffer, dbfsToLinear(mixExportListeningGainDb(config.exportFormat, config.listeningGainDb)));
 
   // Post-render linked limiter for mono / binaural
   let finalBuffer = renderedBuffer;

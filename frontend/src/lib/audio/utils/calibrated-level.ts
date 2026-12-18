@@ -116,17 +116,64 @@ export function levelResolver(
   offsetDbOf: (promptIndex: number | undefined) => number = () => 0,
 ): (soundId: string) => number | undefined {
   const byId = new Map(sounds.map((s) => [s.id, s]));
+  // Variants share a fader only through a defined prompt_index: sounds without one are unrelated.
   const promptOverride = new Map<number, number>();
   for (const s of sounds) {
     const v = soundVolumes[s.id];
-    const pi = s.prompt_index ?? 0;
-    if (v !== undefined && !promptOverride.has(pi)) promptOverride.set(pi, v);
+    if (v !== undefined && s.prompt_index !== undefined && !promptOverride.has(s.prompt_index)) {
+      promptOverride.set(s.prompt_index, v);
+    }
   }
   return (id) => {
     const sound = byId.get(id);
     if (!sound) return undefined;
-    const trackDbA = soundVolumes[id] ?? promptOverride.get(sound.prompt_index ?? 0) ?? sound.level_dba ?? fallbackDbA;
+    const variantDbA = sound.prompt_index !== undefined ? promptOverride.get(sound.prompt_index) : undefined;
+    const trackDbA = soundVolumes[id] ?? variantDbA ?? sound.level_dba ?? fallbackDbA;
     return trackDbA + offsetDbOf(sound.prompt_index);
+  };
+}
+
+/** The fields of a sound event a measured level profile updates. */
+interface LevelProfileTarget {
+  id: string;
+  level_dba?: number;
+  current_level_dba?: number;
+  level_from_dbfs?: true;
+}
+
+/** What `applyLevelProfile` changes: the event patch, and the sound's new fader level if it moved. */
+interface LevelProfileUpdate {
+  patch: {
+    level_profile: SoundLevelProfile;
+    level_dba?: number;
+    current_level_dba?: number;
+    level_from_dbfs?: undefined;
+  };
+  faderDbA?: number;
+}
+
+/**
+ * Attach a measured level profile to a sound. A sound made by this build keeps its level: it
+ * is the intended dB(A), and the profile's A correction now applies to its playback gain. A
+ * level converted from a legacy dBFS save (`level_from_dbfs`) was a gain, not a dB(A): it, its
+ * current level and its fader (`soundVolumes`) move up by the correction, once, so the playback
+ * gain is unchanged and the number becomes a true dB(A) at 1 m.
+ */
+export function applyLevelProfile(
+  event: LevelProfileTarget,
+  profile: SoundLevelProfile,
+  soundVolumes: Readonly<Record<string, number>>,
+): LevelProfileUpdate {
+  if (!event.level_from_dbfs) return { patch: { level_profile: profile } };
+  const shift = (level: number | undefined) => (level === undefined ? undefined : level + profile.a_correction_db);
+  return {
+    patch: {
+      level_profile: profile,
+      level_dba: shift(event.level_dba),
+      current_level_dba: shift(event.current_level_dba),
+      level_from_dbfs: undefined,
+    },
+    faderDbA: shift(soundVolumes[event.id]),
   };
 }
 

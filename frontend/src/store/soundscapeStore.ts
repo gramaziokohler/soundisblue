@@ -92,19 +92,13 @@ import {
 } from './undoRedoRegistry';
 import { scheduleUndoSafeDeletion } from '@/lib/undo-safe-deletion';
 import { useModelStore } from './modelStore';
-import { useReceiversStore } from './receiversStore';
-import {
-  activeSeconds,
-  bedAutoLevelDb,
-  distanceBetween,
-  type AutoLevelEvent,
-} from '@/lib/audio/utils/bed-auto-level';
+import { distanceBetween } from '@/lib/acoustics/sound-activity';
+import { lombardApplies, lombardLevelDbA } from '@/lib/acoustics/lombard';
 import { isConfigGlobal } from '@/lib/audio/utils/global-source';
 import { cardIndexOfPrompt } from '@/lib/audio/utils/mute-solo';
-import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
 import { insertOrchestrateIteration, removeOrchestrateIteration } from '@/lib/audio/orchestrate-iteration-edit';
 import { cleanStyle } from '@/utils/ttsStyle';
-import { backendSoundLevelDbA, dbAToLegacyDbfs, defaultLevelDbA, legacyDbfsToDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
+import { backendSoundLevelDbA, defaultLevelDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 // ─── Module-level concurrency state ──────────────────────────────────────────
 // Multiple generations may run at once (e.g. TTA on the GPU pool while a
@@ -450,11 +444,14 @@ function combinedProgress(status: string): string {
   return _orchestrateProgressStatus ? `${status} · ${_orchestrateProgressStatus}` : status;
 }
 
-/** One orchestrate playlist entry (timeline dynamics + levels), keyed by entry id. */
+/** One orchestrate playlist entry (timeline dynamics + level), keyed by entry id. */
 interface OrchestrateDynamics {
   trigger: { type: string; expression: string[]; delay: number[] };
   variants: number[];
+  /** "62 dB(A)" (dB(A) at 1 m, set by the backend); an older result: "-18 dBFS". */
   spl: string;
+  /** Speech: vocal effort of its style (Lombard raise); empty for foley. */
+  effort?: string;
 }
 
 function playlistToDynamics(playlist: unknown[]): Map<string, OrchestrateDynamics> {
@@ -467,6 +464,7 @@ function playlistToDynamics(playlist: unknown[]): Map<string, OrchestrateDynamic
       trigger: entry.trigger,
       variants: entry.variants,
       spl: entry.spl,
+      effort: entry.effort,
     });
   }
   return entryById;
@@ -576,6 +574,7 @@ function currentIterationCount(config: SoundGenerationConfig): number {
 function buildOrchestrateInputs(
   configs: SoundGenerationConfig[],
   timings?: Map<string, EntryTimings>,
+  withLevels = false,
 ): { foleySounds: any[]; speeches: any[] } {
   const foleySounds: any[] = [];
   const speeches: any[] = [];
@@ -622,6 +621,9 @@ function buildOrchestrateInputs(
         position: src.position,
         copyCount: Math.max(1, config.seed_copies ?? src.copyCount ?? 1),
         copyDurations: timing?.copyDurations,
+        // The card's level (dB(A) at 1 m): the orchestrated entry keeps it. Speech has none: the
+        // backend sets it from the style. Not part of the inputs signature (a level is no re-run).
+        ...(withLevels && config.level_dba !== undefined ? { levelDbA: config.level_dba } : {}),
         // Ongoing activity: the backend rebuilds its chain from this rhythm.
         ...(src.recurrence ? { recurrence: src.recurrence } : {}),
         ...currentSchedule,
@@ -669,7 +671,7 @@ async function runOrchestrationForSources(
   // One orchestration per scenario (a split scene: one per zone group), all in parallel: they are independent
   // and keyed by scenario id.
   await Promise.all([...scenarioGroups].map(async ([scenarioId, configs]) => {
-    const { foleySounds, speeches } = buildOrchestrateInputs(configs, timings);
+    const { foleySounds, speeches } = buildOrchestrateInputs(configs, timings, true);
 
     try {
       if (signal.aborted) {
@@ -771,17 +773,21 @@ export function resumeOrchestrateJob(jobId: string, scenarioId?: string): void {
 }
 
 /**
- * Apply orchestrate dynamics (trigger/variants/SPL) to the scenario-source configs
+ * Apply orchestrate dynamics (trigger/variants/level) to the scenario-source configs
  * and generated events. Called at the sync point once both orchestration and sound
  * generation have settled, so the parametric schedule (bakeOrchestrateSchedule) can
  * use the compiled timeline.
+ *
+ * Returns the vocal effort of each speech card whose level it just set (scenario-scoped
+ * entry key → effort), for the Lombard raise that follows (`applyLombardRaise`).
  */
 function applyOrchestrateDynamics(
   entryById: Map<string, OrchestrateDynamics>,
   orchestrateIdByScenario: Map<string, string>,
-): void {
+): Map<string, string> {
   const state = useSoundscapeStore.getState();
   const splByIndex = new Map<number, number>();
+  const speechEfforts = new Map<string, string>();
 
   const nextConfigs = state.soundConfigs.map((c, index) => {
     const src = c.scenarioSource;
@@ -792,6 +798,9 @@ function applyOrchestrateDynamics(
     // Clamped to the category band: a rogue value never drives the gain to its ceiling.
     const levelDbA = parseLevelDbA(dynamics.spl, c.category);
     if (levelDbA !== undefined) splByIndex.set(index, levelDbA);
+    if (levelDbA !== undefined && src.isSpeech && dynamics.effort) {
+      speechEfforts.set(scopedEntryKey(src.scenarioId, src.entryId), dynamics.effort);
+    }
     // Preserve the user's CURRENT edits on re-orchestration — never fall back to
     // the frozen scenarioSource snapshot for fields the sound section can edit.
     const prevMeta = c.orchestrateMeta;
@@ -827,97 +836,75 @@ function applyOrchestrateDynamics(
     generatedSounds: withVolume(state.generatedSounds) ?? state.generatedSounds,
     soundscapeData: withVolume(state.soundscapeData),
   });
+  return speechEfforts;
+}
+
+/** [x, y, z] of a stored position, or null. */
+function point3(p: unknown): [number, number, number] | null {
+  if (!Array.isArray(p) || p.length < 3) return null;
+  const [x, y, z] = p;
+  return [x, y, z].every((v) => typeof v === 'number' && Number.isFinite(v)) ? [x, y, z] : null;
 }
 
 /**
- * Last step after a scene is generated or (re-)orchestrated: give each background
- * bed a level derived from the scene's events (see lib/audio/utils/bed-auto-level.ts),
- * so a bed sits under the foreground however busy or sparse the scene is.
- *
- * Scope: the scenes (parentUsageOriginalIndex) of `cardIndices` (all scenes when
- * omitted). A bed whose fader the user moved (`soundVolumes` entry) is left alone —
- * that value wins at playback anyway. Writes the bed card's `level_dba` and its events'
- * `level_dba`, the same fields the orchestrator SPL writes. The maths runs on the legacy
- * dBFS scale of its constants; levels are converted at this boundary.
+ * Last step after a scene is generated or (re-)orchestrated: the Lombard raise of its talkers
+ * (lib/acoustics/lombard.ts). `speechEfforts` are the speech cards whose level the orchestrator
+ * just set (`applyOrchestrateDynamics`), so a raise is applied once per orchestrated level and
+ * never adds up. Noise at a talker = the audible background cards of its scene (positioned at
+ * their place, a global room tone at its own level). A card whose fader the user moved
+ * (`soundVolumes`) is left alone. Writes the card's and its events' `level_dba`.
  */
-function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
+export function applyLombardRaise(speechEfforts: ReadonlyMap<string, string>): void {
+  if (speechEfforts.size === 0) return;
   const state = useSoundscapeStore.getState();
   const audio = useAudioControlsStore.getState();
   const configs = state.soundConfigs;
   const events: any[] = state.generatedSounds ?? [];
-  if (configs.length === 0 || events.length === 0) return;
-
+  const eventsOf = (cardIdx: number): any[] =>
+    events.filter((e) => typeof e.prompt_index === 'number' && cardIndexOfPrompt(e.prompt_index) === cardIdx);
   const sceneKey = (cardIdx: number): string => String(configs[cardIdx]?.parentUsageOriginalIndex ?? 'none');
-  const scopedScenes = cardIndices
-    ? new Set([...cardIndices].filter((i) => configs[i]).map(sceneKey))
-    : null;
-  const sceneSec = audio.timelineDurationMs / 1000;
 
-  const { receivers, selectedReceiverId } = useReceiversStore.getState();
-  const listener = (receivers.find((r) => r.id === selectedReceiverId) ?? receivers[0])?.position ?? null;
-
-  // One primary event per track (prompt index): the one carrying the baked schedule,
-  // else the lowest copy — variants of a track never play at the same time.
-  const tracks = new Map<number, any>();
-  for (const e of events) {
-    const pi = e.prompt_index;
-    if (typeof pi !== 'number') continue;
-    const prev = tracks.get(pi);
-    const hasSchedule = (ev: any) => audio.soundTimestamps[ev.id] !== undefined;
-    if (!prev || (hasSchedule(e) && !hasSchedule(prev))
-      || (hasSchedule(e) === hasSchedule(prev) && (e.copy_index ?? 0) < (prev.copy_index ?? 0))) {
-      tracks.set(pi, e);
-    }
-  }
-
-  const eventsByScene = new Map<string, AutoLevelEvent[]>();
-  const bedCards: number[] = [];
-  tracks.forEach((e, pi) => {
-    const cardIdx = cardIndexOfPrompt(pi);
-    const config = configs[cardIdx];
-    if (!config) return;
-    const key = sceneKey(cardIdx);
-    if (scopedScenes && !scopedScenes.has(key)) return;
-    if (normalizeSoundCategory(config.category) === 'background') {
-      bedCards.push(cardIdx);
-      return;
-    }
-    if (audio.mutedSounds.has(e.id)) return;
-    const durationSec = audio.soundBufferDurations[e.id] ?? e.duration ?? config.duration ?? DEFAULT_DURATION_SECONDS;
-    const authored = Array.isArray(e.timestamps) && e.timestamps.length
-      ? (e.timestamps as unknown[]).map(parseAuthoredSeconds)
-      : undefined;
-    const list = eventsByScene.get(key) ?? [];
+  const noiseByScene = new Map<string, { levelDbA: number; position: [number, number, number] | null; isGlobal: boolean }[]>();
+  configs.forEach((config, i) => {
+    if (normalizeSoundCategory(config.category) !== 'background') return;
+    const audible = eventsOf(i).filter((e) => !audio.mutedSounds.has(e.id));
+    if (audible.length === 0) return;
+    const primary = audible.reduce((best, e) => ((e.copy_index ?? 0) < (best.copy_index ?? 0) ? e : best));
+    const list = noiseByScene.get(sceneKey(i)) ?? [];
     list.push({
-      levelDb: dbAToLegacyDbfs(audio.soundVolumes[e.id] ?? e.level_dba ?? config.level_dba ?? defaultLevelDbA(config.category)),
-      distanceM: distanceBetween(e.position, listener),
-      activeSec: activeSeconds(
-        sceneSec,
-        durationSec,
-        audio.soundTimestamps[e.id] ?? authored,
-        audio.soundIterationDurations[e.id],
-        e.current_interval_seconds ?? e.interval_seconds ?? config.interval_seconds ?? 0,
-      ),
+      levelDbA: audio.soundVolumes[primary.id] ?? primary.level_dba ?? config.level_dba ?? defaultLevelDbA(config.category),
+      position: point3(primary.position) ?? point3(config.position),
+      isGlobal: isConfigGlobal(config),
     });
-    eventsByScene.set(key, list);
+    noiseByScene.set(sceneKey(i), list);
   });
 
   const levelByCard = new Map<number, number>();
-  for (const cardIdx of bedCards) {
-    const bedEvents = events.filter((e) => e.prompt_index === cardIdx);
-    if (bedEvents.some((e) => audio.soundVolumes[e.id] !== undefined)) continue; // user's fader wins
-    const config = configs[cardIdx];
-    const level = bedAutoLevelDb(eventsByScene.get(sceneKey(cardIdx)) ?? [], sceneSec, {
-      isGlobal: isConfigGlobal(config),
-      distanceM: distanceBetween(bedEvents[0]?.position, listener),
-    });
-    console.log(`[bed-level] card ${cardIdx} "${config.display_name ?? config.prompt ?? ''}" → ${legacyDbfsToDbA(level)} dB(A)`);
-    levelByCard.set(cardIdx, legacyDbfsToDbA(level));
-  }
+  configs.forEach((config, i) => {
+    const src = config.scenarioSource;
+    const effort = src?.isSpeech ? speechEfforts.get(scopedEntryKey(src.scenarioId, src.entryId)) : undefined;
+    if (!effort || !lombardApplies(effort)) return;
+    const own = eventsOf(i);
+    if (own.some((e) => audio.soundVolumes[e.id] !== undefined)) return; // the user's fader wins
+    const talker = point3(own.find((e) => point3(e.position))?.position) ?? point3(config.position);
+    const sources = (noiseByScene.get(sceneKey(i)) ?? []).map((n) => ({
+      levelDbA: n.levelDbA,
+      distanceM: distanceBetween(n.position, talker),
+      isGlobal: n.isGlobal,
+    }));
+    const base = config.level_dba ?? defaultLevelDbA(config.category);
+    const level = Math.round(lombardLevelDbA(base, effort, sources) * 10) / 10;
+    if (level === base) return;
+    console.log(`[lombard] card ${i} "${config.display_name ?? config.prompt ?? ''}" ${base} → ${level} dB(A)`);
+    levelByCard.set(i, level);
+  });
   if (levelByCard.size === 0) return;
 
   const withLevel = (list: any[] | null): any[] | null =>
-    list?.map((e) => (levelByCard.has(e.prompt_index) ? { ...e, level_dba: levelByCard.get(e.prompt_index) } : e)) ?? null;
+    list?.map((e) => {
+      const card = typeof e.prompt_index === 'number' ? cardIndexOfPrompt(e.prompt_index) : -1;
+      return levelByCard.has(card) ? { ...e, level_dba: levelByCard.get(card) } : e;
+    }) ?? null;
   useSoundscapeStore.setState(
     {
       soundConfigs: configs.map((c, i) => (levelByCard.has(i) ? { ...c, level_dba: levelByCard.get(i) } : c)),
@@ -925,7 +912,7 @@ function applyBackgroundAutoLevels(cardIndices?: Iterable<number>): void {
       soundscapeData: withLevel(state.soundscapeData),
     },
     false,
-    'soundscape/backgroundAutoLevel',
+    'soundscape/lombardRaise',
   );
 }
 
@@ -2588,6 +2575,8 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             // ── Orchestrate (AFTER generation, with measured durations) ──────────
             // The agent runs once the scenario clips are decoded so it can order
             // strictly and estimate end-to-start delays against real lengths.
+            // Speech cards whose level it sets get their Lombard raise at the end.
+            let orchestratedSpeech = new Map<string, string>();
             if (orchestrateEnabled && hasTargetedScenario && scenarioGroups.size > 0) {
               set(
                 (s) => ({
@@ -2636,7 +2625,7 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                   (thinking) => set({ orchestrateThinking: thinking }, false, 'soundscape/orchestrateThinking'),
                 );
                 if (entryById.size > 0) {
-                  applyOrchestrateDynamics(entryById, orchestrateIdByScenario);
+                  orchestratedSpeech = applyOrchestrateDynamics(entryById, orchestrateIdByScenario);
                 }
               } finally {
                 _orchestrateProgressStatus = null;
@@ -2672,15 +2661,11 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
                 // `notify: true` — this is the authoritative orchestrator-job bake, the
                 // only place orchestrate warnings (exclusions / authored fallbacks /
                 // self-overlap) may surface as toasts.
-                const scope = liveIndices(generatedTargets);
                 audioStore.bakeOrchestrateSchedule(() => {
                   useAudioControlsStore.getState().saveOrchestrateResult();
-                  // Last step: bed levels from the baked schedule.
-                  applyBackgroundAutoLevels(scope);
+                  // Last step: talkers raise their voice over the scene's background.
+                  applyLombardRaise(orchestratedSpeech);
                 }, { notify: true });
-              } else {
-                // No orchestrated schedule: auto tracks loop from their intervals.
-                applyBackgroundAutoLevels(liveIndices(generatedTargets));
               }
               // Baseline for the "Re-orchestrate timeline" button: the agent inputs
               // as they are right now (post-generation, pre-user-edit).
@@ -3476,8 +3461,9 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             scenarioGroups.set(src.scenarioId, arr);
           });
 
-          // Re-stamp links + re-bake helper (used by both branches below).
-          const applyAndBake = (advanceBaseline: boolean) => {
+          // Re-stamp links + re-bake helper (used by both branches below). `orchestratedSpeech`:
+          // the speech cards whose level the agent just set (their Lombard raise follows the bake).
+          const applyAndBake = (advanceBaseline: boolean, orchestratedSpeech: ReadonlyMap<string, string> = new Map()) => {
             const audioStore = useAudioControlsStore.getState();
             const finalConfigs = get().soundConfigs;
             audioStore.syncSoundConfigs(finalConfigs);
@@ -3485,14 +3471,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             audioStore.setOrchestrateIterationLinks(finalConfigs);
             // Capture the orchestrator result for "Reset track" once the bake applies.
             // `notify: true` — re-orchestrate is an authoritative orchestrator-job bake.
-            // Cards of the re-orchestrated scenarios (by id: the config objects were replaced).
-            const scope = finalConfigs
-              .map((c, i) => (c.scenarioSource && scenarioGroups.has(c.scenarioSource.scenarioId) ? i : -1))
-              .filter((i) => i >= 0);
             audioStore.bakeOrchestrateSchedule(() => {
               useAudioControlsStore.getState().saveOrchestrateResult();
-              // Last step: bed levels from the re-baked schedule.
-              applyBackgroundAutoLevels(scope.length ? scope : undefined);
+              // Last step: talkers raise their voice over the scene's background.
+              applyLombardRaise(orchestratedSpeech);
             }, { notify: true });
             if (advanceBaseline) {
               set(
@@ -3543,10 +3525,10 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
               options?.instruction,
             );
             if (entryById.size > 0) {
-              applyOrchestrateDynamics(entryById, orchestrateIdByScenario);
+              const orchestratedSpeech = applyOrchestrateDynamics(entryById, orchestrateIdByScenario);
               // Only advance the baseline when the agent actually produced results,
               // so a failed run keeps the button visible for a retry.
-              applyAndBake(true);
+              applyAndBake(true, orchestratedSpeech);
             } else {
               applyAndBake(false);
             }

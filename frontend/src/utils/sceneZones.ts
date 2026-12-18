@@ -15,7 +15,7 @@ import type {
 } from '@/types/analysis';
 import type { SceneGroup, ScenaristScopePayload } from '@/types/sceneGroup';
 import { withSceneGroupAdded } from '@/lib/audio/utils/scene-groups';
-import { buildCrowdBed } from '@/utils/crowdBed';
+import { buildCrowdBeds } from '@/utils/crowdBed';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
 
 /** The pipeline result fields a zone slot holds (the same names as on the scene card). */
@@ -251,13 +251,14 @@ export function mergeSharedBeds(current: { beds: SharedBed[] } | null | undefine
 }
 
 /**
- * The crowd murmur bed of a split scene, once for the whole scene (its Shared group), or null: the people and voices
- * of every zone together, and no bed when the zones' foley or the shared beds already hold one.
+ * The crowd murmur beds of a split scene (its points, utils/crowdBed.ts), once for the whole scene (its Shared group),
+ * or none: the people and voices of every zone together, and no bed when the zones' foley or the shared beds already
+ * hold one.
  */
-export function zonedCrowdBed(sc: ScenarioConfig): SharedBed | null {
+export function zonedCrowdBeds(sc: ScenarioConfig): SharedBed[] {
   const runs = sc.zoneRuns ?? [];
   const scenarios = runs.flatMap((r) => (r.scenarioResult?.scenarios?.[0] ? [r.scenarioResult.scenarios[0]] : []));
-  if (scenarios.length === 0) return null;
+  if (scenarios.length === 0) return [];
   const scenario: ScenarioItem = {
     ...scenarios[0],
     peopleCount: scenarios.reduce((n, s) => n + (s.peopleCount ?? 0), 0),
@@ -275,5 +276,5 @@ export function zonedCrowdBed(sc: ScenarioConfig): SharedBed | null {
     foleyId: '',
     crowd: runs.map((r) => r.foleyResult?.crowd).find((c) => !!c?.prompt?.trim()) ?? null,
   };
-  return buildCrowdBed({ scenario, foley, speech, liveliness: sc.liveliness, includeSpeech: sc.includeSpeech });
+  return buildCrowdBeds({ scenario, foley, speech, liveliness: sc.liveliness, includeSpeech: sc.includeSpeech });
 }

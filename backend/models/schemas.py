@@ -1163,6 +1163,11 @@ class FoleySoundEvent(BaseModel):
     # Set for an ongoing activity (reading, typing, sipping…): its occurrences are
     # spread by code and chained in the orchestrate trigger. None = one-off sound.
     recurrence: FoleyRecurrence | None = None
+    # Level in dB(A) at 1 m from the source, from the prompt's reference ladder. Required (no
+    # default) so the structured output forces the agent to answer, like FoleyCrowdChoice.prompt.
+    # Foley results are read back as dicts: one saved before levels has none and gets its category
+    # default (llm_service._entry_level_dba), which also clamps it to the category band.
+    levelDbA: float
 
 
 class FoleyCrowdChoice(BaseModel):
@@ -1191,7 +1196,7 @@ class SharedBedProposal(BaseModel):
     soundName: str
     description: str             # Text-to-Audio prompt of a seamless looping texture
     duration: str = ""           # MM:SS of one loop
-    spl: str                     # "-42 dBFS"; clamped to the bed band by code
+    levelDbA: float              # dB(A) at 1 m (in the room for a diffuse bed); clamped to the background band by code
 
 
 class SharedBedsOutput(BaseModel):
@@ -1199,8 +1204,7 @@ class SharedBedsOutput(BaseModel):
 
 
 class SharedBed(FoleySoundEvent):
-    """A shared bed shaped like a foley background entry, plus its level (no orchestration runs on it)."""
-    spl: str
+    """A shared bed shaped like a foley background entry with its level (no orchestration runs on it)."""
 
 
 class SharedBedsResult(BaseModel):
@@ -1222,7 +1226,7 @@ class SpeechEntry(BaseModel):
     script: str              # "CharacterName: line1; line2"
     position: list[float] = []  # [x,y,z] mouth-height position within the room
     # Sustained delivery of the whole block ("whispering", "shouting across the room");
-    # empty = neutral. Sent to TTS as speech_metadata.style and moves the level band.
+    # empty = neutral. Sent to TTS as speech_metadata.style; its vocal effort sets the level.
     style: str = ""
 
 
@@ -1255,7 +1259,12 @@ class OrchestrateEntry(BaseModel):
     objectsInvolved: list[str]
     position: list[float]   # [x, y, z]; empty when objectsInvolved is populated
     variants: list[int]
-    spl: str         # e.g. "75 dB"
+    # Level filled by code, never by the orchestrate LLM: "62 dB(A)", dB(A) at 1 m from the
+    # source (llm_service._entry_level_dba). An older result holds "-18 dBFS" (frontend parseLevelDbA).
+    spl: str
+    # Speech only: vocal effort of its style (a SPEECH_EFFORT_LEVELS_DBA key or "normal"); the
+    # frontend raises "normal" / "raised" talk over background noise (Lombard). Empty for foley.
+    effort: str = ""
     # Ongoing activity: its trigger is a code-built chain (see utils/recurrence.py);
     # carried so a re-orchestration keeps the rhythm.
     recurrence: FoleyRecurrence | None = None
@@ -1267,20 +1276,19 @@ class OrchestrateOutput(BaseModel):
 
 
 class OrchestrateLLMEntry(BaseModel):
-    """Fields the orchestrate LLM is responsible for: timeline dynamics + levels.
+    """Fields the orchestrate LLM is responsible for: timeline dynamics.
 
     All descriptive fields (soundName, description, category, duration,
-    objectsInvolved, position) are merged in afterwards from the foley/speech
-    inputs by code — the LLM only reasons about triggers, variants and SPL.
+    objectsInvolved, position) and the level (spl) are merged in afterwards from
+    the foley/speech inputs by code — the LLM only reasons about triggers and variants.
     """
     id: str                      # base id from foley/speech input (e.g. sound_01)
     trigger: OrchestrateTrigger
     variants: list[int]
-    spl: str                     # e.g. "75 dB"
 
 
 class OrchestrateLLMOutput(BaseModel):
-    """Reduced orchestrate-agent LLM response (dynamics + levels only)."""
+    """Reduced orchestrate-agent LLM response (dynamics only)."""
     playlist: list[OrchestrateLLMEntry]
 
 

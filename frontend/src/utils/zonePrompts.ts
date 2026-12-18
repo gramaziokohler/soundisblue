@@ -17,7 +17,7 @@ import {
   TTS_VOICES,
   resolveVoiceForCharacter,
 } from '@/utils/constants';
-import { defaultLevelDbA, parseLevelDbA } from '@/lib/audio/utils/calibrated-level';
+import { defaultLevelDbA, foleyLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 /** The results one pipeline run produced (a scene card, or one zone slot of it). */
 type ScenarioResults = Pick<ScenarioConfig, 'scenarioId' | 'foleyResult' | 'speechResult' | 'selectedFoleyKeys'>;
@@ -86,7 +86,7 @@ export function scenarioSourcePrompts(results: ScenarioResults, sceneGroupId?: s
         entities: linkedEntity ? [{ ...linkedEntity }] : undefined,
         entity: linkedEntity ? { ...linkedEntity } : undefined,
         metadata: {
-          level_dba: defaultLevelDbA(sound.category),
+          level_dba: foleyLevelDbA(sound),
           duration_seconds: isBgFoley ? FALLBACK_FOLEY_DURATION_S : durationSec,
           interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
           timestamps: isBgFoley ? undefined : (sound.timestamps?.length ? sound.timestamps : undefined),
@@ -180,8 +180,8 @@ export function sharedBedPrompts(beds: SharedBed[]): TextPromptResult[] {
     selected: true,
     position: position3(bed.position),
     metadata: {
-      // The agent writes "-42 dBFS" (legacy scale): dB(A) at 1 m, clamped to the background band.
-      level_dba: parseLevelDbA(bed.spl, bed.category) ?? defaultLevelDbA(bed.category),
+      // dB(A) at 1 m (in the room for a diffuse bed); a bed saved earlier holds "-42 dBFS" (+98).
+      level_dba: foleyLevelDbA(bed),
       duration_seconds: parseDurationSec(bed.duration, FALLBACK_FOLEY_DURATION_S),
       interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
       category: bed.category,

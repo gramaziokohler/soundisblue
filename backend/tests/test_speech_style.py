@@ -1,21 +1,13 @@
-"""Speech delivery style: effort levels in dB(A) at 1 m (ISO 9921), orchestrate clamp, TTS annotation,
-scene-edit proposal."""
+"""Speech delivery style: effort levels in dB(A) at 1 m (ISO 9921), TTS annotation, scene-edit proposal
+(the orchestrated speech level: tests/test_llm_levels.py)."""
 from config.constants import (
-    SPEECH_DBFS_DEFAULT,
-    SPEECH_DBFS_MAX,
-    SPEECH_DBFS_MIN,
-    SPEECH_EFFORT_BAND_DB,
     SPEECH_EFFORT_NORMAL_DBA,
     TTS_CHARACTER_NAMES,
 )
 from models.schemas import SceneEditOp, SceneEditPlan, SceneEditSnapshot
-from services.llm_service import _entry_spl
 from services.scene_edit_service import normalise_plan
 from services.tts_service import TTSService
-from utils.speech_style import clean_style, proposed_speech_level, speech_level_band, style_level
-
-# The orchestrator still writes dBFS (until its levels move to dB(A)): normal talk keeps its old band.
-_ORCHESTRATOR_DBFS_OFFSET = SPEECH_DBFS_DEFAULT - SPEECH_EFFORT_NORMAL_DBA
+from utils.speech_style import clean_style, proposed_speech_level, speech_effort, style_level
 
 
 def test_style_level_matches_keywords():
@@ -28,9 +20,10 @@ def test_style_level_matches_keywords():
 
 
 def test_neutral_style_is_normal_speech_at_60_dba():
-    band = SPEECH_EFFORT_BAND_DB
-    assert speech_level_band("") == (60.0 - band, 60.0 + band, 60.0)
+    assert SPEECH_EFFORT_NORMAL_DBA == 60.0
     assert proposed_speech_level("excited") is None
+    assert speech_effort("excited") == speech_effort("") == "normal"
+    assert speech_effort("projecting") == "raised" and speech_effort("whispering") == "whisper"
 
 
 def test_styles_follow_the_iso_9921_vocal_efforts():
@@ -45,20 +38,6 @@ def test_styles_follow_the_iso_9921_vocal_efforts():
 def test_clean_style_collapses_and_truncates():
     assert clean_style("  a \n b  ") == "a b"
     assert len(clean_style("x" * 1000)) == 200
-
-
-def test_orchestrate_clamps_speech_to_style_band():
-    lo, hi, default = (level + _ORCHESTRATOR_DBFS_OFFSET for level in speech_level_band("whispering"))
-    # The LLM left a whisper at normal talk level: pulled down into the whisper band, 15 dB under talk.
-    assert _entry_spl("-18 dBFS", "speech", "whispering") == f"{hi:g} dBFS"
-    # No level at all: the band default is proposed.
-    assert _entry_spl("", "speech", "whispering") == f"{default:g} dBFS"
-    assert default == SPEECH_DBFS_DEFAULT - 15
-    # Neutral speech keeps the old band.
-    assert _entry_spl("-30 dBFS", "speech", "") == f"{SPEECH_DBFS_MIN:g} dBFS"
-    assert _entry_spl("-2 dBFS", "speech", "") == f"{SPEECH_DBFS_MAX:g} dBFS"
-    # Foley ignores style.
-    assert _entry_spl("-20 dBFS", "sound event", "whispering") == "-20 dBFS"
 
 
 def test_tts_content_annotates_style_over_whole_text():

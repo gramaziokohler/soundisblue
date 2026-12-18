@@ -82,7 +82,7 @@ function FoleySoundItem({ sound, checked, onToggle }: FoleySoundItemProps) {
           )}
         </div>
 
-        {sound.spl && (
+        {(sound.levelDbA !== undefined || sound.spl) && (
           <span
             className="text-[10px] px-1.5 py-0 rounded-full font-medium flex-shrink-0"
             style={{
@@ -90,7 +90,7 @@ function FoleySoundItem({ sound, checked, onToggle }: FoleySoundItemProps) {
               color: 'var(--color-on-blue)',
             }}
           >
-            {sound.spl}
+            {sound.levelDbA !== undefined ? `${sound.levelDbA} dB(A)` : sound.spl}
           </span>
         )}
       </div>

@@ -16,7 +16,7 @@ import {
   zoneDecisionPatch,
   zoneFileIds,
   zoneScenaristScope,
-  zonedCrowdBed,
+  zonedCrowdBeds,
 } from './sceneZones';
 
 const outline = (x: number) => ({ polygon: [[x, 0], [x + 4, 0], [x + 4, 4], [x, 4]] as [number, number][], z_min: 0, z_max: 3 });
@@ -111,7 +111,7 @@ describe('zoneScenaristScope', () => {
   });
 });
 
-describe('zonedCrowdBed', () => {
+describe('zonedCrowdBeds', () => {
   const scenario = (peopleCount: number) => ({ scenarios: [{ title: 'T', duration: '00:30', peopleCount, likeliness: 9, hasSpeech: true, events: [] }], scenarioId: '' });
   const speech = (character: string) => ({ speeches: [{ id: character, timestamps: [], character, script: 'Hi', position: [0, 0, 1.6] }], speechId: '' });
   const foley = (events: FoleySoundEvent[]) => ({ scenarios: [{ scenario_title: 'T', sound_events: events }], foleyId: '' });
@@ -125,10 +125,11 @@ describe('zonedCrowdBed', () => {
       ],
       sharedBeds: { beds: [], done: true },
     } as Partial<ScenarioConfig> as ScenarioConfig;
-    const bed = zonedCrowdBed(sc);
-    expect(bed?.category).toBe('background sound');
-    // Idempotent: a scene whose shared beds hold it gets no second one.
-    expect(zonedCrowdBed({ ...sc, sharedBeds: { beds: [bed!], done: true } })).toBeNull();
+    const beds = zonedCrowdBeds(sc);
+    expect(beds.length).toBeGreaterThan(0);
+    expect(beds.every((b) => b.category === 'background sound')).toBe(true);
+    // Idempotent: a scene whose shared beds hold them gets no second set.
+    expect(zonedCrowdBeds({ ...sc, sharedBeds: { beds, done: true } })).toEqual([]);
   });
 
   it('adds none when speech is off', () => {
@@ -136,7 +137,7 @@ describe('zonedCrowdBed', () => {
       includeSpeech: false,
       zoneRuns: [run('a', { scenarioResult: scenario(12), foleyResult: foley([]) })],
     } as Partial<ScenarioConfig> as ScenarioConfig;
-    expect(zonedCrowdBed(sc)).toBeNull();
+    expect(zonedCrowdBeds(sc)).toEqual([]);
   });
 });
 

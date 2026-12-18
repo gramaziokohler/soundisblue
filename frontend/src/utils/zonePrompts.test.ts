@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FoleySoundEvent, SceneZoneRun, ScenarioConfig } from '@/types/analysis';
 import { missingZonedPromptScope, scenarioSourcePrompts, sharedBedPrompts, zonedScenePrompts } from './zonePrompts';
 import { defaultLevelDbA } from '@/lib/audio/utils/calibrated-level';
+import { LEVEL_DBA } from '@/utils/constants';
 
 const foleyEvent = (id: string, soundName: string, extra: Partial<FoleySoundEvent> = {}): FoleySoundEvent => ({
   id,
@@ -12,7 +13,7 @@ const foleyEvent = (id: string, soundName: string, extra: Partial<FoleySoundEven
   category: 'sound_event',
   objectsInvolved: [],
   position: [1, 2, 3],
-  spl: '-30 dBFS',
+  levelDbA: 58,
   copyCount: 2,
   ...extra,
 });
@@ -33,7 +34,7 @@ const bed: FoleySoundEvent = {
   category: 'background sound',
   timestamps: ['00:00'],
   duration: '00:30',
-  spl: '-44 dBFS',
+  levelDbA: 42,
   copyCount: 1,
   spatial: false,
   position: [5, 5, 1.5],
@@ -75,8 +76,8 @@ describe('zonedScenePrompts', () => {
     expect(cups.map((p) => p.metadata?.scenarioSource?.scenarioId)).toEqual(['scn-a', 'scn-b']);
     const speech = prompts.filter((p) => p.metadata?.scenarioSource?.isSpeech);
     expect(speech.map((p) => p.metadata?.sceneGroupId)).toEqual(['zone_1', 'zone_2']);
-    // Levels are dB(A) at 1 m: each card starts at its category default.
-    expect(cups.map((p) => p.metadata?.level_dba)).toEqual(cups.map((p) => defaultLevelDbA(p.metadata?.category)));
+    // Levels are dB(A) at 1 m: a foley card starts at the agent's level, speech at its category default.
+    expect(cups.map((p) => p.metadata?.level_dba)).toEqual([58, 58]);
     expect(speech.map((p) => p.metadata?.level_dba)).toEqual([defaultLevelDbA('speech'), defaultLevelDbA('speech')]);
     expect(prompts.every((p) => !('dbfs' in (p.metadata ?? {})))).toBe(true);
   });
@@ -86,8 +87,7 @@ describe('zonedScenePrompts', () => {
     expect(beds).toHaveLength(1);
     expect(beds[0].metadata?.sceneGroupId).toBeUndefined();
     expect(beds[0].metadata?.category).toBe('background sound');
-    // The agent's '-44 dBFS' is the legacy scale: dB(A) = dBFS + 98.
-    expect(beds[0].metadata?.level_dba).toBe(54);
+    expect(beds[0].metadata?.level_dba).toBe(42);
     expect(beds[0].metadata).not.toHaveProperty('dbfs');
   });
 
@@ -102,7 +102,33 @@ describe('sharedBedPrompts', () => {
   it('makes one global background card per bed at its level', () => {
     const [p] = sharedBedPrompts([bed]);
     expect(p).toMatchObject({ text: 'Room tone sound', displayName: 'Room tone', selected: true, position: [5, 5, 1.5] });
-    expect(p.metadata).toMatchObject({ level_dba: 54, category: 'background sound', spatial: false, duration_seconds: 30 });
+    expect(p.metadata).toMatchObject({ level_dba: 42, category: 'background sound', spatial: false, duration_seconds: 30 });
+  });
+
+  it('reads a bed saved before levels were dB(A) (its spl, dB(A) = dBFS + 98)', () => {
+    const { levelDbA: _level, ...legacy } = bed;
+    expect(sharedBedPrompts([{ ...legacy, spl: '-44 dBFS' }])[0].metadata?.level_dba).toBe(54);
+    expect(sharedBedPrompts([legacy])[0].metadata?.level_dba).toBe(defaultLevelDbA('background'));
+  });
+});
+
+describe('foley levels', () => {
+  const prompt = (sound: FoleySoundEvent) => scenarioSourcePrompts({
+    scenarioId: 'scn',
+    foleyResult: { scenarios: [{ scenario_title: 'T', sound_events: [sound] }], foleyId: 'f' },
+    selectedFoleyKeys: [`T__${sound.soundName}`],
+    speechResult: null,
+  })[0];
+
+  it('starts a card at the level the agent gave, clamped to its category band', () => {
+    expect(prompt(foleyEvent('e1', 'Slam', { levelDbA: 86 })).metadata?.level_dba).toBe(86);
+    expect(prompt(foleyEvent('e1', 'Slam', { levelDbA: 300 })).metadata?.level_dba).toBe(LEVEL_DBA.CLAMP.sound_event[1]);
+  });
+
+  it('gives a foley entry without a level its category default, or reads its legacy spl', () => {
+    const { levelDbA: _level, ...legacy } = foleyEvent('e1', 'Cups');
+    expect(prompt(legacy).metadata?.level_dba).toBe(defaultLevelDbA('sound_event'));
+    expect(prompt({ ...legacy, spl: '-30 dBFS' }).metadata?.level_dba).toBe(68);
   });
 });
 

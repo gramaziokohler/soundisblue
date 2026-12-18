@@ -191,7 +191,10 @@ export interface FoleySoundEvent {
   category: string;
   objectsInvolved: string[];
   position: number[];
-  spl: string;
+  /** Level in dB(A) at 1 m from the source, from the foley agent's reference ladder (absent in older results). */
+  levelDbA?: number;
+  /** Legacy level text of a result saved before `levelDbA` (e.g. a shared bed's "-42 dBFS"). */
+  spl?: string;
   /** Background bed coming from a place / direction (window, wall, vent…): plays positioned, not global. */
   spatial?: boolean;
   /** Short discrete one-shot (impact, knock): generated at auto length, not the estimated `duration`. */
@@ -260,7 +263,10 @@ interface OrchestrateEntry {
   objectsInvolved: string[];
   position: number[];
   variants: number[];
+  /** Level filled by the backend: "62 dB(A)" (dB(A) at 1 m); an older result holds "-18 dBFS". */
   spl: string;
+  /** Speech only: vocal effort of its style ("normal", "raised", "whisper"…), read by the Lombard raise. */
+  effort?: string;
   /** Ongoing activity: the trigger is a code-built chain from this rhythm. */
   recurrence?: FoleyRecurrence | null;
 }
@@ -391,7 +397,7 @@ export interface SceneZoneRun {
   speechId: string | null;
 }
 
-/** A Shared-group bed of a split scene: a foley background entry with its level (`spl`). */
+/** A Shared-group bed of a split scene: a foley background entry with its level (`levelDbA`). */
 export type SharedBed = FoleySoundEvent;
 
 // ============================================================================

@@ -6,19 +6,18 @@
   is capped, the copy count follows the occurrence count, nothing overlaps itself;
 * the orchestrate merge chains its occurrences (`after(<self>#k)`) from a start
   time or a cause sound, and falls back to the written time for an unusable cause;
-* entries the LLM omits are kept at their written times, levels are clamped to
-  their category band, bed references are stripped, and a scene-edit request
-  reaches the re-orchestration prompt.
+* entries the LLM omits are kept at their written times, levels come from the
+  foley / speech inputs (never from the LLM), bed references are stripped, and a
+  scene-edit request reaches the re-orchestration prompt.
 """
 
 import statistics
 
 from config.constants import (
-    EVENT_DBFS_MAX,
+    LEVEL_DBA_DEFAULTS,
     MAX_SEED_COPIES,
     RECURRENCE_MAX_OCCURRENCES,
     RECURRENCE_MIN_GAP_S,
-    SPEECH_DBFS_MIN,
 )
 from services.llm_service import LLMService, _sanitize_trigger_refs
 from utils.recurrence import expand_recurrence, parse_mmss, recurrence_trigger
@@ -129,7 +128,7 @@ def test_merge_chains_recurring_entries_and_keeps_omitted_ones():
          "position": [0, 0, 1.5]},
     ]}
     llm = {"playlist": [
-        # The LLM tries to re-time the recurring entry: ignored, only its level is used.
+        # The LLM tries to re-time the recurring entry and set levels: all ignored.
         {"id": "page_turn_1", "trigger": {"type": "absolute", "expression": ["00:00"], "delay": [0]},
          "variants": [1], "spl": "-22 dBFS"},
         {"id": "tap_1", "trigger": {"type": "absolute", "expression": ["00:05"], "delay": [0]},
@@ -145,9 +144,9 @@ def test_merge_chains_recurring_entries_and_keeps_omitted_ones():
     # Omitted by the LLM → kept at its written times, not dropped.
     assert merged["door_1"]["trigger"]["expression"] == ["00:10", "00:40"]
     assert merged["door_1"]["variants"] == [1, 2]
-    # Levels clamped to their category band.
-    assert merged["tap_1"]["spl"] == f"{EVENT_DBFS_MAX:g} dBFS"
-    assert merged["Ana_1"]["spl"] == f"{SPEECH_DBFS_MIN:g} dBFS"
+    # Levels come from the inputs (no foley level: the category default; speech: normal talk).
+    assert merged["tap_1"]["spl"] == f"{LEVEL_DBA_DEFAULTS['sound_event']:g} dB(A)"
+    assert merged["Ana_1"]["spl"] == f"{LEVEL_DBA_DEFAULTS['speech']:g} dB(A)"
 
 
 def test_bed_references_are_stripped_from_triggers():

@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import re
 import time
 
@@ -43,16 +44,12 @@ from config.constants import (
     DEFAULT_FOLEY_SOUND_DETAIL,
     AUDIO_MODEL_ELEVENLABS,
     FOLEY_SOUND_DETAIL_LEVELS,
-    DEFAULT_DBFS,
     LLM_SUGGESTED_INTERVAL_SECONDS,
     DEFAULT_DURATION_SECONDS,
-    DBFS_MIN,
-    DBFS_MAX,
-    BACKGROUND_BED_DBFS_MIN,
-    BACKGROUND_BED_DBFS_MAX,
-    BACKGROUND_BED_DBFS_DEFAULT,
-    BACKGROUND_BED_QUIET_DBFS,
-    BACKGROUND_BED_BUSY_DBFS,
+    LEVEL_DBA_CLAMP,
+    LEVEL_DBA_DEFAULTS,
+    LEVEL_REFERENCE_LADDER_DBA,
+    OPENING_REDUCTION_DB,
     INTERVAL_MIN,
     INTERVAL_MAX,
     DURATION_MIN,
@@ -73,13 +70,9 @@ from config.constants import (
     MODEL_ANALYSIS_PROMPT_SAMPLE_IDS,
     ROOM_SOURCE_DEFAULT,
     SOUND_POSITION_WALL_MARGIN_M,
-    EVENT_DBFS_MIN,
-    EVENT_DBFS_MAX,
-    EVENT_DBFS_DEFAULT,
     SCENE_LIVELINESS_LEVELS,
     DEFAULT_SCENE_LIVELINESS,
     SCENARIO_DEFAULT_DURATION_S,
-    SPEECH_DBFS_DEFAULT,
     SPEECH_EFFORT_NORMAL_DBA,
     SCENE_SCOPE_RING_M,
     SCENE_SHARED_BED_DURATION,
@@ -90,7 +83,7 @@ from utils.spatial import clamp_position, room_extents_text
 from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
 from utils.scene_zones import build_zones, parse_zone_lines, strip_zone_lines
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
-from utils.speech_style import clean_style, speech_level_band, style_level_guidance
+from utils.speech_style import clean_style, proposed_speech_level, speech_effort
 from utils.recurrence import (
     expand_recurrence,
     parse_mmss,
@@ -179,45 +172,65 @@ def _is_background_entry(entry: dict) -> bool:
     return _normalized_category(entry.get("category")) in _BACKGROUND_CATEGORIES
 
 
-def _bed_dbfs(value: float | None) -> float:
-    """Level of a background bed: the LLM's value clamped to the bed band, or the default.
+def _level_key(category) -> str:
+    """LEVEL_DBA_CLAMP / LEVEL_DBA_DEFAULTS key of a category: speech, background or sound_event."""
+    norm = _normalized_category(category)
+    if norm == "speech":
+        return "speech"
+    return "background" if norm in _BACKGROUND_CATEGORIES else "sound_event"
 
-    Beds play continuously and everywhere without distance falloff, so they need a
-    lower band than events (see BACKGROUND_BED_* in config/constants.py).
+
+def _finite_level(value) -> float | None:
+    """A level an agent or the frontend sent, as a finite float, else None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        level = float(value)
+    except (TypeError, ValueError):
+        return None
+    return level if math.isfinite(level) else None
+
+
+def _clamped_level_dba(level: float | None, category) -> float:
+    """A level in dB(A) at 1 m clamped to its category band (the category default when missing)."""
+    key = _level_key(category)
+    lo, hi = LEVEL_DBA_CLAMP[key]
+    return max(lo, min(hi, LEVEL_DBA_DEFAULTS[key] if level is None else level))
+
+
+def _entry_level_dba(entry: dict, category, style: str = "") -> float:
+    """Level of an orchestrated entry, dB(A) at 1 m from its source, inside its category band.
+
+    Speech: the vocal effort of its delivery style (ISO 9921, utils/speech_style.py; normal
+    talk without one). Foley: the agent's ``levelDbA`` (the card's level on a re-run); a foley
+    result saved before levels existed has none and gets the category default.
     """
-    if value is None:
-        return BACKGROUND_BED_DBFS_DEFAULT
-    return max(BACKGROUND_BED_DBFS_MIN, min(BACKGROUND_BED_DBFS_MAX, value))
+    if _level_key(category) == "speech":
+        return _clamped_level_dba(proposed_speech_level(style) or SPEECH_EFFORT_NORMAL_DBA, category)
+    return _clamped_level_dba(_finite_level(entry.get("levelDbA")), category)
 
 
-def _bed_spl(spl: str) -> str:
-    """Orchestrator 'spl' string of a background bed, clamped to the bed band."""
-    match = re.search(r"-?\d+(?:\.\d+)?", spl or "")
-    return f"{_bed_dbfs(float(match.group(0)) if match else None):g} dBFS"
+def _level_text(level_dba: float) -> str:
+    """``OrchestrateEntry.spl`` of a level: "62 dB(A)" (parsed by the frontend's parseLevelDbA)."""
+    return f"{level_dba:g} dB(A)"
 
 
-def _clamped_spl(spl: str, lo: float, hi: float, default: float) -> str:
-    """An orchestrator 'spl' string clamped to [lo, hi] dBFS (default when missing)."""
-    match = re.search(r"-?\d+(?:\.\d+)?", spl or "")
-    value = float(match.group(0)) if match else default
-    return f"{max(lo, min(hi, value)):g} dBFS"
-
-
-# Interim until these levels are dB(A): the orchestrator writes dBFS with normal talk at
-# SPEECH_DBFS_DEFAULT, and a style's dB(A) band (utils/speech_style.py) moves by its step from normal talk.
-_SPEECH_DBFS_OFFSET = SPEECH_DBFS_DEFAULT - SPEECH_EFFORT_NORMAL_DBA
-
-
-def _entry_spl(spl: str, category: str, style: str = "") -> str:
-    """Level of a non-bed orchestrate entry, clamped to its category band.
-
-    Speech uses the band of its delivery style (a whisper sits ~10 dB under normal
-    talk, a shout above it — utils/speech_style.py); a missing level gets that
-    band's default, so a styled line always gets a fitting proposal.
-    """
-    if _normalized_category(category) == "speech":
-        return _clamped_spl(spl, *(level + _SPEECH_DBFS_OFFSET for level in speech_level_band(style)))
-    return _clamped_spl(spl, EVENT_DBFS_MIN, EVENT_DBFS_MAX, EVENT_DBFS_DEFAULT)
+def _level_ladder_rules() -> str:
+    """Prompt text of the level scale, dB(A) at 1 m: one place, quoted by every level-estimating
+    prompt (foley, shared beds, sound list). The ladder anchors sources, never places."""
+    ladder = ", ".join(f"{name} {lo}-{hi}" for name, lo, hi in LEVEL_REFERENCE_LADDER_DBA)
+    openings = ", ".join(f"{name} about -{db} dB" for name, db in OPENING_REDUCTION_DB)
+    bg_lo, bg_hi = LEVEL_DBA_CLAMP["background"]
+    ev_lo, ev_hi = LEVEL_DBA_CLAMP["sound_event"]
+    return (
+        "the A-weighted sound level in dB(A) at 1 m from the source, not at the listener: the source's own "
+        "loudness while it sounds (code adds the distance to each listener). REFERENCE LADDER of sources at "
+        f"1 m, dB(A): {ladder}. Place any other source on this ladder by comparison with the closest anchor. "
+        "An outdoor sound heard through an opening (traffic, rain, a terrace) sits at the opening with its "
+        f"outdoor level minus the opening's reduction: {openings}. A diffuse bed heard equally everywhere "
+        f"gives its level in the room. Background sounds stay within {bg_lo:g}-{bg_hi:g}, sound events within "
+        f"{ev_lo:g}-{ev_hi:g}"
+    )
 
 
 def _liveliness_level(liveliness: str | None) -> dict:
@@ -261,19 +274,6 @@ def _expand_foley_recurrences(sounds: list[dict], scenarios: list, seed_key: str
             continue
         out.append(expand_recurrence(sound, seconds, seed_key, multiplier))
     return out
-
-
-def _bed_level_guidance() -> str:
-    """Prompt text for bed levels — one place, quoted by every level-estimating prompt."""
-    quiet_lo, quiet_hi = BACKGROUND_BED_QUIET_DBFS
-    busy_lo, busy_hi = BACKGROUND_BED_BUSY_DBFS
-    return (
-        f"continuous background beds (room tone, HVAC, ambience): {BACKGROUND_BED_DBFS_MIN:g} to "
-        f"{BACKGROUND_BED_DBFS_MAX:g} dBFS — quiet room tone / HVAC hum {quiet_lo:g} to {quiet_hi:g}, "
-        f"lively ambience (café chatter, street) {busy_lo:g} to {busy_hi:g}. A bed plays continuously "
-        "and everywhere at full level, while events are short and quieter with distance, so at the same "
-        "number a bed sounds about 15 dB louder than an event: keep beds well below the events"
-    )
 
 
 def _reference_base_id(arg: str) -> str:
@@ -1051,7 +1051,8 @@ class LLMService:
             text: Raw text that may contain PROMPT:, NAME:, SPL:, INTERVAL:, DURATION:, and ENTITY: markers
 
         Returns:
-            dict: {"prompt": str, "display_name": str, "dbfs": float, "interval_seconds": float, "duration_seconds": float, "entity_indices": list[int]} or None if parsing fails
+            dict: {"prompt": str, "display_name": str, "level_dba": float, "interval_seconds": float, "duration_seconds": float, "entity_indices": list[int]} or None if parsing fails
+            (``level_dba``: dB(A) at 1 m from the source, clamped to the sound's category band)
         """
         # Try to parse PROMPT: ... NAME: ... SPL: ... INTERVAL: ... DURATION: ... ENTITY: ... format
         _SOUND_FIELD = r'(?:PROMPT|NAME|SPL|INTERVAL|DURATION|ENTITY)'
@@ -1072,16 +1073,6 @@ class LLMService:
             display_name = re.sub(r'^[-\*"\'\[\]]\s*', '', display_name)
             display_name = re.sub(r'\s*[-"\'\[\]]$', '', display_name)
 
-            # Extract dBFS value
-            dbfs = DEFAULT_DBFS
-            if spl_match:
-                try:
-                    dbfs = float(spl_match.group(1))
-                    # Clamp to reasonable range
-                    dbfs = max(DBFS_MIN, min(DBFS_MAX, dbfs))
-                except ValueError:
-                    pass
-
             # Extract interval value
             interval_seconds = LLM_SUGGESTED_INTERVAL_SECONDS
             if interval_match:
@@ -1092,13 +1083,15 @@ class LLMService:
                 except ValueError:
                     pass
 
-            # Continuous context sounds (INTERVAL 0, no entity) are background beds:
-            # keep them in the bed band so they do not drown the events. Checked on the
-            # raw LLM value: the clamp above lifts 0 to INTERVAL_MIN.
+            # Continuous context sounds (INTERVAL 0, no entity) are background beds: their level
+            # stays in the background band. Checked on the raw LLM value: the clamp above lifts 0
+            # to INTERVAL_MIN.
             is_continuous = bool(interval_match) and float(interval_match.group(1)) == 0
             is_bed = is_continuous and not (entity_match and entity_match.group(1).strip().lower() != 'none')
-            if is_bed:
-                dbfs = _bed_dbfs(dbfs if spl_match else None)
+            level_dba = _clamped_level_dba(
+                _finite_level(spl_match.group(1)) if spl_match else None,
+                "background" if is_bed else "sound event",
+            )
 
             # Extract duration value
             duration_seconds = DEFAULT_DURATION_SECONDS
@@ -1129,7 +1122,7 @@ class LLMService:
             return {
                 "prompt": sound_prompt,
                 "display_name": display_name,
-                "dbfs": dbfs,
+                "level_dba": level_dba,
                 "interval_seconds": interval_seconds,
                 "duration_seconds": duration_seconds,
                 "entity_indices": entity_indices
@@ -1281,7 +1274,7 @@ Generate exactly {num_sounds} sounds total"""
 
         return f"""{context_intro} possible sounds that could happen.
 
-For each sound, provide a 2 to 10 words sound prompt, a short 2-3 word display name, estimate a target loudness level in dBFS (decibels relative to digital full scale), estimate how often this sound would typically occur (in seconds), estimate the typical duration of the sound event (in seconds with 0.1 precision), AND indicate if it's linked to an entity.
+For each sound, provide a 2 to 10 words sound prompt, a short 2-3 word display name, estimate its level in dB(A) at 1 m from its source, estimate how often this sound would typically occur (in seconds), estimate the typical duration of the sound event (in seconds with 0.1 precision), AND indicate if it's linked to an entity.
 
 First, give a short 2 to 3 word title for the whole soundscape, in title case. Then output the numbered list.
 
@@ -1289,7 +1282,7 @@ Format your response EXACTLY like this, without any extra text:
 TITLE: [your 2-3 word soundscape title here]
 1. PROMPT: [your sound prompt here]
 NAME: [your 2-3 word display name here]
-SPL: [estimated dBFS value, e.g., -18]
+SPL: [estimated level in dB(A) at 1 m, e.g., 62]
 INTERVAL: [estimated interval in seconds, e.g., 120]
 DURATION: [estimated duration in seconds with 0.1 precision, e.g., 3.5]
 ENTITY: [comma-separated entity numbers (e.g., 1 or 1,3) if this sound is linked to those entities, or NONE if it's a non-entity context sound]
@@ -1314,13 +1307,10 @@ For the display names:
     *   Extract 2-3 most important words that identify the sound source
     *   Use title case (e.g., "Sliding Door", "Metal Lid", "HVAC System")
 
-For the loudness estimation (in dBFS):
-    *   Consider how loud this sound should be IN THE MIX OF: {context}
-    *   dBFS is relative to digital full scale: 0 dBFS is the clipping ceiling, so use NEGATIVE values.
-    *   Events: subtle event (-30 dBFS), normal foreground sound (-24 dBFS), prominent sound event (-18 dBFS), loud impact (-12 dBFS), near-clipping foreground (-6 dBFS)
-    *   Sounds with INTERVAL 0 and no entity are {_bed_level_guidance()}.
-    *   Provide a single number between -60 and 0 dBFS representing the target playback level
-    *   The level should fit realistically in the mix for: {context}
+For the level estimation (SPL):
+    *   SPL is {_level_ladder_rules()}.
+    *   Sounds with INTERVAL 0 and no entity are background sounds.
+    *   Provide a single number: how loud this source is in: {context}
 
 For the interval estimation (in seconds):
     *   CRITICALLY IMPORTANT: How often would this sound occur SPECIFICALLY IN: {context}
@@ -2297,6 +2287,12 @@ For the duration estimation (in seconds with 0.1 precision):
         )
 
     @staticmethod
+    def _foley_level_rules() -> str:
+        """Rule 16 of the foley prompt: each sound's level, dB(A) at 1 m on the reference ladder.
+        Code clamps it to the category band (``_entry_level_dba``) and writes it as the entry's spl."""
+        return f'16. LEVEL: give every entry a "levelDbA", {_level_ladder_rules()}.\n'
+
+    @staticmethod
     def _foley_description_rules(audio_model: str | None) -> tuple[str, str]:
         """Rule 5 of the foley prompt and the matching "description" output hint.
 
@@ -2446,6 +2442,7 @@ For the duration estimation (in seconds with 0.1 precision):
             '"recurrence" the copy count is recomputed by code.)\n'
             f"{self._foley_inference_rules(liveliness)}"
             f"{self._foley_crowd_rules()}"
+            f"{self._foley_level_rules()}"
             f"{self._foley_detail_rules(sound_detail)}"
             f"{self._spatial_placement_rules(room_extents, area_extents)}"
             'Output Format — respond ONLY with a JSON object {"sounds": [...], "crowd": {...}}, where each '
@@ -2463,6 +2460,7 @@ For the duration estimation (in seconds with 0.1 precision):
             '    "duration": "MM:SS duration of a single sound occurrence",\n'
             '    "timestamps": ["MM:SS", ...],\n'
             '    "copyCount": 1,\n'
+            '    "levelDbA": 55,\n'
             '    "recurrence": null | {"perMinute": 2, "regularity": "irregular", "start": "00:00 or '
             'after(<id>#<k>)", "end": "MM:SS"},\n'
             '    "objectsInvolved": ["hex IDs chronologically, or empty list []"],\n'
@@ -2866,10 +2864,10 @@ For the duration estimation (in seconds with 0.1 precision):
             '4. "description" is the Text-to-Audio prompt of ONE seamless looping texture, 2 to 12 words '
             '(e.g. "low HVAC air handler hum, seamless loop").\n'
             '5. "duration" is one loop as MM:SS (e.g. 00:20).\n'
-            f'6. "spl" is the level in dBFS (e.g. "-42 dBFS"): {_bed_level_guidance()}.\n\n'
+            f'6. "levelDbA" is {_level_ladder_rules()}.\n\n'
             'Output Format — respond ONLY with a JSON object {"beds": [...]}, each bed being:\n'
             '{"id": "snake_case root plus a number, e.g. hvac_hum_1", "soundName": "2-3 word name", '
-            '"description": "Text-to-Audio prompt", "duration": "MM:SS", "spl": "-42 dBFS"}'
+            '"description": "Text-to-Audio prompt", "duration": "MM:SS", "levelDbA": 40}'
         )
         return system_prompt, user_prompt
 
@@ -2886,8 +2884,8 @@ For the duration estimation (in seconds with 0.1 precision):
         """The Shared group's beds of a scene split into zones (a ``SharedBedsResult`` dict).
 
         Each bed has the shape of a foley background entry (the frontend makes it a card the
-        same way) plus its ``spl``, clamped to the bed band: no orchestration runs on them, a
-        bed's timing is forced by code. Diffuse and global: centred in the room, never linked."""
+        same way) with its ``levelDbA`` clamped to the background band: no orchestration runs on
+        them, a bed's timing is forced by code. Diffuse and global: centred in the room, never linked."""
         from models.schemas import SharedBedsOutput as _SharedBedsOutput, SharedBedsResult as _SharedBedsResult
 
         system_prompt, user_prompt = self._build_shared_beds_prompts(
@@ -2929,7 +2927,7 @@ For the duration estimation (in seconds with 0.1 precision):
                 "position": list(centre),
                 "copyCount": 1,
                 "recurrence": None,
-                "spl": _bed_spl(str(proposal.get("spl") or "")),
+                "levelDbA": _clamped_level_dba(_finite_level(proposal.get("levelDbA")), "background"),
             })
         return _SharedBedsResult(beds=beds).model_dump()
 
@@ -3199,17 +3197,14 @@ For the duration estimation (in seconds with 0.1 precision):
                 "and the original timeline narrative to compile the timeline dynamics of the final "
                 "parametric playlist for a Web Audio engine. "
                 "Every descriptive attribute of a sound (soundName, description, category, duration, "
-                "objectsInvolved, position) is already finalized by the upstream agents and will be "
-                "merged in by code — you MUST NOT output them. "
-                "Your sole responsibilities are:\n"
-                "  - trigger: orchestrate the soundtrack dynamics in a parametric way, deciding how each "
-                "sound is anchored in time and how many variants it needs to sound realistic.\n"
-                "  - spl: estimate coherent and realistic sound levels for all the sounds present in the "
-                "scene, balanced relative to one another.\n"
+                "objectsInvolved, position) and its level are already finalized by the upstream agents and "
+                "will be merged in by code — you MUST NOT output them. "
+                "Your sole responsibility is the trigger: orchestrate the soundtrack dynamics in a parametric "
+                "way, deciding how each sound is anchored in time and how many variants it needs to sound "
+                "realistic.\n"
                 "Background beds (continuous HVAC/ambience) are FIXED and listed SEPARATELY: never schedule "
-                "them, never anchor anything to them, and never reference them from any trigger — for each you "
-                "may only provide an 'spl' level so the scene's balance is realistic. Their timing is forced by "
-                "code.\n"
+                "them, never anchor anything to them, and never reference them from any trigger. Their timing "
+                "is forced by code.\n"
                 "You must globally reflect on the soundtrack to ensure a cohesive audio experience."
             )
             reorchestrate_block = ""
@@ -3289,13 +3284,11 @@ For the duration estimation (in seconds with 0.1 precision):
                 "an earlier one.\n"
                 "9. BACKGROUND BEDS ARE NOT SCHEDULED OR REFERENCEABLE: the fixed beds are listed separately under "
                 "'Backgrounds'. Never reference them from any trigger (no `overlap(bed_1)`, no `after(bed_1)`) and "
-                "never anchor any sound to them. For each bed you MAY emit one entry whose ONLY meaningful field "
-                "is 'spl' (its trigger is forced to 00:00 by code — you can also set type \"absolute\", "
-                "expression [\"00:00\"], delay [0.0] and variants [1]).\n"
+                "never anchor any sound to them. They need no entry (their trigger is forced to 00:00 by code).\n"
                 "9b. RECURRING SOUNDS ARE SCHEDULED BY CODE: ongoing activities (page turns, typing, sips…) are "
                 "listed separately under 'Recurring' with their occurrence times. Code chains their occurrences "
                 "from their rhythm: do NOT output a trigger for them. You MAY anchor other sounds to one of their "
-                "occurrences (e.g. 'overlap(typing_1#2)') and you MAY emit an entry with only an 'spl' for them.\n"
+                "occurrences (e.g. 'overlap(typing_1#2)'); they need no entry.\n"
                 "10. Strict Array Alignment: 'trigger.expression', 'trigger.delay' and 'variants' MUST ALWAYS be "
                 "arrays whose length exactly equals the number of timestamps for that entry.\n\n"
                 "VARIANTS\n"
@@ -3306,21 +3299,7 @@ For the duration estimation (in seconds with 0.1 precision):
                 "whose maximum value equals copyCount (use every available copy at least once). Rotate so "
                 "consecutive occurrences do not always reuse the same copy (e.g. [1,2,1,2]). For speech use "
                 "an arithmetic series [1,2,3,4,...].\n\n"
-                "SPL (loudness levels)\n"
-                "12. Estimate a realistic 'spl' (target loudness in dBFS) for every entry, expressed as a float "
-                "string with units (e.g. \"-18 dBFS\"). dBFS is relative to digital full scale: NEGATIVE values "
-                "between -60 and 0 (0 = clipping). Levels must be coherent and balanced for the whole scene. Aim "
-                "for these bands and stay inside them unless the script clearly demands otherwise:\n"
-                "   - speech / dialogue: -22 to -16 dBFS. Speech is a foreground element but MUST NOT be the "
-                "loudest thing in the scene: keep it at most a couple of dB above the loudest discrete event and "
-                "never in the -10..0 range. Quiet or distant lines belong nearer -22. A speech entry with a "
-                f"'style' follows it — {style_level_guidance(_SPEECH_DBFS_OFFSET, 'dBFS')}; other styles stay in the normal speech band.\n"
-                "   - close discrete impacts (door, chair, dropped object): -18 to -12 dBFS.\n"
-                "   - subtle events (typing, paper, cup, cloth, taps): -26 to -18 dBFS — default to the middle "
-                "(about -22). Only the loudest nearby impact may come close to the speech level.\n"
-                f"   - {_bed_level_guidance()}.\n"
-                "Re-read the whole set before responding and pull any outlier back toward the scene's average.\n\n"
-                "Output Format — respond ONLY with a JSON array (timeline dynamics + levels only):\n"
+                "Output Format — respond ONLY with a JSON array (timeline dynamics only):\n"
                 "[\n"
                 "  {\n"
                 '    "id": "input base id (e.g., sound_01, speech_01)",\n'
@@ -3328,15 +3307,14 @@ For the duration estimation (in seconds with 0.1 precision):
                 "strings, one per input timestamp — MM:SS timestamps for 'absolute', after/alignEnd/overlap "
                 'formulas for \'param\', a free per-element mix of both for \'mixed\'"], "delay": ["array of '
                 'floats, one per input timestamp, same length as expression"] },\n'
-                '    "variants": [1,2,1],\n'
-                '    "spl": "float as string, e.g. \\"-18 dBFS\\""\n'
+                '    "variants": [1,2,1]\n'
                 "  }\n"
                 "]\n\n"
                 f"Scenarios:\n{scenarios_json}\n\n"
                 f"Foley sounds:\n{foley_json}\n\n"
                 f"Speech:\n{speech_json}\n\n"
-                f"Backgrounds (fixed beds — provide an 'spl' only, never a trigger reference):\n{backgrounds_json}\n\n"
-                f"Recurring (scheduled by code — 'spl' only; others may reference their occurrences):\n"
+                f"Backgrounds (fixed beds — no entry, never a trigger reference):\n{backgrounds_json}\n\n"
+                f"Recurring (scheduled by code — no entry; others may reference their occurrences):\n"
                 f"{recurring_json}\n\n"
                 f"{reorchestrate_block}"
                 "Before outputting the final JSON, verify silently against this checklist and fix any violation "
@@ -3350,15 +3328,12 @@ For the duration estimation (in seconds with 0.1 precision):
                 "- [ ] any parametric entry contains ONLY after( / alignEnd( / overlap( formulas — no raw MM:SS.\n"
                 "- [ ] every reference uses the EXACT input id (including its trailing '_<number>'), optionally "
                 "followed by '#<iterationIndex>'.\n"
-                "- [ ] no reference points to a background bed; beds get an 'spl' but no schedule.\n"
+                "- [ ] no reference points to a background bed; beds get no schedule.\n"
                 "- [ ] no two iterations of the SAME entry overlap; same-entry chains go #1 -> #2 -> #3 linearly.\n"
                 "- [ ] overlap() is used ONLY to run DIFFERENT sounds concurrently, never an entry with itself.\n"
                 "- [ ] no overlap() references a 'oneShot' impact, and no speech entry overlaps a foley sound.\n"
                 "- [ ] the dependency graph is acyclic (no entry transitively depends on itself).\n"
                 "- [ ] delays are end-to-start gaps derived from the MEASURED durations, not the authored MM:SS.\n"
-                "- [ ] speech sits within -22..-16 dBFS (or its style's band) and is not the loudest element of "
-                "the scene unless it is shouted.\n"
-                "- [ ] spl values are present, realistic, and balanced relative to one another across the scene.\n"
                 "If any item fails, fix it and re-check before responding."
             )
             return system_prompt, user_prompt
@@ -3383,6 +3358,8 @@ For the duration estimation (in seconds with 0.1 precision):
         These descriptive fields (soundName, description, category, duration,
         objectsInvolved, position) are resolved by the upstream agents and merged
         into the final playlist by code — the orchestrate LLM never produces them.
+        So is each level (``spl``, dB(A) at 1 m, ``_entry_level_dba``) and, for speech,
+        the vocal effort of its style (``effort``, read by the frontend's Lombard raise).
         """
         passthrough: dict[str, dict] = {}
         for sound in (foley_result or {}).get("sounds", []):
@@ -3391,10 +3368,11 @@ For the duration estimation (in seconds with 0.1 precision):
             sid = sound.get("id")
             if not sid:
                 continue
+            category = sound.get("category", "sound event")
             passthrough[sid] = {
                 "soundName": sound.get("soundName", ""),
                 "description": sound.get("description", ""),
-                "category": sound.get("category", "sound event"),
+                "category": category,
                 "spatial": bool(sound.get("spatial", False)),
                 "oneShot": bool(sound.get("oneShot", False)),
                 "duration": sound.get("duration", ""),
@@ -3404,6 +3382,8 @@ For the duration estimation (in seconds with 0.1 precision):
                 "position": sound.get("position", []) or [],
                 "copyCount": sound.get("copyCount", 1),
                 "recurrence": _usable_recurrence(sound),
+                "spl": _level_text(_entry_level_dba(sound, category)),
+                "effort": "",
             }
         for speech in (speech_result or {}).get("speeches", []):
             if not isinstance(speech, dict):
@@ -3412,6 +3392,7 @@ For the duration estimation (in seconds with 0.1 precision):
             if not sid:
                 continue
             character = speech.get("character", "") or "Speech"
+            style = clean_style(speech.get("style"))
             passthrough[sid] = {
                 "soundName": character,
                 "description": speech.get("script", ""),
@@ -3420,11 +3401,13 @@ For the duration estimation (in seconds with 0.1 precision):
                 "duration": "",
                 "timestamps": speech.get("timestamps", []) or [],
                 "character": character,
-                "style": clean_style(speech.get("style")),
+                "style": style,
                 "objectsInvolved": [],
                 "position": speech.get("position", []) or [],
                 "copyCount": max(1, len(speech.get("timestamps", []) or [])),
                 "recurrence": None,
+                "spl": _level_text(_entry_level_dba(speech, "speech", style)),
+                "effort": speech_effort(style),
             }
         return passthrough
 
@@ -3434,8 +3417,8 @@ For the duration estimation (in seconds with 0.1 precision):
         foley_result: dict,
         speech_result: dict,
     ) -> dict:
-        """Combine the LLM dynamics output (id, trigger, variants, spl) with the
-        passthrough descriptive fields from the foley/speech inputs.
+        """Combine the LLM dynamics output (id, trigger, variants) with the passthrough
+        descriptive fields and levels from the foley/speech inputs.
 
         Returns a dict matching OrchestrateOutput ("playlist": list of full entries).
         """
@@ -3450,7 +3433,7 @@ For the duration estimation (in seconds with 0.1 precision):
         playlist: list[dict] = []
         seen_ids: set[str] = set()
 
-        def _append(entry_id: str, base: dict, trigger: dict, variants: list, spl: str) -> None:
+        def _append(entry_id: str, base: dict, trigger: dict, variants: list) -> None:
             seen_ids.add(entry_id)
             item = {
                 "id": entry_id,
@@ -3467,18 +3450,19 @@ For the duration estimation (in seconds with 0.1 precision):
                 "objectsInvolved": base["objectsInvolved"],
                 "position": base["position"],
                 "variants": variants,
-                "spl": spl,
+                "spl": base["spl"],
+                "effort": base["effort"],
             }
             if base.get("recurrence"):
                 item["recurrence"] = base["recurrence"]
             playlist.append(item)
 
-        def _append_fixed(entry_id: str, base: dict, spl: str) -> None:
+        def _append_fixed(entry_id: str, base: dict) -> None:
             """Beds and recurring activities: schedule built by code, never by the LLM."""
             if entry_id in background_ids:
                 _append(
                     entry_id, base, _forced_background_trigger(base),
-                    [1] * max(1, len(base["timestamps"])), _bed_spl(spl),
+                    [1] * max(1, len(base["timestamps"])),
                 )
                 return
             trigger, warning = recurrence_trigger(
@@ -3489,7 +3473,7 @@ For the duration estimation (in seconds with 0.1 precision):
             n = len(trigger["expression"])
             _append(
                 entry_id, base, trigger,
-                rotating_variants(n, base.get("copyCount", 1)), _entry_spl(spl, base["category"], base.get("style", "")),
+                rotating_variants(n, base.get("copyCount", 1)),
             )
 
         for entry in (llm_result or {}).get("playlist", []):
@@ -3504,9 +3488,9 @@ For the duration estimation (in seconds with 0.1 precision):
                 logger.warning("[orchestrate] duplicate id from LLM ignored: %r", entry_id)
                 continue
             # Backgrounds are fixed beds (absolute 00:00) and recurring activities
-            # are chained from their rhythm — the LLM only contributes a level.
+            # are chained from their rhythm — whatever the LLM wrote for them is ignored.
             if entry_id in background_ids or entry_id in recurring_ids:
-                _append_fixed(entry_id, base, entry.get("spl", ""))
+                _append_fixed(entry_id, base)
                 continue
             trigger = entry.get("trigger") or {"type": "absolute", "expression": [], "delay": [0.0]}
             trigger = _normalize_trigger_expressions(trigger, base["timestamps"])
@@ -3514,7 +3498,7 @@ For the duration estimation (in seconds with 0.1 precision):
             trigger = _enforce_overlap_policy(entry_id, trigger, passthrough, durations)
             _append(
                 entry_id, base, trigger,
-                entry.get("variants", []) or [], _entry_spl(entry.get("spl", ""), base["category"], base.get("style", "")),
+                entry.get("variants", []) or [],
             )
 
         # Entries the LLM did not return. Beds and recurring activities are fixed
@@ -3524,8 +3508,7 @@ For the duration estimation (in seconds with 0.1 precision):
             if sid in seen_ids:
                 continue
             if sid in background_ids or sid in recurring_ids:
-                # No LLM level: the band default (an empty spl fell back to -18 dBFS in the UI).
-                _append_fixed(sid, base, "")
+                _append_fixed(sid, base)
                 continue
             written = [str(t) for t in base["timestamps"]] or ["00:00"]
             logger.warning(
@@ -3538,7 +3521,7 @@ For the duration estimation (in seconds with 0.1 precision):
             _append(
                 sid, base,
                 {"type": "absolute", "expression": written, "delay": [0.0] * len(written)},
-                variants, _entry_spl("", base["category"], base.get("style", "")),
+                variants,
             )
 
         return {"playlist": playlist}
@@ -3559,8 +3542,8 @@ For the duration estimation (in seconds with 0.1 precision):
         The descriptive fields (id, soundName, description, category, duration,
         objectsInvolved, position) are passed through in code from the foley and
         speech results. The LLM only reasons about the timeline dynamics
-        (trigger, variants) and coherent sound levels (spl); those are merged
-        with the passthrough fields to build the final playlist.
+        (trigger, variants); those are merged with the passthrough fields and levels
+        to build the final playlist.
 
         Args:
             scenarist_agent_result: Output from scenarist_agent containing "scenarios".
@@ -3572,7 +3555,7 @@ For the duration estimation (in seconds with 0.1 precision):
         Returns:
             dict with a "playlist" key — list of orchestrated sound entries each containing:
             id, soundName, description, category, duration, trigger, timestamps, character,
-            objectsInvolved, position, variants, spl.
+            objectsInvolved, position, variants, spl ("NN dB(A)"), effort (speech).
         """
         from models.schemas import (
             OrchestrateOutput as _OrchestrateOutput,
@@ -3584,13 +3567,13 @@ For the duration estimation (in seconds with 0.1 precision):
             return _OrchestrateOutput(playlist=[]).model_dump()
 
         scenarios_json = json.dumps({"scenarios": all_scenarios}, indent=2)
-        # Background beds are fixed: the LLM may estimate an SPL for balance but
-        # must never schedule, anchor, or reference them. They are separated so
+        # Background beds are fixed: the LLM must never schedule, anchor, or
+        # reference them. They are separated so
         # they cannot be picked as a trigger target, and their trigger is forced
         # to an absolute 00:00 by code after the merge.
         all_foley = [s for s in (foley_result or {}).get("sounds", []) if isinstance(s, dict)]
         # Recurring activities are chained from their rhythm by code: the LLM sees
-        # them read-only (to anchor other sounds and give a level), never re-times them.
+        # them read-only (to anchor other sounds), never re-times them.
         prompt_foley = {
             "sounds": [s for s in all_foley if not _is_background_entry(s) and not _usable_recurrence(s)]
         }

@@ -347,10 +347,10 @@ export interface UIStoreState {
   setShowLoadModelPanel: (open: boolean | ((open: boolean) => boolean)) => void;
 }
 
-/** A card single number the gradient map can show (keys of `AcousticParameters`), or a grid heatmap's level / G / T20. */
-type GradientMetric = 't30' | 'edt' | 'c50' | 'c80' | 'd50' | 'sti' | 'spl' | 'g' | 't20';
+/** A card single number the gradient map can show (keys of `AcousticParameters`), or a grid heatmap's level. */
+type GradientMetric = 't30' | 'edt' | 'c50' | 'sti' | 'spl';
 /** The gradient metrics a simulation result card offers (IR single numbers). */
-export type SimulationGradientMetric = Exclude<GradientMetric, 'spl' | 'g' | 't20'>;
+export type SimulationGradientMetric = Exclude<GradientMetric, 'spl'>;
 
 export interface GradientMapState {
   metric: GradientMetric;

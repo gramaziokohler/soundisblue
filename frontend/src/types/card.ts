@@ -106,11 +106,11 @@ export const CARD_TYPE_DESCRIPTIONS: Record<CardType, string> = {
   'resonance':
     'Resonance Audio synthetic room: parametric shoebox with early reflections + late reverb rendered by the Web Audio engine. No external solver; instant real-time 6DOF auralization.',
   'pffdtd':
-    'GPU finite-difference (FDTD) wave solver on a Cartesian voxel grid. Captures diffraction and room modes exactly up to the max frequency; the IR has no content above it. Axis-aligned walls are exact, oblique walls are staircased. Also records a strength-G SPL map and an optional pressure-wave animation on a horizontal plane.',
+    'GPU finite-difference (FDTD) wave solver on a Cartesian voxel grid. Captures diffraction and room modes exactly up to the max frequency; the IR has no content above it. Axis-aligned walls are exact, oblique walls are staircased. Also records an SPL map and an optional pressure-wave animation on a horizontal plane.',
   'hybrid':
     'Wave solver below a crossover frequency, rays above it, joined into one full-band IR (4th-order Linkwitz-Riley; mono or FOA). The crossover defaults to the room\'s Schroeder frequency, 2000·√(T60 / V): drag the split on the crossover band, click a part to edit its settings, or switch a part off to run the other alone. The geometry check is its own step before the run.',
   'pyroomacoustics':
-    'ISM + ray tracing on mesh faces. Multi-band absorption coefficients, single scattering coefficient per face. Computes RT60 / EDT / C80 and per-source-per-receiver IR WAVs (mono or FOA B-format).',
+    'ISM + ray tracing on mesh faces. Multi-band absorption coefficients, single scattering coefficient per face. Computes T30 / EDT / C50 and per-source-per-receiver IR WAVs (mono or FOA B-format).',
   'import-irs':
     'Upload pre-recorded impulse-response WAVs (mono/stereo/FOA/SOA/TOA) and use them directly for spatial convolution — no simulation needed.',
   'listener':

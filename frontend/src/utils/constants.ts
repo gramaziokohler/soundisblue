@@ -2277,18 +2277,14 @@ export const GRID_HEATMAP = {
   /** Parameters of the heatmap (keys of the backend's GRID_HEATMAP_PARAMETERS). */
   PARAMETERS: [
     { key: 'spl', label: 'Level', unit: 'dB' },
-    { key: 'g', label: 'Strength G', unit: 'dB' },
     { key: 't30', label: 'T30', unit: 's' },
-    { key: 't20', label: 'T20', unit: 's' },
     { key: 'edt', label: 'EDT', unit: 's' },
     { key: 'c50', label: 'C50', unit: 'dB' },
-    { key: 'c80', label: 'C80', unit: 'dB' },
-    { key: 'd50', label: 'D50', unit: '%' },
   ] as const,
   DEFAULT_PARAMETER: 'spl',
-  /** Band choice value of the single numbers (level / G: broadband; the rest: mean of 500 Hz and 1 kHz). */
+  /** Band choice value of the single numbers (level: broadband; the rest: mean of 500 Hz and 1 kHz). */
   BROADBAND: 'all',
-  /** The single-number option's label: level and G add every band; the rest average 500 Hz and 1 kHz. */
+  /** The single-number option's label: level adds every band; the rest average 500 Hz and 1 kHz. */
   SINGLE_NUMBER_LABELS: { level: 'Broadband', other: '500 Hz – 1 kHz' },
   /** Option value of "every source together" in the source filter. */
   ALL_SOURCES: 'all',

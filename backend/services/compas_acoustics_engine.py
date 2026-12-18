@@ -485,12 +485,12 @@ def _json_safe(value):
     return str(value)
 
 
-def pair_metrics(rir: np.ndarray, generation: dict, label: str = "") -> Optional[dict]:
-    """Metrics of one response at the app level, untrimmed (``utils.acoustic_measurement.measure_ir``,
-    anchored at its geometric direct sound), JSON-ready; None when it cannot be analysed."""
+def pair_metrics(rir: np.ndarray, label: str = "") -> Optional[dict]:
+    """Metrics of one untrimmed response (``utils.acoustic_measurement.measure_ir``), JSON-ready; None
+    when it cannot be analysed."""
     from utils.acoustic_measurement import try_measure_ir
 
-    found = try_measure_ir(rir, PYROOMACOUSTICS_SAMPLE_RATE, label, generation=generation)
+    found = try_measure_ir(rir, PYROOMACOUSTICS_SAMPLE_RATE, label)
     return _json_safe(found) if found else None
 
 
@@ -538,7 +538,7 @@ def render_duration(references: list, fs: int = PYROOMACOUSTICS_SAMPLE_RATE) -> 
     """How long (s) to render pairs whose mono references are ``references``: until the slowest
     one's energy decay (Schroeder curve of its W channel) has fallen CA_RENDER_MARGIN_DB further
     than the export trims at (IR_TRIM_DECAY_DB), plus a pad. None without a usable reference."""
-    from compas_acoustics.analyser import decay_end
+    from utils.room_acoustics.decay import decay_end
 
     longest = 0
     for rir in references:
@@ -663,7 +663,7 @@ def _simulate_group(
         ir = results[key_of(i)]
         rir = np.asarray(ir.denormalized(), dtype=np.float64) * CA_TO_APP_LEVEL_SCALE
         generation = _json_safe(dict(ir.generation or {}))
-        found = pair_metrics(rir, generation, f"{p['source_id']}->{p['receiver_id']}") if metrics else None
+        found = pair_metrics(rir, f"{p['source_id']}->{p['receiver_id']}") if metrics else None
         responses.append(PairResponse(pair_index=i, rir=rir, generation=generation, metrics=found))
     return responses, notes, paths
 
@@ -788,10 +788,9 @@ def _simulate_group_task(mesh, offset, pairs, indices, settings, references, lan
 
 
 def _metrics_task(items: list) -> list:
-    """Pool entry: metrics of mono responses ``[(pair index, response at the app level, generation)]``."""
+    """Pool entry: metrics of mono responses ``[(pair index, response)]``."""
     _one_thread_per_process()
-    return [(index, pair_metrics(np.asarray(rir, dtype=np.float64), generation, f"pair {index}"))
-            for index, rir, generation in items]
+    return [(index, pair_metrics(np.asarray(rir, dtype=np.float64), f"pair {index}")) for index, rir in items]
 
 
 def _gather(pool, tasks: list, on_done: Callable[[int, int], None],
@@ -947,7 +946,7 @@ def simulate_pairs(
             responses.extend(found)
         if pooled_metrics:
             by_index = {r.pair_index: r for r in responses}
-            parts = _split([(r.pair_index, r.rir.astype(np.float32), r.generation) for r in responses], n_workers)
+            parts = _split([(r.pair_index, r.rir.astype(np.float32)) for r in responses], n_workers)
             done_pairs = [0]
 
             def measured(k: int, weight: int) -> None:

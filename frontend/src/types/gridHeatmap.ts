@@ -7,7 +7,7 @@
 import type { AcousticPathsPayload } from './acousticPaths';
 
 /** Keys of the heatmap's parameters (GRID_HEATMAP.PARAMETERS). */
-export type GridHeatmapParameter = 'spl' | 'g' | 't30' | 't20' | 'edt' | 'c50' | 'c80' | 'd50';
+export type GridHeatmapParameter = 'spl' | 't30' | 'edt' | 'c50';
 
 /** One grid of a run, as its results JSON lists it under `grid_heatmaps`. */
 export interface GridHeatmapEntry {
@@ -19,7 +19,7 @@ export interface GridHeatmapEntry {
   ambisonic_order: number;
 }
 
-/** A point's parameters: per band (`bands` of the document; D50 in %) and as single numbers (D50 0-1). */
+/** A point's parameters: per band (`bands` of the document) and as single numbers. */
 export interface GridPointParameters {
   bands: Record<GridHeatmapParameter, Array<number | null>>;
   single: Record<GridHeatmapParameter, number | null>;

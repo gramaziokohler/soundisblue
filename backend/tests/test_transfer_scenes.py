@@ -54,7 +54,8 @@ def source_data() -> dict:
             "configs": [
                 {"type": "model-analysis", "analysisResult": {"analysisId": "an1", "architecturalObjects": [{"name": "x"}]}},
                 {"type": "scenario", "parentContextOriginalIndex": 0, "display_name": "Morning", "scenarioId": "sc1",
-                 "sound_config_indices": [0, 1]},
+                 "sceneScope": {"objectIds": ["obj-a"], "area": {"polygon": [[0, 0], [1, 0], [1, 1]], "z_min": 0, "z_max": 3}},
+                 "viewpointListenerId": "rcv-1", "sound_config_indices": [0, 1]},
                 {"type": "text", "parentContextOriginalIndex": 0, "textInput": "Rain",
                  "drawnArea": {"points": [[0, 0]]}, "sound_config_indices": [2],
                  "prompts": [{"id": "p", "text": "t", "selected": True, "entities": [{"id": "obj-a"}], "position": [1, 2, 3]}]},
@@ -171,6 +172,9 @@ def test_strip_spatial_for_other_model():
     assert "drawnArea" not in rain
     assert rain["prompts"][0]["entities"] == [] and "position" not in rain["prompts"][0]
     assert merged["analysis_state"]["configs"][1]["analysisResult"]["architecturalObjects"] == []
+    # the scene scope and the photo viewpoint hold object ids and positions of the source model
+    morning = merged["analysis_state"]["configs"][2]
+    assert "sceneScope" not in morning and "viewpointListenerId" not in morning
 
 
 def test_same_model_keeps_links_and_positions():
@@ -179,6 +183,8 @@ def test_same_model_keeps_links_and_positions():
     ev = merged["sound_events"][1]
     assert ev["position"] == [5.0, 6.0, 7.0] and ev["entity_index"] == 7
     assert merged["sound_configs"][1]["entity_node_ids"] == ["obj-a"]
+    morning = merged["analysis_state"]["configs"][2]
+    assert morning["sceneScope"]["objectIds"] == ["obj-a"] and morning["viewpointListenerId"] == "rcv-1"
 
 
 def test_into_empty_home_project():

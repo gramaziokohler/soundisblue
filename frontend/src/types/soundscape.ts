@@ -456,6 +456,10 @@ export interface SerializedAnalysisConfig {
   timelineDurationMs?: number;
   /** Scenario cards: scene edit chat thread. */
   editChat?: import('./sceneEdit').SceneChatMessage[];
+  /** Scenario cards: picked objects and drawn area (world outline) the scene is about. */
+  sceneScope?: import('./sceneGroup').SceneCardScope;
+  /** Scenario cards: listener the reference image was taken from. */
+  viewpointListenerId?: string;
   analysisOptions?: Record<string, boolean>;
   applyNoiseReduction?: boolean;
   /** Audio context card: basename of the source audio persisted under the session's

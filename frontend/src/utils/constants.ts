@@ -3066,6 +3066,16 @@ export function likelinessToSurprise(value: number): number {
   return SIMPLE_MODE.SCENARIO_LIKELINESS_MAX + SIMPLE_MODE.SCENARIO_LIKELINESS_MIN - value;
 }
 
+// Scene scope sent to the scenarist (utils/sceneScope.ts areaToOutline): a drawn area becomes a world XY outline.
+export const SCENE_SCOPE = {
+  /** Height (m) of the zone above the area's lowest vertex. */
+  AREA_HEIGHT_M: 3,
+  /** XY footprint (m²) below which a drawn area counts as a wall (near-vertical plane). */
+  MIN_FOOTPRINT_M2: 0.5,
+  /** Margin (m) around a wall area's XY bounding rectangle, so the zone has depth in front of the wall. */
+  WALL_MARGIN_M: 1,
+} as const;
+
 // Scene edit chat (store/sceneEditStore.ts, components/sceneEdit/). Limits mirror
 // backend/config/constants.py SCENE_EDIT_*.
 export const SCENE_EDIT = {

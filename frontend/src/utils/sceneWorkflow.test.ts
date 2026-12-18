@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisConfig } from '@/types';
-import { analyzedSpaceTitle, composerReanalysis, latestAnalyzedContextIndex, reanalysisContext } from './sceneWorkflow';
+import type { ScenarioConfig } from '@/types/analysis';
+import {
+  analyzedSpaceTitle,
+  composerReanalysis,
+  getSceneSettingsRows,
+  latestAnalyzedContextIndex,
+  reanalysisContext,
+} from './sceneWorkflow';
 import { SIMPLE_MODE } from './constants';
 
 // Test fixtures: only the fields the helpers read.
@@ -75,5 +82,31 @@ describe('composerReanalysis', () => {
       reanalyze: false,
       spaceTypology: '',
     });
+  });
+});
+
+describe('getSceneSettingsRows: where and point of view', () => {
+  const card = (over: Partial<ScenarioConfig> = {}) =>
+    ({ type: 'scenario', userContext: 'coffee', peopleCount: null, likeliness: 5, ...over }) as unknown as ScenarioConfig;
+  const receivers = [{ id: 'r1', name: 'Desk', position: [0, 0, 1.6] as [number, number, number] }];
+  const row = (rows: { label: string; value: string }[], label: string) => rows.find((r) => r.label === label)?.value;
+
+  it('shows neither row for a whole-model scene without a viewpoint', () => {
+    const rows = getSceneSettingsRows(card(), undefined, '', receivers);
+    expect(row(rows, 'Where')).toBeUndefined();
+    expect(row(rows, 'Point of view')).toBeUndefined();
+  });
+
+  it('shows the scope and the linked listener name', () => {
+    const rows = getSceneSettingsRows(
+      card({ sceneScope: { objectIds: ['a', 'b', 'c'], area: null }, viewpointListenerId: 'r1' }), undefined, '', receivers,
+    );
+    expect(row(rows, 'Where')).toBe('3 objects');
+    expect(row(rows, 'Point of view')).toBe('Desk');
+  });
+
+  it('drops the point of view of a removed listener', () => {
+    const rows = getSceneSettingsRows(card({ viewpointListenerId: 'gone' }), undefined, '', receivers);
+    expect(row(rows, 'Point of view')).toBeUndefined();
   });
 });

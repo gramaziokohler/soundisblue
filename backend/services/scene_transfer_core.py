@@ -174,6 +174,9 @@ def _strip_card_entities(item: dict) -> None:
 
 def _strip_analysis_config(config: dict) -> None:
     config.pop("drawnArea", None)
+    # scene scope (object ids, area outline) and photo viewpoint (a listener id) belong to the source model
+    config.pop("sceneScope", None)
+    config.pop("viewpointListenerId", None)
     for prompt in config.get("prompts") or []:
         prompt["entities"] = []
         prompt.pop("position", None)

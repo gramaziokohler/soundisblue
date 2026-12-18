@@ -38,7 +38,7 @@ import { remapIndexKeyedRecord } from '@/utils/cardIndexRemap';
 import { createLiveIndexRegistry, type LiveIndexRef } from '@/utils/liveIndexRegistry';
 import { newConfigId } from '@/utils/config-id';
 import { isScenarioSpeechDone } from '@/utils/scenarioSpeech';
-import { emptySceneScope } from '@/utils/sceneScope';
+import { emptySceneScope, toCardScope } from '@/utils/sceneScope';
 import {
   SCENE_WORKFLOW_STEPS,
   deriveSceneTitle,
@@ -489,6 +489,7 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
           }
           const analysis = useAnalysisStore.getState();
           const usageIndex = analysis.analysisConfigs.length;
+          const cardScope = toCardScope(options.scope);
           analysis.handleAddConfig('scenario');
           useAnalysisStore.getState().handleUpdateConfig(usageIndex, {
             parentContextOriginalIndex: contextIndex,
@@ -508,6 +509,9 @@ export const useSceneWorkflowStore = create<SceneWorkflowStoreState>()(
             // way it is used when no model is loaded (no analysis to re-run).
             referenceImages: options.image ? [options.image.dataUrl] : undefined,
             referenceImageName: options.image?.name,
+            // Composer "Where" and the photo's point of view (kept on the card for regenerate and the saved scene).
+            ...(cardScope ? { sceneScope: cardScope } : {}),
+            ...(options.image?.viewpointListenerId ? { viewpointListenerId: options.image.viewpointListenerId } : {}),
           } as Partial<ScenarioConfig>);
 
           launch({ usageIndex, contextIndex, options, step: null });

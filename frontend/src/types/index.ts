@@ -286,6 +286,7 @@ export type {
 // Send sound scenes to another model
 export * from './share';
 export * from './sceneEdit';
+export * from './sceneGroup';
 export * from './help';
 export * from './docs';
 

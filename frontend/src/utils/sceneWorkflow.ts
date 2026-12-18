@@ -5,11 +5,13 @@
 
 import type { AnalysisConfig, SoundGenerationConfig, SoundEvent } from '@/types';
 import type { ScenarioConfig } from '@/types/analysis';
+import type { ReceiverData } from '@/types/receiver';
 import type { SceneRun, SceneWorkflowStep } from '@/types/sceneWorkflow';
 import type { SettingsRow } from '@/components/ui/SettingsSummary';
 import { CARD_TYPE_LABELS } from '@/types/card';
 import { AUDIO_MODEL_NAMES, DEFAULT_LLM_MODEL, likelinessToSurprise, LLM_MODEL_NAMES, SCENARIO_SURPRISE, SIMPLE_MODE } from '@/utils/constants';
 import { formatScenarioPeople, isScenarioSpeechSkipped } from '@/utils/scenarioSpeech';
+import { cardScopeLabel } from '@/utils/sceneScope';
 
 export const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -156,6 +158,7 @@ export function getSceneSettingsRows(
   sc: ScenarioConfig,
   run: SceneRun | undefined,
   appSpeechLanguage: string,
+  receivers: ReceiverData[],
 ): SettingsRow[] {
   const rows: SettingsRow[] = [];
   const prompt = sc.userContext?.trim();
@@ -163,6 +166,9 @@ export function getSceneSettingsRows(
   rows.push(prompt
     ? { label: 'Prompt', value: prompt, expandable: true }
     : { label: 'Prompt', value: fromImage ? 'None — from the image' : 'None — from the model analysis' });
+  // "Where": omitted for the whole model.
+  const where = cardScopeLabel(sc.sceneScope);
+  if (where) rows.push({ label: 'Where', value: where });
   if (sc.timelineDurationMs) rows.push({ label: 'Duration', value: formatSceneDuration(sc.timelineDurationMs) });
   const speech = !isScenarioSpeechSkipped(sc);
   rows.push({ label: 'Speech', value: speech ? 'Yes' : 'No' });
@@ -185,6 +191,8 @@ export function getSceneSettingsRows(
     const name = run?.options.image?.name ?? sc.referenceImageName ?? 'Reference image';
     rows.push({ label: 'Reference image', value: name, imageSrc });
   }
+  const viewpoint = sc.viewpointListenerId ? receivers.find((r) => r.id === sc.viewpointListenerId) : undefined;
+  if (viewpoint) rows.push({ label: 'Point of view', value: viewpoint.name });
   return rows;
 }
 

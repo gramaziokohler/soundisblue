@@ -1356,6 +1356,9 @@ if (mc.analysisResult?.architecturalObjects) {
       // Scene edit chat thread (a turn still running is saved as its last state).
       if (sc.editChat?.length) base.editChat = sc.editChat.slice(-SCENE_EDIT.HISTORY_SAVE_MAX);
     }
+    // Composer "Where" (picked objects, area outline) and the photo's point of view: only when set.
+    if (config.type === 'scenario' && config.sceneScope) base.sceneScope = config.sceneScope;
+    if (config.type === 'scenario' && config.viewpointListenerId) base.viewpointListenerId = config.viewpointListenerId;
 
     // Hierarchical: link child sound configs by matching parentUsageOriginalIndex
     if (soundConfigs && (config.type === 'model-analysis' || config.type === 'text' || config.type === 'audio' || config.type === 'scenario' || config.type === 'freeform')) {
@@ -1538,6 +1541,8 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
       config.selectedFoleyKeys = saved.selectedFoleyKeys || [];
       config.timelineDurationMs = saved.timelineDurationMs ?? AUDIO_PLAYBACK.TIMELINE_FIXED_DURATION_MS;
       if (saved.editChat?.length) config.editChat = saved.editChat;
+      if (saved.sceneScope) config.sceneScope = saved.sceneScope;
+      if (saved.viewpointListenerId) config.viewpointListenerId = saved.viewpointListenerId;
     }
 
     if (saved.prompts && saved.prompts.length > 0) {

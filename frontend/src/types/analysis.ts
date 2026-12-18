@@ -341,6 +341,10 @@ export interface ScenarioConfig extends AnalysisBaseConfig {
   editChat?: import('./sceneEdit').SceneChatMessage[];
   /** Runtime URL of the saved reference image (audio base URL + filename), set on load. Not saved. */
   referenceImageUrl?: string;
+  /** Part of the model the scene is about (composer "Where"); unset = the whole model. Saved with the project. */
+  sceneScope?: import('./sceneGroup').SceneCardScope;
+  /** Listener the reference image was taken from (its position and view are sent to the scenarist). Saved. */
+  viewpointListenerId?: string | null;
 }
 
 // ============================================================================

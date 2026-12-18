@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildSoundscapeSavePayload, restoreSoundscapeState } from './soundscape-serializer';
+import {
+  buildAnalysisStateSave,
+  buildSoundscapeSavePayload,
+  restoreAnalysisState,
+  restoreSoundscapeState,
+} from './soundscape-serializer';
+import type { AnalysisConfig } from '@/types/analysis';
 import type { SoundscapeData } from '@/types/soundscape';
 
 /** A save written after cards were reordered without remapping prompt_index. */
@@ -162,5 +168,31 @@ describe('simulation offset of a linked sound', () => {
     const { restored, saved } = roundTripEvents(staleSave());
     expect(restored.every((e) => e.simulation_offset === undefined)).toBe(true);
     expect(saved.every((e) => !('simulation_offset' in e) || e.simulation_offset === undefined)).toBe(true);
+  });
+});
+
+describe('scope and photo viewpoint of a scene card', () => {
+  const scenario = (over: Record<string, unknown> = {}) =>
+    ({ type: 'scenario', display_name: 'Morning', userContext: 'coffee', ...over }) as unknown as AnalysisConfig;
+  const outline = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+
+  it('round-trips the scope and the linked listener', () => {
+    const card = scenario({ sceneScope: { objectIds: ['a', 'b'], area: outline }, viewpointListenerId: 'r1' });
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].sceneScope).toEqual({ objectIds: ['a', 'b'], area: outline });
+    expect(analysis_state.configs[0].viewpointListenerId).toBe('r1');
+
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.sceneScope).toEqual({ objectIds: ['a', 'b'], area: outline });
+    expect(restored.type === 'scenario' && restored.viewpointListenerId).toBe('r1');
+  });
+
+  it('writes no key for a whole-model scene without a viewpoint', () => {
+    const { analysis_state } = buildAnalysisStateSave([scenario({ viewpointListenerId: null })], [], 0);
+    expect('sceneScope' in analysis_state.configs[0]).toBe(false);
+    expect('viewpointListenerId' in analysis_state.configs[0]).toBe(false);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect('sceneScope' in restored).toBe(false);
+    expect('viewpointListenerId' in restored).toBe(false);
   });
 });

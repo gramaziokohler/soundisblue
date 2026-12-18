@@ -64,6 +64,8 @@ import { useAudioControlsStore } from './audioControlsStore';
 import { useSpeckleStore } from './speckleStore';
 import { useUIStore } from './uiStore';
 import { useModelStore } from './modelStore';
+import { useReceiversStore } from './receiversStore';
+import { buildScenaristScope } from '@/utils/sceneScope';
 import { hasOpenModel, openModelBounds } from './openModel';
 import { getObjectLayers } from '@/lib/model/layer-queries';
 import { remapLinkedCardIndices } from './cardIndexLinks';
@@ -2215,6 +2217,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
 
           const { timelineDurationMs } = useAudioControlsStore.getState();
           const scenarioDurationMs = config.timelineDurationMs ?? timelineDurationMs;
+          const scope = buildScenaristScope(config, useReceiversStore.getState().receivers);
 
           const body = {
             user_context: config.userContext || undefined,
@@ -2227,6 +2230,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             duration: Math.round(scenarioDurationMs / 1000),
             bounding_box: getScenarioBounds(),
             screenshots: await sceneReferenceScreenshots(config),
+            // Focus objects, area and photo viewpoint (listener resolved now); no key at all for a whole-model scene.
+            ...(scope ? { scope } : {}),
           };
 
           let workingScenarios: ScenarioResult['scenarios'] = [];

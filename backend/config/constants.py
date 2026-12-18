@@ -288,6 +288,9 @@ SCENE_ZONE_STRUCTURE_FOOTPRINT_SHARE = 0.5
 SCENE_ZONE_STOREY_BELOW_M = 0.3
 # …up to this height above it (a member whose bottom is higher is on another storey).
 SCENE_ZONE_STOREY_HEIGHT_M = 3.0
+# A zone outline bounds the guessed positions of its sounds (people standing, walking around
+# the furniture), so the hull of the members is grown by this much (clipped to the model).
+SCENE_ZONE_OUTLINE_MARGIN_M = 1.0
 # Shared group of a zoned scene: the global beds of the whole space (async_shared_beds).
 SCENE_SHARED_BEDS_MAX = 3
 SCENE_SHARED_BED_DURATION = "00:20"   # one loop of a bed when the agent gives no duration

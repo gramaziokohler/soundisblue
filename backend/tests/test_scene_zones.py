@@ -19,6 +19,8 @@ from config.constants import (
     BACKGROUND_BED_DBFS_MAX,
     BACKGROUND_BED_DBFS_MIN,
     SCENE_SHARED_BEDS_MAX,
+    SCENE_ZONE_OUTLINE_MARGIN_M,
+    SCENE_ZONE_STOREY_HEIGHT_M,
     SCENE_ZONES_MAX,
 )
 from models.schemas import SharedBedsRequest
@@ -91,15 +93,27 @@ def test_a_group_spanning_two_rooms_is_split_by_the_nearest_seed():
     assert set(dining["object_ids"]) == {"table", "chair_d1", "chair_d2", "lamp_d"}
 
 
-def test_a_floor_slab_is_ignored_and_the_outline_hulls_the_members():
+def test_a_floor_slab_is_ignored_and_the_outline_hulls_the_members_with_room_to_walk():
+    # The outline is a hard boundary for guessed positions (people talking, walking): it is the hull
+    # of the members grown by SCENE_ZONE_OUTLINE_MARGIN_M (clipped to the model), a full storey high.
     kitchen, dining = _zones()
     assert "slab" not in kitchen["object_ids"] + dining["object_ids"]
     outline = kitchen["outline"]
     xs = [p[0] for p in outline["polygon"]]
     ys = [p[1] for p in outline["polygon"]]
-    assert (min(xs), max(xs), min(ys), max(ys)) == (0.2, 2.5, 0.2, 3.6)
-    assert (outline["z_min"], outline["z_max"]) == (0, 2.8)
-    assert max(p[0] for p in dining["outline"]["polygon"]) == 9.1
+    m = SCENE_ZONE_OUTLINE_MARGIN_M
+    assert (min(xs), max(xs), min(ys), max(ys)) == (max(0, 0.2 - m), 2.5 + m, max(0, 0.2 - m), 3.6 + m)
+    assert (outline["z_min"], outline["z_max"]) == (0, max(2.8, SCENE_ZONE_STOREY_HEIGHT_M))
+    assert max(p[0] for p in dining["outline"]["polygon"]) == min(10, 9.1 + m)
+
+
+def test_a_standing_speaker_next_to_a_low_table_is_not_pulled_onto_it():
+    from utils.scene_scope import clamp_to_area
+
+    _, dining = _zones()
+    # 1.6 m high, 0.5 m off the table's edge (y = 2, the dining members' lowest y): inside the zone, so it
+    # stays where it is. The bare hull would have pulled it onto the edge.
+    assert clamp_to_area([7.75, 1.5, 1.6], dining["outline"]) == [7.75, 1.5, 1.6]
 
 
 def test_one_zone_is_no_split():

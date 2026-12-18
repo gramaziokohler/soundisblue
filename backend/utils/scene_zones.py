@@ -26,6 +26,7 @@ import re
 
 from config.constants import (
     SCENE_ZONE_MIN_OBJECTS,
+    SCENE_ZONE_OUTLINE_MARGIN_M,
     SCENE_ZONE_SEED_MAX_FOOTPRINT_SHARE,
     SCENE_ZONE_STOREY_BELOW_M,
     SCENE_ZONE_STOREY_HEIGHT_M,
@@ -137,12 +138,27 @@ def _convex_hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]
     return lower[:-1] + upper[:-1]
 
 
-def _outline(boxes: list[Box]) -> dict:
-    corners = [(x, y) for lo, hi in boxes for x in (lo[0], hi[0]) for y in (lo[1], hi[1])]
+def _outline(boxes: list[Box], model: Box) -> dict:
+    """Hull of the members' footprints grown by SCENE_ZONE_OUTLINE_MARGIN_M and clipped to the model, a
+    full storey high: it bounds where people stand and talk, not only where the furniture is."""
+    m = SCENE_ZONE_OUTLINE_MARGIN_M
+    (mx0, my0, _), (mx1, my1, _) = model
+
+    def clip(v: float, lo: float, hi: float) -> float:
+        return min(max(v, lo), hi)
+
+    corners = [
+        (clip(x, mx0, mx1), clip(y, my0, my1))
+        for lo, hi in boxes
+        for x in (lo[0] - m, hi[0] + m)
+        for y in (lo[1] - m, hi[1] + m)
+    ]
+    z_min = min(lo[2] for lo, _ in boxes)
+    z_max = max(max(hi[2] for _, hi in boxes), z_min + SCENE_ZONE_STOREY_HEIGHT_M)
     return {
         "polygon": [[round(x, 3), round(y, 3)] for x, y in _convex_hull(corners)],
-        "z_min": round(min(lo[2] for lo, _ in boxes), 3),
-        "z_max": round(max(hi[2] for _, hi in boxes), 3),
+        "z_min": round(z_min, 3),
+        "z_max": round(z_max, 3),
     }
 
 
@@ -251,7 +267,7 @@ def build_zones(
             "typology": zone["typology"],
             "object_ids": sorted(ids, key=order.__getitem__),
             "people_share": shares[n],
-            "outline": _outline([boxes[m] for m in ids]),
+            "outline": _outline([boxes[m] for m in ids], model),
         }
         for n, ((zone, _), ids) in enumerate(zip(zones, members))
     ]

@@ -669,6 +669,10 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
             people_count = int(clamped(people_count, 0, FREE_SCENARIO_PEOPLE_MAX, "people_count"))
         likeliness = int(clamped(likeliness, SCENARIO_LIKELINESS_MIN, SCENARIO_LIKELINESS_MAX, "likeliness"))
     liveliness = request.liveliness
+    scope = request.scope.model_dump() if request.scope else None
+    if scope and account.free:  # the photo viewpoint and zones are member features
+        scope["viewpoint"] = None
+        scope["zone"] = None
     generation_id = await asyncio.to_thread(_credits.reserve, account, client_ip(http_request))
 
     async def _run(job_id: str, run: _Run) -> None:
@@ -690,6 +694,7 @@ async def scenarist(request: ScenaristStreamRequest, space_id: SpaceId, http_req
                 liveliness=liveliness,
                 screenshots=screenshots or None,
                 on_progress=on_progress,
+                scope=scope,
             )
             async for event in stream:
                 etype = event.get("type")

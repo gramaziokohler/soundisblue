@@ -46,6 +46,8 @@ from config.constants import DEFAULT_FOLEY_SOUND_DETAIL
 from config.constants import DEFAULT_SCENE_LIVELINESS
 from config.constants import SCENE_LIVELINESS_LEVELS
 from config.constants import SCENARIO_DEFAULT_DURATION_S
+from config.constants import SCENE_SCOPE_FOCUS_MAX
+from config.constants import SCENE_SCOPE_POLYGON_MAX_POINTS
 from config.constants import DEFAULT_LLM_MODEL
 from config.constants import DEFAULT_TTS_MODEL
 from config.constants import ELEVENLABS_DEFAULT_PROMPT_INFLUENCE
@@ -1359,6 +1361,39 @@ class SceneEditResult(BaseModel):
 
 # ── Scenarist / Foley request schemas ─────────────────────────────────────────
 
+class SceneScopeArea(BaseModel):
+    """A drawn area: world XY outline (Speckle Z-up metres) and the height range of its storey."""
+    polygon: list[list[float]] = Field(min_length=3, max_length=SCENE_SCOPE_POLYGON_MAX_POINTS)  # world XY
+    z_min: float
+    z_max: float
+
+
+class SceneViewpoint(BaseModel):
+    """Where the reference image was taken from: a listener's camera pose."""
+    listener_name: str = ""
+    position: list[float]          # [x, y, z]
+    forward: list[float]           # unit vector, Z-up (computed in the browser)
+    focal_length_mm: float | None = None
+
+
+class SceneZoneContext(BaseModel):
+    """One zone of a space split into several scenes (people_share: 0-1 of the whole space's people)."""
+    title: str
+    index: int
+    count: int
+    people_share: float | None = None
+    other_titles: list[str] = []
+
+
+class SceneScopeRequest(BaseModel):
+    """The part of the model a scene is about (utils/scene_scope.py). Focus objects guide the
+    scenarist, a drawn area bounds every agent, the viewpoint locates the reference image."""
+    focus_ids: list[str] = Field(default_factory=list, max_length=SCENE_SCOPE_FOCUS_MAX)
+    area: SceneScopeArea | None = None
+    viewpoint: SceneViewpoint | None = None
+    zone: SceneZoneContext | None = None
+
+
 class ScenaristStreamRequest(BaseModel):
     user_context: str | None = None
     llm_model: str = DEFAULT_LLM_MODEL
@@ -1375,6 +1410,8 @@ class ScenaristStreamRequest(BaseModel):
     screenshots: list[str] | None = None
     # Scene atmosphere (a SCENE_LIVELINESS_LEVELS key).
     liveliness: str = DEFAULT_SCENE_LIVELINESS
+    # Focus objects / drawn area / photo viewpoint / zone; None = the whole model.
+    scope: SceneScopeRequest | None = None
 
     @field_validator("liveliness")
     @classmethod

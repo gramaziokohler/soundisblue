@@ -255,6 +255,21 @@ ROOM_SOURCE_DEFAULT = "default"    # VIRTUAL_ROOM_BOUNDS fallback
 # extents, so a guess outside the room still lands in it.
 SOUND_POSITION_WALL_MARGIN_M = 0.2
 
+# Scene scope (utils/scene_scope.py): the part of the model a scene is about.
+# A drawn area cuts the object list the agents see to the objects in it, plus
+# the neighbours within SCENE_SCOPE_RING_M, plus every opening (by name).
+SCENE_SCOPE_RING_M = 2.0
+SCENE_SCOPE_POLYGON_MAX_POINTS = 64   # vertices of a drawn area (request limit)
+SCENE_SCOPE_FOCUS_MAX = 50            # focus object ids per request
+SCENE_SCOPE_OPENING_WORDS = ("door", "window", "opening", "gate")
+# Photo viewpoint (a listener's camera pose): which objects its frustum sees.
+SCENE_VIEW_FILM_GAUGE_MM = 35.0       # THREE.PerspectiveCamera default film gauge
+# The viewer's own FPS zoom when a listener has no saved focal length: the
+# @speckle/viewer camera's 55° vertical FOV at 16:9 (THREE getFocalLength).
+SCENE_VIEW_DEFAULT_FOCAL_MM = 18.9
+SCENE_VIEW_ASPECT = 16 / 9
+SCENE_VIEW_MAX_IDS = 40               # visible object ids named in the scenarist prompt
+
 # ============================================================================
 # Audio Processing Configuration
 # ============================================================================

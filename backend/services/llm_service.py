@@ -79,8 +79,10 @@ from config.constants import (
     SCENE_LIVELINESS_LEVELS,
     DEFAULT_SCENE_LIVELINESS,
     SCENARIO_DEFAULT_DURATION_S,
+    SCENE_SCOPE_RING_M,
 )
 from utils.spatial import clamp_position, room_extents_text
+from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
 from utils.speech_style import clean_style, speech_dbfs_band, style_level_guidance
 from utils.recurrence import (
@@ -108,16 +110,28 @@ def _save_agent_result(space_id: str, prefix: str, file_id: str, data: dict, lab
         print(f"[{label}] failed to save result: {save_err}")
 
 
-def _furniture_prompt_json(furniture_list: dict | None) -> str:
+def _furniture_prompt_json(furniture_list: dict | None, keep_ids: set[str] | None = None) -> str:
     """Serialize a 3D-analysis result for agent prompts with a few sample IDs per object.
 
     The stored result keeps every Speckle ID (the viewer colours whole groups);
     prompts only need representative IDs, plus id_count/extent for the group.
+    ``keep_ids`` (the scene's focus objects) are always among the samples.
     """
     if not furniture_list:
         return "{}"
-    compact = compact_furniture_for_prompt(furniture_list, MODEL_ANALYSIS_PROMPT_SAMPLE_IDS)
+    compact = compact_furniture_for_prompt(furniture_list, MODEL_ANALYSIS_PROMPT_SAMPLE_IDS, keep_ids)
     return json.dumps(compact, indent=2)
+
+
+def _scope_area(scope: dict | None) -> dict | None:
+    """The drawn area of a saved / requested scene scope, or None."""
+    area = (scope or {}).get("area")
+    return area if isinstance(area, dict) else None
+
+
+def _area_extents(furniture_list: dict | None) -> str | None:
+    """Readable extents of the drawn area a scoped furniture list carries (``meta.scope``), or None."""
+    return (((furniture_list or {}).get("meta") or {}).get("scope") or {}).get("area_extents")
 
 
 class LLMCancelled(Exception):
@@ -1836,6 +1850,10 @@ For the duration estimation (in seconds with 0.1 precision):
         room_bounds: str | None = None,
         room_is_default: bool = False,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
+        focus_ids: list[str] | None = None,
+        area_extents: str | None = None,
+        viewpoint_text: str | None = None,
+        zone: dict | None = None,
     ) -> tuple[str, str]:
         """Build system and user prompts for the scenarist agent.
 
@@ -1849,6 +1867,11 @@ For the duration estimation (in seconds with 0.1 precision):
         user states or implies replaces them (reported in ``roomDimensions``).
         ``people_count`` None lets the agent infer the people from the context.
         ``liveliness`` (a SCENE_LIVELINESS_LEVELS key) sets how busy the scene is.
+
+        Scene scope (all optional; without them the prompts are unchanged): ``focus_ids``
+        guide the activity without limiting it, ``area_extents`` (readable text) bound every
+        action, ``viewpoint_text`` says where the reference image was taken from, ``zone``
+        (a SceneZoneContext dict) places this scene among the zones of a split space.
         """
         duration_mmss = f"{duration // 60}:{duration % 60:02d}"
         atmosphere = _liveliness_level(liveliness)["activity"]
@@ -1980,6 +2003,21 @@ For the duration estimation (in seconds with 0.1 precision):
             "(e.g. '2 adults, 3 children'; '' when nobody is present)."
         )
 
+        if area_extents:
+            spread_rule = (
+                "Use the WHOLE area this scene is about: spread people and activities over it (its edges, "
+                "corners and the openings near it), give each person or activity its own zone, and do not "
+                "gather everything around its centre unless the scenario requires it."
+            )
+        else:
+            spread_rule = (
+                "Use the WHOLE space: spread people and activities over its "
+                "full width and depth (walls, corners, entrance, windows), give each person or activity its "
+                "own zone, and do not gather everything around the centre unless the scenario requires it."
+            )
+        scope_rules = self._scenarist_scope_rules(focus_ids, area_extents, zone)
+        viewpoint_note = f"\n- Reference Image Viewpoint: {viewpoint_text}" if viewpoint_text else ""
+
         system_prompt = (
             "You are an expert architectural scenarist and spatial behavioral psychologist. "
             "Your job is to simulate hyper-realistic human interactions within a 3D architectural space.\n\n"
@@ -1987,9 +2025,7 @@ For the duration estimation (in seconds with 0.1 precision):
             "### Core Operational Directives\n"
             "1. Spatial Grounding: Do not allow humans to walk through objects. Account for proximity, "
             "clearance, sightlines, comfort, and group effects (e.g., people crowding around a table "
-            "or leaving walking lanes open). Use the WHOLE space: spread people and activities over its "
-            "full width and depth (walls, corners, entrance, windows), give each person or activity its "
-            "own zone, and do not gather everything around the centre unless the scenario requires it.\n"
+            f"or leaving walking lanes open). {spread_rule}\n"
             "2. The Likeliness Spectrum:\n"
             "   - High Likeliness (7–10): Simulate mundane, high-probability routines. Focus on "
             "micro-behaviors (fidgeting, checking phones, shifting weight).\n"
@@ -2009,7 +2045,7 @@ For the duration estimation (in seconds with 0.1 precision):
             f"- Likeliness (1–10): {likeliness}\n"
             f"- Atmosphere: {atmosphere}\n"
             f"- Space Typology & Bounds: {furniture_context}"
-            f"{context_note}\n\n"
+            f"{context_note}{viewpoint_note}\n\n"
             f"### Constraints & Rules\n"
             f"{constraint_1}\n"
             f"2. Timeline Continuity: The `events` array must be sequential. Timestamps cannot overlap, "
@@ -2037,6 +2073,7 @@ For the duration estimation (in seconds with 0.1 precision):
             f"9. Outside World: When weather or the outside is present (rain, traffic, a courtyard, a "
             f"corridor), say where it comes in (e.g. 'rain on the west windows', 'traffic through the open "
             f"door').\n\n"
+            f"{scope_rules}"
             f"### Step-by-Step Generation Process\n"
             f"Follow these steps inside your thinking process:\n"
             f"{spatial_analysis_step}\n"
@@ -2064,7 +2101,40 @@ For the duration estimation (in seconds with 0.1 precision):
         return system_prompt, user_prompt
 
     @staticmethod
-    def _scenarist_furniture_context(furniture_list: dict | None) -> tuple[str, bool, str | None, bool]:
+    def _scenarist_scope_rules(
+        focus_ids: list[str] | None, area_extents: str | None, zone: dict | None,
+    ) -> str:
+        """The "Scene Scope" block of the scenarist prompt ("" without a scope): focus objects
+        guide the activity, a drawn area bounds it, a zone is one part of a split space."""
+        lines: list[str] = []
+        if focus_ids:
+            lines.append(
+                f"- FOCUS: Centre the activity around and near the FOCUS objects ({', '.join(focus_ids)}); "
+                "other objects of the space may still be used."
+            )
+        if area_extents:
+            lines.append(
+                f"- AREA: Place every action inside the area ({area_extents}). Objects just outside it "
+                "(neighbours, doors, windows) may be heard or used from inside, never walked to."
+            )
+        if zone:
+            text = f"- ZONE: This scene is zone {int(zone.get('index', 0)) + 1} of {zone.get('count')}: {zone.get('title')}."
+            share = zone.get("people_share")
+            if isinstance(share, (int, float)):
+                text += f" It holds about {round(share * 100)}% of the people of the whole space."
+            others = [str(t) for t in zone.get("other_titles") or [] if str(t).strip()]
+            if others:
+                text += (
+                    f" The other zones ({', '.join(others)}) are covered separately: do not stage their "
+                    "activities here."
+                )
+            lines.append(text)
+        return "### Scene Scope\n" + "\n".join(lines) + "\n\n" if lines else ""
+
+    @staticmethod
+    def _scenarist_furniture_context(
+        furniture_list: dict | None, keep_ids: set[str] | None = None,
+    ) -> tuple[str, bool, str | None, bool]:
         """Derive the scenarist context inputs from the (optional) analysis result.
 
         Returns:
@@ -2078,7 +2148,7 @@ For the duration estimation (in seconds with 0.1 precision):
                                 fallback (no model), so a size stated in the
                                 prompt may replace them.
         """
-        furniture_context = _furniture_prompt_json(furniture_list)
+        furniture_context = _furniture_prompt_json(furniture_list, keep_ids)
         meta = (furniture_list or {}).get("meta") or {}
         has_furniture = bool(
             (furniture_list or {}).get("architecturalObjects")
@@ -2094,17 +2164,25 @@ For the duration estimation (in seconds with 0.1 precision):
         return room_extents_text(((furniture_list or {}).get("meta") or {}).get("total_bounds"))
 
     @staticmethod
-    def _spatial_placement_rules(room_extents: str | None) -> str:
-        """SPATIAL PLACEMENT block shared by the foley and speech prompts."""
+    def _spatial_placement_rules(room_extents: str | None, area_extents: str | None = None) -> str:
+        """SPATIAL PLACEMENT block shared by the foley and speech prompts; ``area_extents`` (a
+        drawn area of the scene) narrows the room to that area."""
         room_line = (
             f"- The room is: {room_extents}. Every position MUST be inside it.\n"
             if room_extents
             else "- Keep every position inside a plausible, self-consistent room.\n"
         )
+        if area_extents:
+            room_line += (
+                f"- This scene happens inside the area: {area_extents}. Every position MUST be inside "
+                "this area; a sound of an object just outside it (a door, a window, a neighbour) goes on "
+                "the area's edge nearest to that object.\n"
+            )
+        whole = "the WHOLE area" if area_extents else "the WHOLE room"
         return (
             "SPATIAL PLACEMENT (MANDATORY):\n"
             f"{room_line}"
-            "- Use the WHOLE room. Put each source where its action happens in the scenario, and keep "
+            f"- Use {whole}. Put each source where its action happens in the scenario, and keep "
             "different sources and different people apart. Do NOT cluster sources around the room centre: "
             "only diffuse background beds go at the centre.\n"
             "- Doors, windows and wall-mounted devices sit on a wall plane (x or y at its min or max extent). "
@@ -2116,13 +2194,19 @@ For the duration estimation (in seconds with 0.1 precision):
         )
 
     @staticmethod
-    def _clamp_entry_positions(entries: list | None, furniture_list: dict | None) -> None:
-        """Clamp the LLM-guessed ``position`` of foley / speech entries inside the room
-        (in place). Empty positions (sounds linked to objects) stay empty."""
+    def _clamp_entry_positions(
+        entries: list | None, furniture_list: dict | None, area: dict | None = None,
+    ) -> None:
+        """Clamp the LLM-guessed ``position`` of foley / speech entries inside the room, then
+        inside the scene's drawn ``area`` (in place). Empty positions (sounds linked to objects)
+        stay empty: linked objects come from the pre-checked list, whose ring of neighbours and
+        openings may sit outside the area on purpose."""
         bounds = ((furniture_list or {}).get("meta") or {}).get("total_bounds")
         for entry in entries or []:
             if isinstance(entry, dict) and entry.get("position"):
                 entry["position"] = clamp_position(entry["position"], bounds, SOUND_POSITION_WALL_MARGIN_M)
+                if area and entry["position"]:
+                    entry["position"] = clamp_to_area(entry["position"], area)
 
     @staticmethod
     def _foley_detail_rules(sound_detail: str) -> str:
@@ -2240,6 +2324,7 @@ For the duration estimation (in seconds with 0.1 precision):
         room_extents: str | None = None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
         audio_model: str | None = None,
+        area_extents: str | None = None,
     ) -> tuple[str, str]:
         """Build system and user prompts for the foley artist agent.
 
@@ -2332,7 +2417,7 @@ For the duration estimation (in seconds with 0.1 precision):
             f"{self._foley_inference_rules(liveliness)}"
             f"{self._foley_crowd_rules()}"
             f"{self._foley_detail_rules(sound_detail)}"
-            f"{self._spatial_placement_rules(room_extents)}"
+            f"{self._spatial_placement_rules(room_extents, area_extents)}"
             'Output Format — respond ONLY with a JSON object {"sounds": [...], "crowd": {...}}, where each '
             "sound is:\n"
             "[\n"
@@ -2472,10 +2557,14 @@ For the duration estimation (in seconds with 0.1 precision):
         screenshots: list[str] | None = None,
         on_progress=None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
+        scope: dict | None = None,
     ):
         """Async generator yielding formatted scenario events one by one.
 
         Replaces raw text chunk streaming with direct structured output.
+        ``scope`` (a SceneScopeRequest dict) cuts the object list to its drawn area, guides the
+        scenario around its focus objects, places the reference image at its viewpoint and the
+        scene among its zones; it is saved with the scenario for the foley and speech agents.
 
         Yields:
             {"type": "scenario", "scenario_index": int, "title": str, "duration": str,
@@ -2486,13 +2575,26 @@ For the duration estimation (in seconds with 0.1 precision):
         """
         from models.schemas import ScenarioResponse as _ScenarioResponse
 
+        scope = scope or {}
+        furniture_list = scope_furniture(
+            furniture_list, _scope_area(scope), scope.get("focus_ids"), SCENE_SCOPE_RING_M,
+        )
+        # Focus ids the object list knows (an unknown id would only be noise in the prompt).
+        known = member_names(furniture_list)
+        focus_ids = [i for i in dict.fromkeys(scope.get("focus_ids") or []) if i in known]
+        viewpoint_text = (
+            viewpoint_sentence(scope.get("viewpoint"), furniture_list)
+            if screenshots and scope.get("viewpoint") else None
+        )
         furniture_context, has_furniture, room_bounds, room_is_default = (
-            self._scenarist_furniture_context(furniture_list)
+            self._scenarist_furniture_context(furniture_list, set(focus_ids))
         )
         system_prompt, user_prompt = self._build_scenarist_prompts(
             user_context, furniture_context, duration, people_count, likeliness,
             has_furniture=has_furniture, room_bounds=room_bounds, room_is_default=room_is_default,
             liveliness=liveliness,
+            focus_ids=focus_ids, area_extents=_area_extents(furniture_list),
+            viewpoint_text=viewpoint_text, zone=scope.get("zone"),
         )
         image_note = (
             " Describe the life the picture implies — what each person is doing and keeps doing, what "
@@ -2538,9 +2640,8 @@ For the duration estimation (in seconds with 0.1 precision):
             result = {"scenarios": [], "found": False}
 
         # ── Save to disk (the caller's analysis folder) ──────────────────────
-        _save_agent_result(
-            space_id, "scenarios", scenario_id, {"scenario_id": scenario_id, **result}, "stream_scenarist_agent"
-        )
+        saved = {"scenario_id": scenario_id, **result, **({"scope": scope} if scope else {})}
+        _save_agent_result(space_id, "scenarios", scenario_id, saved, "stream_scenarist_agent")
 
         # ── Stream structured results one by one ──────────────────────────────
         for i, scenario in enumerate(result.get("scenarios", [])):
@@ -2571,11 +2672,12 @@ For the duration estimation (in seconds with 0.1 precision):
         seed_key: str,
         furniture_list: dict | None,
         liveliness: str | None,
+        area: dict | None = None,
     ) -> dict:
-        """Shared foley post-processing: positions inside the room, copy counts in
-        range, recurring activities spread over their window (seeded by the scenario
-        text so a re-run of the same scenario gives the same rhythm)."""
-        self._clamp_entry_positions(result.get("sounds"), furniture_list)
+        """Shared foley post-processing: positions inside the room (and the scene's drawn
+        area), copy counts in range, recurring activities spread over their window (seeded
+        by the scenario text so a re-run of the same scenario gives the same rhythm)."""
+        self._clamp_entry_positions(result.get("sounds"), furniture_list, area)
         result["sounds"] = _expand_foley_recurrences(result.get("sounds") or [], scenarios, seed_key, liveliness)
         return result
 
@@ -2601,12 +2703,16 @@ For the duration estimation (in seconds with 0.1 precision):
             return {"sounds": [], "crowd": None}
 
         scenarios_json = json.dumps({"scenarios": all_scenarios}, indent=2)
+        # The scenario's drawn area bounds the foley too; its focus ids are the scenarist's only.
+        area = _scope_area(scenarist_agent_result.get("scope"))
+        furniture_list = scope_furniture(furniture_list, area, [], SCENE_SCOPE_RING_M)
         furniture_json = _furniture_prompt_json(furniture_list)
         system_prompt, user_prompt = self._build_foley_prompts(
             scenarios_json, furniture_json, sound_detail,
             room_extents=self._room_extents(furniture_list),
             liveliness=liveliness,
             audio_model=audio_model,
+            area_extents=_area_extents(furniture_list),
         )
 
         result = await self._call_llm(
@@ -2618,7 +2724,7 @@ For the duration estimation (in seconds with 0.1 precision):
         )
         if not isinstance(result, dict):
             result = result.model_dump() if hasattr(result, "model_dump") else dict(result)
-        return self._finalize_foley_result(result, all_scenarios, scenarios_json, furniture_list, liveliness)
+        return self._finalize_foley_result(result, all_scenarios, scenarios_json, furniture_list, liveliness, area)
 
     async def stream_foley_artist(
         self,
@@ -2679,6 +2785,7 @@ For the duration estimation (in seconds with 0.1 precision):
         room_extents: str | None = None,
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
         scenarios: list | None = None,
+        area_extents: str | None = None,
     ) -> tuple[str, str]:
         """Build system and user prompts for the speech scripting agent.
 
@@ -2749,7 +2856,7 @@ For the duration estimation (in seconds with 0.1 precision):
             "sleeping baby, a call across a hall, an argument); leave it \"\" for ordinary talk. When the "
             "same person changes delivery (whispers, then speaks normally), split their lines into separate "
             "entries (Clara_1, Clara_2), each with its own style.\n\n"
-            f"{self._spatial_placement_rules(room_extents)}"
+            f"{self._spatial_placement_rules(room_extents, area_extents)}"
             "Output Format — respond ONLY with a JSON array:\n"
             "[\n"
             "  {\n"
@@ -2839,11 +2946,15 @@ For the duration estimation (in seconds with 0.1 precision):
             return _SpeechOutput(speeches=[]).model_dump()
 
         scenarios_json = json.dumps({"scenarios": all_scenarios}, indent=2)
+        # Same scope as the foley: the drawn area, never the scenarist's focus ids.
+        area = _scope_area(scenarist_agent_result.get("scope"))
+        furniture_list = scope_furniture(furniture_list, area, [], SCENE_SCOPE_RING_M)
         furniture_json = _furniture_prompt_json(furniture_list)
         system_prompt, user_prompt = self._build_speech_prompts(
             scenarios_json, furniture_json, language=language,
             room_extents=self._room_extents(furniture_list),
             liveliness=liveliness, scenarios=all_scenarios,
+            area_extents=_area_extents(furniture_list),
         )
 
         result = await self._call_llm(
@@ -2855,7 +2966,7 @@ For the duration estimation (in seconds with 0.1 precision):
         )
         if not isinstance(result, dict):
             result = result.model_dump() if hasattr(result, "model_dump") else dict(result)
-        self._clamp_entry_positions(result.get("speeches"), furniture_list)
+        self._clamp_entry_positions(result.get("speeches"), furniture_list, area)
         normalize_speech_characters(result.get("speeches"))
         for entry in result.get("speeches") or []:
             if isinstance(entry, dict):

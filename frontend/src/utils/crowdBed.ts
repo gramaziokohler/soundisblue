@@ -116,7 +116,7 @@ export function buildCrowdBeds({
   return points.map((position, i) => ({
     id: `${CROWD_BED.ENTRY_ID_PREFIX}${i + 1}`,
     soundName: CROWD_BED.SOUND_NAME,
-    description: prompt,
+    description: CROWD_BED.POINT_DETAILS[i] ? `${prompt}, ${CROWD_BED.POINT_DETAILS[i]}` : prompt,
     duration: CROWD_BED.DURATION,
     timestamps: ['00:00'],
     category: CROWD_CATEGORY,

@@ -84,6 +84,8 @@ describe('crowd level and points', () => {
     const beds = buildCrowdBeds({ scenario: scenario(13), foley: foley(), speech: speakers }); // 8 silent
     expect(beds).toHaveLength(CROWD_BED.MAX_POINTS);
     expect(new Set(beds.map((b) => b.id)).size).toBe(beds.length);
+    // Distinct prompts: identical ones would generate one identical (correlated) clip at every point.
+    expect(new Set(beds.map((b) => b.description)).size).toBe(beds.length);
     // Each point is −10·log10(points): together they give the crowd level.
     for (const bed of beds) expect(bed.levelDbA).toBeCloseTo(crowdLevelDbA(8) - 10 * Math.log10(beds.length), 1);
     expect(energySum(beds.map((b) => b.levelDbA ?? 0))).toBeCloseTo(crowdLevelDbA(8), 1);

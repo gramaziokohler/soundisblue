@@ -9,9 +9,12 @@ card's single numbers and the per-band table always come from one analysis:
   1 kHz bands; STI over all bands) and their reliability. T30 falls back to T20 when T30 is not
   reliable and T20 is (``t30_from_t20``);
 * ``acoustic_parameters_bands``: the same metrics per octave band 125 Hz - 8 kHz plus the
-  analyser's reliability report.
+  analyser's reliability report;
+* ``speech_transfer``: what the live STI and level at a listener need, per octave band: the
+  noise-free MTF (7 x 14, IEC 60268-16:2020) and the band gains re the free field at 1 m (dB).
 
-The metrics are level ratios: the IR's scale does not matter.
+The metrics are level ratios: the IR's scale does not matter, except for the band gains, which need
+the app's 1/r scale (left out for an IR of unknown scale).
 """
 
 from __future__ import annotations
@@ -21,7 +24,12 @@ from typing import Optional
 
 import numpy as np
 
-from config.constants import ACOUSTIC_METRIC_HEADLINE_BANDS, ACOUSTIC_METRIC_PARAMETERS
+from config.constants import (
+    ACOUSTIC_METRIC_HEADLINE_BANDS,
+    ACOUSTIC_METRIC_PARAMETERS,
+    SPEECH_TRANSFER_GAIN_DECIMALS,
+    SPEECH_TRANSFER_MTF_DECIMALS,
+)
 from utils.room_acoustics import RoomAnalyser
 
 # T20 is analysed too: the headline T30 falls back to it
@@ -38,8 +46,20 @@ def _number(value) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
-def measure_ir(rir: np.ndarray, fs: int, *, band_limit_hz: Optional[float] = None) -> dict:
-    """``{"acoustic_parameters": ..., "acoustic_parameters_bands": ...}`` of one impulse response.
+def _speech_transfer(analyser: RoomAnalyser, freqs: list[int], known_scale: bool) -> dict:
+    """``{"bands", "mtf", "gain_db"}``: a band outside the response's band limit, or without energy, is None."""
+    mtf = analyser.mtf()
+    rows = [[round(float(v), SPEECH_TRANSFER_MTF_DECIMALS) for v in row] if keep and np.all(np.isfinite(row)) else None
+            for row, keep in zip(mtf, analyser.kept)]
+    out: dict = {"bands": freqs, "mtf": rows}
+    if known_scale:   # + 0.0 turns a rounded -0.0 into 0.0
+        out["gain_db"] = [round(g, SPEECH_TRANSFER_GAIN_DECIMALS) + 0.0 if keep and g is not None else None
+                          for g, keep in zip(analyser.band_gains(), analyser.kept)]
+    return out
+
+
+def measure_ir(rir: np.ndarray, fs: int, *, band_limit_hz: Optional[float] = None, known_scale: bool = True) -> dict:
+    """``{"acoustic_parameters", "acoustic_parameters_bands", "speech_transfer"}`` of one impulse response.
 
     Args:
         rir: (samples,) or (samples, channels); channel 0 (the W channel of an ambisonic IR) is
@@ -47,6 +67,8 @@ def measure_ir(rir: np.ndarray, fs: int, *, band_limit_hz: Optional[float] = Non
         fs: Sample rate in Hz.
         band_limit_hz: A band-limited IR (PFFDTD) carries nothing above this frequency: the bands
             reaching above it are left out (None), and the single numbers that need them too.
+        known_scale: The IR is on the app's 1/r scale (every simulated IR). False for an uploaded
+            file: ``speech_transfer`` then has no ``gain_db``.
 
     Raises:
         ValueError: for an empty or silent response.
@@ -81,7 +103,11 @@ def measure_ir(rir: np.ndarray, fs: int, *, band_limit_hz: Optional[float] = Non
         "edt_reliable": reliable("EDT_reliable"),
         "t30_from_t20": t30_from_t20,
     }
-    return {"acoustic_parameters": headline, "acoustic_parameters_bands": bands}
+    return {
+        "acoustic_parameters": headline,
+        "acoustic_parameters_bands": bands,
+        "speech_transfer": _speech_transfer(analyser, freqs, known_scale),
+    }
 
 
 def try_measure_ir(rir: np.ndarray, fs: int, label: str = "", **kwargs) -> dict:

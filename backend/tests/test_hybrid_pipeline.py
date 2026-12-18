@@ -143,6 +143,9 @@ def test_joined_response_is_full_band_and_keeps_the_direct_sound(mono):
     # a wave-only response would have nothing up there; here the rays fill it
     assert high > 1e-3 * band_energy(ir, AUDIO_SAMPLE_RATE, 40.0, 20000.0)
     assert "t30" in entry["acoustic_parameters"] and entry["acoustic_parameters_bands"]["T30"]
+    # the joined response's own speech transfer, every band (not the wave part's, band-limited)
+    speech = entry["speech_transfer"]
+    assert all(row is not None for row in speech["mtf"]) and all(g is not None for g in speech["gain_db"])
 
 
 def test_manual_crossover_and_level_match(tmp_path):

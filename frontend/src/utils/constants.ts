@@ -2313,6 +2313,8 @@ export const GRID_HEATMAP = {
   IR_POLL_MS: 150,
   /** Owner id prefix of a result card's grid heatmap (uiStore.activeGradientMap.ownerId), + the card id. */
   MAP_OWNER_PREFIX: 'grid-run:',
+  /** Format of a grid's speech transfer file (backend GRID_SPEECH_FORMAT, lib/acoustics/grid-speech.ts). */
+  SPEECH_FORMAT: 'sib-grid-speech-1',
 } as const;
 
 /** Live source levels of a simulated map (lib/acoustics/source-levels.ts). */

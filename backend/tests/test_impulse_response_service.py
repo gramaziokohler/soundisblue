@@ -22,6 +22,18 @@ def test_quiet_ir_keeps_its_decay(tmp_path, monkeypatch):
     np.testing.assert_array_equal(out, ir)
 
 
+def test_an_uploaded_ir_keeps_its_mtf_but_no_band_gains(tmp_path, monkeypatch):
+    """A file's scale is unknown: its speech transfer has the MTF, not the band gains re 1 m."""
+    monkeypatch.setattr(impulse_response_service, "IMPULSE_RESPONSE_DIR", str(tmp_path / "library"))
+    fs = 48000
+    rng = np.random.default_rng(2)
+    ir = rng.standard_normal(fs) * np.exp(-np.arange(fs) / (0.1 * fs))
+    source = tmp_path / "upload.wav"
+    sf.write(str(source), (0.5 * ir / np.abs(ir).max()).astype(np.float32), fs, subtype="FLOAT")
+    meta, _ = ImpulseResponseService().process_ir_file(str(source), "upload", space_id="ws")
+    assert len(meta.speech_transfer["mtf"]) == 7 and "gain_db" not in meta.speech_transfer
+
+
 def _band_limited_noise(fs, fmax, seed=0):
     from scipy.signal import butter, sosfiltfilt
     rng = np.random.default_rng(seed)

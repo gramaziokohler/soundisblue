@@ -227,7 +227,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `energy.py` — Energy ratios of an impulse response per octave band: clarity C50 and the band gains.
 - `filters.py` — The octave filter bank 125 Hz - 8 kHz, filtering until a band has rung out, and the A-weighting.
 - `mtf.py` — The modulation transfer function of an impulse response, noise-free.
-- `sti.py` — The speech transmission index of a modulation transfer function.
+- `sti.py` — The speech transmission index of a modulation transfer function, with speech and noise levels.
 
 ## backend/workers
 
@@ -646,11 +646,11 @@ header comment or docstring. Grep this file to find where something lives before
 
 ## frontend/src/components/simple/composer
 
-- `ContextChip.tsx` — Composer chip with a main click area and a trailing button (×, undo) that shows only on hover and keyboard focus.
+- `ContextChip.tsx` — Composer chip with a main click area and a trailing × that shows only on hover and keyboard focus.
 - `ImageContextChip.tsx` — Composer chip for the attached picture: its menu enlarges it, links it to a listener as point of view, replaces or removes it.
-- `TypologyChip.tsx` — Composer chip for the analyzed space typology: double-click to write another one, × to have it analyzed again.
+- `TypologyChip.tsx` — Composer chip for the analyzed space typology: click to write another one, × to have it analyzed again.
 - `WhereChip.tsx` — Composer chip that says where in the model the scene happens and opens the menu to pick objects or draw an area.
-- `composerMenuItems.ts` — Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere and adding a picture.
+- `composerMenuItems.ts` — Items of the composer's "+" menu: models, scenario surprise, sound detail, atmosphere, space typology and adding a picture.
 - `useComposerImage.ts` — Hook that takes the composer's reference image from a file picker, a drop or a paste (and routes dropped recordings elsewhere).
 - `useComposerScope.ts` — Hook that runs the composer's "where" phases in the viewer: picking objects or drawing an area, and keeps the scope in step.
 
@@ -769,7 +769,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `useFixedRowWindow.ts` — Hook that windows a fixed-row-height scroll container so only the visible rows plus overscan are rendered.
 - `useFloatingWindow.ts` — Hook that makes a panel a draggable, resizable floating window with its geometry persisted in localStorage.
 - `useGlobalShortcuts.ts` — Hook that installs the app-wide keyboard shortcuts, mounted once in page.tsx.
-- `useGridHeatmapDocs.ts` — Hook that fetches and caches the grid listener heatmap documents of a simulation run.
+- `useGridHeatmapDocs.ts` — Hook that fetches and caches the grid listener heatmap documents of a simulation run, each with its grid's speech transfer (each point's MT…
 - `useGridPointIR.ts` — useGridPointIR — renders a grid point's IRs on demand, when the point is selected or activated.
 - `useGridRunActive.ts` — Hook returning whether a ray-traced run would map grid listeners, which changes the simulation card's options.
 - `useGridRunState.ts` — useGridRunState — the result card's state for a ray-tracing run that mapped its grid listeners.
@@ -862,6 +862,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `directivity-polar.ts` — Polar-plot SVG of a measured directivity preview (backend `preview_json`): one cut (horizontal or vertical) with one curve per band, in dB …
 - `geometric-engine.ts` — Settings of the geometric-acoustics card that only the compas_acoustics engine runs (edge diffraction, higher-order ambisonics, the late-fi…
 - `grid-heatmap.ts` — Grid listeners of a compas_acoustics ray-tracing run — pure helpers for the card's heatmap.
+- `grid-speech.ts` — A grid listener's speech transfer file (backend services/grid_heatmap_store.write_speech): each point's noise-free MTF per source (IEC 6026…
 - `hybrid-wave-fit.ts` — The fitted wave parameters of a hybrid run (backend utils/hybrid_wave_fit.py): when the card's wave grid does not fit the GPU, or a source …
 - `hybrid.ts` — Hybrid (wave + geometric) simulation: defaults, the Schroeder frequency, the form fields of its run, and the read-outs of the card.
 - `lombard.ts` — Lombard effect: talkers raise their voice over background noise.

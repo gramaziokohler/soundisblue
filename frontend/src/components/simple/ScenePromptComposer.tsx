@@ -151,7 +151,16 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
   const speechLanguage = options.speechLanguage || appSpeechLanguage;
   // Typology chip: what the user wrote, else the analyzed title (nothing to show before a first analysis).
   const typologyShown = options.spaceTypology || analyzedTitle;
-  const showTypology = canReanalyze && (forceReanalyze || typologyShown !== '');
+  // The chip shows the typology in effect; removed (or none yet), only the "+" menu row is left to write one.
+  const showTypology = canReanalyze && !forceReanalyze && typologyShown !== '';
+  const setTypology = (typology: string) => {
+    patch({ spaceTypology: typology === analyzedTitle ? '' : typology });
+    setForceReanalyze(false);
+  };
+  const removeTypology = () => {
+    patch({ spaceTypology: '' });
+    setForceReanalyze(true);
+  };
 
   const submit = () => {
     if (!canSend) return;
@@ -217,6 +226,13 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
     llmModel,
     elevenLabsAvailable,
     onAddImage: image.openFilePicker,
+    typology: canReanalyze
+      ? {
+          value: forceReanalyze ? '' : typologyShown,
+          reanalyzeOnSend: forceReanalyze,
+          onCommit: (v) => (v.trim() ? setTypology(v.trim()) : removeTypology()),
+        }
+      : null,
   });
 
   return (
@@ -281,6 +297,23 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
           </button>
         </HoverTip>
         {hasModel && <WhereChip scope={options.scope} controls={scopeControls} />}
+        {/* Context of the scene: each of these chips has an × on hover. */}
+        {showTypology && (
+          <TypologyChip
+            value={typologyShown}
+            onRename={setTypology}
+            onRemove={removeTypology}
+          />
+        )}
+        {options.image && (
+          <ImageContextChip
+            image={options.image}
+            onViewpointChange={(listenerId) =>
+              setOptions((o) => (o.image ? { ...o, image: { ...o.image, viewpointListenerId: listenerId } } : o))}
+            onReplace={image.openFilePicker}
+            onRemove={() => patch({ image: null })}
+          />
+        )}
         <HoverTip label="More options">
           <button
             type="button"
@@ -319,32 +352,6 @@ export function ScenePromptComposer({ onSubmit, onClose, onAudioFiles }: ScenePr
           </button>
         </HoverTip>
       </div>
-      {/* Context of the scene (shown when there is some): each chip has an × on hover. */}
-      {(showTypology || options.image) && (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {showTypology && (
-            <TypologyChip
-              value={typologyShown}
-              reanalyzeOnSend={forceReanalyze}
-              onRename={(typology) => patch({ spaceTypology: typology })}
-              onRemove={() => {
-                patch({ spaceTypology: '' });
-                setForceReanalyze(true);
-              }}
-              onUndo={() => setForceReanalyze(false)}
-            />
-          )}
-          {options.image && (
-            <ImageContextChip
-              image={options.image}
-              onViewpointChange={(listenerId) =>
-                setOptions((o) => (o.image ? { ...o, image: { ...o.image, viewpointListenerId: listenerId } } : o))}
-              onReplace={image.openFilePicker}
-              onRemove={() => patch({ image: null })}
-            />
-          )}
-        </div>
-      )}
       <ObjectPickerBar
         isSelecting={scopeControls.picking}
         selectedCount={scopeControls.pickedCount}

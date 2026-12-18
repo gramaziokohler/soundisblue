@@ -168,11 +168,6 @@ export function sceneCardCollapsedInfo(sc: ScenarioConfig): string {
   return scenarioDone ? '(scenario generated)' : '';
 }
 
-/** Scenario and foley file ids of the zone slots (saved with the project, or the 24 h janitor deletes them). */
-export function zoneFileIds(sc: Pick<ScenarioConfig, 'zoneRuns'>): string[] {
-  return (sc.zoneRuns ?? []).flatMap((r) => [r.scenarioId, r.foleyResult?.foleyId].filter((id): id is string => !!id));
-}
-
 /** Zone groups that have a slot, in stored order (their order is the zone index the scenarist reads). */
 function slotGroups(sc: Pick<ScenarioConfig, 'sceneGroups' | 'zoneRuns'>): SceneGroup[] {
   const runs = sc.zoneRuns ?? [];

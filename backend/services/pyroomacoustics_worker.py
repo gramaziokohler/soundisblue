@@ -175,7 +175,7 @@ def _export_pair(
     if ctx["ray_tracing"] and ctx["ray_tracing_entry_meta"]:
         result_entry.update(ctx["ray_tracing_entry_meta"])
     result_entry.update(extra)
-    result_entry.update(metrics)  # acoustic_parameters + acoustic_parameters_bands
+    result_entry.update(metrics)  # acoustic_parameters + acoustic_parameters_bands + speech_transfer
     if no_sound_path:
         result_entry["no_sound_path"] = True
     return ir_filename, result_entry

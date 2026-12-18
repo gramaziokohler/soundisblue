@@ -100,6 +100,11 @@ def test_mono_direct_sound_at_the_app_level(tmp_path):
     assert "t30" in params and "sti" in params
     if params["t30"] is not None:   # one analysis: the card's T30 is the bands' ISO single number
         assert params["t30"] == pytest.approx(bands["T30_overall"])
+    # the speech transfer: a noise-free MTF per band and band gains re 1 m, the room adding to the 1/r of the
+    # direct sound
+    speech = entry["speech_transfer"]
+    assert len(speech["mtf"]) == 7 and all(len(row) == 14 for row in speech["mtf"])
+    assert all(g > 20 * np.log10(1.0 / r) - 1.0 for g in speech["gain_db"])
     assert results["compas_acoustics"]["closed"] is True
 
 

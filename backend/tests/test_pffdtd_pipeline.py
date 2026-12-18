@@ -133,6 +133,9 @@ def test_pffdtd_mono_end_to_end(tmp_path):
     assert t30[250] is not None and 0.1 < t30[250] < 3.0
     assert t30[500] is None and t30[8000] is None
     assert entry["acoustic_parameters"]["t30"] is None
+    speech = entry["speech_transfer"]
+    assert speech["mtf"][1] is not None and speech["gain_db"][1] is not None
+    assert speech["mtf"][2] is None and speech["gain_db"][6] is None
     assert entry["band_limited"] and entry["fmax"] == FMAX
 
 

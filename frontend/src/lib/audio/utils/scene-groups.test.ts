@@ -10,8 +10,13 @@ import {
   withSceneGroupRenamed,
   withoutSceneGroupKeys,
   cardsLeavingSceneGroup,
+  cardsInSceneGroup,
+  findSceneGroupByKey,
+  nextCustomGroupName,
+  sceneGroupColorVar,
 } from './scene-groups';
-import { SHARED_SCENE_GROUP_ID } from '@/utils/constants';
+import { buildDawDisplayRows, groupIdAfterReorder, scenePanelGroupLayout } from './scene-group-layout';
+import { DAW, SHARED_SCENE_GROUP_ID } from '@/utils/constants';
 import type { SceneGroup } from '@/types/sceneGroup';
 
 const area = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
@@ -150,5 +155,94 @@ describe('withoutSceneGroupKeys', () => {
     expect([...next.mutedGroups]).toEqual(['S2::shared']);
     expect(next.soloedGroups.size).toBe(0);
     expect(next.groupVolumesDb).toEqual({ 'S2::shared': 2 });
+  });
+});
+
+describe('buildDawDisplayRows', () => {
+  const layout = { trackHeight: 40, headerHeight: DAW.GROUP_HEADER_HEIGHT, summaryHeight: DAW.GROUP_SUMMARY_HEIGHT };
+  const track = (id: string, cardIndex: number, category?: string) => ({ id, cardIndex, category });
+  const keyOf = (t: { cardIndex: number; category?: string }) => ({ cardIndex: t.cardIndex, category: t.category });
+
+  it('a scene with only the Shared group shows no header and keeps the category order', () => {
+    const tracks = [track('a', 5, 'speech'), track('b', 2, 'background'), track('c', 2, 'sound_event')];
+    const { rows, totalHeight } = buildDawDisplayRows(tracks, keyOf, analysisConfigs, soundConfigs, { ...layout, collapsed: {} });
+    expect(rows.map((r) => r.kind)).toEqual(['track', 'track', 'track']);
+    expect(rows.map((r) => (r.kind === 'track' ? r.row.id : ''))).toEqual(['b', 'c', 'a']);
+    expect(rows.map((r) => r.rowTop)).toEqual([0, 40, 80]);
+    expect(totalHeight).toBe(120);
+  });
+
+  it('puts a header before each group (Shared first, empty groups too) with rowTop past the headers', () => {
+    const tracks = [track('t1', 1, 'sound_event'), track('t0', 0, 'sound_event'), track('t3', 3, 'background')];
+    const { rows, totalHeight } = buildDawDisplayRows(tracks, keyOf, analysisConfigs, soundConfigs, { ...layout, collapsed: {} });
+    expect(rows.map((r) => (r.kind === 'track' ? r.row.id : `${r.kind}:${r.key}`))).toEqual([
+      'header:S1::shared', 't0', 'header:S1::z1', 't3', 'header:S1::z2', 't1', 'header:S1::c1',
+    ]);
+    const h = DAW.GROUP_HEADER_HEIGHT;
+    expect(rows.map((r) => r.rowTop)).toEqual([0, h, h + 40, 2 * h + 40, 2 * h + 80, 3 * h + 80, 3 * h + 120]);
+    expect(totalHeight).toBe(4 * h + 120);
+    const header = rows[0];
+    expect(header.kind === 'header' && header.soundCount).toBe(2);
+  });
+
+  it('a collapsed group keeps its header and one summary lane holding its tracks', () => {
+    const tracks = [track('t0', 0), track('t4', 4), track('t3', 3)];
+    const { rows } = buildDawDisplayRows(tracks, keyOf, analysisConfigs, soundConfigs, {
+      ...layout, collapsed: { 'S1::shared': true },
+    });
+    expect(rows[0]).toMatchObject({ kind: 'header', key: 'S1::shared', collapsed: true });
+    expect(rows[1]).toMatchObject({ kind: 'summary', key: 'S1::shared', rowTop: DAW.GROUP_HEADER_HEIGHT, height: DAW.GROUP_SUMMARY_HEIGHT });
+    expect(rows[1].kind === 'summary' && rows[1].rows.map((t) => t.id)).toEqual(['t0', 't4']);
+    expect(rows[2]).toMatchObject({ kind: 'header', key: 'S1::z1', rowTop: DAW.GROUP_HEADER_HEIGHT + DAW.GROUP_SUMMARY_HEIGHT });
+  });
+
+  it('lists tracks outside any scene last, without a header', () => {
+    const { rows } = buildDawDisplayRows([track('x', 9), track('t3', 3)], keyOf, analysisConfigs, soundConfigs, { ...layout, collapsed: {} });
+    expect(rows.map((r) => (r.kind === 'track' ? r.row.id : r.kind))).toEqual(['header', 'header', 't3', 'header', 'header', 'x']);
+  });
+});
+
+describe('scenePanelGroupLayout', () => {
+  it('orders cards by group and places each header (empty groups too) before its first card', () => {
+    const layout = scenePanelGroupLayout(sceneGroupRows(1, analysisConfigs, soundConfigs));
+    expect(layout.order).toEqual([0, 4, 3, 1]);
+    expect(layout.groupKeyAt).toEqual(['S1::shared', 'S1::shared', 'S1::z1', 'S1::z2']);
+    expect([...layout.headersAt.entries()].map(([at, rows]) => [at, rows.map((r) => r.group.id)])).toEqual([
+      [0, [SHARED_SCENE_GROUP_ID]], [2, ['z1']], [3, ['z2']], [4, ['c1']],
+    ]);
+  });
+});
+
+describe('groupIdAfterReorder', () => {
+  const ids = ['shared', 'shared', 'z1', 'z2'];
+  it('takes the group of the card now above the moved one', () => {
+    expect(groupIdAfterReorder(ids, 0, 2)).toBe('z1');
+    expect(groupIdAfterReorder(ids, 3, 1)).toBe('shared');
+  });
+  it('takes the group of the card below when moved to the top', () => {
+    expect(groupIdAfterReorder(ids, 3, 0)).toBe('shared');
+    expect(groupIdAfterReorder(['z1', 'z2'], 1, 0)).toBe('z1');
+  });
+});
+
+describe('scene group lookups', () => {
+  it('finds a group by its key and the cards (prompts) that play in it', () => {
+    expect(findSceneGroupByKey('S1::z2', analysisConfigs)).toMatchObject({ usageIndex: 1, group: { id: 'z2' } });
+    expect(findSceneGroupByKey('S2::shared', analysisConfigs)).toMatchObject({ usageIndex: 2, group: { kind: 'shared' } });
+    expect(findSceneGroupByKey('S9::z1', analysisConfigs)).toBeNull();
+    expect(cardsInSceneGroup('S1::shared', soundConfigs, analysisConfigs)).toEqual([0, 4]);
+    expect(cardsInSceneGroup('S2::shared', soundConfigs, analysisConfigs)).toEqual([2, 5]);
+  });
+
+  it('names a new custom group with the first free number', () => {
+    expect(nextCustomGroupName([kitchen])).toBe('Group 1');
+    expect(nextCustomGroupName([{ id: 'a', name: 'Group 1', kind: 'custom' }, { id: 'b', name: 'Group 3', kind: 'custom' }])).toBe('Group 2');
+  });
+
+  it('gives Shared the neutral swatch and the other groups the series colours in display order', () => {
+    const groups = sceneGroupsOf(analysisConfigs[1]);
+    expect(groups.map((g) => sceneGroupColorVar(groups, g.id))).toEqual([
+      '--color-secondary-hover', '--series-1', '--series-2', '--series-3',
+    ]);
   });
 });

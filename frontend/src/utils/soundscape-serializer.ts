@@ -38,6 +38,7 @@ import { newConfigId } from '@/utils/config-id';
 import { pickGeometricEngineSettings } from '@/lib/acoustics/geometric-engine';
 import { parseAuthoredSeconds } from '@/lib/audio/utils/timeline-utils';
 import { captureGenerationSignature } from '@/utils/generationSignature';
+import { zoneFileIds } from '@/utils/sceneZones';
 import { customMaterialRecordsFor, useCustomMaterialStore } from '@/store/customMaterialStore';
 import { directivityRecordsFor, isLibraryDirectivityId, useDirectivityStore } from '@/store/directivityStore';
 import type { SoundDirectivity } from '@/types/directivity';
@@ -1368,6 +1369,9 @@ if (mc.analysisResult?.architecturalObjects) {
           if (mc.analysisResult.spaceDescription) {
             base.analysisResult.spaceDescription = mc.analysisResult.spaceDescription;
           }
+          if (mc.analysisResult.zones?.length) {
+            base.analysisResult.zones = mc.analysisResult.zones;
+          }
         }
     }
 
@@ -1383,6 +1387,10 @@ if (mc.analysisResult?.architecturalObjects) {
     // Composer "Where" (picked objects, area outline) and the photo's point of view: only when set.
     if (config.type === 'scenario' && config.sceneScope) base.sceneScope = config.sceneScope;
     if (config.type === 'scenario' && config.viewpointListenerId) base.viewpointListenerId = config.viewpointListenerId;
+    // A scene split into zones: its slots, the zones decision (never asked twice) and the Shared beds.
+    if (config.type === 'scenario' && config.zoneRuns?.length) base.zoneRuns = config.zoneRuns;
+    if (config.type === 'scenario' && config.zonesDecision) base.zonesDecision = config.zonesDecision;
+    if (config.type === 'scenario' && config.sharedBeds) base.sharedBeds = config.sharedBeds;
 
     // Hierarchical: link child sound configs by matching parentUsageOriginalIndex
     if (soundConfigs && (config.type === 'model-analysis' || config.type === 'text' || config.type === 'audio' || config.type === 'scenario' || config.type === 'freeform')) {
@@ -1411,6 +1419,8 @@ if (mc.analysisResult?.architecturalObjects) {
       const sc = config as any;
       if (sc.scenarioId) scenario_ids.push(sc.scenarioId);
       if (sc.foleyResult?.foleyId) scenario_ids.push(sc.foleyResult.foleyId);
+      // Every zone's scenario and foley file too, or the 24 h janitor deletes them.
+      scenario_ids.push(...zoneFileIds(config));
     }
   }
 
@@ -1568,6 +1578,9 @@ export function restoreAnalysisState(analysisState: AnalysisState): {
       if (saved.editChat?.length) config.editChat = saved.editChat;
       if (saved.sceneScope) config.sceneScope = saved.sceneScope;
       if (saved.viewpointListenerId) config.viewpointListenerId = saved.viewpointListenerId;
+      if (saved.zoneRuns?.length) config.zoneRuns = saved.zoneRuns;
+      if (saved.zonesDecision) config.zonesDecision = saved.zonesDecision;
+      if (saved.sharedBeds) config.sharedBeds = saved.sharedBeds;
     }
 
     if (saved.prompts && saved.prompts.length > 0) {

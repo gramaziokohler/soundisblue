@@ -16,7 +16,9 @@ import {
   getSceneSoundIndices,
   hasModelAnalysisResult,
   isSoundConfigGenerated,
+  sceneStepLabel,
 } from '@/utils/sceneWorkflow';
+import { allZoneScenariosReady, isZoneFoleyDone, isZonedScenario } from '@/utils/sceneZones';
 
 type StepState = 'done' | 'running' | 'pending' | 'skipped' | 'reused' | 'error';
 
@@ -94,8 +96,13 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
   );
 
   const stepState = (step: SceneWorkflowStep): StepState => {
-    if (progress.status === 'running' && progress.step === step) return 'running';
+    if ((progress.status === 'running' || progress.status === 'awaiting') && progress.step === step) return 'running';
     if (progress.status === 'error' && progress.step === step) return 'error';
+    if (step === 'zones') return sc?.zonesDecision ? 'done' : 'pending';
+    if (sc && isZonedScenario(sc)) {
+      if (step === 'scenario') return allZoneScenariosReady(sc) ? 'done' : 'pending';
+      if (step === 'foley') return (sc.zoneRuns ?? []).every((r) => isZoneFoleyDone(sc, r)) ? 'done' : 'pending';
+    }
     if (step === 'analyze') {
       if (context?.type !== 'model-analysis') return 'skipped';
       if (run?.reusedSteps.includes('analyze')) return 'reused';
@@ -113,6 +120,7 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
     if (state === 'skipped') return 'No model loaded';
     if (state === 'reused') return 'Reused from an earlier scene';
     if (state === 'error') return run?.error ?? 'Failed';
+    if (step === 'zones' && sc && isZonedScenario(sc)) return `${sc.zoneRuns?.length ?? 0} zones`;
     if (step === 'analyze' && context?.type === 'model-analysis') {
       const objects = context.analysisResult?.architecturalObjects ?? [];
       if (objects.length === 0) return state === 'running' ? 'Reading the model…' : null;
@@ -154,7 +162,7 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
   return (
     <div className="flex flex-col gap-2.5">
       <ol className="flex flex-col gap-2">
-        {SCENE_WORKFLOW_STEPS.map((step) => {
+        {SCENE_WORKFLOW_STEPS.filter((step) => step !== 'zones' || isZonedScenario(sc) || run?.step === 'zones').map((step) => {
           const state = stepState(step);
           const detail = stepDetail(step, state);
           return (
@@ -162,7 +170,7 @@ export function SceneWorkflowDetail({ scene, progress, onShowSounds }: SceneWork
               <span className="mt-0.5"><StepIcon state={state} /></span>
               <div className="min-w-0 flex-1">
                 <div>
-                  {step === 'generate' && orchestrating ? SIMPLE_MODE.ORCHESTRATE_LABEL : SIMPLE_MODE.STEP_LABELS[step]}
+                  {step === 'generate' && orchestrating ? SIMPLE_MODE.ORCHESTRATE_LABEL : sceneStepLabel(step)}
                   {step === 'analyze' && (state === 'done' || state === 'reused') && spaceTitle && (
                     <span className="font-medium"> · {spaceTitle}</span>
                   )}

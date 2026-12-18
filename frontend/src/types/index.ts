@@ -231,6 +231,8 @@ export interface JobRecord {
     configIndex?: number;
     kind?: string;
     scenarioId?: string;
+    /** llm: the zone slot (`SceneZoneRun.groupId`) of a split scene the job writes to; unset = the card itself. */
+    zoneGroupId?: string;
     /** pyroom: the simulation config id the job belongs to (stable across reorder/reload).
      *  scene_edit: the scene's `scene_id`. */
     configId?: string;

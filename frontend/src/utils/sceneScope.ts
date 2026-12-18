@@ -8,7 +8,8 @@ import type { ScenarioConfig } from '@/types/analysis';
 import type { ReceiverData } from '@/types/receiver';
 import type { SceneCardScope, ScenaristScopePayload, ZoneOutline } from '@/types/sceneGroup';
 import type { SceneScope } from '@/types/sceneWorkflow';
-import { polygonArea2D } from '@/lib/three/polygon-utils';
+import { Vector3 } from 'three';
+import { polygonArea2D, projectPolygonTo2D } from '@/lib/three/polygon-utils';
 import { SCENE_SCOPE } from '@/utils/constants';
 import { sceneViewpoint } from '@/utils/listenerViews';
 
@@ -78,4 +79,36 @@ export function buildScenaristScope(
   const viewpoint = listener ? sceneViewpoint(listener) : null;
   if (focusIds.length === 0 && area === null && viewpoint === null) return undefined;
   return { focus_ids: [...focusIds], area, viewpoint, zone: null };
+}
+
+const UP: [number, number, number] = [0, 0, 1];
+
+/**
+ * A world outline (zone area) as a flat `DrawnArea` at its floor height, so the area renderer of drawn areas
+ * (`AreaDrawingManager.addCompletedArea`) can show it. `cardIndex` is the renderer key (a sentinel such as
+ * `AREA_DRAWING.ZONE_HOVER_INDEX`, never a real card).
+ */
+export function outlineToDrawnArea(outline: ZoneOutline, cardIndex: number, displayName: string): DrawnArea {
+  const z = outline.z_min;
+  const positions = outline.polygon.map(([x, y]) => [x, y, z] as [number, number, number]);
+  const origin = positions[0] ?? [0, 0, z];
+  const n = Math.max(positions.length, 1);
+  const centroid: [number, number, number] = [
+    positions.reduce((s, p) => s + p[0], 0) / n,
+    positions.reduce((s, p) => s + p[1], 0) / n,
+    z,
+  ];
+  return {
+    cardIndex,
+    vertices: positions.map((position) => ({ position, normal: [...UP] as [number, number, number] })),
+    planeOrigin: [...origin] as [number, number, number],
+    planeNormal: [...UP],
+    projectedVertices: projectPolygonTo2D(
+      positions.map((p) => new Vector3(...p)),
+      new Vector3(...UP),
+      new Vector3(...origin),
+    ),
+    labelPosition: centroid,
+    displayName,
+  };
 }

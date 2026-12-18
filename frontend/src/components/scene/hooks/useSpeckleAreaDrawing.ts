@@ -16,6 +16,8 @@ import type { DrawnArea } from '@/types/area-drawing';
 import { AREA_DRAWING, GRID_LISTENER_CONFIG } from '@/utils/constants';
 import { useSpeckleEngineStore } from '@/store/speckleEngineStore';
 import type { AreaDrawingManager } from '@/lib/three/area-drawing-manager';
+import { findSceneGroupByKey } from '@/lib/audio/utils/scene-groups';
+import { outlineToDrawnArea } from '@/utils/sceneScope';
 
 /** Who the polygon being drawn belongs to: an analysis card, a grid listener or the scene composer's draft. */
 interface DrawingTarget {
@@ -225,8 +227,9 @@ export function useSpeckleAreaDrawing({
     const manager = areaDrawingManager;
     if (!manager) return;
 
-    // Remove visuals for areas deleted from the store
+    // Remove visuals for areas deleted from the store (the hovered zone outline is never in the store)
     for (const cardIndex of manager.managedCardIndices) {
+      if (cardIndex === AREA_DRAWING.ZONE_HOVER_INDEX) continue;
       if (!areaDrawingCtx.drawnAreas.has(cardIndex)) {
         manager.removeArea(cardIndex);
       }
@@ -250,6 +253,7 @@ export function useSpeckleAreaDrawing({
     // is currently expanded. Its label follows the (possibly regenerated) title.
     const inUsageStep = sidebarWizardStep === 1;
     for (const cardIndex of manager.managedCardIndices) {
+      if (cardIndex === AREA_DRAWING.ZONE_HOVER_INDEX) continue;
       // The composer's area belongs to no card: it shows until the composer drops it.
       const isComposerDraft = cardIndex === AREA_DRAWING.COMPOSER_DRAFT_INDEX;
       manager.setAreaVisible(cardIndex, isComposerDraft || (inUsageStep && expandedTextCardIndex === cardIndex));
@@ -273,4 +277,19 @@ export function useSpeckleAreaDrawing({
     expandedTextCardIndex,
     analysisConfigs,
   ]);
+
+  // ============================================================================
+  // Effect - Outline of the zone group under the pointer (DAW / scene panel header)
+  // ============================================================================
+  const hoveredSceneGroupKey = useUIStore((s) => s.hoveredSceneGroupKey);
+  useEffect(() => {
+    const manager = areaDrawingManager;
+    if (!manager || !hoveredSceneGroupKey) return;
+    const found = findSceneGroupByKey(hoveredSceneGroupKey, analysisConfigs);
+    const outline = found?.group.zone?.area;
+    if (!found || !outline || outline.polygon.length < AREA_DRAWING.MIN_VERTICES) return;
+    manager.addCompletedArea(outlineToDrawnArea(outline, AREA_DRAWING.ZONE_HOVER_INDEX, found.group.name), 'default');
+    // Shown only while hovered.
+    return () => manager.removeArea(AREA_DRAWING.ZONE_HOVER_INDEX);
+  }, [hoveredSceneGroupKey, analysisConfigs, areaDrawingManager]);
 }

@@ -32,6 +32,7 @@ import { useUIStore } from "@/store/uiStore";
 import { useServiceVersions } from "@/hooks/useServiceVersions";
 import { useSoundCardShortcutTargets, getPreGenPreviewKey } from "@/components/layout/sidebar/sound/useSoundCardShortcutTargets";
 import { useSoundCardFocus } from "@/components/layout/sidebar/sound/useSoundCardFocus";
+import { moveToGroupMenuItem, useSoundSectionGroups } from "@/components/layout/sidebar/sound/useSoundSectionGroups";
 import { setPreferredPlaybackTarget } from "@/lib/shortcuts/shortcut-targets";
 import {
   AUDIO_MODEL_AUDIOLDM2,
@@ -368,12 +369,19 @@ export function SoundGenerationSection({
   }, [soundConfigs]);
 
   // Filter by active parent usage index when set
-  const filteredCardItems: SoundCardConfig[] = useMemo(() => {
+  const sceneCardItems: SoundCardConfig[] = useMemo(() => {
     if (visibleParentUsageIndex === null || visibleParentUsageIndex === undefined) return cardItems;
     return cardItems.filter(
       (item) => item.originalConfig.parentUsageOriginalIndex === visibleParentUsageIndex,
     );
   }, [cardItems, visibleParentUsageIndex]);
+
+  // Sound groups of the scene: cards in group order under group headers (none for a Shared-only scene), the
+  // same order, collapse and controls as the DAW. Every position below is a position in this ordered list.
+  const sceneGroups = useSoundSectionGroups({
+    visibleParentUsageIndex, soundConfigs, analysisConfigs, items: sceneCardItems, canEdit,
+  });
+  const filteredCardItems = sceneGroups.items;
 
   // Check if all visible pending configs have valid settings
   const allPendingConfigsValid = useMemo(() => {
@@ -723,6 +731,12 @@ export function SoundGenerationSection({
           },
         })),
       });
+    }
+
+    // Move to group (right-click → Move to group ▸): the scene's sound groups, or a new one.
+    if (canEdit) {
+      const moveToGroup = moveToGroupMenuItem(originalIndex, soundConfigs, analysisConfigs);
+      if (moveToGroup) customButtons.push(moveToGroup);
     }
 
     // Sound category (right-click → Sound category) — re-assign background /
@@ -1326,6 +1340,8 @@ export function SoundGenerationSection({
     </div>
   );
   }, [
+    soundConfigs,
+    analysisConfigs,
     isSoundGenerated,
     getGeneratedSound,
     getVariantsForPrompt,
@@ -1547,8 +1563,13 @@ export function SoundGenerationSection({
         const fromOriginal = filteredCardItems[from]?.originalIndex;
         const toOriginal = filteredCardItems[to]?.originalIndex;
         if (fromOriginal === undefined || toOriginal === undefined) return;
+        // Across a group boundary the card joins its new neighbour's group (same interaction = one undo step).
+        sceneGroups.applyReorderGroup(from, to);
         handleReorderSoundConfigs(fromOriginal, toOriginal);
       }}
+      groupHeaderBefore={sceneGroups.groupHeaderBefore}
+      isItemHidden={sceneGroups.isItemHidden}
+      onDropAt={sceneGroups.onDropAt}
       onDuplicate={(from, toInsertion) => {
         const fromOriginal = filteredCardItems[from]?.originalIndex;
         if (fromOriginal === undefined) return;

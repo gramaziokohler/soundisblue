@@ -2407,6 +2407,14 @@ export const DAW = {
   FIT_SCROLLBAR_ALLOWANCE: 12,
   /** px/sec used until the viewport width is known (matches the 100% zoom reading). */
   FALLBACK_PX_PER_SECOND: 10,
+  /** Sound-group header row (two rows: chevron / swatch / name / count, then M / S / fader). */
+  GROUP_HEADER_HEIGHT: 40,
+  /** Summary lane of a collapsed sound group (every clip of the group drawn thin). */
+  GROUP_SUMMARY_HEIGHT: 20,
+  /** Height (px) of one clip bar in a summary lane. */
+  GROUP_SUMMARY_CLIP_HEIGHT: 4,
+  /** Pointer travel (px) before a press on a track head becomes a drag onto a group header. */
+  GROUP_DRAG_THRESHOLD_PX: 4,
 } as const;
 
 /** Per-clip trim: edge-drag handles on each DAW clip. */
@@ -2847,6 +2855,8 @@ export const AREA_DRAWING = {
   COMPOSER_DRAFT_INDEX: -2,
   /** Label of that area in the 3D view. */
   COMPOSER_DRAFT_LABEL: 'Scene area',
+  /** Sentinel area index of the zone outline shown while a zone group header is hovered (never in the area store). */
+  ZONE_HOVER_INDEX: -3,
 } as const;
 
 // ============================================================================
@@ -3082,6 +3092,12 @@ export const SHARED_SCENE_GROUP_ID = 'shared';
 export const SHARED_SCENE_GROUP_NAME = 'Shared';
 /** Separator of a group key `<sceneId>::<groupId>` (mute / solo / volume / collapse are scoped by scene). */
 export const SCENE_GROUP_KEY_SEPARATOR = '::';
+/** Name prefix of a group made from a selection ("Group 1", "Group 2"…). */
+export const CUSTOM_SCENE_GROUP_NAME_PREFIX = 'Group';
+/** Group fader: an offset (dB) on top of every track level of the group. */
+export const SCENE_GROUP_FADER = { MIN_DB: -30, MAX_DB: 6, STEP_DB: 1, DEFAULT_DB: 0 } as const;
+/** DOM attributes of a group header that accepts a dropped track head or sound card. */
+export const SCENE_GROUP_DROP_ATTR = { GROUP: 'data-scene-group-drop', SCENE: 'data-scene-group-scene' } as const;
 
 // Scene edit chat (store/sceneEditStore.ts, components/sceneEdit/). Limits mirror
 // backend/config/constants.py SCENE_EDIT_*.
@@ -4037,4 +4053,26 @@ export const STABILITY_NOTICE = {
   TEXT: 'Powered by Stability AI',
   LICENSE_URL: '/assets/licenses/NOTICE.txt',
   LICENSE_LABEL: 'Licence',
+} as const;
+
+/**
+ * A space split into zones (plan 2026-12-18 § Design 5): the zones step of the scene pipeline, one pipeline slot per
+ * kept zone (`ScenarioConfig.zoneRuns`) and the Shared group's beds (`utils/sceneZones.ts`, `utils/zonePrompts.ts`).
+ */
+export const SCENE_ZONES = {
+  /** The zones step asks only from this many zones (the analysis sends 2-6). */
+  MIN_ZONES: 2,
+  /** Shared-beds agent (members only): an LLM io job polled like the other agents. */
+  SHARED_BEDS_PATH: '/api/shared-beds',
+  /** LLM job kind of the shared-beds agent (job meta, recovery). */
+  SHARED_BEDS_JOB_KIND: 'shared_beds',
+  /** Zones step: its label, and its weight in the progress ring (it only waits for the user's choice). */
+  STEP_LABEL: 'Zones',
+  STEP_WEIGHT: 0,
+  /** Bubble status while the run waits for the zones decision. */
+  AWAITING_STATUS: 'Choose the zones',
+  /** Card status while the zone scenarios are written. */
+  SCENARIOS_STATUS: 'Imagining a scenario per zone…',
+  /** Prompt id prefix of a Shared-group bed card. */
+  SHARED_BED_PROMPT_PREFIX: 'shared-bed-',
 } as const;

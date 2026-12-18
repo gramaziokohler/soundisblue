@@ -10,8 +10,10 @@ import {
   emptySceneScope,
   isSceneScopeEmpty,
   sceneScopeLabel,
+  outlineToDrawnArea,
   toCardScope,
 } from './sceneScope';
+import { polygonArea2D } from '@/lib/three/polygon-utils';
 
 // Test fixture: only the field the label reads.
 const area = (projectedVertices: [number, number][]) => ({ projectedVertices }) as unknown as DrawnArea;
@@ -130,5 +132,24 @@ describe('buildScenaristScope', () => {
     expect(buildScenaristScope({ viewpointListenerId: 'gone' }, [desk])).toBeUndefined();
     expect(buildScenaristScope({ sceneScope: { objectIds: ['a'], area: null }, viewpointListenerId: 'gone' }, [desk])?.viewpoint)
       .toBeNull();
+  });
+});
+
+describe('outlineToDrawnArea', () => {
+  const outline = { polygon: [[0, 0], [4, 0], [4, 3], [0, 3]] as [number, number][], z_min: 1.5, z_max: 4.5 };
+
+  it('lays the outline flat at its floor height, facing up', () => {
+    const drawn = outlineToDrawnArea(outline, -3, 'Kitchen');
+    expect(drawn.cardIndex).toBe(-3);
+    expect(drawn.displayName).toBe('Kitchen');
+    expect(drawn.planeNormal).toEqual([0, 0, 1]);
+    expect(drawn.vertices.map((v) => v.position)).toEqual([[0, 0, 1.5], [4, 0, 1.5], [4, 3, 1.5], [0, 3, 1.5]]);
+    expect(drawn.labelPosition).toEqual([2, 1.5, 1.5]);
+  });
+
+  it('keeps the footprint area and round-trips through areaToOutline', () => {
+    const drawn = outlineToDrawnArea(outline, -3, 'Kitchen');
+    expect(polygonArea2D(drawn.projectedVertices)).toBeCloseTo(12);
+    expect(areaToOutline(drawn).polygon).toEqual(outline.polygon);
   });
 });

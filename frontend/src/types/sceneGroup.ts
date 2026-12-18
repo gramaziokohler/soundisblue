@@ -37,10 +37,21 @@ export interface SceneGroup {
   zone?: { area: ZoneOutline; objectIds: string[]; peopleShare: number | null };
 }
 
+/** One zone of a space split into several scenes (`SceneZoneContext` on the backend; `index` counts from 0). */
+interface SceneZoneContextPayload {
+  title: string;
+  index: number;
+  count: number;
+  /** Share (0-1) of the whole space's people in this zone; null = unknown. */
+  people_share: number | null;
+  other_titles: string[];
+}
+
 /** `scope` of the `/api/scenarist` body (`SceneScopeRequest` on the backend). */
 export interface ScenaristScopePayload {
   focus_ids: string[];
   area: ZoneOutline | null;
   viewpoint: SceneViewpointPayload | null;
-  zone: null;
+  /** Set for a zone run of a split scene (utils/sceneZones.ts `zoneScenaristScope`). */
+  zone: SceneZoneContextPayload | null;
 }

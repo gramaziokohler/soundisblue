@@ -19,6 +19,7 @@ import type {
   TextAnalysisConfig,
   AnalyzeModelConfig,
   AnalysisBaseConfig,
+  AnalysisZone,
   ArchitecturalObject,
   ModelAnalysisResultData,
   ScenarioConfig,
@@ -27,9 +28,24 @@ import type {
   SpeechResult,
   FreeformConfig,
   CardAnalysisStatus,
+  SharedBed,
 } from '@/types/analysis';
 import type { SceneChatMessage } from '@/types/sceneEdit';
 import type { SceneGroup } from '@/types/sceneGroup';
+import {
+  allZoneScenariosReady,
+  isZoneFoleyDone,
+  isZonedScenario,
+  mergeSharedBeds,
+  sceneScenarioIds,
+  withZoneRunPatched,
+  zonedCrowdBed,
+  zoneRunOf,
+  zoneScenaristScope,
+  zoneSlotView,
+  type ZoneRunResults,
+} from '@/utils/sceneZones';
+import { scenarioSourcePrompts, zonedScenePrompts } from '@/utils/zonePrompts';
 import {
   cardsLeavingSceneGroup,
   sceneGroupKey,
@@ -48,7 +64,7 @@ import {
   DBFS_MIN,
   LLM_JOB_STATUS_MISS_TOLERANCE,
   LLM_SUGGESTED_INTERVAL_SECONDS,
-  MAX_SEED_COPIES,
+  SCENE_ZONES,
   SED_MIN_CONFIDENCE,
   SED_TOP_N_CLASSES,
   TTS_VOICES,
@@ -142,15 +158,32 @@ function abortError(): Error {
 const IDLE_CARD_STATUS: CardAnalysisStatus = { status: '', thinking: '', progress: 0 };
 
 /**
- * Mark a card as analyzing. Returns whether this call owns the run — a nested
- * call for the same card (handleAnalyze → handleScenarioAnalyze) does not, and
- * must not end it.
+ * Open runs per live ref. A card analyzes while any of its refs holds one: the zone slots of a split scene (and
+ * their recovered jobs) run in parallel, so the card stops analyzing when its LAST run ends.
+ */
+const _analysisRunCounts = new Map<LiveIndexRef, number>();
+
+function hasOtherAnalysisRun(index: number): boolean {
+  for (const [ref, count] of _analysisRunCounts) {
+    if (count > 0 && ref.current === index) return true;
+  }
+  return false;
+}
+
+/**
+ * Mark a card as analyzing. Returns whether this call holds a run that it must end (`endCardAnalysis`). A call for
+ * a card already analyzing (handleAnalyze → handleScenarioAnalyze, parallel zone slots) joins the card's runs: it
+ * updates the status and the card ends only with its last run.
  */
 function beginCardAnalysis(ref: LiveIndexRef, status = ''): boolean {
   const index = ref.current;
   if (index === null) return false;
   const s = useAnalysisStore.getState();
-  if (s.analyzingConfigIndices.has(index)) return false;
+  _analysisRunCounts.set(ref, (_analysisRunCounts.get(ref) ?? 0) + 1);
+  if (s.analyzingConfigIndices.has(index)) {
+    if (status) patchCardAnalysis(ref, { status });
+    return true;
+  }
   const analyzingConfigIndices = new Set(s.analyzingConfigIndices);
   analyzingConfigIndices.add(index);
   useAnalysisStore.setState(
@@ -188,10 +221,14 @@ function patchCardAnalysis(ref: LiveIndexRef, patch: Partial<CardAnalysisStatus>
   );
 }
 
-/** End a card's run (only when `owned`); the global fields reset once no card runs. */
+/** End a card's run (only when `owned`); the card stops once its last run ends, the global fields once no card runs. */
 function endCardAnalysis(ref: LiveIndexRef, owned: boolean): void {
   if (!owned) return;
+  const left = (_analysisRunCounts.get(ref) ?? 0) - 1;
+  if (left > 0) _analysisRunCounts.set(ref, left);
+  else _analysisRunCounts.delete(ref);
   const index = ref.current;
+  if (index !== null && hasOtherAnalysisRun(index)) return;
   const s = useAnalysisStore.getState();
   const analyzingConfigIndices = new Set(s.analyzingConfigIndices);
   const analysisStatusByIndex = { ...s.analysisStatusByIndex };
@@ -320,7 +357,8 @@ interface LlmPartial {
 /**
  * Enqueue an LLM job for the card `ref` follows and poll it to completion.
  * Status lands in that card's `analysisStatusByIndex` entry; the job is
- * stoppable per card through `stopCardJobs`.
+ * stoppable per card through `stopCardJobs`. `zoneGroupId` (a zone slot of a
+ * split scene) is recorded in the job meta so recovery writes to that slot.
  */
 async function pollLlmJob(
   path: string,
@@ -328,6 +366,7 @@ async function pollLlmJob(
   ref: LiveIndexRef,
   kind: string,
   onPartial?: (partial: LlmPartial) => void,
+  zoneGroupId?: string,
 ): Promise<any> {
   // A stop that landed before the job was enqueued must not leave it running.
   let stoppedEarly = false;
@@ -346,7 +385,7 @@ async function pollLlmJob(
     if (kind === 'scenarist') settleGenerations(cancelled);
     throw abortError();
   }
-  recordInflightJob(job_id, 'llm', { configIndex: ref.current, kind });
+  recordInflightJob(job_id, 'llm', { configIndex: ref.current, kind, ...(zoneGroupId ? { zoneGroupId } : {}) });
   // A momentary status miss (getJobStatus resolves with the
   // "Job not found or expired" sentinel on ANY fetch error) must not abort the
   // poll — the in-process job is still running server-side. Tolerate a run of
@@ -673,6 +712,340 @@ function remapConfigIndexState(
   };
 }
 
+// ─── Scenario pipeline runs (a scene card, or one zone slot of it) ───────────
+//
+// A scene split into zones runs today's pipeline once per zone slot (`zoneRuns`), in parallel. The same
+// runners serve both: with a `zoneGroupId` they read and write that slot only.
+
+/** The scenario card `ref` follows as a run sees it (its zone slot's results in place, for a zone run). */
+function scenarioRunView(ref: LiveIndexRef, zoneGroupId?: string): ScenarioConfig | undefined {
+  if (ref.current === null) return undefined;
+  const card = useAnalysisStore.getState().analysisConfigs[ref.current];
+  if (card?.type !== 'scenario') return undefined;
+  if (!zoneGroupId) return card;
+  const run = zoneRunOf(card, zoneGroupId);
+  return run ? zoneSlotView(card, run) : undefined;
+}
+
+/**
+ * Write a run's results to the card at `index`: into its zone slot (card-level `cardOnly` fields are dropped; a slot
+ * the card no longer has drops the write), or onto the card itself with `cardOnly`.
+ */
+function writeScenarioRunAt(
+  index: number,
+  zoneGroupId: string | undefined,
+  results: Partial<ZoneRunResults>,
+  cardOnly: Partial<ScenarioConfig> = {},
+): void {
+  const { analysisConfigs, handleUpdateConfig } = useAnalysisStore.getState();
+  const card = analysisConfigs[index];
+  if (card?.type !== 'scenario') return;
+  if (!zoneGroupId) {
+    handleUpdateConfig(index, { ...results, ...cardOnly } as Partial<ScenarioConfig>);
+    return;
+  }
+  if (!zoneRunOf(card, zoneGroupId)) return;
+  handleUpdateConfig(index, { zoneRuns: withZoneRunPatched(card.zoneRuns, zoneGroupId, results) } as Partial<ScenarioConfig>);
+}
+
+function writeScenarioRun(
+  ref: LiveIndexRef,
+  zoneGroupId: string | undefined,
+  results: Partial<ZoneRunResults>,
+  cardOnly?: Partial<ScenarioConfig>,
+): void {
+  if (ref.current !== null) writeScenarioRunAt(ref.current, zoneGroupId, results, cardOnly);
+}
+
+/** Foley results from a finished foley job (live or recovered). */
+function foleyResultFrom(result: any, title: string): FoleyResult {
+  const scenarios = result?.scenarios ?? [{ scenario_title: title, sound_events: result?.sounds ?? [] }];
+  return { scenarios, foleyId: result?.foley_id ?? '', crowd: result?.crowd ?? null };
+}
+
+function foleyKeysOf(foley: FoleyResult): string[] {
+  return foley.scenarios.flatMap((s) => s.sound_events.map((e) => `${s.scenario_title}__${e.soundName}`));
+}
+
+/** Beds of a finished shared-beds job. */
+function sharedBedsFrom(result: any): SharedBed[] {
+  return Array.isArray(result?.beds) ? (result.beds as SharedBed[]) : [];
+}
+
+/**
+ * Scenarist run of the card `ref` follows, or of one zone slot: resets that run's results and removes its sound
+ * cards (the slot's group only), then streams a new scenario. A zone run is scoped to its zone
+ * (`zoneScenaristScope`). Errors are reported here (a failed zone never stops the others).
+ */
+async function runScenarist(ref: LiveIndexRef, zoneGroupId?: string): Promise<void> {
+  const index = ref.current;
+  const config = scenarioRunView(ref, zoneGroupId);
+  if (index === null || !config) return;
+  const { analysisConfigs } = useAnalysisStore.getState();
+
+  const owned = beginCardAnalysis(ref, 'Imagining usage scenarios…');
+
+  // Reset previous results (a zone run: its slot only).
+  writeScenarioRun(
+    ref,
+    zoneGroupId,
+    { scenarioResult: null, scenarioId: null, foleyResult: null, speechResult: null, speechId: null, selectedFoleyKeys: [] },
+    { scenarioRawText: '', orchestrateResult: null, orchestrateId: null },
+  );
+
+  // Regenerating a scenario on an already-generated sound scene must reset its
+  // sound section: drop every sound card (and its generated events) linked to
+  // this usage card — for a zone run, only the cards of its group — so the new
+  // foley + speech repopulate it fresh.
+  const soundStore = useSoundscapeStore.getState();
+  const linkedSoundIndices = zoneGroupId
+    ? cardsLeavingSceneGroup(soundStore.soundConfigs, index, zoneGroupId)
+    : soundStore.soundConfigs
+      .map((sc, i) => ({ sc, i }))
+      .filter(({ sc }) => sc.parentUsageOriginalIndex === index)
+      .map(({ i }) => i);
+  if (linkedSoundIndices.length > 0) {
+    soundStore.handleRemoveConfigs(linkedSoundIndices);
+  }
+
+  // Parent-only analysis resolution (never fall back to another card).
+  const analysisId = config.useAnalysisResult
+    ? resolveParentAnalysisId(config, analysisConfigs)
+    : undefined;
+
+  const { timelineDurationMs } = useAudioControlsStore.getState();
+  const scenarioDurationMs = config.timelineDurationMs ?? timelineDurationMs;
+  const cardScope = buildScenaristScope(config, useReceiversStore.getState().receivers);
+  const scope = zoneGroupId ? zoneScenaristScope(config, cardScope, zoneGroupId) : cardScope;
+
+  const body = {
+    user_context: config.userContext || undefined,
+    llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
+    analysis_id: analysisId,
+    // Omitted when null (Auto): the scenarist infers the people from the prompt.
+    people_count: config.peopleCount ?? undefined,
+    likeliness: config.likeliness,
+    liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
+    duration: Math.round(scenarioDurationMs / 1000),
+    bounding_box: getScenarioBounds(),
+    screenshots: await sceneReferenceScreenshots(config),
+    // Focus objects, area, photo viewpoint (listener resolved now) and zone; no key at all for a whole-model scene.
+    ...(scope ? { scope } : {}),
+  };
+
+  let workingScenarios: ScenarioResult['scenarios'] = [];
+
+  try {
+    const result = await pollLlmJob(
+      '/api/scenarist',
+      body,
+      ref,
+      'scenarist',
+      (partial) => {
+        const items = Array.isArray(partial.items) ? partial.items : [];
+        for (const event of items as any[]) {
+          if (event?.type === 'scenario') {
+            const { scenario_index, title, duration, peopleCount, likeliness, peopleDescription, hasSpeech, roomDimensions } = event;
+            const next = [...workingScenarios];
+            next[scenario_index] = {
+              title,
+              duration,
+              peopleCount,
+              peopleDescription,
+              hasSpeech,
+              roomDimensions,
+              likeliness,
+              events: next[scenario_index]?.events ?? [],
+            };
+            workingScenarios = next;
+            writeScenarioRun(ref, zoneGroupId, { scenarioResult: { scenarios: workingScenarios, scenarioId: '' } }, { display_name: title });
+          } else if (event?.type === 'event' && workingScenarios[event.scenario_index]) {
+            const ev = event.event as { timestamp: string; description: string };
+            const next = [...workingScenarios];
+            const already = next[event.scenario_index].events.some(
+              (e) => e.timestamp === ev.timestamp && e.description === ev.description,
+            );
+            if (!already) {
+              next[event.scenario_index] = {
+                ...next[event.scenario_index],
+                events: [...next[event.scenario_index].events, ev],
+              };
+              workingScenarios = next;
+              writeScenarioRun(ref, zoneGroupId, { scenarioResult: { scenarios: workingScenarios, scenarioId: '' } });
+            }
+          }
+        }
+      },
+      zoneGroupId,
+    );
+    const scenarios = (result?.scenarios ?? workingScenarios) as ScenarioResult['scenarios'];
+    const scenarioId = (result?.scenario_id as string) ?? '';
+    writeScenarioRun(
+      ref,
+      zoneGroupId,
+      { scenarioResult: { scenarios, scenarioId }, scenarioId },
+      // Snapshot the inputs this scenario was made from (drives "Regenerate").
+      { display_name: scenarios?.[0]?.title, ...captureGenerationSignature(config) },
+    );
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') return;
+    console.error('[runScenarist] job error:', e);
+    notifySectionError(e instanceof Error ? e.message : 'Scenario analysis failed');
+  } finally {
+    endCardAnalysis(ref, owned);
+    // Spent, refunded or refused: the count of a free account changed either way.
+    settleGenerations();
+  }
+}
+
+/**
+ * Foley + speech run (in parallel) of the card `ref` follows, or of one zone slot; only the missing agent(s) run.
+ * The crowd bed is added here for a single scene; a split scene adds one for the whole scene (`handleZonedFoley`).
+ */
+async function runFoleySpeech(ref: LiveIndexRef, zoneGroupId?: string): Promise<void> {
+  const config = scenarioRunView(ref, zoneGroupId);
+  if (!config?.scenarioId) return;
+  const liveScenario = () => scenarioRunView(ref, zoneGroupId);
+
+  // Parent-only analysis resolution (never fall back to another card).
+  const analysisId = config.useAnalysisResult
+    ? resolveParentAnalysisId(config, useAnalysisStore.getState().analysisConfigs)
+    : undefined;
+
+  // If foley already done and speech is missing, only run speech.
+  // If speech already done and foley is missing, only run foley.
+  const hasFoley = !!config.foleyResult;
+  // Speech off (Simple-mode chip) or a scenario without voices skips the speech agent.
+  const hasSpeech = isScenarioSpeechDone(config);
+
+  if (!hasFoley || !hasSpeech) {
+    const foleyBody = {
+      scenario_id: config.scenarioId,
+      analysis_id: analysisId,
+      llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
+      sound_detail: config.soundDetail ?? DEFAULT_FOLEY_SOUND_DETAIL,
+      liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
+      bounding_box: getScenarioBounds(),
+      // ElevenLabs gets layered prompts from the foley agent (foley rule 5).
+      audio_model: useSoundscapeStore.getState().audioModel,
+    };
+    const speechBody = {
+      scenario_id: config.scenarioId,
+      analysis_id: analysisId,
+      llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
+      language: useAudioControlsStore.getState().ttsLanguage,
+      liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
+      bounding_box: getScenarioBounds(),
+    };
+
+    const foleyPromise = hasFoley ? null : (async () => {
+      try {
+        const result = await pollLlmJob(
+          '/api/foley-artist',
+          foleyBody,
+          ref,
+          'foley',
+          (partial) => {
+            const items = Array.isArray(partial.items) ? partial.items : [];
+            if (items.length === 0) return;
+            const title = liveScenario()?.scenarioResult?.scenarios?.[0]?.title || 'Scenario';
+            const workingResult: FoleyResult = {
+              scenarios: [{ scenario_title: title, sound_events: items as FoleyResult['scenarios'][number]['sound_events'] }],
+              foleyId: '',
+            };
+            writeScenarioRun(ref, zoneGroupId, { foleyResult: workingResult, selectedFoleyKeys: foleyKeysOf(workingResult) });
+          },
+          zoneGroupId,
+        );
+        const title = liveScenario()?.scenarioResult?.scenarios?.[0]?.title || 'Scenario';
+        const finalResult = foleyResultFrom(result, title);
+        writeScenarioRun(ref, zoneGroupId, { foleyResult: finalResult, selectedFoleyKeys: foleyKeysOf(finalResult) });
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return;
+        console.error('[runFoleySpeech] Foley job error:', e);
+        notifySectionError(e instanceof Error ? e.message : 'Foley generation failed');
+      }
+    })();
+
+    const speechPromise = hasSpeech ? null : (async () => {
+      try {
+        const result = await pollLlmJob(
+          '/api/speech-agent',
+          speechBody,
+          ref,
+          'speech',
+          (partial) => {
+            const items = Array.isArray(partial.items) ? partial.items : [];
+            if (items.length === 0) return;
+            writeScenarioRun(ref, zoneGroupId, { speechResult: { speeches: items as SpeechResult['speeches'], speechId: '' } });
+          },
+          zoneGroupId,
+        );
+        const finalResult: SpeechResult = {
+          speeches: result?.speeches ?? [],
+          speechId: result?.speech_id ?? '',
+        };
+        writeScenarioRun(ref, zoneGroupId, { speechResult: finalResult, speechId: finalResult.speechId });
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return;
+        console.error('[runFoleySpeech] Speech job error:', e);
+        notifySectionError(e instanceof Error ? e.message : 'Speech generation failed');
+      }
+    })();
+
+    await Promise.all([foleyPromise, speechPromise]);
+  }
+
+  if (zoneGroupId) return;
+  // More people present than speaking voices → an indistinct crowd
+  // murmur bed (both results are known only once both agents are done).
+  const done = liveScenario();
+  if (done?.foleyResult) {
+    const added = withCrowdBed({
+      scenario: done.scenarioResult?.scenarios?.[0],
+      foley: done.foleyResult,
+      speech: done.speechResult,
+      liveliness: done.liveliness,
+      includeSpeech: done.includeSpeech,
+    });
+    if (added) {
+      updateCard(ref, {
+        foleyResult: added.foley,
+        selectedFoleyKeys: [...(done.selectedFoleyKeys ?? []), added.key],
+      } as Partial<ScenarioConfig>);
+    }
+  }
+}
+
+/**
+ * Shared-beds run of a split scene (members only, `POST /api/shared-beds`): the global beds of the whole space for
+ * its Shared group, polled like the other agents. A failure leaves `sharedBeds` unset, so a resume asks again.
+ */
+async function runSharedBeds(ref: LiveIndexRef): Promise<void> {
+  const card = scenarioRunView(ref);
+  if (!card) return;
+  const configs = useAnalysisStore.getState().analysisConfigs;
+  const parent = card.parentContextOriginalIndex !== undefined ? configs[card.parentContextOriginalIndex] : undefined;
+  const body = {
+    user_context: card.userContext || '',
+    space_typology: parent?.type === 'model-analysis' ? (parent.analysisResult?.spaceTitle ?? '') : '',
+    liveliness: card.liveliness ?? DEFAULT_SCENE_LIVELINESS,
+    // Omitted when null (Auto): the agent infers the people from the prompt.
+    people_count: card.peopleCount ?? undefined,
+    llm_model: card.llmModel ?? DEFAULT_LLM_MODEL,
+    analysis_id: card.useAnalysisResult ? resolveParentAnalysisId(card, configs) : undefined,
+  };
+  try {
+    const result = await pollLlmJob(SCENE_ZONES.SHARED_BEDS_PATH, body, ref, SCENE_ZONES.SHARED_BEDS_JOB_KIND);
+    const live = scenarioRunView(ref);
+    if (live) updateCard(ref, { sharedBeds: { beds: mergeSharedBeds(live.sharedBeds, sharedBedsFrom(result)) } } as Partial<ScenarioConfig>);
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') return;
+    console.error('[runSharedBeds] job error:', e);
+    notifySectionError(e instanceof Error ? e.message : 'Shared background generation failed');
+  }
+}
+
 // ─── State ────────────────────────────────────────────────────────────────────
 
 export interface AnalysisStoreState {
@@ -762,6 +1135,14 @@ export interface AnalysisStoreState {
 
   handleScenarioAnalyze: (index: number) => Promise<void>;
   handleFoleyArtist: (index: number) => Promise<void>;
+  /**
+   * A scene split into zones: the scenarist of every zone slot without a scenario, in parallel, plus the shared-beds
+   * agent when the scene has no shared beds yet. The card analyzes until the last of them ends; a failed zone leaves
+   * its slot empty (a resume runs it again).
+   */
+  handleZonedScenarioAnalyze: (index: number) => Promise<void>;
+  /** A scene split into zones: foley + speech of every zone slot that misses them, in parallel; then one crowd bed for the scene (Shared group). */
+  handleZonedFoley: (index: number) => Promise<void>;
   /**
    * Re-run the foley + speech agents for an already-sent scenario and replace its
    * child sound scene: deletes the linked sound configs (frontend) and their
@@ -1318,6 +1699,13 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               return;
             } else if (config.type === 'scenario') {
               const sc = config as ScenarioConfig;
+              if (isZonedScenario(sc)) {
+                // A scene split into zones: the same steps, once per zone slot.
+                if (!allZoneScenariosReady(sc) || !sc.sharedBeds) await get().handleZonedScenarioAnalyze(index);
+                else if (!(sc.zoneRuns ?? []).every((r) => isZoneFoleyDone(sc, r))) await get().handleZonedFoley(index);
+                else get().handleSendToSoundGeneration(undefined, index);
+                return;
+              }
               const speechDone = isScenarioSpeechDone(sc);
               if (sc.foleyResult && speechDone) {
                 // Foley + speech done → (re-)send the incomplete cards to generation
@@ -1569,6 +1957,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
 
         handleStopAnalysis: () => {
           stopCardJobs();
+          _analysisRunCounts.clear();
           set(
             {
               isAnalyzing: false,
@@ -1635,6 +2024,12 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           configsToScan.forEach((config) => {
             if (config.type !== 'scenario') return;
             const sc = config as ScenarioConfig;
+
+            // A scene split into zones: each zone's cards in its group, then the Shared beds.
+            if (isZonedScenario(sc)) {
+              foleyPrompts.push(...zonedScenePrompts(sc));
+              return;
+            }
 
             // Orchestrate pipeline path (preferred when available)
             if (sc.orchestrateResult?.playlist?.length) {
@@ -1742,145 +2137,9 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                 });
               });
             } else if (sc.foleyResult || sc.speechResult) {
-            // Incomplete path: foley + speech only (no orchestrate yet). Orchestration
-            // runs in parallel at generation time, so these cards carry a `scenarioSource`
-            // reference (raw entry fields + user-editable copy counts) that lets the sound
-            // section rebuild the orchestrate input from the user's edits.
-            const selectedKeys = new Set(sc.selectedFoleyKeys ?? []);
-            const scenarioId = sc.scenarioId ?? '';
-            const foleyId = sc.foleyResult?.foleyId ?? null;
-            const speechId = sc.speechResult?.speechId ?? null;
-
-            // ── Foley sounds ──
-            (sc.foleyResult?.scenarios ?? []).forEach((scenario, si) => {
-              scenario.sound_events.forEach((sound, ei) => {
-                const key = `${scenario.scenario_title}__${sound.soundName}`;
-                if (!selectedKeys.has(key)) return;
-                const durationSec = (() => {
-                  const d = sound.duration ?? '';
-                  const colonIdx = d.indexOf(':');
-                  if (colonIdx !== -1) {
-                    const mm = parseFloat(d.slice(0, colonIdx)) || 0;
-                    const ss = parseFloat(d.slice(colonIdx + 1)) || 0;
-                    return mm * 60 + ss;
-                  }
-                  const n = parseFloat(d);
-                  return isNaN(n) ? 10 : n;
-                })();
-                const pos = sound.position;
-                const involvedIds = sound.objectsInvolved?.filter(Boolean) ?? [];
-                const linkedObjectId = involvedIds.length > 0 ? involvedIds[0] : null;
-                const normalizedCategory = (sound.category || '').toLowerCase().replace(/[\s-]+/g, '_');
-                const isBgFoley = normalizedCategory === 'background' || normalizedCategory === 'background_sound';
-
-                foleyPrompts.push({
-                  id: `foley-${foleyId}-${si}-${ei}`,
-                  text: sound.description || sound.soundName,
-                  displayName: sound.soundName,
-                  selected: true,
-                  position:
-                    !linkedObjectId && Array.isArray(pos) && pos.length >= 3
-                      ? [pos[0], pos[1], pos[2]]
-                      : undefined,
-                  entities: linkedObjectId
-                    ? [
-                        {
-                          id: linkedObjectId,
-                          foleyPosition: Array.isArray(pos) && pos.length >= 3
-                            ? ([pos[0], pos[1], pos[2]] as [number, number, number])
-                            : undefined,
-                        },
-                      ]
-                    : undefined,
-                  entity: linkedObjectId
-                    ? {
-                        id: linkedObjectId,
-                        foleyPosition: Array.isArray(pos) && pos.length >= 3
-                          ? ([pos[0], pos[1], pos[2]] as [number, number, number])
-                          : undefined,
-                      }
-                    : undefined,
-                  metadata: {
-                    dbfs: DEFAULT_DBFS,
-                    duration_seconds: isBgFoley ? 10 : durationSec,
-                    interval_seconds: LLM_SUGGESTED_INTERVAL_SECONDS,
-                    timestamps: isBgFoley ? undefined : (sound.timestamps?.length ? sound.timestamps : undefined),
-                    category: sound.category,
-                    spatial: sound.spatial,
-                    one_shot: sound.oneShot,
-                    scenarioSource: {
-                      scenarioId,
-                      foleyId,
-                      speechId,
-                      entryId: sound.id,
-                      isSpeech: false,
-                      copyCount: isBgFoley
-                        ? 1
-                        : Math.max(1, Math.min(MAX_SEED_COPIES, sound.copyCount ?? 1)),
-                      soundName: sound.soundName,
-                      description: sound.description,
-                      category: sound.category,
-                      duration: sound.duration ?? '',
-                      timestamps: sound.timestamps ?? [],
-                      objectsInvolved: involvedIds,
-                      position: Array.isArray(pos) ? pos : [],
-                      character: '',
-                      script: '',
-                      speechLines: [],
-                      ...(sound.recurrence && !isBgFoley ? { recurrence: sound.recurrence } : {}),
-                    },
-                  },
-                });
-              });
-            });
-
-            // ── Speech entries ──
-            (sc.speechResult?.speeches ?? []).forEach((speech, si) => {
-              const speechLines = (speech.script ?? '')
-                .split(';')
-                .map((s) => s.trim())
-                .filter(Boolean);
-              const character = (speech.character || '').trim();
-              const voiceName = resolveVoiceForCharacter(character) ?? TTS_VOICES[0].value;
-              const pos = speech.position;
-
-              foleyPrompts.push({
-                id: `speech-${speechId}-${si}`,
-                text: speech.script,
-                displayName: character || speech.id,
-                selected: true,
-                position: Array.isArray(pos) && pos.length >= 3
-                  ? [pos[0], pos[1], pos[2]]
-                  : undefined,
-                metadata: {
-                  dbfs: DEFAULT_DBFS,
-                  duration_seconds: 5,
-                  interval_seconds: 5,
-                  timestamps: speech.timestamps?.length ? speech.timestamps : undefined,
-                  category: 'speech',
-                  scenarioSource: {
-                    scenarioId,
-                    foleyId,
-                    speechId,
-                    entryId: speech.id,
-                    isSpeech: true,
-                    copyCount: speechLines.length || 1,
-                    soundName: character || 'Speech',
-                    description: speech.script,
-                    category: 'speech',
-                    duration: '',
-                    timestamps: speech.timestamps ?? [],
-                    objectsInvolved: [],
-                    position: Array.isArray(pos) ? pos : [],
-                    character,
-                    script: speech.script,
-                    speechLines,
-                    voiceName,
-                    voiceStyle: speech.style || undefined,
-                  },
-                },
-              });
-            });
+              // Incomplete path: foley + speech only (no orchestrate yet). Orchestration runs in parallel at
+              // generation time from the cards' `scenarioSource` (utils/zonePrompts.ts).
+              foleyPrompts.push(...scenarioSourcePrompts(sc));
             }
           });
 
@@ -2056,6 +2315,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
               architecturalObjects: objects,
               spaceTitle: spaceTitle || undefined,
               spaceDescription: spaceDescription || undefined,
+              // Zones of the space (only 2+, only in the final result).
+              ...(Array.isArray(result?.zones) && result.zones.length > 0 ? { zones: result.zones as AnalysisZone[] } : {}),
             };
             updateCard(ref, { analysisResult: resultData } as Partial<AnalyzeModelConfig>);
             useSpeckleStore.getState().setAnalysisObjectGroups(colorGroups, objects);
@@ -2159,7 +2420,7 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
           if (!requireAccount()) return;
           const { analysisConfigs, handleUpdateConfig } = get();
           const config = analysisConfigs[index] as ScenarioConfig;
-          if (config?.type !== 'scenario' || !config.scenarioResult) return;
+          if (config?.type !== 'scenario' || (!config.scenarioResult && !isZonedScenario(config))) return;
 
           // 1. Replace the child sound scene: drop every sound card linked to this
           // usage card and delete its generated audio files from the backend.
@@ -2194,6 +2455,10 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             orchestrateResult: null,
             orchestrateId: null,
             selectedFoleyKeys: [],
+            // A scene split into zones: every zone's foley + speech re-run too (its scenarios stay).
+            ...(config.zoneRuns?.length
+              ? { zoneRuns: config.zoneRuns.map((r) => ({ ...r, foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null })) }
+              : {}),
           } as Partial<ScenarioConfig>);
 
           // 3. Relaunch foley + speech — handleAnalyze dispatches to handleFoleyArtist
@@ -2232,263 +2497,51 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
         handleScenarioAnalyze: (index) => withCardRef(index, async (ref) => {
           // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
           if (!requireAccount()) return;
-          const { analysisConfigs, handleUpdateConfig } = get();
-          const config = analysisConfigs[index] as ScenarioConfig;
-          if (config?.type !== 'scenario') return;
-
-          const owned = beginCardAnalysis(ref, 'Imagining usage scenarios…');
-          if (!owned) patchCardAnalysis(ref, { status: 'Imagining usage scenarios…' });
-
-          // Reset previous results
-          handleUpdateConfig(index, {
-            scenarioRawText: '',
-            scenarioResult: null,
-            scenarioId: null,
-            foleyResult: null,
-            speechResult: null,
-            speechId: null,
-            orchestrateResult: null,
-            orchestrateId: null,
-            selectedFoleyKeys: [],
-          } as Partial<ScenarioConfig>);
-
-          // Regenerating a scenario on an already-generated sound scene must reset its
-          // sound section: drop every sound card (and its generated events) linked to
-          // this usage card, so the new foley + speech repopulate it fresh.
-          const soundStore = useSoundscapeStore.getState();
-          const linkedSoundIndices = soundStore.soundConfigs
-            .map((sc, i) => ({ sc, i }))
-            .filter(({ sc }) => (sc as any).parentUsageOriginalIndex === index)
-            .map(({ i }) => i);
-          if (linkedSoundIndices.length > 0) {
-            soundStore.handleRemoveConfigs(linkedSoundIndices);
-          }
-
-          // Parent-only analysis resolution (never fall back to another card).
-          const analysisId = config.useAnalysisResult
-            ? resolveParentAnalysisId(config, analysisConfigs)
-            : undefined;
-
-          const { timelineDurationMs } = useAudioControlsStore.getState();
-          const scenarioDurationMs = config.timelineDurationMs ?? timelineDurationMs;
-          const scope = buildScenaristScope(config, useReceiversStore.getState().receivers);
-
-          const body = {
-            user_context: config.userContext || undefined,
-            llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
-            analysis_id: analysisId,
-            // Omitted when null (Auto): the scenarist infers the people from the prompt.
-            people_count: config.peopleCount ?? undefined,
-            likeliness: config.likeliness,
-            liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
-            duration: Math.round(scenarioDurationMs / 1000),
-            bounding_box: getScenarioBounds(),
-            screenshots: await sceneReferenceScreenshots(config),
-            // Focus objects, area and photo viewpoint (listener resolved now); no key at all for a whole-model scene.
-            ...(scope ? { scope } : {}),
-          };
-
-          let workingScenarios: ScenarioResult['scenarios'] = [];
-
-          try {
-            const result = await pollLlmJob(
-              '/api/scenarist',
-              body,
-              ref,
-              'scenarist',
-              (partial) => {
-                const items = Array.isArray(partial.items) ? partial.items : [];
-                for (const event of items as any[]) {
-                  if (event?.type === 'scenario') {
-                    const { scenario_index, title, duration, peopleCount, likeliness, peopleDescription, hasSpeech, roomDimensions } = event;
-                    const next = [...workingScenarios];
-                    next[scenario_index] = {
-                      title,
-                      duration,
-                      peopleCount,
-                      peopleDescription,
-                      hasSpeech,
-                      roomDimensions,
-                      likeliness,
-                      events: next[scenario_index]?.events ?? [],
-                    };
-                    workingScenarios = next;
-                    updateCard(ref, {
-                      display_name: title,
-                      scenarioResult: { scenarios: workingScenarios, scenarioId: '' },
-                    } as Partial<ScenarioConfig>);
-                  } else if (event?.type === 'event' && workingScenarios[event.scenario_index]) {
-                    const ev = event.event as { timestamp: string; description: string };
-                    const next = [...workingScenarios];
-                    const already = next[event.scenario_index].events.some(
-                      (e) => e.timestamp === ev.timestamp && e.description === ev.description,
-                    );
-                    if (!already) {
-                      next[event.scenario_index] = {
-                        ...next[event.scenario_index],
-                        events: [...next[event.scenario_index].events, ev],
-                      };
-                      workingScenarios = next;
-                      updateCard(ref, {
-                        scenarioResult: { scenarios: workingScenarios, scenarioId: '' },
-                      } as Partial<ScenarioConfig>);
-                    }
-                  }
-                }
-              },
-            );
-            const scenarios = (result?.scenarios ?? workingScenarios) as ScenarioResult['scenarios'];
-            const scenarioId = (result?.scenario_id as string) ?? '';
-            updateCard(ref, {
-              display_name: scenarios?.[0]?.title,
-              scenarioResult: { scenarios, scenarioId },
-              scenarioId,
-              // Snapshot the inputs this scenario was made from (drives "Regenerate").
-              ...captureGenerationSignature(config),
-            } as Partial<ScenarioConfig>);
-          } catch (e) {
-            if (e instanceof Error && e.name === 'AbortError') return;
-            console.error('[handleScenarioAnalyze] job error:', e);
-            notifySectionError(e instanceof Error ? e.message : 'Scenario analysis failed');
-          } finally {
-            endCardAnalysis(ref, owned);
-            // Spent, refunded or refused: the count of a free account changed either way.
-            settleGenerations();
-          }
+          await runScenarist(ref);
         }),
 
         handleFoleyArtist: (index) => withCardRef(index, async (ref) => {
           // The analysis agents run on the server: a signed-out visitor gets the sign-up prompt before any card state changes.
           if (!requireAccount()) return;
-          const { analysisConfigs } = get();
-          const config = analysisConfigs[index] as ScenarioConfig;
-          if (config?.type !== 'scenario' || !config.scenarioId) return;
-          const liveScenario = () =>
-            ref.current !== null ? (get().analysisConfigs[ref.current] as ScenarioConfig | undefined) : undefined;
+          await runFoleySpeech(ref);
+        }),
 
-          // Parent-only analysis resolution (never fall back to another card).
-          const analysisId = config.useAnalysisResult
-            ? resolveParentAnalysisId(config, analysisConfigs)
-            : undefined;
-
-          // ── Step 1: Foley + Speech in parallel, then check state after each ──
-
-          // If foley already done and speech is missing, only run speech.
-          // If speech already done and foley is missing, only run foley.
-          // If both done, skip to step 2 (orchestrate).
-          const hasFoley = !!config.foleyResult;
-          // Speech off (Simple-mode chip) or a scenario without voices skips the speech agent.
-          const hasSpeech = isScenarioSpeechDone(config);
-
-          if (!hasFoley || !hasSpeech) {
-            const foleyBody = {
-              scenario_id: config.scenarioId,
-              analysis_id: analysisId,
-              llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
-              sound_detail: config.soundDetail ?? DEFAULT_FOLEY_SOUND_DETAIL,
-              liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
-              bounding_box: getScenarioBounds(),
-              // ElevenLabs gets layered prompts from the foley agent (foley rule 5).
-              audio_model: useSoundscapeStore.getState().audioModel,
-            };
-            const speechBody = {
-              scenario_id: config.scenarioId,
-              analysis_id: analysisId,
-              llm_model: config.llmModel ?? DEFAULT_LLM_MODEL,
-              language: useAudioControlsStore.getState().ttsLanguage,
-              liveliness: config.liveliness ?? DEFAULT_SCENE_LIVELINESS,
-              bounding_box: getScenarioBounds(),
-            };
-
-            const foleyPromise = hasFoley ? null : (async () => {
-              try {
-                const result = await pollLlmJob(
-                  '/api/foley-artist',
-                  foleyBody,
-                  ref,
-                  'foley',
-                  (partial) => {
-                    const items = Array.isArray(partial.items) ? partial.items : [];
-                    if (items.length === 0) return;
-                    const title = liveScenario()?.scenarioResult?.scenarios?.[0]?.title || 'Scenario';
-                    const workingResult: FoleyResult = {
-                      scenarios: [{ scenario_title: title, sound_events: items as FoleyResult['scenarios'][number]['sound_events'] }],
-                      foleyId: '',
-                    };
-                    const selectedFoleyKeys = workingResult.scenarios.flatMap((s) =>
-                      s.sound_events.map((e) => `${s.scenario_title}__${e.soundName}`),
-                    );
-                    updateCard(ref, { foleyResult: workingResult, selectedFoleyKeys } as Partial<ScenarioConfig>);
-                  },
-                );
-                const title = liveScenario()?.scenarioResult?.scenarios?.[0]?.title || 'Scenario';
-                const scenarios = result?.scenarios ?? [{
-                  scenario_title: title,
-                  sound_events: result?.sounds ?? [],
-                }];
-                const finalResult: FoleyResult = {
-                  scenarios,
-                  foleyId: result?.foley_id ?? '',
-                  crowd: result?.crowd ?? null,
-                };
-                const selectedFoleyKeys = finalResult.scenarios.flatMap((s) =>
-                  s.sound_events.map((e) => `${s.scenario_title}__${e.soundName}`),
-                );
-                updateCard(ref, { foleyResult: finalResult, selectedFoleyKeys } as Partial<ScenarioConfig>);
-              } catch (e) {
-                if (e instanceof Error && e.name === 'AbortError') return;
-                console.error('[handleFoleyArtist] Foley job error:', e);
-                notifySectionError(e instanceof Error ? e.message : 'Foley generation failed');
-              }
-            })();
-
-            const speechPromise = hasSpeech ? null : (async () => {
-              try {
-                const result = await pollLlmJob(
-                  '/api/speech-agent',
-                  speechBody,
-                  ref,
-                  'speech',
-                  (partial) => {
-                    const items = Array.isArray(partial.items) ? partial.items : [];
-                    if (items.length === 0) return;
-                    updateCard(ref, {
-                      speechResult: { speeches: items as SpeechResult['speeches'], speechId: '' },
-                    } as Partial<ScenarioConfig>);
-                  },
-                );
-                const finalResult: SpeechResult = {
-                  speeches: result?.speeches ?? [],
-                  speechId: result?.speech_id ?? '',
-                };
-                updateCard(ref, { speechResult: finalResult, speechId: finalResult.speechId } as Partial<ScenarioConfig>);
-              } catch (e) {
-                if (e instanceof Error && e.name === 'AbortError') return;
-                console.error('[handleFoleyArtist] Speech job error:', e);
-                notifySectionError(e instanceof Error ? e.message : 'Speech generation failed');
-              }
-            })();
-
-            await Promise.all([foleyPromise, speechPromise]);
+        handleZonedScenarioAnalyze: (index) => withCardRef(index, async (ref) => {
+          if (!requireAccount()) return;
+          const card = get().analysisConfigs[index];
+          if (card?.type !== 'scenario' || !isZonedScenario(card)) return;
+          // The card analyzes until its last zone ends (each slot also holds a run of its own).
+          const owned = beginCardAnalysis(ref, SCENE_ZONES.SCENARIOS_STATUS);
+          try {
+            // Idempotent: only the zones without a scenario run; the shared beds only once.
+            const pending = (card.zoneRuns ?? []).filter((r) => !r.scenarioId);
+            await Promise.all([
+              ...pending.map((r) => runScenarist(ref, r.groupId)),
+              ...(card.sharedBeds ? [] : [runSharedBeds(ref)]),
+            ]);
+            const after = scenarioRunView(ref);
+            // Snapshot the inputs the zone scenarios were made from (drives "Regenerate").
+            if (after && sceneScenarioIds(after).length > 0) updateCard(ref, captureGenerationSignature(after));
+          } finally {
+            endCardAnalysis(ref, owned);
           }
+        }),
 
-          // More people present than speaking voices → an indistinct crowd
-          // murmur bed (both results are known only once both agents are done).
-          const done = liveScenario();
-          if (done?.foleyResult) {
-            const added = withCrowdBed({
-              scenario: done.scenarioResult?.scenarios?.[0],
-              foley: done.foleyResult,
-              speech: done.speechResult,
-              liveliness: done.liveliness,
-              includeSpeech: done.includeSpeech,
-            });
-            if (added) {
-              updateCard(ref, {
-                foleyResult: added.foley,
-                selectedFoleyKeys: [...(done.selectedFoleyKeys ?? []), added.key],
-              } as Partial<ScenarioConfig>);
-            }
+        handleZonedFoley: (index) => withCardRef(index, async (ref) => {
+          if (!requireAccount()) return;
+          const card = get().analysisConfigs[index];
+          if (card?.type !== 'scenario' || !isZonedScenario(card)) return;
+          const owned = beginCardAnalysis(ref);
+          try {
+            // Idempotent: zones with a scenario whose foley or speech is missing.
+            const pending = (card.zoneRuns ?? []).filter((r) => !!r.scenarioId && !isZoneFoleyDone(card, r));
+            await Promise.all(pending.map((r) => runFoleySpeech(ref, r.groupId)));
+            // The crowd murmur bed: once for the whole scene, in its Shared group (never per zone).
+            const done = scenarioRunView(ref);
+            const bed = done ? zonedCrowdBed(done) : null;
+            if (done && bed) updateCard(ref, { sharedBeds: { beds: [...(done.sharedBeds?.beds ?? []), bed] } } as Partial<ScenarioConfig>);
+          } finally {
+            endCardAnalysis(ref, owned);
           }
         }),
       }),
@@ -2513,7 +2566,12 @@ useAnalysisStore.subscribe((state) => {
   if (wasTracking) useAnalysisStore.temporal.getState().resume();
 });
 
-export function applyRecoveredLlmResult(kind: string, configIndex: number, result: any): void {
+/**
+ * Apply a finished LLM job (recovered after a refresh, or reattached from another tab) to its card. `zoneGroupId`
+ * (from the job meta) sends a scenarist / foley / speech result to that zone slot of a split scene; a slot the card no
+ * longer has drops it.
+ */
+export function applyRecoveredLlmResult(kind: string, configIndex: number, result: any, zoneGroupId?: string): void {
   const { handleUpdateConfig, analysisConfigs } = useAnalysisStore.getState();
   const config = analysisConfigs[configIndex];
   if (!config) return;
@@ -2524,55 +2582,66 @@ export function applyRecoveredLlmResult(kind: string, configIndex: number, resul
       objectIds: Object.keys(obj.object_ids ?? {}),
       color: getAnalysisGroupColor(i),
     })).filter((g) => g.objectIds.length > 0);
+    const zones = Array.isArray(result?.zones) && result.zones.length > 0 ? (result.zones as AnalysisZone[]) : undefined;
     handleUpdateConfig(configIndex, {
       analysisResult: {
         analysisId: result?.analysis_id ?? '',
         architecturalObjects: objects,
         spaceTitle: result?.space_title,
         spaceDescription: result?.space_description,
+        ...(zones ? { zones } : {}),
       },
     } as Partial<AnalyzeModelConfig>);
     useSpeckleStore.getState().setAnalysisObjectGroups(colorGroups, objects);
     return;
   }
 
-  if (kind === 'scenarist' && config.type === 'scenario') {
+  if (config.type !== 'scenario') return;
+
+  if (kind === 'scenarist') {
     const scenarios = result?.scenarios ?? [];
     const scenarioId = result?.scenario_id ?? '';
-    handleUpdateConfig(configIndex, {
-      display_name: scenarios?.[0]?.title,
-      scenarioResult: { scenarios, scenarioId },
-      scenarioId,
-      ...captureGenerationSignature(config),
-    } as Partial<ScenarioConfig>);
-    return;
-  }
-
-  if (kind === 'foley' && config.type === 'scenario') {
-    const title = (config as ScenarioConfig).scenarioResult?.scenarios?.[0]?.title || 'Scenario';
-    const scenarios = result?.scenarios ?? [{
-      scenario_title: title,
-      sound_events: result?.sounds ?? [],
-    }];
-    const finalResult: FoleyResult = { scenarios, foleyId: result?.foley_id ?? '' };
-    const selectedFoleyKeys = finalResult.scenarios.flatMap((s) =>
-      s.sound_events.map((e) => `${s.scenario_title}__${e.soundName}`),
+    writeScenarioRunAt(
+      configIndex,
+      zoneGroupId,
+      { scenarioResult: { scenarios, scenarioId }, scenarioId },
+      { display_name: scenarios?.[0]?.title, ...captureGenerationSignature(config) },
     );
-    handleUpdateConfig(configIndex, { foleyResult: finalResult, selectedFoleyKeys } as Partial<ScenarioConfig>);
     return;
   }
 
-  if (kind === 'speech' && config.type === 'scenario') {
-    handleUpdateConfig(configIndex, {
+  if (kind === 'foley') {
+    const slot = zoneGroupId ? zoneRunOf(config, zoneGroupId) : undefined;
+    const title = (slot ?? config).scenarioResult?.scenarios?.[0]?.title || 'Scenario';
+    const finalResult = foleyResultFrom(result, title);
+    writeScenarioRunAt(configIndex, zoneGroupId, { foleyResult: finalResult, selectedFoleyKeys: foleyKeysOf(finalResult) });
+    return;
+  }
+
+  if (kind === 'speech') {
+    writeScenarioRunAt(configIndex, zoneGroupId, {
       speechResult: { speeches: result?.speeches ?? [], speechId: result?.speech_id ?? '' },
       speechId: result?.speech_id ?? '',
+    });
+    return;
+  }
+
+  if (kind === SCENE_ZONES.SHARED_BEDS_JOB_KIND) {
+    handleUpdateConfig(configIndex, {
+      sharedBeds: { beds: mergeSharedBeds(config.sharedBeds, sharedBedsFrom(result)) },
     } as Partial<ScenarioConfig>);
   }
 }
 
-export function resumeLlmJob(jobId: string, configIndex: number | undefined, kind: string | undefined): void {
+export function resumeLlmJob(
+  jobId: string,
+  configIndex: number | undefined,
+  kind: string | undefined,
+  zoneGroupId?: string,
+): void {
   // A job recorded without a card (legacy entry) is followed as a detached ref.
   const ref: LiveIndexRef = configIndex != null ? analysisCardRefs.track(configIndex) : { current: null };
+  // Joins the card's other runs (zone slots of a split scene resume side by side).
   const owned = beginCardAnalysis(ref, 'Resuming…');
   const controller = startPolling({
     fetchStatus: () => apiService.getJobStatus('llm', jobId),
@@ -2599,7 +2668,7 @@ export function resumeLlmJob(jobId: string, configIndex: number | undefined, kin
   });
   void controller.done
     .then((result) => {
-      if (ref.current !== null && kind) applyRecoveredLlmResult(kind, ref.current, result);
+      if (ref.current !== null && kind) applyRecoveredLlmResult(kind, ref.current, result, zoneGroupId);
     })
     .catch(() => {
       /* cancelled / error — flags cleared in finally */

@@ -258,3 +258,65 @@ describe('sound groups of a scene', () => {
     expect(saved.scene_group_volumes_db).toBeUndefined();
   });
 });
+
+describe('zones of a space and the zone runs of a scene', () => {
+  const outline = { polygon: [[0, 0], [4, 0], [4, 3]] as [number, number][], z_min: 0, z_max: 3 };
+  const zones = [
+    { id: 'zone_1', title: 'Kitchen', typology: 'kitchen', object_ids: ['k1'], people_share: 0.3, outline },
+    { id: 'zone_2', title: 'Dining', typology: 'dining room', object_ids: ['d1', 'd2'], people_share: 0.7, outline },
+  ];
+  const slot = (groupId: string, scenarioId: string, foleyId: string) => ({
+    groupId,
+    zoneId: groupId,
+    scenarioResult: { scenarios: [], scenarioId },
+    scenarioId,
+    foleyResult: { scenarios: [], foleyId },
+    selectedFoleyKeys: ['T__Cups'],
+    speechResult: { speeches: [], speechId: `${foleyId}-sp` },
+    speechId: `${foleyId}-sp`,
+  });
+  const bed = {
+    id: 'bed_1', soundName: 'Room tone', description: 'hum', duration: '00:30', timestamps: ['00:00'],
+    category: 'background sound', objectsInvolved: [], position: [1, 1, 1.5], spl: '-44 dBFS', spatial: false, copyCount: 1,
+  };
+
+  it('round-trips the analysis zones', () => {
+    const card = {
+      type: 'model-analysis', display_name: 'Space',
+      analysisResult: { analysisId: 'an-1', architecturalObjects: [], spaceTitle: 'Restaurant', zones },
+    } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    expect(analysis_state.configs[0].analysisResult?.zones).toEqual(zones);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'model-analysis' && restored.analysisResult?.zones).toEqual(zones);
+  });
+
+  it('round-trips the zone slots, the decision and the shared beds, and keeps every zone file', () => {
+    const runs = [slot('zone_1', 'scn-1', 'fol-1'), slot('zone_2', 'scn-2', 'fol-2')];
+    const card = {
+      type: 'scenario', display_name: 'Dinner', scenarioId: null,
+      zoneRuns: runs, zonesDecision: 'zones', sharedBeds: { beds: [bed] },
+    } as unknown as AnalysisConfig;
+    const { analysis_state, scenario_ids } = buildAnalysisStateSave([card], [], 0);
+    expect(scenario_ids).toEqual(['scn-1', 'fol-1', 'scn-2', 'fol-2']);
+
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.zoneRuns).toEqual(runs);
+    expect(restored.type === 'scenario' && restored.zonesDecision).toBe('zones');
+    expect(restored.type === 'scenario' && restored.sharedBeds).toEqual({ beds: [bed] });
+  });
+
+  it('writes no zone key for a scene that was never split', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', scenarioId: 'scn' } as unknown as AnalysisConfig;
+    const { analysis_state } = buildAnalysisStateSave([card], [], 0);
+    for (const key of ['zoneRuns', 'zonesDecision', 'sharedBeds']) expect(key in analysis_state.configs[0]).toBe(false);
+    const restored = restoreAnalysisState(analysis_state).analysisConfigs[0];
+    for (const key of ['zoneRuns', 'zonesDecision', 'sharedBeds']) expect(key in restored).toBe(false);
+  });
+
+  it('keeps "One scene for all" so the zones step does not ask again', () => {
+    const card = { type: 'scenario', display_name: 'Dinner', zonesDecision: 'single' } as unknown as AnalysisConfig;
+    const restored = restoreAnalysisState(buildAnalysisStateSave([card], [], 0).analysis_state).analysisConfigs[0];
+    expect(restored.type === 'scenario' && restored.zonesDecision).toBe('single');
+  });
+});

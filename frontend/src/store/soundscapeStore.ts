@@ -668,7 +668,9 @@ async function runOrchestrationForSources(
   const entryById = new Map<string, OrchestrateDynamics>();
   const orchestrateIdByScenario = new Map<string, string>();
 
-  for (const [scenarioId, configs] of scenarioGroups) {
+  // One orchestration per scenario (a split scene: one per zone group), all in parallel: they are independent
+  // and keyed by scenario id.
+  await Promise.all([...scenarioGroups].map(async ([scenarioId, configs]) => {
     const { foleySounds, speeches } = buildOrchestrateInputs(configs, timings);
 
     try {
@@ -730,7 +732,7 @@ async function runOrchestrationForSources(
       // (interval-mode) schedule rather than failing the whole generation.
       console.warn('[soundscapeStore] Orchestration failed, continuing without parametric schedule:', e);
     }
-  }
+  }));
 
   return { entryById, orchestrateIdByScenario };
 }
@@ -1154,7 +1156,13 @@ export interface SoundscapeStoreState {
   duplicateSceneSounds: (
     sourceUsage: number,
     targetUsage: number,
-    ids: { scenarioId?: string; orchestrateId?: string },
+    /** A split scene re-keys per source id (`scenarioIdMap` / `orchestrateIdMap`: one per zone), before the single ids. */
+    ids: {
+      scenarioId?: string;
+      orchestrateId?: string;
+      scenarioIdMap?: Record<string, string>;
+      orchestrateIdMap?: Record<string, string>;
+    },
   ) => Record<string, string>;
   handleDetachSoundFromEntity: (index: number) => void;
   handleAttachSoundToEntity: (index: number, entity: any, append?: boolean) => void;
@@ -3958,16 +3966,22 @@ export const useSoundscapeStore = create<SoundscapeStoreState>()(
             if (config.parentUsageOriginalIndex !== sourceUsage) return;
             const to = newConfigs.length;
             const configId = newConfigId();
+            const scenarioId = config.scenarioSource
+              ? (ids.scenarioIdMap?.[config.scenarioSource.scenarioId] ?? ids.scenarioId)
+              : undefined;
+            const orchestrateId = config.orchestrateMeta
+              ? (ids.orchestrateIdMap?.[config.orchestrateMeta.orchestrateId] ?? ids.orchestrateId)
+              : undefined;
             newConfigs.push({
               ...config,
               config_id: configId,
               parentUsageOriginalIndex: targetUsage,
               entities: config.entities ? [...config.entities] : undefined,
-              ...(config.scenarioSource && ids.scenarioId
-                ? { scenarioSource: { ...config.scenarioSource, scenarioId: ids.scenarioId } }
+              ...(config.scenarioSource && scenarioId
+                ? { scenarioSource: { ...config.scenarioSource, scenarioId } }
                 : {}),
-              ...(config.orchestrateMeta && ids.orchestrateId
-                ? { orchestrateMeta: { ...config.orchestrateMeta, orchestrateId: ids.orchestrateId } }
+              ...(config.orchestrateMeta && orchestrateId
+                ? { orchestrateMeta: { ...config.orchestrateMeta, orchestrateId } }
                 : {}),
             });
             variantCopies.push([from, to]);

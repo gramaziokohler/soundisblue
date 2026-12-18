@@ -12,7 +12,12 @@
 import type { MuteSoloGroups } from '@/lib/audio/utils/mute-solo';
 import { cardIndexOfPrompt } from '@/lib/audio/utils/mute-solo';
 import type { SceneGroup, SceneGroupKind } from '@/types/sceneGroup';
-import { SCENE_GROUP_KEY_SEPARATOR, SHARED_SCENE_GROUP_ID, SHARED_SCENE_GROUP_NAME } from '@/utils/constants';
+import {
+  CUSTOM_SCENE_GROUP_NAME_PREFIX,
+  SCENE_GROUP_KEY_SEPARATOR,
+  SHARED_SCENE_GROUP_ID,
+  SHARED_SCENE_GROUP_NAME,
+} from '@/utils/constants';
 
 /** The scene-card fields groups read (any analysis config fits). */
 export interface SceneGroupCard {
@@ -187,4 +192,87 @@ export function withoutSceneGroupKeys(mix: SceneGroupMix, drop: (key: string) =>
     soloedGroups: new Set([...mix.soloedGroups].filter((key) => !drop(key))),
     groupVolumesDb: Object.fromEntries(Object.entries(mix.groupVolumesDb).filter(([key]) => !drop(key))),
   };
+}
+
+/** Group key → the scene (its card index) and the group; null when no scene card has that key. */
+export function findSceneGroupByKey(
+  key: string,
+  analysisConfigs: ReadonlyArray<SceneGroupCard | undefined>,
+): { usageIndex: number; group: SceneGroup } | null {
+  for (let usageIndex = 0; usageIndex < analysisConfigs.length; usageIndex++) {
+    const card = analysisConfigs[usageIndex];
+    if (!card) continue;
+    const prefix = sceneGroupKeyPrefix(sceneIdOf(card, usageIndex));
+    if (!key.startsWith(prefix)) continue;
+    const group = sceneGroupsOf(card).find((g) => g.id === key.slice(prefix.length));
+    if (group) return { usageIndex, group };
+  }
+  return null;
+}
+
+/** Card (= prompt) indices that play in the group `key`, ascending. */
+export function cardsInSceneGroup(
+  key: string,
+  soundConfigs: ReadonlyArray<SceneGroupSoundCard | undefined>,
+  analysisConfigs: ReadonlyArray<SceneGroupCard | undefined>,
+): number[] {
+  const groupOf = buildGroupOfPrompt(soundConfigs, analysisConfigs);
+  const out: number[] = [];
+  soundConfigs.forEach((_, index) => {
+    if (groupOf(index) === key) out.push(index);
+  });
+  return out;
+}
+
+/** The scene of a sound card and its groups, for the "Move to group" menus. */
+export interface SceneGroupChoices {
+  usageIndex: number;
+  /** Every group of the scene, in display order. */
+  groups: SceneGroup[];
+  /** Group the card plays in. */
+  currentGroupId: string;
+}
+
+/** The groups a sound card can move to; null for a card outside any scene. */
+export function sceneGroupChoices(
+  cardIndex: number,
+  soundConfigs: ReadonlyArray<SceneGroupSoundCard | undefined>,
+  analysisConfigs: ReadonlyArray<SceneGroupCard | undefined>,
+): SceneGroupChoices | null {
+  const usageIndex = soundConfigs[cardIndex]?.parentUsageOriginalIndex;
+  if (usageIndex === undefined || usageIndex < 0) return null;
+  const card = analysisConfigs[usageIndex];
+  if (!card) return null;
+  return {
+    usageIndex,
+    groups: sceneGroupsOf(card),
+    currentGroupId: resolvedGroupId(card, soundConfigs[cardIndex]?.sceneGroupId),
+  };
+}
+
+/** `sceneGroupId` to store for a group: unset for Shared. */
+export function storedSceneGroupId(groupId: string): string | undefined {
+  return groupId === SHARED_SCENE_GROUP_ID ? undefined : groupId;
+}
+
+/** "Group N" with the smallest N no group of the scene uses yet. */
+export function nextCustomGroupName(groups: ReadonlyArray<SceneGroup> | undefined): string {
+  const taken = new Set((groups ?? []).map((g) => g.name));
+  let n = 1;
+  while (taken.has(`${CUSTOM_SCENE_GROUP_NAME_PREFIX} ${n}`)) n++;
+  return `${CUSTOM_SCENE_GROUP_NAME_PREFIX} ${n}`;
+}
+
+/** Categorical colour tokens of the stored groups, in display order (repeats past the last one). */
+const GROUP_SERIES_TOKENS = ['--series-1', '--series-2', '--series-3', '--series-4'] as const;
+const SHARED_GROUP_TOKEN = '--color-secondary-hover';
+
+/**
+ * CSS custom property (name, without `var()`) of a group's swatch: neutral for Shared, then the series colours
+ * by position among the scene's other groups, so the DAW, the scene panel and the 3D outline agree.
+ */
+export function sceneGroupColorVar(groups: ReadonlyArray<SceneGroup>, groupId: string): string {
+  const stored = groups.filter((g) => g.kind !== 'shared');
+  const at = stored.findIndex((g) => g.id === groupId);
+  return at < 0 ? SHARED_GROUP_TOKEN : GROUP_SERIES_TOKENS[at % GROUP_SERIES_TOKENS.length];
 }

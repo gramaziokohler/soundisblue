@@ -491,12 +491,20 @@ export interface SerializedAnalysisConfig {
     spaceTitle?: string;
     /** Natural-language description of the space from the analysis. */
     spaceDescription?: string;
+    /** Zones of the space (2+), each with its outline. */
+    zones?: import('./analysis').AnalysisZone[];
   };
   // Scenario/foley state
   scenarioResult?: any;
   scenarioId?: string | null;
   foleyResult?: any;
   selectedFoleyKeys?: string[];
+  /** Scenario cards split into zones: one pipeline slot per zone group. */
+  zoneRuns?: import('./analysis').SceneZoneRun[];
+  /** Scenario cards: the zones step's answer ('single' | 'zones'). */
+  zonesDecision?: 'single' | 'zones';
+  /** Scenario cards split into zones: the Shared group's beds. */
+  sharedBeds?: { beds: import('./analysis').SharedBed[] };
   // Hierarchical: generated prompts for this analysis card
   prompts?: Array<{
     id: string;

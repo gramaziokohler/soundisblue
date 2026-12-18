@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisConfig } from '@/types';
 import type { ScenarioConfig } from '@/types/analysis';
+import type { AnalysisZone } from '@/types/analysis';
 import {
   analyzedSpaceTitle,
   composerReanalysis,
+  deriveObservedSceneStep,
   getSceneSettingsRows,
   latestAnalyzedContextIndex,
   reanalysisContext,
+  shouldAskZones,
 } from './sceneWorkflow';
 import { SIMPLE_MODE } from './constants';
 
@@ -108,5 +111,63 @@ describe('getSceneSettingsRows: where and point of view', () => {
   it('drops the point of view of a removed listener', () => {
     const rows = getSceneSettingsRows(card({ viewpointListenerId: 'gone' }), undefined, '', receivers);
     expect(row(rows, 'Point of view')).toBeUndefined();
+  });
+});
+
+describe('shouldAskZones', () => {
+  const zone = (id: string) =>
+    ({ id, title: id, typology: id, object_ids: [], people_share: 0.5, outline: { polygon: [], z_min: 0, z_max: 3 } }) as AnalysisZone;
+  const base = {
+    zones: [zone('zone_1'), zone('zone_2')],
+    scope: undefined,
+    zonesDecision: undefined,
+    hasZoneGroups: false,
+    isMember: true,
+  };
+
+  it('asks a member with 2+ zones and a whole-model scene', () => {
+    expect(shouldAskZones(base)).toBe(true);
+  });
+
+  it('does not ask for no zone or a single zone', () => {
+    expect(shouldAskZones({ ...base, zones: [] })).toBe(false);
+    expect(shouldAskZones({ ...base, zones: undefined })).toBe(false);
+    expect(shouldAskZones({ ...base, zones: [zone('zone_1')] })).toBe(false);
+  });
+
+  it('does not ask when the scene has an explicit area or picked objects', () => {
+    const area = { polygon: [[0, 0], [1, 0], [1, 1]] as [number, number][], z_min: 0, z_max: 3 };
+    expect(shouldAskZones({ ...base, scope: { objectIds: [], area } })).toBe(false);
+    expect(shouldAskZones({ ...base, scope: { objectIds: ['o1'], area: null } })).toBe(false);
+    // An empty saved scope is the whole model.
+    expect(shouldAskZones({ ...base, scope: { objectIds: [], area: null } })).toBe(true);
+  });
+
+  it('does not ask a free account, or once the decision is made', () => {
+    expect(shouldAskZones({ ...base, isMember: false })).toBe(false);
+    expect(shouldAskZones({ ...base, zonesDecision: 'single' })).toBe(false);
+    expect(shouldAskZones({ ...base, zonesDecision: 'zones' })).toBe(false);
+    expect(shouldAskZones({ ...base, hasZoneGroups: true })).toBe(false);
+  });
+});
+
+describe('deriveObservedSceneStep: a scene split into zones', () => {
+  const slot = (groupId: string, scenarioId: string | null) => ({
+    groupId, zoneId: groupId, scenarioResult: null, scenarioId, foleyResult: null, selectedFoleyKeys: [], speechResult: null, speechId: null,
+  });
+  const zoned = (ids: (string | null)[]) =>
+    ({ type: 'scenario', scenarioId: null, zoneRuns: ids.map((id, i) => slot(`zone_${i}`, id)) }) as unknown as AnalysisConfig;
+  const observe = (scenario: AnalysisConfig) => deriveObservedSceneStep({
+    scenario,
+    soundIndices: [],
+    activeGenerationCardIndices: [],
+    orchestrating: false,
+    scenarioAnalyzing: true,
+    contextAnalyzing: false,
+  });
+
+  it('stays on the scenario step until every zone has its scenario', () => {
+    expect(observe(zoned(['s1', null]))).toBe('scenario');
+    expect(observe(zoned(['s1', 's2']))).toBe('foley');
   });
 });

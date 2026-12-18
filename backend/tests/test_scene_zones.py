@@ -16,8 +16,8 @@ import asyncio
 import pytest
 
 from config.constants import (
-    BACKGROUND_BED_DBFS_MAX,
-    BACKGROUND_BED_DBFS_MIN,
+    LEVEL_DBA_CLAMP,
+    LEVEL_DBA_DEFAULTS,
     SCENE_SHARED_BEDS_MAX,
     SCENE_ZONE_OUTLINE_MARGIN_M,
     SCENE_ZONE_STOREY_HEIGHT_M,
@@ -292,22 +292,22 @@ def test_a_scene_without_zone_keeps_its_global_beds(monkeypatch):
     assert "Always add at least one background" in prompt
 
 
-def test_shared_beds_prompt_names_the_space_and_the_bed_band():
+def test_shared_beds_prompt_names_the_space_and_the_level_scale():
     system, user = _service()._build_shared_beds_prompts(
         "a busy family flat on a Sunday", "apartment", "lively", 6, "width 10.00 m",
     )
     assert "a busy family flat on a Sunday" in user and "apartment" in user and "6 people" in user
-    assert f"1 to {SCENE_SHARED_BEDS_MAX}" in user and f"{BACKGROUND_BED_DBFS_MIN:g}" in user
+    assert f"1 to {SCENE_SHARED_BEDS_MAX}" in user and "dB(A) at 1 m" in user
     assert "width 10.00 m" in user and "background" in system.lower()
 
 
-def test_shared_beds_are_global_background_entries_in_the_bed_band(monkeypatch):
+def test_shared_beds_are_global_background_entries_in_the_background_band(monkeypatch):
     svc = _service()
     beds = [
-        {"id": "hvac_1", "soundName": "HVAC", "description": "low air handler hum", "duration": "00:20", "spl": "-10 dBFS"},
-        {"id": "street_1", "soundName": "street", "description": "distant traffic", "duration": "", "spl": "-70"},
-        {"id": "rain_1", "soundName": "rain", "description": "rain on windows", "duration": "00:30", "spl": ""},
-        {"id": "x_1", "soundName": "x", "description": "x", "duration": "00:10", "spl": "-40"},
+        {"id": "hvac_1", "soundName": "HVAC", "description": "low air handler hum", "duration": "00:20", "levelDbA": 95},
+        {"id": "street_1", "soundName": "street", "description": "distant traffic", "duration": "", "levelDbA": 5},
+        {"id": "rain_1", "soundName": "rain", "description": "rain on windows", "duration": "00:30"},
+        {"id": "x_1", "soundName": "x", "description": "x", "duration": "00:10", "levelDbA": 40},
     ]
     fake = _FakeLLM({"beds": beds})
     monkeypatch.setattr(svc, "_call_llm", fake)
@@ -317,8 +317,8 @@ def test_shared_beds_are_global_background_entries_in_the_bed_band(monkeypatch):
     ))
     out = result["beds"]
     assert len(out) == SCENE_SHARED_BEDS_MAX
-    assert [b["spl"] for b in out] == [f"{BACKGROUND_BED_DBFS_MAX:g} dBFS", f"{BACKGROUND_BED_DBFS_MIN:g} dBFS",
-                                       "-42 dBFS"]
+    lo, hi = LEVEL_DBA_CLAMP["background"]
+    assert [b["levelDbA"] for b in out] == [hi, lo, LEVEL_DBA_DEFAULTS["background"]]
     for bed in out:
         assert bed["category"] == "background sound" and bed["oneShot"] is False and bed["copyCount"] == 1
         assert bed["spatial"] is False and bed["objectsInvolved"] == [] and bed["timestamps"] == ["00:00"]

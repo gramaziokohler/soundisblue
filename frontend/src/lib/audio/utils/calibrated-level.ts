@@ -83,6 +83,17 @@ export function parseLevelDbA(text: string | null | undefined, category?: string
   return clampLevelDbA(isDbfs ? legacyDbfsToDbA(value) : value, category);
 }
 
+/**
+ * Level of a foley entry (or a shared bed): the agent's `levelDbA` clamped to its category band,
+ * else the legacy `spl` text of an older result, else the category default.
+ */
+export function foleyLevelDbA(sound: { levelDbA?: number; spl?: string; category?: string | null }): number {
+  if (typeof sound.levelDbA === 'number' && Number.isFinite(sound.levelDbA)) {
+    return clampLevelDbA(sound.levelDbA, sound.category);
+  }
+  return parseLevelDbA(sound.spl, sound.category) ?? defaultLevelDbA(sound.category);
+}
+
 /** The fields of a sound event a level reads. */
 interface LeveledSound {
   id: string;

@@ -40,7 +40,7 @@ import {
   sceneScenarioIds,
   sharedBedsDone,
   withZoneRunPatched,
-  zonedCrowdBed,
+  zonedCrowdBeds,
   zoneRunOf,
   zoneScenaristScope,
   zoneSlotView,
@@ -2516,13 +2516,13 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
             // Idempotent: zones with a scenario whose foley or speech is missing.
             const pending = (card.zoneRuns ?? []).filter((r) => !!r.scenarioId && !isZoneFoleyDone(card, r));
             await Promise.all(pending.map((r) => runFoleySpeech(ref, r.groupId)));
-            // The crowd murmur bed: once for the whole scene, in its Shared group (never per zone).
+            // The crowd murmur beds: once for the whole scene, in its Shared group (never per zone).
             const done = scenarioRunView(ref);
-            const bed = done ? zonedCrowdBed(done) : null;
-            // The crowd bed does not mark the shared beds done (a failed shared-beds call is still retried on resume).
-            if (done && bed) {
+            const crowd = done ? zonedCrowdBeds(done) : [];
+            // The crowd beds do not mark the shared beds done (a failed shared-beds call is still retried on resume).
+            if (done && crowd.length > 0) {
               updateCard(ref, {
-                sharedBeds: { beds: [...(done.sharedBeds?.beds ?? []), bed], done: sharedBedsDone(done) },
+                sharedBeds: { beds: [...(done.sharedBeds?.beds ?? []), ...crowd], done: sharedBedsDone(done) },
               } as Partial<ScenarioConfig>);
             }
           } finally {

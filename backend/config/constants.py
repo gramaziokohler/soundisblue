@@ -70,28 +70,6 @@ DEFAULT_DURATION_SECONDS = 5.0  # Default sound duration in seconds
 DBFS_MIN = -60.0
 DBFS_MAX = 0.0
 
-# Background beds (continuous room tone / HVAC / ambience). Every file is calibrated
-# to the same loudness, but a bed plays continuously, everywhere, with no distance
-# falloff, while an event is sparse and loses ~10-15 dB to its distance from the
-# listener. At the same dB value a bed therefore sounds ~15 dB louder than an
-# event, so beds get their own, lower band: the LLM prompts quote it and the
-# parsed levels are clamped to it (a café bed proposed at -24 had to go to -40).
-BACKGROUND_BED_DBFS_MIN = -50.0
-BACKGROUND_BED_DBFS_MAX = -34.0
-BACKGROUND_BED_DBFS_DEFAULT = -42.0   # used when the LLM gives no level for a bed
-BACKGROUND_BED_QUIET_DBFS = (-48.0, -42.0)  # prompt band: quiet room tone, HVAC hum
-BACKGROUND_BED_BUSY_DBFS = (-42.0, -36.0)   # prompt band: lively ambience (café chatter, street)
-
-# Orchestrated event / speech levels are clamped to these bands after the LLM
-# (like beds above), so one outlier cannot dominate the mix. The prompt quotes
-# narrower bands; these keep a few dB of slack around them.
-EVENT_DBFS_MIN = -34.0
-EVENT_DBFS_MAX = -12.0
-EVENT_DBFS_DEFAULT = -22.0   # an event the LLM gave no level
-SPEECH_DBFS_MIN = -24.0
-SPEECH_DBFS_MAX = -14.0
-SPEECH_DBFS_DEFAULT = -19.0  # a speech entry the LLM gave no level
-
 # Calibrated levels: every sound's level is dB(A) at 1 m from its source (a global room
 # tone: dB(A) in the room). Mirrors SOURCE_LEVEL and LEVEL_DBA in
 # frontend/src/utils/constants.ts. A legacy dBFS level is dB(A) - SPL_AT_0_DBFS.
@@ -102,8 +80,10 @@ LEVEL_DBA_MAX = 110.0
 # raised 66, loud 72, shouted (very loud) 78). A speech entry's delivery style (TTS
 # `speech_metadata.style`) picks its row; no keyword = normal. First matching row wins
 # (keywords are substrings of the lower-cased style). Used by utils/speech_style.py for
-# the orchestrator clamp / prompt and the scene-edit level proposal; the style presets
-# the user picks are TTS_STYLE in frontend/src/utils/constants.ts.
+# the level of an orchestrated speech entry and the scene-edit level proposal; the style
+# presets the user picks are TTS_STYLE in frontend/src/utils/constants.ts. The row key is
+# sent to the frontend as `OrchestrateEntry.effort` (its Lombard raise: LOMBARD.EFFORTS).
+SPEECH_EFFORT_NORMAL_KEY = "normal"  # effort of a style without keyword
 SPEECH_EFFORT_NORMAL_DBA = 60.0
 SPEECH_EFFORT_LEVELS_DBA = (
     # ISO 9921 has no whisper level: 45 dB(A) at 1 m is a placeholder (plan R7), 15 dB under normal talk.
@@ -118,12 +98,26 @@ SPEECH_EFFORT_LEVELS_DBA = (
     {"key": "relaxed", "keywords": ("soft", "quiet", "gentle", "murmur", "mumbl", "tired", "sleepy", "sad", "shy"),
      "level": 54.0},
 )
-# Half width of the band an orchestrator level may take around a style's effort level, dB
-# (utils/speech_style.speech_level_band): normal talk 55-65 dB(A).
-SPEECH_EFFORT_BAND_DB = 5.0
 # Level bands and defaults per sound category, dB(A) at 1 m (= LEVEL_DBA.CLAMP / DEFAULTS in the frontend).
 LEVEL_DBA_CLAMP = {"speech": (35.0, 85.0), "sound_event": (30.0, 105.0), "background": (20.0, 80.0)}
 LEVEL_DBA_DEFAULTS = {"speech": SPEECH_EFFORT_NORMAL_DBA, "sound_event": 65.0, "background": 40.0}
+# Reference ladder the level-estimating prompts quote (llm_service._level_ladder_rules): typical
+# A-weighted levels at 1 m of common sources, dB(A) (min, max). Anchors of SOURCES, never of places:
+# the scenarist stays free text and the LLM interpolates from these for any other source.
+LEVEL_REFERENCE_LADDER_DBA = (
+    ("HVAC supply grille", 35, 45),
+    ("refrigerator or fan", 40, 50),
+    ("keyboard typing", 50, 60),
+    ("footsteps on a hard floor", 55, 65),
+    ("cup or plate set on a table", 60, 70),
+    ("coffee machine", 65, 75),
+    ("street traffic outside a window", 65, 75),
+    ("door closing", 70, 80),
+    ("door slam", 80, 90),
+)
+# Level reduction of an opening for an outdoor sound heard through it, dB (outdoor level at 1 m
+# minus this, at the opening). Order of magnitude of a facade's sound insulation.
+OPENING_REDUCTION_DB = (("closed window", 30), ("tilted window", 15), ("open window", 10))
 # Level profile of a sound file (utils/loudness.measure_level_profile, POST /api/sounds/level-profiles)
 LEVEL_PROFILE_DECIMALS = 2
 # White noise this far under full scale (RMS) is added before the filters: a file with digital

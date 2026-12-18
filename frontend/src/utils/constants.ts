@@ -734,12 +734,10 @@ export const SCENE_LIVELINESS_OPTIONS: ReadonlyArray<{
   title: string;
   /** Silent people (present but not speaking) needed before a crowd murmur bed is added. */
   crowdMinSilentPeople: number;
-  /** Level of that bed (dBFS, inside the backend bed band). */
-  crowdBedDbfs: number;
 }> = [
-  { value: 'calm', label: 'Calm', title: 'Unhurried and quiet: slow activities, sparse conversation, few off-screen sounds', crowdMinSilentPeople: 4, crowdBedDbfs: -46 },
-  { value: 'normal', label: 'Normal', title: 'An ordinary level of activity for this place and time', crowdMinSilentPeople: 3, crowdBedDbfs: -42 },
-  { value: 'lively', label: 'Lively', title: 'Busy: frequent actions, near-continuous conversation, several off-screen sounds', crowdMinSilentPeople: 2, crowdBedDbfs: -38 },
+  { value: 'calm', label: 'Calm', title: 'Unhurried and quiet: slow activities, sparse conversation, few off-screen sounds', crowdMinSilentPeople: 4 },
+  { value: 'normal', label: 'Normal', title: 'An ordinary level of activity for this place and time', crowdMinSilentPeople: 3 },
+  { value: 'lively', label: 'Lively', title: 'Busy: frequent actions, near-continuous conversation, several off-screen sounds', crowdMinSilentPeople: 2 },
 ];
 export const DEFAULT_SCENE_LIVELINESS: SceneLiveliness = 'normal';
 export const SCENE_LIVELINESS_HINT =
@@ -768,17 +766,31 @@ export const CLIP_VARIATION = {
 } as const;
 
 // Crowd murmur bed (utils/crowdBed.ts): an indistinct-voices background added to a
-// scene with speech when more people are present than speaking voices.
+// scene with speech when more people are present than speaking voices. Its level is
+// N silent people talking at normal effort, as uncorrelated sources: PERSON_LEVEL_DBA
+// + 10·log10(N) dB(A) at 1 m, split over up to MAX_POINTS positioned points spread
+// over the speakers' places (each point −10·log10(points)).
 export const CROWD_BED = {
   /** An existing bed whose name/description matches this already covers the crowd. */
   EXISTING_BED_PATTERN: /murmur|chatter|crowd|walla|babble/i,
   /** From this many silent people on, the bed is described as a busy room. */
   LARGE_GROUP_SIZE: 10,
-  ENTRY_ID: 'crowd_murmur_1',
+  /** Level of one person of the crowd, dB(A) at 1 m: normal vocal effort (ISO 9921). */
+  PERSON_LEVEL_DBA: LEVEL_DBA.DEFAULTS.speech,
+  /** Positioned points the crowd is split over, at most. */
+  MAX_POINTS: 3,
+  /** Entry ids are this prefix + 1..MAX_POINTS. */
+  ENTRY_ID_PREFIX: 'crowd_murmur_',
   DURATION: '00:30',
   SMALL_DESCRIPTION: 'soft indistinct conversation of a few people nearby, no clear words',
   LARGE_DESCRIPTION: 'busy room walla of many indistinct voices, no clear words',
   SOUND_NAME: 'crowd murmur',
+  /**
+   * Detail added to the prompt of each point after the first: generated files are named by a hash of
+   * their prompt, so identical prompts would give one identical clip at every point (a correlated,
+   * comb-filtered phantom instead of a spread crowd).
+   */
+  POINT_DETAILS: ['', 'a different group of voices', 'yet another group of voices, slightly farther'],
 } as const;
 
 // Position Generation (for sound sphere spacing)
@@ -1509,19 +1521,21 @@ export const GLOBAL_SOURCE = {
 } as const;
 
 /**
- * Background-bed auto level (lib/audio/utils/bed-auto-level.ts). After a scene is
- * generated or (re-)orchestrated, each background bed is set MARGIN_DB below the
- * time-averaged level the scene's events reach at the listener (distance loss and
- * how often each event plays included), within the bed band. The band mirrors
- * BACKGROUND_BED_DBFS_* in backend/config/constants.py (which the LLM prompts quote).
+ * Lombard raise of speech (lib/acoustics/lombard.ts): talkers raise their voice over
+ * background noise. Raise = clamp(SLOPE_DB_PER_DB × (L_bg − ONSET_DBA), 0, MAX_RAISE_DB),
+ * L_bg = dB(A) of the continuous background sources at the talker. The slope is the
+ * commonly cited ≈0.5 dB per dB of noise above an onset of about 45 dB(A) (Lazarus 1986,
+ * Applied Acoustics 19; ISO 9921:2003 Annex A). Only speech of normal or raised effort
+ * (`OrchestrateEntry.effort`, backend SPEECH_EFFORT_LEVELS_DBA keys) is raised: a whisper
+ * or a shout already has its effort.
  */
-export const BACKGROUND_AUTO_LEVEL = {
-  MARGIN_DB: 8,              // Bed sits this far below the events' time-averaged level
-  MIN_DBFS: -50,             // Bed band (= backend BACKGROUND_BED_DBFS_MIN / _MAX / _DEFAULT)
-  MAX_DBFS: -34,
-  DEFAULT_DBFS: -42,         // Scene without any event
-  REFERENCE_DISTANCE_M: 1,   // Point-source falloff reference (1/r beyond it, as AnechoicMode)
-  FALLBACK_LISTENER_DISTANCE_M: 3, // Event distance used when the scene has no listener/receiver
+export const LOMBARD = {
+  ONSET_DBA: 45,
+  SLOPE_DB_PER_DB: 0.5,
+  MAX_RAISE_DB: 12,
+  /** Free-field point source: 20·log10(d) loss beyond this distance (m). */
+  REFERENCE_DISTANCE_M: 1,
+  EFFORTS: ['normal', 'raised'],
 } as const;
 
 // ============================================================================

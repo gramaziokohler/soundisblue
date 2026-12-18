@@ -102,6 +102,10 @@ interface SettingsSummaryProps {
   /** Controlled expanded state — pair with `onExpandedChange`. */
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
+  /** Short facts written right after the title, in the title's own size ("57 sounds · 0:36"). */
+  meta?: ReactNode;
+  /** Control at the end of the title line (e.g. an "Add" chip). With `meta` or `trailing`, the line shows even without rows. */
+  trailing?: ReactNode;
 }
 
 export function SettingsSummary({
@@ -116,6 +120,8 @@ export function SettingsSummary({
   onExpandedChange,
   tone = 'on-blue',
   chevron = 'leading',
+  meta,
+  trailing,
 }: SettingsSummaryProps) {
   const colors = TONE_COLORS[tone];
   const [localExpanded, setLocalExpanded] = useState(defaultExpanded);
@@ -128,7 +134,16 @@ export function SettingsSummary({
   const [expandedRows, setExpandedRows] = useState<Set<string>>(() => new Set());
 
   const hasEditor = children !== undefined && children !== null;
-  if (!hasEditor && rows.length === 0) return null;
+  if (!hasEditor && rows.length === 0) {
+    // Nothing to disclose: only the facts and the trailing control, on the same line as it would be.
+    if (!meta && !trailing) return null;
+    return (
+      <div className="flex items-center gap-1.5">
+        <span className="flex-1 min-w-0 truncate text-xxs" style={{ color: colors.muted }}>{meta}</span>
+        {trailing}
+      </div>
+    );
+  }
 
   const toggleRow = (label: string) => {
     setExpandedRows((prev) => {
@@ -152,7 +167,8 @@ export function SettingsSummary({
           {chevron === 'leading' && (isExpanded
             ? <ChevronDown size={11} className="shrink-0" />
             : <ChevronRight size={11} className="shrink-0" />)}
-          <span>{title}</span>
+          <span className="shrink-0">{title}</span>
+          {meta && <span className="min-w-0 truncate">{'· '}{meta}</span>}
           {chevron === 'trailing' && (
             <ChevronDown size={12} className={`shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
           )}
@@ -169,6 +185,7 @@ export function SettingsSummary({
             </button>
           </HoverTip>
         )}
+        {trailing}
       </div>
       {hasEditor && (
         <div

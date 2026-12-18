@@ -27,7 +27,7 @@ import type { ClipTrimCopy } from '@/store/audioControlsStore';
 import { buildTriggerGraph, triggerLinePoints, type TriggerClipBox } from './daw-trigger-graph';
 import { DAWGroupHeader } from './DAWGroupHeader';
 import { dawGroupDropId, useDawTrackGroupDrag } from './useDawTrackGroupDrag';
-import { sceneGroupChoices, sceneGroupColorVar } from '@/lib/audio/utils/scene-groups';
+import { sceneGroupChoices } from '@/lib/audio/utils/scene-groups';
 import { buildDawDisplayRows } from '@/lib/audio/utils/scene-group-layout';
 import { createSceneGroupFromSounds, moveSoundsToSceneGroup } from '@/utils/sceneGroupActions';
 import { useAnalysisStore } from '@/store';
@@ -149,6 +149,7 @@ export function DAWDock({
 
   const {
     pxPerSecond, setPxPerSecond, isHorizontalFit, fitHorizontal, snapMode, setSnapMode,
+    headWidth, setHeadWidth,
     dockHeight, setDockHeight, dockAutoFit, setDockAutoFit,
     maxDockHeight, autoFitMaxDockHeight, trackHeight, setTrackHeight,
   } = useDawView({
@@ -258,16 +259,6 @@ export function DAWDock({
     soundConfigs,
     { trackHeight, headerHeight: DAW.GROUP_HEADER_HEIGHT, collapsed: collapsedSceneGroups },
   ), [rows, analysisConfigs, soundConfigs, trackHeight, collapsedSceneGroups]);
-
-  /** Colour of each sound group shown with a header: washed over its header, track heads and lanes. */
-  const zoneColorByGroupKey = useMemo(() => {
-    const colors = new Map<string, string>();
-    displayRows.forEach((displayRow) => {
-      if (displayRow.kind !== 'header') return;
-      colors.set(displayRow.key, `var(${sceneGroupColorVar(displayRow.groups, displayRow.group.id)})`);
-    });
-    return colors;
-  }, [displayRows]);
 
   /** Card indices a track's group actions move: the selected tracks when this one has a selected clip. */
   const groupTargetCards = useCallback((soundId: string, configIdx: number): number[] => {
@@ -729,6 +720,23 @@ export function DAWDock({
     window.addEventListener('pointerup', up);
   }, [dockHeight, maxDockHeight, setDockHeight, setDockAutoFit]);
 
+  /* ---- Head-column resize: the track-name column follows the pointer between its min and max width. ---- */
+  const handleHeadResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = headWidth;
+    const move = (ev: PointerEvent) => setHeadWidth(startWidth + ev.clientX - startX);
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }, [headWidth, setHeadWidth]);
+
   /* ---- Auto-fit: while the user hasn't manually resized the dock, its height
        hugs the content — ruler + one row per track — up to 1/3 of the window;
        overflowing tracks scroll. Only a manual drag takes it further (to 1/2). ---- */
@@ -775,13 +783,13 @@ export function DAWDock({
       const centerY = DAW.RULER_HEIGHT + displayRow.rowTop + displayRow.height / 2;
       const tracks = displayRow.kind === 'track' ? [displayRow.row] : displayRow.collapsedRows;
       tracks.forEach((row) => row.clips.forEach((clip) => {
-        const left = DAW.HEAD_WIDTH + (clip.startMs / 1000) * pxPerSecond;
+        const left = headWidth + (clip.startMs / 1000) * pxPerSecond;
         const width = Math.max((clip.durationMs / 1000) * pxPerSecond, 4);
         positions.set(clip.clipKey, { left, right: left + width, y: centerY, halfHeight: displayRow.height / 2 });
       }));
     });
     return positions;
-  }, [displayRows, pxPerSecond]);
+  }, [displayRows, pxPerSecond, headWidth]);
 
   const connectedPairs = useMemo(() => {
     if (!hoveredIteration) return [];
@@ -986,9 +994,10 @@ export function DAWDock({
         <div ref={scrollContainerRef} style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
           <div
             onPointerDown={canEdit ? handleTracksPointerDown : undefined}
-            style={{ minWidth: DAW.HEAD_WIDTH + contentWidth, position: 'relative' }}
+            style={{ minWidth: headWidth + contentWidth, position: 'relative' }}
           >
             <DAWRuler
+              headWidth={headWidth}
               totalDurationSec={totalDurationSec}
               pxPerSecond={pxPerSecond}
               onSeek={onSeek}
@@ -1006,11 +1015,10 @@ export function DAWDock({
                     key={`group:${displayRow.key}`}
                     usageIndex={displayRow.usageIndex}
                     group={displayRow.group}
-                    groups={displayRow.groups}
                     groupKey={displayRow.key}
                     soundCount={displayRow.soundCount}
                     collapsed={displayRow.collapsed}
-                    zoneColor={zoneColorByGroupKey.get(displayRow.key) ?? 'transparent'}
+                    headWidth={headWidth}
                     collapsedTracks={displayRow.collapsedRows.map((r) => ({ id: r.sound.id, color: r.clipColor, clips: r.clips }))}
                     isSilenced={displayRow.collapsedRows.length > 0
                       && displayRow.collapsedRows.every((r) => muteSolo.isSilenced(r.sound.id))}
@@ -1021,13 +1029,12 @@ export function DAWDock({
                 );
               }
               const { sound, displayName, configIdx, clips, hasVariants, hasEntities, clipColor } = displayRow.row;
-              const zoneColor = displayRow.groupKey !== null ? zoneColorByGroupKey.get(displayRow.groupKey) : undefined;
               return (
               <Fragment key={sound.id}>
               <div ref={registerRow(configIdx)} style={{ display: 'flex' }}>
                 <DAWTrackHead
                   displayName={displayName}
-                  zoneColor={zoneColor}
+                  headWidth={headWidth}
                   groupLabel={GROUP_LABELS[sound.soundGroup ?? 'sounds'] ?? 'Sounds'}
                   clipCount={clips.filter((c) => !c.excluded).length}
                   excludedCount={sound.excludedIterations?.length ?? 0}
@@ -1051,7 +1058,6 @@ export function DAWDock({
                 <DAWLane
                   soundId={sound.id}
                   color={clipColor}
-                  zoneColor={zoneColor}
                   showVariantBadge={hasVariants}
                   showEntityBadge={hasEntities}
                   clips={clips}
@@ -1134,7 +1140,7 @@ export function DAWDock({
             )}
 
             {/* Playback cursor — offset by HEAD_WIDTH like the ruler, so it never renders under the sticky head column */}
-            <DAWPlayheadCursor pxPerSecond={pxPerSecond} />
+            <DAWPlayheadCursor pxPerSecond={pxPerSecond} headWidth={headWidth} />
           </div>
         </div>
 
@@ -1189,6 +1195,17 @@ export function DAWDock({
             }}
           />
         </div>
+      </HoverTip>
+
+      {/* Head-column resize grip: drag the column's right edge (double-click = default width). The column is
+          sticky, so its edge stays at `headWidth` from the dock's left whatever the horizontal scroll. */}
+      <HoverTip label="Drag to resize the track names" note="Double-click to reset">
+        <div
+          className="daw-head-resize"
+          onPointerDown={handleHeadResizePointerDown}
+          onDoubleClick={() => setHeadWidth(DAW.HEAD_WIDTH)}
+          style={{ left: `${headWidth - UI_SIDEBAR_RESIZE.HANDLE_HIT_AREA / 2}px`, width: `${UI_SIDEBAR_RESIZE.HANDLE_HIT_AREA}px` }}
+        />
       </HoverTip>
 
       {/* Interval settings popover — bottom-left corner touches the opening

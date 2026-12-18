@@ -336,7 +336,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `MiniIRWaveform.tsx` — Compact canvas thumbnail of an impulse response for sidebar IR rows, with loading, failed, low-energy and pinned states.
 - `OutputDeviceSelector.tsx` — OutputDeviceSelector Lists the audio output devices connected to the machine and lets the user route Web Audio playback to a chosen device …
 - `SEDWaveformPlayer.tsx` — Waveform player for an uploaded audio file that marks the detected sound-event segments.
-- `SceneGroupHeaderControls.tsx` — One-line header of a sound group (DAW and scene panel): chevron, name in the group colour, count, M / S and a level offset.
+- `SceneGroupHeaderControls.tsx` — One-line header of a sound group (DAW and scene panel): chevron, name, count, then M / S and a level offset on hover.
 - `SoundCardWaveSurfer.tsx` — Waveform player on a sound card with draggable trim handles, FX toggle and editor shortcut, synced to the preview registry.
 - `WaveSurferPlayer.tsx` — Reusable WaveSurfer.js waveform component with optional spectrogram, silhouette rendering and output-device routing.
 - `useIRSoundFocus.ts` — Hook that highlights and scrolls to the IR rows and receiver group matching the sound or listener focused in the scene.
@@ -348,7 +348,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `DAWClipTrimHandle.tsx` — Grab zone on one edge of a DAW clip that starts a trim drag.
 - `DAWClipVariationSection.tsx` — Clip menu section with pitch and level sliders plus re-roll and reset for one occurrence's variation.
 - `DAWDock.tsx` — DAW timeline dock that lays out the ruler, track heads and clip lanes and wires clip selection, drag, trim and menus.
-- `DAWGroupHeader.tsx` — DAW row of a sound-group header: one line of group controls in the sticky head column and a lane washed in the group colour.
+- `DAWGroupHeader.tsx` — DAW row of a sound-group header: one line of group controls in the sticky head column and a lane (the group's clips as thin bars while coll…
 - `DAWLane.tsx` — Horizontal timeline lane of one DAW track that places its clips by start time and duration.
 - `DAWPlayheadCursor.tsx` — Vertical playback cursor line of the DAW timeline, the only element that follows the live playhead each frame.
 - `DAWRuler.tsx` — DAW time ruler with adaptive tick labels, click-to-seek and the loop region.

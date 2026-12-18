@@ -18,41 +18,13 @@ is stored at `localStorage['soundisblue-color-theme']` (written immediately on c
 in `uiStore.colorTheme`). A blocking script in `layout.tsx` applies it before first paint.
 This is **independent** of Speckle viewmode (`viewMode: 'dark'` = Sounds lighting).
 
-### Token Reference
-
-| Token | Light | Dark | Use |
-| ----- | ----- | ---- | --- |
-| `--background` | `#edece3` | `#0c0d0f` | Page / panel chrome |
-| `--foreground` | `#1c1d21` | `#eceef0` | Body text |
-| `--color-primary` | `#002aff` | same | Brand, buttons, active states |
-| `--color-primary-hover` | `#002fffa0` | same | Button hover |
-| `--color-primary-light` | `#002aff7a` | same | Light accent |
-| `--color-primary-lighter` | `rgba(78, 107, 255, 0.24)` | same | Selected-chip fill |
-| `--color-on-blue` | `#ffffff` | same | Text/icons on a solid primary surface |
-| `--color-secondary-hover` | `#5c5f66` | `#94979f` | Muted text |
-| `--color-secondary-light` | `#d4d3c9` | `#17181b` | Borders, hover fills |
-| `--color-secondary-lighter` | `#e4e3d9` | `#0f1012` | Inputs, recessed surfaces |
-| `--color-surface` | `#f6f5ee` | `#16171a` | Cards |
-| `--color-surface-2` | `#fafaf6` | `#1c1e22` | Menus, elevated |
-| `--color-border` | `rgba(0,0,0,0.08)` | `rgba(255,255,255,0.07)` | Hairline |
-| `--color-border-strong` | `rgba(0,0,0,0.16)` | `rgba(255,255,255,0.15)` | Strong hairline |
-| `--color-blue-text` | `#002aff` | `--color-accent` | Emphasis text on a surface (links, active labels, information). Blue in light, the yellow in dark: there is one blue and it is a fill only in dark |
-| `--color-accent` | `#f5b30b` | same | The one yellow, the pointer: highlights, the listener, modified marks, suggested values. A fill or mark, never text on light |
-| `--color-on-accent` | `#1c1d21` | same | Text/icons on an accent fill |
-| `--color-success` | `#10B981` | same | |
-| `--color-error` | `#EF4444` | same | |
-| `--color-warning` | `--color-accent` | same | Warning marks and fills; warning copy uses `--color-warning-text` |
-| `--color-material-start/mid/end` | `#67bfb4` / `#ffbf6d` / `#eb5c52` | same | Acoustic absorption gradient |
-| `--color-receiver` | `--color-accent` | same | Three.js receiver cube |
-| `--blue-glass-strong` / `--blue-glass` / `--blue-glass-soft` | primary at 85 % / reduced surface / blue tint | same | The blue frosted by alpha only, over a backdrop blur |
-| `--color-overlay-bg` | `rgba(237,236,227,0.92)` | `rgba(0,0,0,0.8)` | Glass panels on 3D canvas |
-| `--color-overlay-border` | `rgba(0,0,0,0.12)` | `rgba(255,255,255,0.2)` | |
-| `--sidebar-bg` | `rgba(237,236,227,0.72)` | `rgba(68,68,68,0.45)` | Frosted sidebar |
-| `--shadow-md/lg` | CSS box-shadow strings | same | |
+### Where the look is decided
 
 **What it should look like** is decided in the design system "Sound is blue"
-(<https://claude.ai/artifact/SsqP6rWAq2PpFcry8aEucf>: README, Decisions, component guidelines): read it before
-any visual work. This file covers how to build that look in this codebase; `globals.css` holds the values.
+(<https://claude.ai/artifact/SsqP6rWAq2PpFcry8aEucf>: `project/README.md`, `project/directions.md` = Decisions,
+component guidelines): read it before any visual work (`global.mdc` § Frontend). It names every token and says when
+to use it; `globals.css` holds the values. This file only covers how to build that look in this codebase, and
+repeats neither the token list nor the design decisions.
 
 Card surfaces: a generated card is `--blue-glass-strong`, a reduced one `--blue-glass`; the blur comes from the
 Tailwind `backdrop-blur-lg` utility on the card (Tailwind 4 strips `backdrop-filter` from custom CSS). Small
@@ -76,12 +48,15 @@ mesh.material.color.set(getCssColorHex('--color-receiver'))
 // ❌ never: mesh.material.color.set(0xf0a938)
 ```
 
-**Canvas 2D:**
+**Canvas 2D** (a canvas cannot read a token or a `color-mix()` of tokens):
 ```typescript
-const color = getComputedStyle(document.documentElement)
-  .getPropertyValue('--color-primary').trim()
-ctx.fillStyle = color
+import { resolveCssColor } from '@/utils/resolveCssColor'
+ctx.fillStyle = resolveCssColor('color-mix(in srgb, var(--color-success) 60%, var(--foreground))')
 ```
+
+**A tint of a token** (fills, washes, outlines): `color-mix(in srgb, var(--token) N%, transparent)`, with the
+percentage in `constants.ts`. Never a hex-alpha suffix (`${color}bb`) or `rgba()`. `--color-primary` is never
+tinted (design system, "The one rule").
 
 **Speckle FilteringExtension** — resolved hex only (Three.js cannot parse `var(--color-*)`):
 ```typescript
@@ -100,16 +75,11 @@ const hex = getMaterialColorByAbsorption(0.4)   // → '#hex' between start, mid
 1. No alias CSS vars — never `--foo: var(--bar)`. The only colour aliases are the ones of the design system:
    `--color-warning`, `--color-receiver` and dark `--color-blue-text` point at `--color-accent`; `--blue-glass`
    and `--blue-glass-soft` name existing blues.
-2. There is no info colour (`--color-info` is retired). Information text is `--color-blue-text` on
-   `--color-blue-tint`; an info fill, dot or 3D mark is `--color-primary`.
-3. No color constants in `constants.ts` — never `const MY_COLOR = 'var(--color-primary)'`.
-4. New colors: reuse the closest existing token. Only add to `globals.css` if truly unique.
-
-### Allowed Color-Adjacent Fields in constants.ts
-
-- `UI_SHADOWS.*` → `"var(--shadow-*)"` strings ✓
-- `UI_OVERLAY.BACKDROP_BLUR`, `BORDER_RADIUS` ✓
-- Three.js scene constants (`SCENE_GRID`, `SCENE_FOG`) — **no color fields**; call `getCssColorHex` inline ✓
+2. No color constants in `constants.ts` — never `const MY_COLOR = 'var(--color-primary)'`. The exceptions hold a
+   token reference per key, never a value: `SOUND_CATEGORIES` (category hues) and `UI_SHADOWS.*`
+   (`"var(--shadow-*)"` strings). Three.js scene constants carry no colour fields; call `getCssColorHex` inline.
+3. New colors: reuse the closest existing token. Only add to `globals.css` if truly unique, and add it to the
+   design system's tokens in the same change.
 
 ---
 
@@ -129,14 +99,9 @@ utilities (`space-y-*`, `gap-*`, `mb-*`, `mt-*`, `px-*`) to card content.
 | `--card-space-sm` | 6px | button icon gap, tag row gap |
 | `--card-space-md` | 8px | card inset; the largest step inside a card |
 
-The rhythm is 4 px: blocks in a card sit 4 px apart, captions 2 px, and nothing inside a card is spaced
-wider than 8 px. There is no 12 px or 16 px step.
-
-Heights, one per kind: `--control-height` 24px (select, number field, option toggle), `--action-height`
-28px (the card's one action button), `--chip-height` 20px (chips, badges, tags, icon buttons). Radii:
-`--radius-md` 6px controls, `--radius-xl` 12px cards and floating panels, `--radius-full` chips, badges and
-tracks, `--radius-sm` 4px checkboxes and key caps, `--radius-lg` 8px notices and tooltips, `--radius-xs` 2px
-meter bars.
+There is no 12 px or 16 px step inside a card. Heights (`--control-height`, `--action-height`, `--chip-height`)
+and radii (`--radius-*`) are one token per kind: which kind takes which is in the design system ("Space and
+shape"); never write the pixel value in a component.
 
 ### Semantic roles (edit these to re-space the whole system)
 
@@ -221,8 +186,8 @@ hardcode `window.innerWidth/innerHeight` reads in components; route them through
 3. **Scroll max-heights = clamped-fluid via `dvh`.** Fixed `max-h-*` scroll areas use
    `max-h-[min(480px,55dvh)]` (Card), `min(320px,40dvh)`, etc. Never a bare fixed px for a
    scrollable region that must fit a short screen.
-4. **Floating panels preserve relative position on resize.** Timeline (`DAWTimeline`) and Object
-   Explorer (`ObjectExplorerPanel`) scale their pixel position by the viewport ratio
+4. **Floating panels preserve relative position on resize.** The Object Explorer (`ObjectExplorerPanel`; the
+   timeline is a dock, not a floating panel: `daw-timeline.mdc`) scales its pixel position by the viewport ratio
    (`ratioX = newW/prevW`, `ratioY = newH/prevH`) then clamp with `clampToViewport` — the panel
    stays at the same *relative* on-screen spot. Track the previous viewport in a ref and skip
    while dragging/resizing. Panels also clamp their width/height to the viewport
@@ -281,22 +246,13 @@ Sizing rules:
 
 ---
 
-## Density and Colour Coding (user's choices, 2026-12-18)
+## Buttons and Hover
 
-This is a dense professional tool. When designing or proposing UI, default to the compact option:
-
-- **One line first.** A group, zone or section header is one collapsible line of text (like the "Scene settings"
-  disclosure), not a block with its own rows. Secondary controls (mute / solo, offsets, menus) appear on hover or
-  focus, and stay visible when they are not at their default.
-- **Small text is accepted** in dense surfaces (timeline, panel rows): 9–10 px. Do not raise type sizes or hit
-  targets there unless the user asks.
-- **Colour carries meaning as a surface, not a marker.** Encode a category in the colour of the thing itself
-  (a clip) and a grouping as a light wash behind its rows, or as coloured text; no dots or swatches. One meaning
-  per colour across views: the same group has the same wash in the timeline and in the scene panel.
-- **Repeat nothing.** A count, badge or sub-line shows only when it differs from the obvious ("(1 sound)" is
-  hidden; a variant letter shows only when there are several variants).
-- **Name things for the user.** A scene is titled from its content, never from a card-type label; repeated names
-  get what tells them apart (the linked object or zone); action labels are verbs ("Collapse", "Add sound").
+Every button reacts to hover with a change of fill or colour, never of size (design system, "States and motion"):
+a new button class in `globals.css` ships with its `:hover:not(:disabled)` rule. Reuse the existing families
+before adding one: `.bar-btn` (bottom bar), `.bubble-chip` (panel actions; `.bubble-chip--action` for the line's
+main action, `--on` for a selected state), `.daw-ms-btn` (mute / solo), `IconButton` (card actions).
+Density, one-line headers and colour-coding decisions live in the design system's Decisions, not here.
 
 ---
 
@@ -498,7 +454,6 @@ Complex side-effectful logic belongs in `frontend/src/hooks/`, not in component 
 - `useSpeckleInteractions` — 3D picking, hover, selection
 - `useAudioOrchestrator` — audio playback
 - `useUndoRedo` — Ctrl+Z / Ctrl+Y
-- `useTimelinePlayback` — DAW timeline
 - `useBatchedSlider` — debounced slider with pause/commit for undo
 
 ### Debouncing Speckle Color Updates

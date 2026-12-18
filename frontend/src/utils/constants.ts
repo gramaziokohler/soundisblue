@@ -2481,7 +2481,10 @@ export const DAW = {
   /** Below this track height, the track head's sub-label ("Background · 5 clips") is hidden
    *  so the title and fader rows keep the full track height instead of being clipped. */
   TRACK_HEIGHT_SUBLABEL_MIN: 60,
+  /** Default width (px) of the track-name column; the user drags its edge between MIN and MAX. */
   HEAD_WIDTH: 168,
+  MIN_HEAD_WIDTH: 120,
+  MAX_HEAD_WIDTH: 420,
   RULER_HEIGHT: 26,
   /** Pointer travel (px) on the ruler before a click-to-seek becomes a loop-region drag. */
   RULER_LOOP_DRAG_THRESHOLD_PX: 4,
@@ -2513,12 +2516,10 @@ export const DAW = {
   FIT_SCROLLBAR_ALLOWANCE: 12,
   /** px/sec used until the viewport width is known. */
   FALLBACK_PX_PER_SECOND: 10,
-  /** Sound-group header row: one line (chevron, name in the group colour, count, then M / S / level offset). */
+  /** Sound-group header row: one line (chevron, name, count, then M / S / level offset on hover). */
   GROUP_HEADER_HEIGHT: 22,
   /** Tallest clip bar (px) a collapsed group draws in its header lane (one band per hidden track). */
   GROUP_SUMMARY_CLIP_HEIGHT: 3,
-  /** Share (%) of a sound group's colour washed over its timeline header, track heads and lanes, and its scene-panel rows. */
-  GROUP_TINT_PERCENT: 8,
   /** Share (%) of the category colour in a clip's fill: resting, overlapping another clip, hovered, selected. */
   CLIP_FILL_PERCENT: { REST: 30, OVERLAP: 20, HOVER: 42, SELECTED: 50 },
   /** Share (%) of the category colour in a clip's outline and in its waveform (the rest is the text colour). */
@@ -2986,16 +2987,15 @@ export const AREA_DRAWING = {
 /**
  * Canonical sound-category labels, hues and hover text: the one source of the category colour.
  *
- * "The same colour" means the same hue family per category on each surface: `color` on a normal surface
- * (paper cards, the DAW dock) and `onBlueColor` on a blue generated card, where the primary blue would
- * vanish, so background takes a light tint of it. Every surface draws the hue as a dot (the sound card's
- * category Badge `dotColor`, the DAW track head dot) through `soundCategoryColor`, so two categories never
- * collapse into one colour (the old on-blue Badge variants turned both background and speech yellow).
+ * One hue per category on each surface: `color` on a normal surface (paper cards, the DAW dock, where it is the
+ * colour of the track's clips) and `onBlueColor` on a blue generated card (the category Badge `dotColor`), both
+ * through `soundCategoryColor`. Background is neutral ink, never the blue: `--color-primary` marks computed sound
+ * only and is never tinted or used as a category colour (design system, "The one rule"). An uncategorized sound
+ * is a fainter neutral, so it does not read as a background bed.
  */
 export const SOUND_CATEGORIES = {
   background: {
-    label: 'Background', color: 'var(--color-primary)',
-    onBlueColor: 'color-mix(in srgb, var(--color-primary) 45%, var(--color-on-blue))',
+    label: 'Background', color: 'var(--color-secondary-hover)', onBlueColor: 'var(--color-on-blue-muted)',
     description: 'Continuous ambience that plays for the whole scene',
   },
   sound_event: {
@@ -3008,9 +3008,9 @@ export const SOUND_CATEGORIES = {
   },
 } as const;
 
-/** Hue of a sound category (grey when uncategorized) on a normal surface or on a blue card. */
+/** Hue of a sound category (a faint neutral when uncategorized) on a normal surface or on a blue card. */
 export function soundCategoryColor(key: SoundCategoryKey | undefined, onBlue = false): string {
-  if (!key) return onBlue ? 'var(--color-on-blue-muted)' : 'var(--color-secondary-hover)';
+  if (!key) return onBlue ? 'var(--color-on-blue-faint)' : 'var(--color-border-strong)';
   return onBlue ? SOUND_CATEGORIES[key].onBlueColor : SOUND_CATEGORIES[key].color;
 }
 

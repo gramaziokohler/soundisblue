@@ -1,6 +1,6 @@
 'use client';
 
-/** One-line header of a sound group (DAW and scene panel): chevron, name in the group colour, count, M / S and a level offset. */
+/** One-line header of a sound group (DAW and scene panel): chevron, name, count, then M / S and a level offset on hover. */
 
 import { useEffect, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { useCanEdit } from '@/hooks/useCanEdit';
@@ -9,7 +9,6 @@ import { useAnalysisStore, useAudioControlsStore, useUIStore } from '@/store';
 import { HoverTip } from '@/components/ui/HoverTip';
 import { NestedMenu, type NestedMenuItem } from '@/components/ui/NestedMenu';
 import { NumberField } from '@/components/ui/NumberField';
-import { sceneGroupColorVar } from '@/lib/audio/utils/scene-groups';
 import { sceneGroupDropAttrs } from '@/utils/sceneGroupActions';
 import type { SceneGroup } from '@/types/sceneGroup';
 import { SCENE_GROUP_FADER } from '@/utils/constants';
@@ -18,8 +17,6 @@ export interface SceneGroupHeaderControlsProps {
   /** Card index of the group's scene. */
   usageIndex: number;
   group: SceneGroup;
-  /** Every group of the scene in display order (picks the group colour). */
-  groups: SceneGroup[];
   /** `sceneGroupKey(sceneId, group.id)`: collapse, mute / solo, level offset and hover state. */
   groupKey: string;
   soundCount: number;
@@ -45,21 +42,21 @@ function clampOffsetDb(db: number): number {
  * SceneGroupHeaderControls Component
  *
  * One line per sound group, shared by the DAW (`DAWGroupHeader`) and the scene panel (`SoundGenerationSection`):
- * both read the same stores, so collapse, mute / solo, level offset and hover stay in sync. The name is written in
- * the group's colour (no swatch); M / S and the level offset stay out of the way until the header is hovered or
- * focused, or one of them is not at its default (`.scene-group-header__mix`). M / S and collapse are playback
+ * both read the same stores, so collapse, mute / solo, level offset and hover stay in sync. Groups carry no colour.
+ * The name is shown in full; M / S and the level offset take no room until the header is hovered or focused, or one
+ * of them is not at its default (`.scene-group-header__mix`): only then may the name be cut. M / S and collapse are playback
  * controls (also in the share view); rename (double-click the name), the level offset and the menu (Rename,
  * Delete group) are edits gated by `useCanEdit`. Shared cannot be renamed or deleted. The header is a drop target
  * for a dragged track head or sound card (`sceneGroupDropAttrs`).
  *
  * Usage:
  * ```tsx
- * <SceneGroupHeaderControls usageIndex={1} group={g} groups={groups} groupKey={key} soundCount={3}
+ * <SceneGroupHeaderControls usageIndex={1} group={g} groupKey={key} soundCount={3}
  *   collapsed={false} variant="panel" />
  * ```
  */
 export function SceneGroupHeaderControls({
-  usageIndex, group, groups, groupKey, soundCount, collapsed, variant, isDropTarget = false, style,
+  usageIndex, group, groupKey, soundCount, collapsed, variant, isDropTarget = false, style,
 }: SceneGroupHeaderControlsProps) {
   const canEdit = useCanEdit();
   const muteSolo = useMuteSolo();
@@ -102,8 +99,6 @@ export function SceneGroupHeaderControls({
 
   const muted = muteSolo.isGroupMuted(groupKey);
   const soloed = muteSolo.isGroupSoloed(groupKey);
-  // The series colours are tuned as fills: mixed towards the text colour they stay readable as small text.
-  const groupColor = `color-mix(in srgb, var(${sceneGroupColorVar(groups, group.id)}) 70%, var(--foreground))`;
   const isDaw = variant === 'daw';
   const nameSize = isDaw ? '10px' : '11px';
   const mixActive = muted || soloed || volumeDb !== SCENE_GROUP_FADER.DEFAULT_DB || isEditingLevel;
@@ -120,7 +115,6 @@ export function SceneGroupHeaderControls({
       onMouseLeave={() => useUIStore.getState().setHoveredSceneGroupKey(null)}
       onContextMenu={openMenu}
       style={{
-        color: groupColor,
         backgroundColor: highlighted ? 'var(--color-primary-lighter)' : undefined,
         outline: isDropTarget ? '1px dashed var(--color-primary)' : undefined,
         ...style,
@@ -165,9 +159,9 @@ export function SceneGroupHeaderControls({
           </span>
         </HoverTip>
       )}
-      <span className="flex-shrink-0 text-secondary-hover" style={{ fontSize: '9px' }}>
-        {soundCount} sound{soundCount === 1 ? '' : 's'}
-      </span>
+      <HoverTip label={`${soundCount} sound${soundCount === 1 ? '' : 's'}`}>
+        <span className="flex-shrink-0 text-secondary-hover" style={{ fontSize: nameSize }}>{soundCount}</span>
+      </HoverTip>
 
       <div className="scene-group-header__mix" data-active={mixActive || undefined}>
         <HoverTip label={muted ? 'Unmute group' : 'Mute group'}>

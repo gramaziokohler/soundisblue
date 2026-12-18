@@ -84,7 +84,7 @@ from config.constants import (
 from utils.spatial import clamp_position, room_extents_text
 from utils.foley_points import split_foley_points
 from utils.scene_scope import clamp_to_area, member_names, scope_furniture, viewpoint_sentence
-from utils.scene_zones import build_zones, parse_zone_lines, strip_zone_lines
+from utils.scene_zones import areas_prompt_text, build_zones, parse_zone_lines, spatial_areas, strip_zone_lines
 from utils.speech_characters import characters_by_gender, normalize_speech_characters
 from utils.speech_style import clean_style, proposed_speech_level, speech_effort
 from utils.recurrence import (
@@ -1752,10 +1752,13 @@ For the duration estimation (in seconds with 0.1 precision):
         entities_text: str,
         screenshots: list[str] | None,
         user_context: str | None,
+        areas_text: str = "",
     ) -> tuple[str, str]:
         """Canonical system + user prompts for 3D model analysis.
 
-        Single source of truth used by both analyze_3dmodel and stream_analyze_3dmodel.
+        ``areas_text`` lists the spatial areas ``A<n>`` of the model (utils/scene_zones.py
+        ``areas_prompt_text``): the ZONE lines are asked for only with it, and name zones by
+        those areas (the groups ``G<n>`` are by type, not by place).
         """
         context_note = f'\nContext: "{user_context}"' if user_context else ""
         screenshot_note = (
@@ -1765,6 +1768,25 @@ For the duration estimation (in seconds with 0.1 precision):
             if screenshots
             else "No visual screenshots available; rely on metadata only.\n"
         )
+        zone_format = zone_rules = areas_block = ""
+        if areas_text:
+            zone_format = (
+                f"Then, only when the space clearly has 2 or more distinct functional areas (rooms, or parts of an "
+                f"open plan used differently), one line per functional area (at most {SCENE_ZONES_MAX}), NOT "
+                f"numbered; otherwise output none:\n"
+                f"ZONE: [short area title, 1 to 3 words] | [area typology, 2 to 5 words] | [keys of the spatial "
+                f"areas A<n> it covers, comma-separated] | [share of the space's people in that area, 0 to 1]\n\n"
+            )
+            zone_rules = (
+                "- ZONE lines always come before entry 1. A ZONE is made of SPATIAL AREAS (the [A<n>] lines after "
+                "the groups: parts of a storey that never overlap, each with its extent and the groups standing "
+                "in it), never of group keys. Give every spatial area to exactly one ZONE; neighbouring areas "
+                "with the same use form one ZONE; a ZONE holds areas of ONE storey only.\n"
+                "- Title each ZONE after what stands in ITS areas (an area full of desks and task chairs is a "
+                "workspace, whatever stands elsewhere). The people shares add up to 1 and follow the seats and "
+                "workplaces of each ZONE: the largest work or seating area holds the most people.\n"
+            )
+            areas_block = f"\n\nSpatial areas (each lists '<count> x <group key>' of the objects in it):\n{areas_text}"
         system_prompt = (
             "You are an expert 3D model analyzer specializing in architecture and interior design. "
             "Identify and group objects/furniture from entity metadata and optional screenshots. "
@@ -1786,11 +1808,7 @@ For the duration estimation (in seconds with 0.1 precision):
             f"TITLE: [short 1 to 3 word title for the analyzed space, e.g. Open Plan Lounge]\n"
             f"SPACE: [description of the architectural typology and general layout of the space "
             f"(10 to 20 words)]\n"
-            f"Then, only when the space clearly has 2 or more distinct functional areas (rooms, or parts of an "
-            f"open plan used differently), one line per area (at most {SCENE_ZONES_MAX}), NOT numbered; "
-            f"otherwise output none:\n"
-            f"ZONE: [short area title, 1 to 3 words] | [area typology, 2 to 5 words] | [group keys of the "
-            f"objects in that area, comma-separated] | [share of the space's people in that area, 0 to 1]\n\n"
+            f"{zone_format}"
             f"Then, for EACH identified group, output ONE numbered entry using EXACTLY this format:\n\n"
             f"1. NAME: [standardized object name]\n"
             f"DESCRIPTION: [brief functional description]\n"
@@ -1806,11 +1824,11 @@ For the duration estimation (in seconds with 0.1 precision):
             f"- Never copy the placeholder text of the format above (e.g. '[standardized object name]') — every entry must "
             f"describe a real object from the input.\n"
             f"- Do NOT put any section headers, labels, or comments inside a GROUPS field.\n"
-            f"- ZONE lines always come before entry 1. A ZONE lists the groups that stand in that area; a group "
-            f"spread over several areas may be listed in each of them.\n"
+            f"{zone_rules}"
             f"- Output ONLY the TITLE: line, the SPACE: line, the optional ZONE: lines, followed by the numbered "
             f"list.\n\n"
             f"Model contains {len(entities)} objects in these groups:\n{entities_text}"
+            f"{areas_block}"
         )
         return system_prompt, user_prompt
 
@@ -1832,8 +1850,10 @@ For the duration estimation (in seconds with 0.1 precision):
         )
         overhead = len(base_sys) + len(base_user)
         filtered, groups_text, group_map, stats = self._prepare_entities(entities, overhead)
+        # The same areas build_zones cuts after the answer (same group_map and bounds, no total bounds).
+        areas = spatial_areas(group_map, self._build_entity_bbox_map(filtered), None)
         system_prompt, user_prompt = self._build_analyze_3dmodel_prompts(
-            filtered, groups_text, screenshots, user_context
+            filtered, groups_text, screenshots, user_context, areas_prompt_text(areas, group_map)
         )
         est_tokens = (len(system_prompt) + len(user_prompt)) // MODEL_ANALYSIS_CHARS_PER_TOKEN
         biggest = sorted(group_map.items(), key=lambda kv: -len(kv[1]))[:10]
@@ -2367,7 +2387,8 @@ For the duration estimation (in seconds with 0.1 precision):
             "source) rather than one vague bed. People talking or murmuring are NEVER a foley entry (see "
             "rule 15).\n"
             if include_background
-            else "8. Do not add global background beds (room tone, HVAC, general ambience): the scene's Shared "
+            else "8. Do not add global background beds (room tone, HVAC, general ambience) nor the outside "
+            "world heard through the facade (traffic, rain, wind): the scene's Shared "
             "group provides them. A LOCATED bed tied to an object of this zone (a fridge hum, a vent) is "
             "allowed: link it to that object or mark it \"spatial\": true at its source. People talking or "
             "murmuring are NEVER a foley entry (see rule 15).\n"
@@ -2952,8 +2973,13 @@ For the duration estimation (in seconds with 0.1 precision):
         liveliness: str = DEFAULT_SCENE_LIVELINESS,
         scenarios: list | None = None,
         area_extents: str | None = None,
+        zone: dict | None = None,
     ) -> tuple[str, str]:
         """Build system and user prompts for the speech scripting agent.
+
+        ``zone`` (a SceneZoneContext dict) is the zone of a split space this scene covers: its
+        people take their names from that zone's share of the voice list, so two zones (written by
+        separate runs) never give two people the same name and voice.
 
         Single source of truth used by async_speech_agent and stream_speech_agent.
         Each speech entry includes a guessed [x,y,z] mouth-height position using
@@ -2963,6 +2989,13 @@ For the duration estimation (in seconds with 0.1 precision):
         for the SOCIAL SCENES density targets; ``liveliness`` scales them.
         """
         allowed_characters = characters_by_gender()
+        zone_names_rule = ""
+        if zone and int(zone.get("count") or 0) > 1:
+            zone_names_rule = (
+                " This scene is one zone of a larger space whose other zones are written separately: take "
+                f"the names from this zone's part of the list first ({characters_by_gender(int(zone.get('index') or 0), int(zone['count']))}) "
+                "and use another name of the full list only when these run out."
+            )
         social_rules = self._speech_social_rules(scenarios or [], liveliness)
         system_prompt = (
             "You are an expert dialogue writer and narrative director. "
@@ -3006,7 +3039,7 @@ For the duration estimation (in seconds with 0.1 precision):
             "8. Character names MUST be chosen EXCLUSIVELY from this allowed voice list, even when the "
             "scenario gives the person another name; each name sets the voice, so a woman gets a name from "
             "the female voices and a man one from the male voices (one distinct name per distinct person, "
-            f"and the same name for the same person throughout): {allowed_characters}. Set 'gender' to the "
+            f"and the same name for the same person throughout): {allowed_characters}.{zone_names_rule} Set 'gender' to the "
             "person's gender, \"female\" or \"male\".\n"
             "9. Spatial position: for each character, estimate a plausible [x, y, z] position "
             "where the character is standing or sitting when they speak, following the SPATIAL PLACEMENT "
@@ -3113,7 +3146,8 @@ For the duration estimation (in seconds with 0.1 precision):
 
         scenarios_json = json.dumps({"scenarios": all_scenarios}, indent=2)
         # Same scope as the foley: the drawn area, never the scenarist's focus ids.
-        area = _scope_area(scenarist_agent_result.get("scope"))
+        scope = scenarist_agent_result.get("scope") or {}
+        area = _scope_area(scope)
         furniture_list = scope_furniture(furniture_list, area, [], SCENE_SCOPE_RING_M)
         furniture_json = _furniture_prompt_json(furniture_list)
         system_prompt, user_prompt = self._build_speech_prompts(
@@ -3121,6 +3155,7 @@ For the duration estimation (in seconds with 0.1 precision):
             room_extents=self._room_extents(furniture_list),
             liveliness=liveliness, scenarios=all_scenarios,
             area_extents=_area_extents(furniture_list),
+            zone=scope.get("zone") if isinstance(scope.get("zone"), dict) else None,
         )
 
         result = await self._call_llm(

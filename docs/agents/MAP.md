@@ -214,7 +214,7 @@ header comment or docstring. Grep this file to find where something lives before
 - `run_timing.py` — Wall-clock solve time of a simulation run, recorded in its results JSON as ``solve_time_s``.
 - `safe_path.py` — File names that come from a request: one plain name, inside one folder.
 - `scene_scope.py` — Scene scope helpers for the scenario agents: the part of the model a scene is about.
-- `scene_zones.py` — Zones of a space split into several scenes: parsed from the model analysis, outlined in code.
+- `scene_zones.py` — Zones of a space split into several scenes: spatial areas cut in code, named by the model analysis.
 - `sed_processing.py` — Sound Event Detection (SED) Processing Utilities This module provides reusable functions for audio analysis including: - Audio loading and …
 - `seed_clearance.py` — Push a point away from the surfaces it is too close to, to the air side of the prepared simulation mesh.
 - `spatial.py` — Room-extent helpers for the scenario agents (scenarist / foley / speech).

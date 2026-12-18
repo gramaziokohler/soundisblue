@@ -14,6 +14,7 @@ def test_style_level_matches_keywords():
     assert style_level("Whispering softly")["key"] == "whisper"
     assert style_level("shouting across the hall")["key"] == "shouted"
     assert style_level("tired and slow")["key"] == "relaxed"
+    assert style_level("subdued phone conversation")["key"] == "relaxed"
     assert style_level("projecting to the room")["key"] == "raised"
     assert style_level("excited and fast") is None
     assert style_level("") is None

@@ -1537,6 +1537,8 @@ export const LOMBARD = {
   MAX_RAISE_DB: 12,
   /** Free-field point source: 20·log10(d) loss beyond this distance (m). */
   REFERENCE_DISTANCE_M: 1,
+  /** A crowd murmur point stands for people spread around, never one in the talker's mouth: typical spacing to the nearest silent group (m). */
+  CROWD_MIN_DISTANCE_M: 3,
   EFFORTS: ['normal', 'raised'],
 } as const;
 

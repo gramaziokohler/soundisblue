@@ -19,7 +19,7 @@
 import type {
   FoleyResult, FoleySoundEvent, ScenarioItem, SceneLiveliness, SpeechResult,
 } from '@/types/analysis';
-import { CROWD_BED, DEFAULT_SCENE_LIVELINESS, SCENE_LIVELINESS_OPTIONS } from '@/utils/constants';
+import { CROWD_BED, DEFAULT_SCENE_LIVELINESS, SCENE_LIVELINESS_OPTIONS, normalizeSoundCategory } from '@/utils/constants';
 import { clampLevelDbA } from '@/lib/audio/utils/calibrated-level';
 
 type Point = [number, number, number];
@@ -34,6 +34,8 @@ export interface CrowdBedInput {
   liveliness?: SceneLiveliness;
   /** False when the user turned speech off for this scene. */
   includeSpeech?: boolean;
+  /** Silent people, when the caller counts them (a split scene, per zone); default: counted from `scenario` and `speech`. */
+  silentPeople?: number;
 }
 
 /** People present who have no speaking part (never negative). */
@@ -43,6 +45,12 @@ export function silentPeopleCount(scenario: ScenarioItem | undefined, speech: Sp
     (speech?.speeches ?? []).map((s) => (s.character || s.id).trim().toLowerCase()).filter(Boolean),
   );
   return Math.max(0, people - speakers.size);
+}
+
+/** True for a sound card made from a crowd murmur bed (utils/crowdBed.ts): a background card of that name. */
+export function isCrowdBedCard(config: { display_name?: string; category?: string | null }): boolean {
+  return normalizeSoundCategory(config.category) === 'background'
+    && (config.display_name ?? '').trim().toLowerCase() === CROWD_BED.SOUND_NAME;
 }
 
 function isBed(sound: FoleySoundEvent): boolean {
@@ -95,12 +103,12 @@ function spreadPlaces(places: Point[], count: number): Point[] {
  * agent already added a murmur / chatter bed.
  */
 export function buildCrowdBeds({
-  scenario, foley, speech, liveliness, includeSpeech,
+  scenario, foley, speech, liveliness, includeSpeech, silentPeople,
 }: CrowdBedInput): FoleySoundEvent[] {
   if (!scenario || scenario.hasSpeech === false || includeSpeech === false) return [];
   const level = SCENE_LIVELINESS_OPTIONS.find((o) => o.value === (liveliness ?? DEFAULT_SCENE_LIVELINESS))
     ?? SCENE_LIVELINESS_OPTIONS[1];
-  const silent = silentPeopleCount(scenario, speech);
+  const silent = silentPeople ?? silentPeopleCount(scenario, speech);
   if (silent < level.crowdMinSilentPeople) return [];
 
   const sounds = (foley?.scenarios ?? []).flatMap((s) => s.sound_events);

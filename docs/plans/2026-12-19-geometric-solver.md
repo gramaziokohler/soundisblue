@@ -17,7 +17,7 @@ listeners, first-order Ambisonics, 40,000 rays, image sources to order 2, 2,344 
 | --- | --- |
 | Ray tracing is 82 % of the CPU time, image sources 15 % | per-part stage times in the cpu worker log |
 | libroom 0.10.1 tests every wall at every bounce | `room.cpp`, linear scan |
-| Every part with a silent pair was traced two to three times | `backend/services/compas_acoustics_engine.py`, `_without_silent_pairs` (code reading; the log does not count passes) |
+| The 50 silent responses are zeros written by the ambisonic render, not missing paths: the FDN late field is driven only by image sources of the last order, and a pair with no visible image source up to order 2 gets no drive, so no tail and no early part. The ray-traced reference of those pairs is not silent | compas_acoustics `hybrid/synthesis.py`, `prepare` (`driving_set`); 50 "nothing drives the late field" warnings in the cpu worker's error log; reproduced on the test pair and on a synthetic U-corridor |
 | Sources were traced, never listeners | `reference_settings` forces `reciprocity: False` for ambisonic output |
 | Parts are balanced by count, not cost: first part done at 3.4 h, last at 8.8 h | worker log |
 | The model check found every pair in one air volume (0 `no_acoustic_path` errors), yet 50 pairs came out silent | preflight log line `45ccbcad`, results file |
@@ -34,10 +34,10 @@ listeners, first-order Ambisonics, 40,000 rays, image sources to order 2, 2,344 
    not missed. The model check must not get slower for it.
 4. Diffraction: only on the direct sound, very simple. Acceptance scenes: BRAS RS5 and RS6.
    compas_acoustics' diffraction overestimates (`docs/reports/diffraction/diffraction_findings.md`).
-5. Image sources stay at order 2 for every pair (assumed from the user's "no" to dropping to order 1 for
-   occluded pairs; to confirm).
+5. Image sources stay at order 2 for every pair (confirmed).
 6. Late tails can be merged for convolution: an optional slider on the simulation card sets the largest
    distance between sources that may share a tail; within it, tails merge only when acoustically similar.
+   What "similar" can mean was benchmarked (third benchmark below) and the rule changed accordingly.
 7. Direct sound and early reflections are rendered at Ambisonic order 2 or 3. The late field may stay first
    order.
 8. Directivity: to be supported if reciprocity holds; the user measured cases where it did not.
@@ -48,6 +48,9 @@ listeners, first-order Ambisonics, 40,000 rays, image sources to order 2, 2,344 
     default, with a setting to go further.
 12. The SH-moments late field (`hybrid/moments.py` in the fork) is the user's own work, not
     compas_acoustics'. Code that is compas_acoustics' is reused only with a citation.
+13. The default stop level is set by the convergence test, not fixed at 70 dB in advance.
+14. Comparisons with the wave solver are made only where they are reasonable: not in the low-frequency
+    range, where a geometric solver will never be within 1 dB of it.
 
 ## Goal
 
@@ -115,10 +118,18 @@ One abstraction for both directions: the emitter launches rays, detectors are sp
   Phase 0, 120 dB cost 35 % more (0.61 s against 0.45 s per trace), T30 moved by 5 % on one listener and 2 %
   on the other (one seed), and the level rose by 0.5 to 0.6 dB. The convergence test of Phase 2 decides; the
   tail beyond the rays is continued at the fitted decay, as the moments code already does.
-- The level depends on the threshold because of a defect of 0.11.0: the diffuse rain is cut at the absolute
-  value of the threshold while a ray starts at 2 / (rays in the call). The launch energies are ours to set,
-  so the solver passes them scaled up and divides the histograms afterwards; the cut then no longer depends
-  on the ray count or on batching. To verify in Phase 1a.
+- The diffuse rain of 0.11.0 is cut at the absolute value of the threshold while a ray starts at
+  2 / (rays in the call), so what it adds depends on the ray count: a bias of +0.4 to +0.6 dB at 10,000 rays
+  that fades by 200,000, and +0.5 to +0.8 dB when the cut is removed (the scattered energy is then counted
+  twice). The launch energies are ours to set: the solver passes them scaled down, so the rain adds nothing
+  at any ray count, and divides the histograms afterwards. Measured: that variant equals the 400,000 to
+  1,000,000-ray reference within 0.04 dB at 200,000 rays, and no pair is empty without the rain, down to
+  10,000 rays. The diffuse reflection itself stays (without it T30 is off by 30 to 175 %).
+- The rain still costs its shadow rays: 85 to 94 % of the trace time, and stock pyroomacoustics cannot keep
+  the diffuse reflection without it (one flag per wall turns on both). Measured ways to pay less, on the
+  test scene: detection radius 1.0 m with a quarter of the rays gives the same late-level noise in a quarter
+  of the time; a time threshold of 1.5 s instead of 3 s saves 22 % with errors inside the noise. To verify
+  when pyroomacoustics releases its fix (the energy logic changes there): the energy test of Phase 2.
 - Seeds: `pra.random.seed` does not reach the C++ generator; `libroom.set_rng_seed` does. Fixed thread count,
   so a seed gives the same result on both machines.
 - Ray count from the volume. In a mixed field a ray crosses a sphere of radius r about `c * pi * r^2 / V`
@@ -194,10 +205,16 @@ is inside one JND but not pure noise; Phase 2 finds the cause (case 2 is the fir
 
 - Late merge slider (simulation card, default off). Value: the largest distance in metres between sources
   that may share a late tail. Sources are grouped so that every member is within that distance of every
-  other, and only when their late fields are alike within one JND (level per octave band after one gain,
-  decay time). The group plays through the late tail of its strongest member, each source with its own gain
-  and delay. The grouping is computed in the browser from numbers stored with the results, so moving the
-  slider does not re-run anything. The value is saved with the card.
+  other. The guard is on levels only: after one broadband gain, the late level in three band groups (62.5
+  to 250 Hz, 500 Hz to 2 kHz, 4 kHz and above) differs by at most 1 dB. The first proposal, 1 dB in every
+  octave band and 5 % on the decay time, does not work: in the furnished and occluded rooms of the third
+  benchmark its verdict is ray noise (the decay time of one source moves by 10 to 21 % between seeds), and it
+  merges almost nothing there (50 tails for 52 sources in the test scene).
+- The group plays through the late tail of its strongest member, each source with its own gain (spread up to
+  7.5 dB inside a group) and no per-source delay: the members' late parts are cut at the same absolute time,
+  because shifting a shared tail misplaces the air absorption of the top band.
+- The grouping is computed in the browser from numbers stored with the results, so moving the slider does
+  not re-run anything. The value is saved with the card.
 - The convolver banks already share one bank between chains with the same buffer; the late tail becomes its
   own bank.
 - Listener switch. Instrument first (`[dbg:irswap]`: convolvers alive, time spent assigning buffers, audio
@@ -243,12 +260,62 @@ Consequences for the design:
 - The 50 silent responses of the job were sources with a path, 10 dB weaker on median than the others. The
   tracer is not the cause: pyroomacoustics 0.10.1 alone, on the same room with 4,000 rays, gives -21.2 dB
   for a pair the job exported silent (`pos_142.00_44.00_17.00` to the second listener; 0.11 gives -19.4 dB).
-  The loss happens above the tracer, in compas_acoustics' hybrid run or in the wrapper's silent-pair
-  handling; where exactly is not pinned down. Every compas_acoustics result with occluded sources is
-  suspect until it is.
+  The loss is in the ambisonic render with the FDN late field (see Context): 9 of the 106 saved results
+  files have such pairs, all compas_acoustics first-order runs at image-source order 2. A late field built
+  from the rays' own energy, as in this plan, cannot lose a pair that way. Verified on the current engine:
+  the same pair run through the app path with the tail set to "moments" (4,000 rays) is audible, 23.6 dB
+  below the same source at the other listener. Until the new solver exists, the moments tail is the
+  workaround for first-order runs.
 - The ray count can be chosen for convergence, not for time.
 
 Scripts and raw numbers: session scratchpad, folder `bench` (not kept in the repository).
+
+### Second benchmark: eight rooms, image sources, both directions, what the rain buys
+
+Same environment, 4 threads, on the test scene plus seven rooms of the compas_acoustics benchmark set
+(shoebox, small office, hall, open L-corridor, lecture room HIL D 24.1, coupled rooms, atrium). Level and
+T30 on the sum of the 500 Hz to 4 kHz bands.
+
+| Question | Result |
+| --- | --- |
+| Image sources to order 2 | single-threaded; time grows with walls squared. Test scene: 0.70 s per source, 6.0 s per listener, so 36 s when the 52 sources emit and 12 s when the 2 listeners emit. Lecture room (274 walls): 5 to 61 ms. Other rooms: under 2 ms |
+| Listeners emit against sources emit, image sources included | 16 sources x 2 listeners, measured: 1.6 to 2.3 times faster in every room. 300 x 5, extrapolated from the fits: 1.3 to 1.8 times |
+| Test scene, 52 x 2, listeners emit, 40,000 rays | 22.5 s of tracing and 12.0 s of image sources |
+| Trace with scattering 0 on every wall | 6 to 16 times faster, but T30 off by 30 to 175 % at any ray count: a bias, not noise |
+| Empty pairs | none, in any room, with or without scattering, from 10,000 to 1,000,000 rays |
+| Rays for the level within 1 dB (90th percentile) | 10,000 in three rooms; 40,000 for the test scene's line-of-sight pairs; its weakest occluded pairs (down to -54 dB) are still 3.7 dB off at 200,000 |
+| Rays for T30 within 5 % | reached only in the coupled rooms, at 200,000. Elsewhere 26 to 54 % at 200,000. Not understood: the estimate is taken from the raw histogram of one pair, against a single-seed reference, with rays stopped at 70 dB and 3 s |
+| Fewer detectors: sources within 2 m share one | 29 detectors instead of 52, 1.7 times faster; level error up to 0.8 dB with line of sight, 2.3 dB occluded |
+
+Consequences: image sources are no longer a cost outside very large models; the direction of emission is
+worth a factor of 1.3 to 2.3 on a run of about a minute; T30 does not converge from raw histograms at these
+ray counts, which Phase 2 has to explain before a ray count or a stop level is fixed.
+
+Scripts and raw numbers: session scratchpad, folders `bench2` and `rooms`.
+
+### Third benchmark: do close sources have similar late tails
+
+Same eight rooms, 60 sources per room (12 clusters of 4 within 1.5 m, 12 isolated) and 2 listeners; the test
+scene with its own 52 x 2. Listener emits, 200,000 rays (400,000 on the test scene), two seeds. Late part:
+later than 80 ms after the first arrival.
+
+| Question | Result |
+| --- | --- |
+| Late level in 3 band groups, after one broadband gain | within 1 dB for 99 % of source pairs up to 4 m apart (all rooms pooled), 84 % at 8 to 16 m, 46 % beyond 16 m |
+| Late level in all 9 octave bands | within 1 dB for 85 % at 2 to 4 m, 49 % at 4 to 8 m. Outside the test scene almost every failure is the 16 kHz band, an artefact of cutting each tail at its own onset |
+| Decay time of the same source, seed against seed | under 2 % in the shoebox, atrium and hall, 3 % in the coupled rooms, 10 to 13 % in the office, lecture room and corridor, 21 % in the test scene |
+| Strict gate (1 dB in 9 bands and 5 % decay) | verdict agrees between two seeds for 55 to 70 % of pairs under 2 m in the furnished and occluded rooms; leaves 50 of 52 tails in the test scene |
+| Distance only, 4 m: error of a member against its group's strongest (90th percentile / worst) | shoebox, atrium: about 1 dB, 1 to 2 % decay. Lecture room, corridor: 1.4 / 2.8 dB. Coupled rooms: worst 6.4 dB, across the door. Test scene: 4.2 / 13 dB, at its noise floor (5.3 dB seed to seed at the 90th percentile) |
+| Unlimited distance with the level guard | shoebox and atrium collapse to one tail; the coupled rooms to one tail for the listener in the reverberant room; other rooms keep 5 to 28 tails per listener |
+| Hall (T60 about 7 s in the mid bands) | decay not measurable within the 3 s limit |
+
+Consequences: close sources do share a late level shape, up to about 4 m, except across a partition, which
+the level guard catches. Whether they share a decay time cannot be told at these ray counts outside diffuse
+rooms. The decay noise is itself a problem for the solver, independent of the slider: a few long-lived
+specular paths move the decay of every source at a listener by 10 to 20 % between seeds, which is two to
+four JND.
+
+Scripts and raw numbers: session scratchpad, folder `bench3`.
 
 ## Steps
 
@@ -301,7 +368,15 @@ Phase 1 to 3 are the solver, testable without the app. Phase 4 and 5 touch the a
   group of bands with scattering 0 logs only what the rays carry, which is unbiased but noisier, and gives
   the factor to apply to the low-noise histograms. The scattering draw seems to use the wall's mean over
   bands (`average_scatter`), so a third group must keep that mean unchanged.
-- **Stop at 70 dB by default** (decision 11) against the evidence in "Trace": to confirm after Phase 2.
+- **Decay time does not converge to one JND.** Two benchmarks agree: T30 is 26 to 54 % off at 200,000 rays
+  in three rooms of four, and the decay time of one source moves by 10 to 21 % between seeds in furnished
+  and occluded rooms. First task of Phase 2, before any ray count, stop level or time limit is fixed.
+  Candidates: more rays (1,000,000 rays is minutes), a deeper stop and a longer time limit, a decay model
+  fitted per band, decay rates shared by the sources of one listener and room.
+- **Which side emits** (decision 11). Measured gain of listeners emitting: 1.3 to 2.3 times on a run of
+  about a minute. Recommendation to confirm: build the source-emitting direction first, where directivity is
+  native and the listener's direction grid is cheap, and add the listener-emitting direction later behind
+  the same interface. The sections above describe both.
 - **Early part at order 3** is 16 short convolvers per source in the browser. If that count glitches, the
   early part moves to one encoder (delay taps with SH gains) instead of convolvers.
 - **Image sources at order 2** grow with the square of the wall count (2,973 walls here) and were 15 % of the
@@ -318,3 +393,8 @@ Phase 1 to 3 are the solver, testable without the app. Phase 4 and 5 touch the a
   against hours; no pair is silent; the listener-side direction can ride on extra bands. Open after it: the
   default stop level, the cause of the reciprocity differences, the cost of image sources in 0.11, and where
   the old run lost its 50 pairs.
+- 2026-12-19: user confirmed decisions 5, 13 and 14. Three more investigations on eight rooms (results
+  above): the old run's silence is the FDN late field with no image source to drive it, and the moments tail
+  avoids it; image sources are cheap in 0.11; the rain costs 85 to 94 % of the trace and adds no energy once
+  the launch energies are scaled down; the first similarity gate for the slider is replaced by a level
+  guard; the decay time does not converge to one JND from raw histograms.
